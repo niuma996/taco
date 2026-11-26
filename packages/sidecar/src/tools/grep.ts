@@ -2,7 +2,7 @@
  * grep tool — search file contents and emit `relpath:line: text`.
  * Prefers system ripgrep (rg); falls back to fast-glob + per-file regex.
  * Both paths:
- *   - Honor .gitignore (`ignore` package) + safe defaults
+ *   - Use the selected root's .gitignore and safe defaults
  *   - Emit identical output format
  * Results truncated by line count (MAX_LINES), per-line length (MAX_LINE_CHARS)
  * and total size (MAX_OUTPUT_CHARS). A line cap alone is not a size cap: a few
@@ -13,9 +13,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import fg from "fast-glob";
-import ignore from "ignore";
+import { join, resolve } from "node:path";
 import type { Static } from "typebox";
 import { Type } from "typebox";
 import { HIDDEN_WINDOWS_SPAWN } from "../lib/hiddenWindowsSpawn.ts";
@@ -27,8 +25,12 @@ import type {
     TextContent,
 } from "../runtime/pi/types.ts";
 import { getOrThrow } from "../runtime/pi/values.ts";
+import {
+    BASE_SAFE_DEFAULT_IGNORES,
+    readSearchIgnore,
+    walkSearchFiles,
+} from "../workspace/workspaceSearch.ts";
 import { type PathTarget, statPathTarget } from "./pathTarget.ts";
-import { BASE_SAFE_DEFAULT_IGNORES } from "./safeDefaults.ts";
 
 export type GrepTool = AgentHarnessTool<ExecutionToolContext>;
 
@@ -70,8 +72,6 @@ function clipLine(line: string): string {
     return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}… [line clipped]` : line;
 }
 
-const SAFE_DEFAULT_IGNORES = BASE_SAFE_DEFAULT_IGNORES;
-
 const grepSchema = Type.Object({
     pattern: Type.String({ description: "Regex or literal string to search for." }),
     path: Type.Optional(
@@ -108,45 +108,6 @@ function hasRipgrep(): boolean {
     return rgAvailable;
 }
 
-/**
- * Parse root/.gitignore into an ignore filter. Returns null on failure.
- */
-async function loadIgnoreFilter(
-    env: ExecutionToolContext["env"],
-    root: string,
-    piContext: Context,
-): Promise<((rel: string) => boolean) | null> {
-    const result = await env.readTextFile(`${root}/.gitignore`, piContext);
-    if (!result.ok) return null;
-    const ig = ignore().add(result.value);
-    // Coerce any absolute fast-glob result back to root-relative before
-    // handing to `ignore`, and swallow the validation throw that the
-    // `ignore` package raises for non-relative paths — better to surface
-    // the match than fail the whole grep.
-    return (m) => {
-        const rel = isAbsolute(m) ? relative(root, m) : m;
-        try {
-            return ig.ignores(rel);
-        } catch {
-            return false;
-        }
-    };
-}
-
-/** Build ripgrep's ignore file from safe defaults and the root's .gitignore. */
-async function buildRipgrepIgnoreContent(
-    env: ExecutionToolContext["env"],
-    root: string,
-    piContext: Context,
-): Promise<string> {
-    const lines = [...SAFE_DEFAULT_IGNORES];
-    const result = await env.readTextFile(`${root}/.gitignore`, piContext);
-    if (result.ok) {
-        lines.push(result.value);
-    }
-    return lines.join("\n");
-}
-
 async function runRipgrep(
     env: ExecutionToolContext["env"],
     target: PathTarget,
@@ -171,7 +132,12 @@ async function runRipgrep(
         ];
         if (params.ignoreCase) args.push("--ignore-case");
         if (target.kind === "directory") {
-            const ignoreContent = await buildRipgrepIgnoreContent(env, root, piContext);
+            const rules = await readSearchIgnore(root, (path) => env.readTextFile(path, piContext));
+            // Preserve rg's rule order: user negations can override these defaults.
+            const ignoreContent = [
+                ...BASE_SAFE_DEFAULT_IGNORES,
+                ...(rules === undefined ? [] : [rules]),
+            ].join("\n");
             tempDir = await mkdtemp(join(tmpdir(), "taco-grep-ignore-"));
             const ignorePath = join(tempDir, "ignore");
             await writeFile(ignorePath, ignoreContent, { mode: 0o600 });
@@ -327,23 +293,13 @@ async function runFallback(
         return result;
     }
 
-    const ig = await loadIgnoreFilter(env, target.root, piContext);
-    const files = fg.stream(searchPattern(params), {
-        cwd: target.root,
+    const files = walkSearchFiles(searchPattern(params), {
+        root: target.root,
         dot: true,
-        onlyFiles: true,
-        followSymbolicLinks: false,
-        suppressErrors: true,
-        ignore: SAFE_DEFAULT_IGNORES,
+        readText: (path) => env.readTextFile(path, piContext),
+        signal: piContext.abortSignal,
     });
-    for await (const entry of files) {
-        if (piContext.abortSignal?.aborted) throw new Error("Operation aborted");
-        // The walker yields `src\a.ts` on Windows; normalise so .gitignore
-        // matching and `file:line` output keep the tool's forward-slash
-        // contract. POSIX paths never contain `\`, so gate the rewrite.
-        const rel =
-            process.platform === "win32" ? String(entry).replace(/\\/g, "/") : String(entry);
-        if (ig?.(rel)) continue;
+    for await (const rel of files) {
         await searchFileInto(result, rel, resolve(target.root, rel), buffer, re, piContext);
     }
     return result;

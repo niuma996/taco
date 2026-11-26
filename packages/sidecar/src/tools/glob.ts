@@ -1,13 +1,9 @@
 /**
  * glob tool — list paths matching a glob pattern (relative to cwd).
- * Uses fast-glob; safe defaults shield node_modules/dist/build, then the
- * `ignore` package reads .gitignore for further filtering. Results are
- * truncated to MAX_RESULTS to avoid flooding context.
+ * Applies the workspace search defaults and the selected root's .gitignore.
+ * Results are truncated to MAX_RESULTS to avoid flooding context.
  */
 
-import { isAbsolute, relative } from "node:path";
-import fg from "fast-glob";
-import ignore from "ignore";
 import type { Static } from "typebox";
 import { Type } from "typebox";
 import type {
@@ -17,16 +13,12 @@ import type {
     TextContent,
 } from "../runtime/pi/types.ts";
 import { getOrThrow } from "../runtime/pi/values.ts";
+import { listSearchFiles } from "../workspace/workspaceSearch.ts";
 import { statPathTarget } from "./pathTarget.ts";
-import { BASE_SAFE_DEFAULT_IGNORES } from "./safeDefaults.ts";
 
 export type GlobTool = AgentHarnessTool<ExecutionToolContext>;
 
 const MAX_RESULTS = 500;
-
-// fast-glob 3.x does not read .gitignore. These are "git-independent" safe
-// defaults passed via fast-glob's ignore option (minimatch patterns).
-const SAFE_DEFAULT_IGNORES = BASE_SAFE_DEFAULT_IGNORES;
 
 const globSchema = Type.Object({
     pattern: Type.String({ description: "Glob pattern, e.g. 'src/**/*.ts'." }),
@@ -69,32 +61,10 @@ export function createGlobTool(): GlobTool {
             if (target.kind === "file") {
                 throw new Error(`glob path must be a directory: ${resolved}`);
             }
-            const root = target.root;
-
-            let matches = await fg(params.pattern, {
-                cwd: root,
-                dot: false,
-                ignore: SAFE_DEFAULT_IGNORES,
-                onlyFiles: true,
-                followSymbolicLinks: false,
-                suppressErrors: true,
+            const matches = await listSearchFiles(params.pattern, {
+                root: target.root,
+                readText: (path) => env.readTextFile(path, piContext),
             });
-
-            // fast-glob does not parse .gitignore — fill the gap with the `ignore` package.
-            const gitignoreResult = await env.readTextFile(`${root}/.gitignore`, piContext);
-            if (gitignoreResult.ok) {
-                const ig = ignore().add(gitignoreResult.value);
-                matches = matches.filter((m) => {
-                    const rel = isAbsolute(m) ? relative(root, m) : m;
-                    try {
-                        return !ig.ignores(rel);
-                    } catch {
-                        // `ignore` rejects non-relative paths; default to keeping
-                        // the match rather than failing the whole tool call.
-                        return true;
-                    }
-                });
-            }
 
             if (signal?.aborted) throw new Error("Operation aborted");
             const truncated = matches.length > MAX_RESULTS;

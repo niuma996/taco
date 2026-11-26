@@ -19,15 +19,15 @@
  * ~/.taco/taco.json.
  */
 
-import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
-import fg from "fast-glob";
-import ignore from "ignore";
 import type { ContextEvent, ContextResult } from "../../../extensions/types.ts";
 import { appendUserTag } from "../../../tags/appendUserTag.ts";
 import { escapeTagText, tagWrap } from "../../../tags/builder.ts";
 import type { TagSpec } from "../../../tags/types.ts";
-import { MANIFEST_SAFE_DEFAULT_IGNORES } from "../../../tools/safeDefaults.ts";
+import {
+    listSearchFiles,
+    MANIFEST_SAFE_DEFAULT_IGNORES,
+    relativeSearchPath,
+} from "../../../workspace/workspaceSearch.ts";
 import type { BuiltinManifest } from "../../builtinContract.ts";
 import type { ContextHook, WorkspaceActivator } from "../../types.ts";
 
@@ -91,9 +91,6 @@ const MANIFEST_PATTERNS: ReadonlyArray<string> = [
     "flake.nix",
 ];
 
-/** fast-glob minimatch ignores — keep results sane on monorepos. */
-const SAFE_DEFAULT_IGNORES = MANIFEST_SAFE_DEFAULT_IGNORES;
-
 /** Inline guidance rendered into the tag body so the model knows how to use the list. */
 const TAG_GUIDANCE =
     "Detected manifest filenames at the workspace root. Use this to choose the " +
@@ -104,53 +101,17 @@ const TAG_GUIDANCE =
     "Decode XML entities once when using the listed filenames as paths.";
 
 /**
- * Read `.gitignore` if present and return its compiled ignore matcher. Used to
- * suppress manifest matches that the repo itself has excluded from version
- * control (rare but possible when the manifest is generated). Returns a no-op
- * matcher when `.gitignore` is absent or unreadable.
- */
-function gitignoreMatcher(cwd: string): ReturnType<typeof ignore> {
-    try {
-        const raw = readFileSync(join(cwd, ".gitignore"), "utf8");
-        return ignore().add(raw);
-    } catch {
-        return ignore();
-    }
-}
-
-/**
  * Probe `cwd` for matching root manifests. Returns filenames relative to
  * `cwd`, sorted alphabetically, with duplicates removed (e.g. `*.csproj` might
  * match both the project file and its shared props file; we surface both
  * because both are useful).
  */
 async function detectManifests(cwd: string): Promise<ReadonlyArray<string>> {
-    // fast-glob can return paths the `ignore` package rejects as non-relative
-    // (Windows mixed-separator cwd, trailing slashes, etc.). Coerce any
-    // absolute result back to cwd-relative, and skip the filter entirely if
-    // the matcher still throws — the manifests tag is non-essential, so a
-    // single bad match must not fail workspace construction.
-    const matches = await fg(MANIFEST_PATTERNS as string[], {
-        cwd,
-        dot: false,
-        followSymbolicLinks: false,
-        onlyFiles: true,
-        suppressErrors: true,
-        ignore: SAFE_DEFAULT_IGNORES,
+    const matches = await listSearchFiles(MANIFEST_PATTERNS, {
+        root: cwd,
+        ignores: MANIFEST_SAFE_DEFAULT_IGNORES,
     });
-    const rel = matches.map((m) => (isAbsolute(m) ? relative(cwd, m) : m));
-    const matcher = gitignoreMatcher(cwd);
-    const kept: string[] = [];
-    for (const m of rel) {
-        try {
-            if (!matcher.ignores(m)) kept.push(m);
-        } catch {
-            // Ignore package rejected this path (e.g. cross-drive on Windows);
-            // surface it as kept rather than failing the whole probe.
-            kept.push(m);
-        }
-    }
-    return [...new Set(kept)].sort();
+    return [...new Set(matches.map((path) => relativeSearchPath(cwd, path)))].sort();
 }
 
 /** Build the tag body from detected manifests. */

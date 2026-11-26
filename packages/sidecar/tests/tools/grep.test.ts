@@ -489,6 +489,41 @@ test("real ripgrep searches a file named '-' rather than stdin", async (t) => {
 
 for (const ripgrep of [false, true]) {
     const backend = ripgrep ? "real ripgrep" : "fallback";
+    test(`${backend} applies only the selected search root's ignore rules`, async (t) => {
+        if (ripgrep && realSpawnSync("rg", ["--version"]).status !== 0) {
+            t.skip("ripgrep is not installed");
+            return;
+        }
+        const { dir, env, tool } = await fixture(t, ripgrep);
+        const root = join(dir, "project");
+        for (const folder of ["src", "node_modules", "target"]) {
+            mkdirSync(join(root, folder), { recursive: true });
+        }
+        writeFileSync(join(dir, ".gitignore"), "project/\n");
+        writeFileSync(join(root, ".gitignore"), "*.txt\r\n!keep.txt\r\n");
+        writeFileSync(join(root, "src", ".gitignore"), "keep.txt\n");
+        for (const path of [
+            "src/keep.txt",
+            "src/drop.txt",
+            "node_modules/dep.js",
+            "target/keep.txt",
+            ".hidden",
+        ]) {
+            writeFileSync(join(root, path), "needle\n");
+        }
+        const result = grepResult(
+            await invokeTool(tool, { pattern: "needle", path: "project" }, { env }),
+        );
+        assert.deepEqual(
+            result.content[0].text
+                .split("\n")
+                .map((line) => line.replace(/^\.\//, ""))
+                .sort(),
+            [".hidden:1:needle", "src/keep.txt:1:needle", "target/keep.txt:1:needle"],
+        );
+        assert.deepEqual(result.details, { count: 3, truncated: false });
+    });
+
     test(`${backend} skips an explicitly named binary file`, async (t) => {
         if (ripgrep && realSpawnSync("rg", ["--version"]).status !== 0) {
             t.skip("ripgrep is not installed");

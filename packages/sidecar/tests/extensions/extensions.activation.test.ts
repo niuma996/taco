@@ -1275,6 +1275,15 @@ describe("projectManifests", () => {
             assert.match(text, /App\.sln/);
         });
 
+        it("still detects a manifest when .gitignore cannot be read as a file", async (t) => {
+            const dir = mkdtempSync(join(tmpdir(), "taco-pm-unreadable-ignore-"));
+            t.after(() => rmSync(dir, { recursive: true, force: true }));
+            mkdirSync(join(dir, ".gitignore"));
+            writeFileSync(join(dir, "Cargo.toml"), "[package]\n");
+            const result = await buildProjectManifestsActivator()({ cwd: dir, config: {} });
+            assert.equal((await result?.activationStatus?.())?.active, true);
+        });
+
         it("suppresses matches that .gitignore excludes", async () => {
             const dir = mkdtempSync(join(tmpdir(), "taco-pm-ignore-"));
             writeFileSync(join(dir, "package.json"), '{"name":"x"}\n');
