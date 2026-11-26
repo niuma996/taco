@@ -78,7 +78,7 @@ function documentOptions(): Record<string, unknown> {
  * handed, and a copy taken afterwards throws.
  */
 export async function openPdfDocument(bytes: Uint8Array) {
-    const { getDocumentProxy } = await import("unpdf");
+    const { getDocumentProxy } = await import("./pdfReadEngine.ts");
     return getDocumentProxy(new Uint8Array(bytes), documentOptions());
 }
 
@@ -96,7 +96,7 @@ export interface PdfText {
  * not the same as a failed extraction.
  */
 export async function extractPdfText(bytes: Uint8Array): Promise<PdfText | undefined> {
-    const { extractText } = await import("unpdf");
+    const { extractText } = await import("./pdfReadEngine.ts");
     const proxy = await openPdfDocument(bytes);
     try {
         const { text, totalPages } = await extractText(proxy, { mergePages: true });

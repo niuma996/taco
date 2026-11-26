@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { PDFDocument } from "pdf-lib";
 import { Value } from "typebox/value";
+import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
+import { createPdfTools } from "../../src/extensions/builtin/pdfEdit/pdfTools.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
+import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { defaultTools } from "../../src/tools/index.ts";
-import { pdfToolCandidates } from "../../src/tools/pdfCandidates.ts";
-import { createPdfTools } from "../../src/tools/pdfTools.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
 import { buildTextPdf } from "./pdfFixtures.ts";
 
@@ -84,16 +85,17 @@ describe("pdf tools", () => {
         }
     }
 
-    it("is deferred: absent from the resident set, offered as builtin candidates", async () => {
+    it("is deferred and absent from both the resident set and core candidates", async () => {
         const resident = defaultTools().map((t) => t.name);
+        const core = builtinToolCandidates("local").map((candidate) => candidate.name);
         for (const name of PDF_TOOL_NAMES) {
             assert.ok(!resident.includes(name), `${name} must not be resident`);
+            assert.ok(!core.includes(name), `${name} must be contributed by the plugin`);
         }
         const candidates = pdfToolCandidates();
         assert.deepEqual(candidates.map((c) => c.name).sort(), [...PDF_TOOL_NAMES].sort());
         for (const candidate of candidates) {
             assert.equal(candidate.loading, "deferred");
-            assert.equal(candidate.source, "builtin");
             const loaded = await candidate.load();
             assert.equal(loaded.name, candidate.name);
         }

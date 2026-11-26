@@ -10,18 +10,29 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
 import { parseYamlFrontmatter } from "../../src/skills/skillFrontmatter.ts";
 import { defaultTools } from "../../src/tools/index.ts";
-import { pdfToolCandidates } from "../../src/tools/pdfCandidates.ts";
 
 const DR_HERE = dirname(fileURLToPath(import.meta.url));
-const SKILL_PATH = join(DR_HERE, "..", "..", "src", "skills", "builtin", "pdf-edit", "SKILL.md");
+const SKILL_PATH = join(
+    DR_HERE,
+    "..",
+    "..",
+    "src",
+    "extensions",
+    "builtin",
+    "pdfEdit",
+    "skills",
+    "pdf-edit",
+    "SKILL.md",
+);
 
 function body(): string {
     return readFileSync(SKILL_PATH, "utf-8");
 }
 
-describe("pdf-edit builtin skill", () => {
+describe("pdf-edit plugin skill", () => {
     it("declares a name and a description that names the situations it covers", () => {
         const fm = parseYamlFrontmatter(body());
         assert.equal(fm.name, "pdf-edit");

@@ -93,7 +93,7 @@ export async function renderPdfPages(
     scale: number,
     canvas: CanvasModule,
 ): Promise<RenderedPage[]> {
-    const { renderPageAsImage } = await import("unpdf");
+    const { renderPageAsImage } = await import("./pdfReadEngine.ts");
     const rendered: RenderedPage[] = [];
     for (const page of pages) {
         const png = await renderPageAsImage(proxy, page, {

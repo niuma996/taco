@@ -50,6 +50,7 @@ function resolveFromManifest(pkgJsonPath) {
     }
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     return {
+        resourcesRoot: pkgDir,
         nodeBin: path.join(
             pkgDir,
             "bin",
@@ -79,7 +80,7 @@ function main() {
         process.exit(1);
     }
 
-    const { nodeBin, bundle } = resolveFromManifest(pkg.pkgJson);
+    const { nodeBin, bundle, resourcesRoot } = resolveFromManifest(pkg.pkgJson);
     if (!fs.existsSync(nodeBin)) {
         console.error(
             `[taco-sidecar] ERROR: Node binary not found at ${nodeBin}. ` +
@@ -95,8 +96,8 @@ function main() {
         stdio: "inherit",
         env: {
             ...process.env,
-            // Let the bundle know where its resources (agents/, skills/) live.
-            TACO_SIDECAR_RESOURCES: path.dirname(bundle),
+            // Resources live beside lib/, not inside it.
+            TACO_SIDECAR_RESOURCES: resourcesRoot,
         },
     });
 

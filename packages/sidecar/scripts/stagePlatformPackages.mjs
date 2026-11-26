@@ -9,7 +9,15 @@
  *   node scripts/stagePlatformPackages.mjs --version 0.1.0 [--dry-run]
  */
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    copyFileSync,
+    cpSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -85,9 +93,15 @@ function main() {
         cpSync(join(srcDir, "lib"), libDir, { recursive: true });
         copyFileSync(join(srcDir, "manifest.json"), join(outDir, "manifest.json"));
 
-        // agents/ + skills/
-        cpSync(join(srcDir, "agents"), join(outDir, "agents"), { recursive: true });
-        cpSync(join(srcDir, "skills"), join(outDir, "skills"), { recursive: true });
+        // Replace resource trees so a skill moved into a plugin is not shipped twice.
+        for (const name of ["agents", "skills", "extensions"]) {
+            const source = join(srcDir, name);
+            const destination = join(outDir, name);
+            rmSync(destination, { recursive: true, force: true });
+            if (name !== "extensions" || existsSync(source)) {
+                cpSync(source, destination, { recursive: true });
+            }
+        }
 
         // per-platform package.json
         const pkg = {
@@ -98,7 +112,7 @@ function main() {
             os: [os],
             cpu: [cpu],
             bin: { "taco-sidecar-node": `./bin/${nodeBin}` },
-            files: ["bin", "lib", "agents", "skills", "manifest.json"],
+            files: ["bin", "lib", "agents", "skills", "extensions", "manifest.json"],
             license: "MIT",
             repository: repo,
             publishConfig: { access: "public" },

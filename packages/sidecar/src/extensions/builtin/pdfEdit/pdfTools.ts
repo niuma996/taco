@@ -10,18 +10,16 @@
  * target the same way it fences `write` / `edit`. The env does not contain
  * a path.
  *
- * These are loaded on demand (see `pdfCandidates.ts`), so the resident-set
- * IM filter does not see them. Each tool refuses an IM session whose policy
- * denies filesystem tools instead — the same verdict `read` / `write` are
- * removed under.
+ * Tool objects are created without `pdf-lib`. The engine loads on execute,
+ * so listing schemas or calling `addTools` does not pay for editing. Each
+ * tool still refuses an IM session whose policy denies filesystem tools.
  */
 
 import { basename, join } from "node:path";
 import { type Static, Type } from "typebox";
-import type { AgentHarnessTool, Context } from "../runtime/pi/types.ts";
-import { getOrThrow } from "../runtime/pi/values.ts";
-import type { TacoToolContext } from "./context.ts";
-import { fillPdf, mergePdfs, readFormFields, splitPdf } from "./pdfOps.ts";
+import type { AgentHarnessTool, Context } from "../../../runtime/pi/types.ts";
+import { getOrThrow } from "../../../runtime/pi/values.ts";
+import type { TacoToolContext } from "../../../tools/context.ts";
 
 export type PdfTool = AgentHarnessTool<TacoToolContext>;
 
@@ -181,6 +179,7 @@ export function createPdfMergeTool(): PdfTool {
                 source: p.source - 1,
                 page: p.page,
             }));
+            const { mergePdfs } = await import("./pdfOps.ts");
             const merged = await mergePdfs(sources, pages);
             if (!merged.ok) {
                 return {
@@ -225,6 +224,7 @@ export function createPdfSplitTool(): PdfTool {
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);
+            const { splitPdf } = await import("./pdfOps.ts");
             const parts = await splitPdf(bytes, params.ranges);
             if (!parts.ok) {
                 return {
@@ -278,6 +278,7 @@ export function createPdfFillTool(): PdfTool {
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);
+            const { fillPdf } = await import("./pdfOps.ts");
             const filled = await fillPdf(bytes, params.values, params.flatten ?? true);
             if (!filled.ok) {
                 return {
@@ -322,6 +323,7 @@ export function createPdfFieldsTool(): PdfTool {
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);
+            const { readFormFields } = await import("./pdfOps.ts");
             const fields = await readFormFields(bytes);
             if (!fields.ok) {
                 return {

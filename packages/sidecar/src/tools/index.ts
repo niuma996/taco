@@ -182,7 +182,6 @@ export function defaultTools(opts?: {
     };
     tools.push(annotatedShell);
     tools.push(createMemoryTool());
-    // PDF editing tools are deferred (see `pdfCandidates.ts`): loaded on demand.
     const disabled = new Set(opts?.disabledTools ?? []);
     const filtered = disabled.size > 0 ? tools.filter((t) => !disabled.has(t.name)) : tools;
     return orderTools(filtered);

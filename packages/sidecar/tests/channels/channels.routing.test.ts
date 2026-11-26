@@ -24,8 +24,11 @@ import {
     IM_SHELL_TOOL_NAME,
     makeImSessionsRoot,
 } from "../../src/channels/virtualWorkspace.ts";
+import { activateExtensions } from "../../src/extensions/activation.ts";
+import { manifest as pdfEditManifest } from "../../src/extensions/builtin/pdfEdit/index.ts";
+import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
+import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { createLogger } from "../../src/lib/logger.ts";
-import { DefaultDeferredToolRegistry } from "../../src/runtime/harness/deferredToolRegistry.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
 import { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
@@ -33,8 +36,8 @@ import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
 import { ConnectionServer } from "../../src/server/connectionServer.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
 import { SidecarServer } from "../../src/server/server.ts";
+import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { defaultTools } from "../../src/tools/index.ts";
-import { pdfToolCandidates } from "../../src/tools/pdfCandidates.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { stubModelFetch } from "../_helpers/stubModelFetch.ts";
@@ -772,6 +775,7 @@ describe("virtualWorkspace", () => {
             const registered = new Set([
                 ...defaultTools({}).map((t) => t.name),
                 ...pdfToolCandidates().map((c) => c.name),
+                ...builtinToolCandidates("im").map((c) => c.name),
             ]);
             for (const disabled of getImFsToolNames()) {
                 assert.ok(registered.has(disabled), `disabled tool ${disabled} is not registered`);
@@ -815,18 +819,20 @@ describe("virtualWorkspace", () => {
             }
         });
 
-        it("the deferred catalog hides fs candidates the IM policy denies", () => {
+        it("the deferred catalog hides fs candidates the IM policy denies", async (t) => {
             const scratch = mkdtempSync(path.join(tmpdir(), "im-scratch-"));
             const sessionsRoot = mkdtempSync(path.join(tmpdir(), "im-sessions-"));
+            const registry = new ExtensionRegistry();
+            await registerBuiltinExtensions(registry, new Set(), [pdfEditManifest]);
             const ws = new WorkspaceRuntime({
                 providerKeyStore: new ProviderKeyStore({}),
                 scope: createWorkspaceScope(asWorkspaceId("im://mock-1/u1/c1"), scratch),
                 sessionsRoot,
-                toolRegistry: new DefaultDeferredToolRegistry({
-                    candidates: pdfToolCandidates(),
-                }),
+                extensions: await activateExtensions(registry, { cwd: scratch, isIm: true }),
             });
-            // The default IM policy denies fs tools and every deferred builtin
+            t.after(() => ws.dispose());
+            assert.ok(ws.toolRegistry.listCandidates().some((c) => c.name === "pdfMerge"));
+            // The default IM policy denies fs tools and every deferred plugin
             // candidate is an fs tool, so the catalog section is absent rather
             // than offering a name the load gates would refuse.
             assert.ok(!ws.systemPrompt.includes("pdfMerge"));

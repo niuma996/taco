@@ -10,6 +10,7 @@ import type { BuiltinManifest } from "../builtinContract.ts";
 import { manifest as gitContextManifest } from "./gitContext/index.ts";
 import { manifest as officeCliManifest } from "./officeCli/index.ts";
 import { manifest as outputRedactionManifest } from "./outputRedaction/index.ts";
+import { manifest as pdfEditManifest } from "./pdfEdit/index.ts";
 import { manifest as projectManifestsManifest } from "./projectManifests/index.ts";
 
 export const BUILTIN_EXTENSIONS: readonly BuiltinManifest[] = [
@@ -17,4 +18,5 @@ export const BUILTIN_EXTENSIONS: readonly BuiltinManifest[] = [
     gitContextManifest,
     projectManifestsManifest,
     officeCliManifest,
+    pdfEditManifest,
 ];

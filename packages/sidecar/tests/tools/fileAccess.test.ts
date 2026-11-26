@@ -1,7 +1,9 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
+import { activateExtensions } from "../../src/extensions/activation.ts";
+import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtin/manifest.ts";
 import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
-import { ExtensionRegistry } from "../../src/extensions/registry.ts";
+import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
 import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
@@ -14,6 +16,7 @@ import {
     restoreExtensionFileAccess,
 } from "../../src/tools/fileAccess.ts";
 import { defaultToolsWithTasks, type TacoTool } from "../../src/tools/index.ts";
+
 import { TEST_SESSION_ID, testTaskPublisher } from "./_helpers.ts";
 
 // Argument names that conventionally hold a filesystem path. A built-in with
@@ -32,7 +35,13 @@ async function allBuiltinTools(): Promise<TacoTool[]> {
         TEST_SESSION_ID,
     );
     // The production list; a local scope registers a superset of an IM one.
-    const candidates = builtinToolCandidates("local");
+    const registry = new ExtensionRegistry();
+    await registerBuiltinExtensions(registry, new Set(), BUILTIN_EXTENSIONS);
+    const extensions = await activateExtensions(registry, { cwd: process.cwd() });
+    const candidates = [
+        ...builtinToolCandidates("local"),
+        ...extensions.toolCandidates().map((entry) => entry.candidate),
+    ];
     const deferred = await Promise.all(candidates.map((c) => c.load()));
     return [...resident, ...deferred];
 }

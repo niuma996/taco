@@ -87,8 +87,7 @@ export function registerToolsHandlers(): void {
             loading: "always",
         });
 
-        // Deferred: tools provided by MCP servers or built into taco (PDF,
-        // config, session history), registered via the workspace's
+        // Deferred: core, extension, or MCP tools registered via the workspace's
         // deferred-tool registry. They live separately from `workspace.tools`
         // because they are loaded lazily (or eagerly for "always") — UI
         // surfaces both here so users can see what is reachable, alongside

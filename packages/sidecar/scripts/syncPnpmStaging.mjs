@@ -45,7 +45,7 @@ const TRIPLE_TO_PKG = {
  *  sidecar-only rebuilds and copying 112MB on every `tauri:dev` is
  *  wasteful. Manifest is included because `installHelpers.findPlatformPkg`
  *  reads it to discover the daemon-mode capability. */
-const SYNC_ENTRIES = ["lib", "agents", "skills", "manifest.json"];
+const SYNC_ENTRIES = ["lib", "agents", "skills", "extensions", "manifest.json"];
 
 function main() {
     const args = process.argv.slice(2);

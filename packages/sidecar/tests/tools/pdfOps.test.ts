@@ -1,7 +1,12 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { PDFDocument } from "pdf-lib";
-import { fillPdf, mergePdfs, readFormFields, splitPdf } from "../../src/tools/pdfOps.ts";
+import {
+    fillPdf,
+    mergePdfs,
+    readFormFields,
+    splitPdf,
+} from "../../src/extensions/builtin/pdfEdit/pdfOps.ts";
 import { buildTextPdf } from "./pdfFixtures.ts";
 
 /** A document with one text field and one checkbox. */

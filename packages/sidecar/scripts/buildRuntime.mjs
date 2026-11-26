@@ -27,23 +27,21 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { buildCodexBridge } from "./buildCodexBridge.mjs";
+import { buildSidecarBundles } from "./buildSidecarBundles.mjs";
 import { copyPdfJsAssets } from "./copyPdfJsAssets.mjs";
 import { copyShellParserAssets } from "./copyShellParserAssets.mjs";
 import { assertTripleMatchesHost, currentTriple, parseTargetCli } from "./triple.mjs";
 
-const esbuildModule = await import("esbuild");
-
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = resolve(SCRIPT_DIR, "..");
 const REPO_ROOT = resolve(PKG_DIR, "..", "..");
-const SRC_ENTRY = join(PKG_DIR, "src", "index.ts");
 const SRC_AGENTS = join(PKG_DIR, "src", "agents", "builtin");
 const SRC_SKILLS = join(PKG_DIR, "src", "skills", "builtin");
 const DIST = join(PKG_DIR, "dist", "runtime");
 const NODE_VERSION_FILE = join(REPO_ROOT, ".node-version");
 
 /** Caller env: absolute path to writing dir + triple */
-function main() {
+async function main() {
     const args = process.argv.slice(2);
     const strict = args.includes("--strict");
     const explicitTarget = parseTargetCli(args);
@@ -61,21 +59,14 @@ function main() {
     mkdirSync(join(outDir, "skills", "builtin"), { recursive: true });
 
     const sidecarVersion = readSidecarVersion();
-    const outfile = join(libDir, "index.mjs");
-
     console.log(
         `[buildRuntime] target=${triple} node=${process.version} version=${sidecarVersion}`,
     );
-    esbuildModule.buildSync({
-        entryPoints: [SRC_ENTRY],
-        bundle: true,
-        format: "esm",
-        platform: "node",
-        target: "node22",
-        outfile,
-        // ESM bundle standard require shim — `yaml` etc. CJS deps trigger
-        //   "Dynamic require of "process" is not supported"
-        // Injects createRequire / __filename / __dirname without touching source.
+    const { main: outfile } = await buildSidecarBundles(libDir, {
+        mainName: "index.mjs",
+        define: {
+            __TACO_SIDECAR_VERSION__: JSON.stringify(sidecarVersion),
+        },
         banner: {
             js: [
                 'import { createRequire as __cr } from "node:module";',
@@ -87,25 +78,6 @@ function main() {
                 "",
             ].join("\n"),
         },
-        define: {
-            // Bare `__TACO_SIDECAR_VERSION__` in source would ReferenceError;
-            // esbuild `define` replaces all occurrences with the string literal, eliminating the identifier.
-            __TACO_SIDECAR_VERSION__: JSON.stringify(sidecarVersion),
-        },
-        // Optional native deps stay out of the bundle: @napi-rs/canvas is a
-        // per-platform binary that cannot be bundled, and the rest are loaded
-        // at runtime only when a channel that needs them is created.
-        external: [
-            "@wechatbot/wechatbot",
-            "@wecom/aibot-node-sdk",
-            "@anthropic-ai/claude-agent-sdk",
-            "@napi-rs/canvas",
-        ],
-        // Source uses explicit .ts extensions (esbuild by default strips them for `target:node`,
-        // but `target:node22` keeps .ts intact — good, esbuild bundle handles .ts loading).
-        loader: { ".ts": "ts" },
-        minify: true,
-        logLevel: "warning",
     });
 
     const bridgeOut = buildCodexBridge(libDir);
@@ -250,4 +222,4 @@ function nodeBinaryName(triple) {
     return triple.endsWith("-msvc") ? "taco-sidecar-node.exe" : "taco-sidecar-node";
 }
 
-main();
+await main();

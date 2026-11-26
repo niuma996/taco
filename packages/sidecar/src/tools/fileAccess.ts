@@ -32,6 +32,7 @@ const BUILTIN_FILE_ACCESS: Readonly<Record<string, FileAccess>> = {
     glob: { reads: [{ key: "path" }] },
     write: { write: "path" },
     edit: { write: "path" },
+    // These names keep the same containment policy when provided by the PDF plugin.
     pdfMerge: { reads: [{ key: "inputs", many: true }], write: "output" },
     pdfSplit: { reads: [{ key: "input" }], write: "outputDir" },
     pdfFill: { reads: [{ key: "input" }], write: "output" },

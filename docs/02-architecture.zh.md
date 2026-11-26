@@ -350,7 +350,9 @@ env (TACO_*, ANTHROPIC_API_KEY, ...)
 }
 ```
 
-Git 默认注入五条提交，并在已暂存／未暂存／未跟踪三组中各展示最多五十个文件名。`commitLimit` 范围为 0–50，`0` 表示关闭提交历史；`fileLimit` 范围为 1–200。两个注入开关默认均为 `true`。OfficeCLI 的 `bundledSkill` 和 `autoApprove` 默认也均为 `true`，分别控制内置技能和内存中的 `officecli *` 放行规则；整个插件禁用时两者都移除。项目清单和输出脱敏目前只接受空配置对象。配置无效会在注册前隔离该插件。
+Git 默认注入五条提交，并在已暂存／未暂存／未跟踪三组中各展示最多五十个文件名。`commitLimit` 范围为 0–50，`0` 表示关闭提交历史；`fileLimit` 范围为 1–200。两个注入开关默认均为 `true`。OfficeCLI 的 `bundledSkill` 和 `autoApprove` 默认也均为 `true`，分别控制内置技能和内存中的 `officecli *` 放行规则；整个插件禁用时两者都移除。`@taco/builtin-pdf-edit` 默认启用，贡献延迟加载的 `pdfMerge`、`pdfSplit`、`pdfFill`、`pdfFields` 和 `pdf-edit` 技能。禁用它只移除这些编辑能力和技能；通过 `read` 读取 PDF 仍是内置能力。项目清单、输出脱敏和 PDF 编辑目前只接受空配置对象。配置无效会在注册前隔离该插件。
+
+内置插件专属的工具，其候选注册、参数定义、执行实现和随附技能都放在 `packages/sidecar/src/extensions/builtin/<extension>/` 下。核心 `tools/` 保留内置工具、通用工具基础设施，以及不可被插件覆盖的文件访问声明。PDF 编辑可作为后续迁移的参考，PDF 读取仍留在核心。
 
 Git 和项目清单在每次构建上下文时重新读取，支持工作区打开后初始化仓库、新增或删除清单文件。不使用文件监听器或进程级探测缓存。尚无提交的仓库即使读取提交历史失败，也不会丢失工作区变更。项目清单追加到上下文，保留原始消息前缀。
 
