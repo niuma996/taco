@@ -141,8 +141,8 @@ export class SessionExtensionSet {
 }
 
 /**
- * Contributions are frozen at workspace activation time. Lifecycle bookkeeping
- * remains mutable; the registry reference only records activation failures.
+ * Contributions are frozen at workspace activation time. Diagnostics record only
+ * what the workspace activators contributed, independently of startup registrations.
  */
 export class WorkspaceExtensionSet {
     private readonly _toolsWithSource: NonNullable<WorkspaceContribution["tools"]> = [];
@@ -163,14 +163,6 @@ export class WorkspaceExtensionSet {
     private readonly disposal: { promise?: Promise<void> } = {};
 
     private readonly diagnostics = new WorkspaceExtensionDiagnostics();
-
-    constructor(private readonly registry?: ExtensionRegistry) {
-        for (const entry of registry?.report.loaded ?? []) {
-            this.diagnostics.add(entry.name, {
-                contributions: { ...entry.contributions, workspaceActivators: 0 },
-            });
-        }
-    }
 
     recordActivation(
         name: string,
@@ -230,15 +222,7 @@ export class WorkspaceExtensionSet {
                 const extensionCtx = { ...ctx, config: entry.config ?? Object.freeze({}) };
                 const contribution = await entry.activator(extensionCtx);
                 if (contribution) set.addContribution(entry.extName, contribution, extensionCtx);
-                // A successful run lifts the extension's earlier session-stage
-                // failure; workspace/global stage records keep their semantics.
-                this.registry?.clearFailed(entry.extName, "session");
             } catch (error) {
-                this.registry?.recordFailed(
-                    entry.extName,
-                    `session activation: ${error instanceof Error ? error.message : String(error)}`,
-                    "session",
-                );
                 log.warn(
                     `session activator "${entry.extName}" failed: ${error instanceof Error ? error.message : String(error)}`,
                 );
@@ -302,7 +286,8 @@ export async function activateExtensions(
     registry: ExtensionRegistry | undefined,
     ctx: { readonly cwd: string; readonly isIm?: boolean },
 ): Promise<Readonly<WorkspaceExtensionSet>> {
-    const set = new WorkspaceExtensionSet(registry);
+    const set = new WorkspaceExtensionSet();
+    const isIm = ctx.isIm ?? false;
 
     // 1. Workspace activators run FIRST so builtin contributors (e.g. git-context
     //    guidance) appear before process-level external contributors in the final
@@ -311,33 +296,23 @@ export async function activateExtensions(
     if (registry) {
         for (const entry of registry.workspaceActivators()) {
             try {
-                // These builtins probe workspace state that would leak fingerprint
-                // information (project structure, file paths) onto IM/third-party
-                // channels — short-circuit them before they probe.
-                if (
-                    ctx.isIm &&
-                    (entry.extName === "@taco/builtin-git-context" ||
-                        entry.extName === "@taco/builtin-project-manifest")
-                ) {
+                if (isIm && entry.skipOnIm) {
                     set.recordActivation(entry.extName, undefined, undefined, "imWorkspace");
                     continue;
                 }
                 const result = await entry.activator({
-                    ...ctx,
+                    cwd: ctx.cwd,
+                    isIm,
                     config: entry.config ?? Object.freeze({}),
                 });
                 set.recordActivation(entry.extName, result);
                 if (result !== undefined) {
                     set.addContribution(entry.source, result, entry.extName, entry.config);
                 }
-            } catch (e) {
-                set.recordActivation(entry.extName, undefined, (e as Error).message);
-                registry.recordFailed(
-                    entry.extName,
-                    `workspace activation: ${(e as Error).message}`,
-                    "workspace",
-                );
-                log.error(`workspace activator "${entry.extName}" failed: ${(e as Error).message}`);
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                set.recordActivation(entry.extName, undefined, reason);
+                log.error(`workspace activator "${entry.extName}" failed: ${reason}`);
             }
         }
     }

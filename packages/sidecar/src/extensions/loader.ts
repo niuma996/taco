@@ -45,6 +45,7 @@ interface Candidate {
     description?: string;
     whenToUse?: string;
     configSchema?: Record<string, unknown>;
+    skipOnIm?: boolean;
 }
 
 const SUPPORTED_API: ExtensionApiVersion = "1";
@@ -74,6 +75,7 @@ interface RawTacoManifest {
     description?: unknown;
     whenToUse?: unknown;
     configSchema?: unknown;
+    skipOnIm?: unknown;
 }
 
 interface RawManifestPlusMain {
@@ -96,6 +98,9 @@ function readManifest(dir: string): RawManifestPlusMain | { error: string } {
         return { error: `unsupported apiVersion: ${String(taco.apiVersion)}` };
     }
     if (!Array.isArray(taco.permissions)) return { error: 'missing "taco.permissions" array' };
+    if (taco.skipOnIm !== undefined && typeof taco.skipOnIm !== "boolean") {
+        return { error: 'invalid "taco.skipOnIm": expected boolean' };
+    }
     if (
         taco.configSchema !== undefined &&
         (!taco.configSchema ||
@@ -113,6 +118,7 @@ function readManifest(dir: string): RawManifestPlusMain | { error: string } {
             description: typeof taco.description === "string" ? taco.description : undefined,
             whenToUse: typeof taco.whenToUse === "string" ? taco.whenToUse : undefined,
             configSchema: taco.configSchema as Record<string, unknown> | undefined,
+            skipOnIm: taco.skipOnIm,
         },
         main: typeof pkg.main === "string" ? pkg.main : undefined,
     };
@@ -175,6 +181,7 @@ function candidatesFromDir(root: string): Candidate[] {
             description: m.manifest.description,
             whenToUse: m.manifest.whenToUse,
             configSchema: m.manifest.configSchema,
+            skipOnIm: m.manifest.skipOnIm,
         });
     }
     return out;
@@ -242,6 +249,7 @@ function candidatesFromNpm(packages: string[]): Candidate[] {
             description: m.manifest.description,
             whenToUse: m.manifest.whenToUse,
             configSchema: m.manifest.configSchema,
+            skipOnIm: m.manifest.skipOnIm,
         });
     }
     return out;
@@ -293,6 +301,7 @@ async function loadOne(
             apiVersion: c.apiVersion,
             permissions: c.permissions,
             configSchema: c.configSchema,
+            skipOnIm: c.skipOnIm,
         },
         registry,
         silentLogger(c.name),
@@ -348,7 +357,12 @@ export async function loadExtensions(config: LoadedConfig): Promise<ExtensionReg
         ...candidatesFromDir(dirRoot),
         ...candidatesFromNpm([...new Set(config.extensions)]),
     ]);
+    const builtinNames = new Set(BUILTIN_EXTENSIONS.map((manifest) => manifest.name));
     for (const c of candidates) {
+        if (builtinNames.has(c.name)) {
+            log.warn(`external extension "${c.name}" conflicts with a builtin; skipped`);
+            continue;
+        }
         registry.registerConfigSchema(c.name, c.configSchema);
         if (disabled.has(c.name)) {
             registry.recordDisabled(c.name, {

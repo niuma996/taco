@@ -50,6 +50,8 @@ export interface BuiltinManifest {
     /** Usage guidance for the extensions.status report. */
     readonly whenToUse?: string;
     readonly configSchema?: Record<string, unknown>;
+    /** Skip workspace activators on IM workspaces; startup registrations are unaffected. */
+    readonly skipOnIm?: boolean;
     /**
      * Process-level registration callback.
      * Called once at startup if the builtin is not disabled.

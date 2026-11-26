@@ -170,5 +170,6 @@ export const manifest: BuiltinManifest = {
     register: (registry) => {
         registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
     },
+    skipOnIm: true,
     activator: buildProjectManifestsActivator,
 };

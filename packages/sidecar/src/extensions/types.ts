@@ -48,6 +48,8 @@ export interface ExtensionManifest {
     readonly whenToUse?: string;
     /** Validates supplied configuration; schema defaults are not applied. */
     readonly configSchema?: Record<string, unknown>;
+    /** Skip workspace activators on IM workspaces; startup registrations are unaffected. */
+    readonly skipOnIm?: boolean;
 }
 
 /**
@@ -214,7 +216,8 @@ export interface ExtensionApi {
     registerSessionActivator(activator: SessionActivator): void;
     registerSystemPrompt(contributor: SystemPromptContributor): void;
     /** Register a custom tag — flows through the tag system's pin/drop/visibility
-     *  pipeline. Requires the `tags` permission in the manifest. */
+     *  pipeline. Requires the `tags` permission in the manifest. Throws on collisions
+     *  or invalid specs. */
     registerTag(spec: TagSpec): void;
 }
 
@@ -253,9 +256,10 @@ export interface WorkspaceContribution {
 /**
  * Callback registered through `registerWorkspaceActivator`, invoked once per workspace when
  * `activateExtensions` runs. May perform async I/O and decide conditionally
- * based on `ctx.cwd`.
+ * based on `ctx.cwd` and `ctx.isIm`.
  */
 export type WorkspaceActivator = (ctx: {
     readonly cwd: string;
+    readonly isIm: boolean;
     readonly config: Readonly<Record<string, unknown>>;
 }) => WorkspaceContribution | undefined | Promise<WorkspaceContribution | undefined>;

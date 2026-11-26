@@ -39,7 +39,7 @@ export class WorkspaceExtensionDiagnostics {
     private readonly entries = new Map<string, Activation[]>();
     private readonly probeCache = new Map<Probe, { at: number; task: Promise<ProbeResult> }>();
 
-    add(name: string, activation: Activation): void {
+    private add(name: string, activation: Activation): void {
         const entries = this.entries.get(name) ?? [];
         entries.push(activation);
         this.entries.set(name, entries);
@@ -86,7 +86,7 @@ export class WorkspaceExtensionDiagnostics {
                 let reason: string | undefined;
                 let failed = false;
                 for (const activation of activations) {
-                    if (activation.failure) {
+                    if (activation.failure !== undefined) {
                         failed = true;
                         reason = activation.failure;
                         continue;

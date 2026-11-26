@@ -403,5 +403,6 @@ export const manifest: BuiltinManifest = {
         registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
         registry.addExtensionTag(BUILTIN_NAME, WORKING_TREE_TAG_SPEC.name, WORKING_TREE_TAG_SPEC);
     },
+    skipOnIm: true,
     activator: buildGitContextActivator,
 };

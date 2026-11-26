@@ -50,7 +50,7 @@ export interface LoadedEntry {
 
 export interface RegistryReport {
     loaded: LoadedEntry[];
-    failed: Array<{ name: string; reason: string; stage?: "load" | "workspace" | "session" }>;
+    failed: Array<{ name: string; reason: string; stage: "load" }>;
     unauthorized: Array<{ name: string; method: ExtensionPermission }>;
     /** Extension names matched by disabledExtensions and never loaded (recorded by the loader's subtraction step). */
     disabled: string[];
@@ -84,6 +84,7 @@ export interface WorkspaceActivatorEntry {
     readonly source: ExtensionSource;
     readonly activator: WorkspaceActivator;
     readonly config?: Readonly<Record<string, unknown>>;
+    readonly skipOnIm?: boolean;
 }
 
 export interface SessionActivatorEntry {
@@ -307,9 +308,9 @@ export class ExtensionRegistry {
         source: ExtensionSource,
         extName: string,
         activator: WorkspaceActivator,
-        config?: Readonly<Record<string, unknown>>,
+        options?: Pick<WorkspaceActivatorEntry, "config" | "skipOnIm">,
     ): void {
-        this._workspaceActivators.push({ source, extName, activator, config });
+        this._workspaceActivators.push({ source, extName, activator, ...options });
         this.contribution(extName).workspaceActivators++;
     }
 
@@ -341,8 +342,7 @@ export class ExtensionRegistry {
      * Register an extension-supplied tag via `registerExtensionTag(spec)`.
      * Records the contributed name in a per-extension index so `recordLoaded`
      * can later attach `tags?: string[]` to the `LoadedEntry`. Returns `false`
-     * if validation rejected the spec (caller logs the reason and records the
-     * extension as failed).
+     * if the tag name is already taken or the spec is invalid.
      */
     addExtensionTag(extName: string, name: string, spec: TagSpec): boolean {
         if (!registerExtensionTag(spec)) return false;
@@ -362,32 +362,8 @@ export class ExtensionRegistry {
         return [...(this._extensionTagIndex.get(extName) ?? [])];
     }
 
-    recordFailed(
-        name: string,
-        reason: string,
-        stage: "load" | "workspace" | "session" = "load",
-    ): void {
-        if (stage !== "load") {
-            const existing = this._report.failed.findIndex(
-                (entry) => entry.name === name && entry.stage === stage,
-            );
-            if (existing !== -1) {
-                this._report.failed[existing] = { name, reason, stage };
-                return;
-            }
-        }
-        this._report.failed.push({ name, reason, stage });
-    }
-
-    /**
-     * Drop a recorded failure for `name` at `stage`. Called when a later
-     * attempt at that stage succeeds, so a transient failure does not pin the
-     * extension as failed for the process's lifetime.
-     */
-    clearFailed(name: string, stage: "load" | "workspace" | "session"): void {
-        this._report.failed = this._report.failed.filter(
-            (entry) => !(entry.name === name && (entry.stage ?? "load") === stage),
-        );
+    recordFailed(name: string, reason: string): void {
+        this._report.failed.push({ name, reason, stage: "load" });
     }
 
     recordUnauthorized(name: string, method: ExtensionPermission): void {
@@ -523,7 +499,10 @@ export async function registerBuiltinExtensions(
                 addExtensionTag: (extName, name, spec) =>
                     registry.addExtensionTag(extName, name, spec),
                 addWorkspaceActivator: (source, extName, activator) =>
-                    registry.addWorkspaceActivator(source, extName, activator, config),
+                    registry.addWorkspaceActivator(source, extName, activator, {
+                        config,
+                        skipOnIm: manifest.skipOnIm,
+                    }),
                 addToolResultInterceptor: (source, hook) =>
                     registry.addToolResultInterceptor(source, hook, manifest.name),
             };
@@ -536,7 +515,7 @@ export async function registerBuiltinExtensions(
                     "builtin",
                     manifest.name,
                     await manifest.activator(config),
-                    config,
+                    { config, skipOnIm: manifest.skipOnIm },
                 );
             }
 

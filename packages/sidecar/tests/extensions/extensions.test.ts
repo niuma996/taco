@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
+import { activateExtensions } from "../../src/extensions/activation.ts";
 import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { loadExtensions } from "../../src/extensions/loader.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
@@ -23,15 +24,6 @@ describe("registry", () => {
         ({ name, description: "test", execute: async () => ({ text: "" }) }) as unknown as TacoTool;
 
     describe("ExtensionRegistry", () => {
-        it("does not mutate previously returned activation failure reports", () => {
-            const registry = new ExtensionRegistry();
-            registry.recordFailed("example", "first", "session");
-            const snapshot = registry.report;
-            registry.recordFailed("example", "second", "session");
-            assert.equal(snapshot.failed[0]?.reason, "first");
-            assert.equal(registry.report.failed[0]?.reason, "second");
-        });
-
         it("addContextHook stores by source bucket", () => {
             const r = new ExtensionRegistry();
             const hook = async (_e: ContextEvent): Promise<ContextResult> => ({ messages: [] });
@@ -347,11 +339,10 @@ describe("extensionApi", () => {
         it("registerTag rejects collision with a builtin name", () => {
             const r = new ExtensionRegistry();
             const api = createExtensionApi(makeManifest(["tags"]), r, silentLogger, "external");
-            api.registerTag(makeTagSpec({ name: "instructions" }));
+            assert.throws(() => api.registerTag(makeTagSpec({ name: "instructions" })), /rejected/);
             // builtin must not be overwritten
             assert.match(reg("instructions")?.description ?? "", /Structured/);
-            assert.equal(r.report.failed.length, 1);
-            assert.match(r.report.failed[0]?.reason ?? "", /instructions/);
+            assert.deepEqual(r.report.failed, []);
         });
 
         it("registerTag rejects collision between two extensions (first wins)", () => {
@@ -370,62 +361,71 @@ describe("extensionApi", () => {
             );
             remember("ext_shared");
             apiA.registerTag(makeTagSpec({ name: "ext_shared", description: "A" }));
-            apiB.registerTag(makeTagSpec({ name: "ext_shared", description: "B" }));
+            assert.throws(
+                () => apiB.registerTag(makeTagSpec({ name: "ext_shared", description: "B" })),
+                /registerTag\("ext_shared"\) rejected/,
+            );
             assert.equal(reg("ext_shared")?.description, "A");
-            assert.equal(r.report.failed.length, 1);
-            assert.equal(r.report.failed[0]?.name, "ext-b");
         });
 
         it("registerTag rejects empty name", () => {
             const r = new ExtensionRegistry();
             const api = createExtensionApi(makeManifest(["tags"]), r, silentLogger, "external");
-            api.registerTag(makeTagSpec({ name: "" }) as TagSpec);
-            assert.equal(r.report.failed.length, 1);
+            assert.throws(() => api.registerTag(makeTagSpec({ name: "" })), /rejected/);
         });
 
         it("registerTag rejects unknown compression kind", () => {
             const r = new ExtensionRegistry();
             const api = createExtensionApi(makeManifest(["tags"]), r, silentLogger, "external");
-            api.registerTag({
-                name: "ext_bad_compression",
-                scope: "user-context",
-                compression: { kind: "wat" as unknown as "pin" },
-                tuiVisibility: "hidden",
-                parser: { kind: "xml-balanced" },
-                description: "x",
-            });
+            assert.throws(
+                () =>
+                    api.registerTag({
+                        name: "ext_bad_compression",
+                        scope: "user-context",
+                        compression: { kind: "wat" as unknown as "pin" },
+                        tuiVisibility: "hidden",
+                        parser: { kind: "xml-balanced" },
+                        description: "x",
+                    }),
+                /rejected/,
+            );
             assert.equal(reg("ext_bad_compression"), undefined);
-            assert.equal(r.report.failed.length, 1);
         });
 
         it("registerTag rejects unknown scope", () => {
             const r = new ExtensionRegistry();
             const api = createExtensionApi(makeManifest(["tags"]), r, silentLogger, "external");
-            api.registerTag({
-                name: "ext_bad_scope",
-                scope: "wat" as unknown as "user-context",
-                compression: { kind: "pin" },
-                tuiVisibility: "hidden",
-                parser: { kind: "xml-balanced" },
-                description: "x",
-            });
+            assert.throws(
+                () =>
+                    api.registerTag({
+                        name: "ext_bad_scope",
+                        scope: "wat" as unknown as "user-context",
+                        compression: { kind: "pin" },
+                        tuiVisibility: "hidden",
+                        parser: { kind: "xml-balanced" },
+                        description: "x",
+                    }),
+                /rejected/,
+            );
             assert.equal(reg("ext_bad_scope"), undefined);
-            assert.equal(r.report.failed.length, 1);
         });
 
         it("registerTag rejects opaque parser (removed in v1)", () => {
             const r = new ExtensionRegistry();
             const api = createExtensionApi(makeManifest(["tags"]), r, silentLogger, "external");
-            api.registerTag({
-                name: "ext_opaque",
-                scope: "user-context",
-                compression: { kind: "pin" },
-                tuiVisibility: "hidden",
-                parser: { kind: "opaque" as unknown as "xml-balanced" },
-                description: "x",
-            });
+            assert.throws(
+                () =>
+                    api.registerTag({
+                        name: "ext_opaque",
+                        scope: "user-context",
+                        compression: { kind: "pin" },
+                        tuiVisibility: "hidden",
+                        parser: { kind: "opaque" as unknown as "xml-balanced" },
+                        description: "x",
+                    }),
+                /rejected/,
+            );
             assert.equal(reg("ext_opaque"), undefined);
-            assert.equal(r.report.failed.length, 1);
         });
 
         it("LoadedEntry.tags is populated for extensions that registered tags", () => {
@@ -474,7 +474,7 @@ describe("loader", () => {
         mkdirSync(root, { recursive: true });
     });
 
-    const makeExt = (name: string, body: string) => {
+    const makeExt = (name: string, body: string, manifest: Record<string, unknown> = {}) => {
         const dir = join(process.env.TACO_EXTENSIONS_DIR ?? "", name);
         mkdirSync(dir, { recursive: true });
         writeFileSync(
@@ -493,6 +493,7 @@ describe("loader", () => {
                         "systemPrompt",
                         "tags",
                     ],
+                    ...manifest,
                 },
             }),
         );
@@ -517,6 +518,68 @@ describe("loader", () => {
             assert.ok(
                 failed,
                 `expected bad-ext in failed, got: ${JSON.stringify(r.report.failed)}`,
+            );
+        });
+
+        it("keeps a builtin's startup status when its name is also in the npm allowlist", async () => {
+            const name = "@taco/builtin-output-redaction";
+            const r = await loadExtensions({ extensions: [name] });
+            assert.deepEqual(
+                r.report.loaded.filter((entry) => entry.name === name).map((entry) => entry.source),
+                ["builtin"],
+            );
+            assert.deepEqual(
+                r.report.failed.filter((entry) => entry.name === name),
+                [],
+            );
+        });
+
+        it("does not mark an extension loaded when tag registration fails", async () => {
+            makeExt(
+                "tag-collision-ext",
+                `export default function (taco) {
+                    taco.registerSystemPrompt({ append: "PARTIAL" });
+                    taco.registerTag({ name: "instructions", scope: "user-context", compression: { kind: "pin" }, tuiVisibility: "hidden", parser: { kind: "xml-balanced" }, description: "collision" });
+                }`,
+            );
+            const r = await loadExtensions({ extensions: [] });
+            assert.equal(
+                r.report.loaded.some((entry) => entry.name === "tag-collision-ext"),
+                false,
+            );
+            const failures = r.report.failed.filter((entry) => entry.name === "tag-collision-ext");
+            assert.equal(failures.length, 1);
+            assert.match(failures[0]?.reason ?? "", /registerTag\("instructions"\) rejected/);
+            assert.deepEqual(r.systemPromptContributors(), []);
+        });
+
+        it("honors taco.skipOnIm for directory extensions", async () => {
+            makeExt(
+                "local-only",
+                `export default function (taco) {
+                    taco.registerWorkspaceActivator(({ isIm }) => ({
+                        systemPrompt: { append: isIm ? "IM" : "LOCAL" },
+                    }));
+                }`,
+                { skipOnIm: true },
+            );
+            const r = await loadExtensions({ extensions: [] });
+            const local = await activateExtensions(r, { cwd: tmpDir });
+            const im = await activateExtensions(r, { cwd: tmpDir, isIm: true });
+            assert.deepEqual(local.systemPromptContributors(), [{ append: "LOCAL" }]);
+            assert.deepEqual(im.systemPromptContributors(), []);
+            assert.equal(
+                (await im.activationReport()).find((entry) => entry.name === "local-only")?.reason,
+                "imWorkspace",
+            );
+        });
+
+        it("rejects a non-boolean taco.skipOnIm declaration", async () => {
+            makeExt("bad-im-flag", "export default function () {}", { skipOnIm: "true" });
+            const r = await loadExtensions({ extensions: [] });
+            assert.match(
+                r.report.failed.find((entry) => entry.name === "bad-im-flag")?.reason ?? "",
+                /taco\.skipOnIm/,
             );
         });
 

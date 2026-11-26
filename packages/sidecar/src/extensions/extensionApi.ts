@@ -146,7 +146,7 @@ export function createExtensionApi(
                     const contribution = await activator({ ...ctx, config: frozenConfig });
                     return contribution ? authorizeWorkspaceContribution(contribution) : undefined;
                 },
-                frozenConfig,
+                { config: frozenConfig, skipOnIm: manifest.skipOnIm },
             );
         },
         registerSessionActivator(activator): void {
@@ -164,15 +164,8 @@ export function createExtensionApi(
         },
         registerTag(spec: TagSpec): void {
             if (!check("tags")) return;
-            const ok = registry.addExtensionTag(manifest.name, spec.name, spec);
-            if (!ok) {
-                logger.warn(
-                    `extension "${manifest.name}" registerTag("${spec.name}") was rejected`,
-                );
-                registry.recordFailed(
-                    manifest.name,
-                    `registerTag("${spec.name}") rejected (collision / invalid spec)`,
-                );
+            if (!registry.addExtensionTag(manifest.name, spec.name, spec)) {
+                throw new Error(`registerTag("${spec.name}") rejected (collision / invalid spec)`);
             }
         },
     };

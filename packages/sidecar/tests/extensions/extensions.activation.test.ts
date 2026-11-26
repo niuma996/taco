@@ -123,6 +123,71 @@ describe("activation", () => {
                 "output-redaction builtin hook should be merged into the workspace set",
             );
         });
+
+        it("workspace diagnostics exclude process-level registrations", async () => {
+            const r = new ExtensionRegistry();
+            r.addTool("process-only", fakeTool("processTool"));
+            r.addContextHook("external", () => undefined, "mixed");
+            r.addWorkspaceActivator("external", "mixed", () => ({
+                contextHooks: [() => undefined],
+            }));
+            r.recordLoaded({ name: "mixed", version: "1", source: "external", permissions: [] });
+            r.recordLoaded({
+                name: "process-only",
+                version: "0.0.1",
+                source: "external",
+                permissions: ["tools"],
+            });
+            const set = await activateExtensions(r, { cwd: nonGitDir });
+            const report = await set.activationReport();
+            assert.deepEqual(
+                report.map((entry) => entry.name),
+                ["mixed"],
+            );
+            assert.equal(report[0]?.contributions.contextHooks, 1);
+            assert.equal(
+                r.report.loaded.find((entry) => entry.name === "mixed")?.contributions.contextHooks,
+                1,
+            );
+            assert.equal(set.contextHooks().external.length, 2);
+            assert.equal(set.toolsWithSource()[0]?.tool.name, "processTool");
+        });
+    });
+
+    describe("activateExtensions — declarative IM filtering", () => {
+        it("skips only activators that declare IM exclusion", async () => {
+            const r = new ExtensionRegistry();
+            const skippedCalls: boolean[] = [];
+            const allowedCalls: boolean[] = [];
+            await registerBuiltinExtensions(r, new Set(), [
+                {
+                    name: "im-skipped",
+                    version: "1",
+                    skipOnIm: true,
+                    activator:
+                        () =>
+                        ({ isIm }) => {
+                            skippedCalls.push(isIm);
+                            return { commandPermissionRules: ["local *"] };
+                        },
+                },
+            ]);
+            r.addWorkspaceActivator("external", "im-allowed", ({ isIm }) => {
+                allowedCalls.push(isIm);
+                return { commandPermissionRules: [isIm ? "im-safe *" : "local *"] };
+            });
+
+            const local = await activateExtensions(r, { cwd: nonGitDir });
+            assert.deepEqual(local.commandPermissionRules(), ["local *"]);
+            const set = await activateExtensions(r, { cwd: nonGitDir, isIm: true });
+            assert.deepEqual(skippedCalls, [false]);
+            assert.deepEqual(allowedCalls, [false, true]);
+            assert.deepEqual(set.commandPermissionRules(), ["im-safe *"]);
+            assert.equal(
+                (await set.activationReport()).find((entry) => entry.name === "im-skipped")?.reason,
+                "imWorkspace",
+            );
+        });
     });
 
     describe("activateExtensions — disabled extension", () => {
@@ -137,36 +202,29 @@ describe("activation", () => {
     });
 
     describe("activateExtensions — failure isolation", () => {
-        it("a throwing workspace activator does not prevent other activators from running", async () => {
-            const registry = new ExtensionRegistry();
-
-            const badApi = createExtensionApi(
-                { name: "bad-ext", version: "0.0.1", apiVersion: "1", permissions: ["tools"] },
-                registry,
-                silentLogger,
-            );
-            badApi.registerTool(fakeTool("bad-tool"));
-
-            // Manually inject a throwing activator after the fact.
-            registry.addWorkspaceActivator("external", "throws-once", async () => {
-                throw new Error("deliberate test error");
+        it("isolates a failed workspace activator from other activators and workspaces", async () => {
+            const r = new ExtensionRegistry();
+            r.addWorkspaceActivator("external", "scoped-activator", ({ cwd }) => {
+                if (cwd === nonGitDir) throw new Error("deliberate test error");
+                return { commandPermissionRules: ["workspace *"] };
             });
+            r.addWorkspaceActivator("external", "healthy", () => ({
+                commandPermissionRules: ["healthy *"],
+            }));
 
-            // Should not throw — failures are isolated.
-            const set = await activateExtensions(registry, { cwd: nonGitDir });
-
-            // The good activator's tool should still be present.
-            // toolsWithSource() entries are keyed by extension name.
-            const extNames = set.toolsWithSource().map((e) => e.name);
-            assert.ok(
-                extNames.includes("bad-ext"),
-                `expected bad-ext, got: ${JSON.stringify(extNames)}`,
+            const set = await activateExtensions(r, { cwd: nonGitDir });
+            const other = await activateExtensions(r, { cwd: gitDir });
+            const failed = (await set.activationReport()).find(
+                (e) => e.name === "scoped-activator",
             );
-            assert.ok(
-                registry.report.failed.some(
-                    (entry) => entry.name === "throws-once" && entry.stage === "workspace",
-                ),
+            const active = (await other.activationReport()).find(
+                (e) => e.name === "scoped-activator",
             );
+            assert.equal(failed?.state, "failed");
+            assert.equal(failed?.reason, "deliberate test error");
+            assert.deepEqual(set.commandPermissionRules(), ["healthy *"]);
+            assert.equal(active?.state, "active");
+            assert.deepEqual(r.report.failed, []);
         });
     });
 
@@ -392,46 +450,33 @@ describe("activation", () => {
             ]);
         });
 
-        it("clears a session-stage failure record once a later activation succeeds", async () => {
+        it("isolates a failed session activator without recording a load failure", async () => {
             const r = new ExtensionRegistry();
-            let shouldFail = true;
-            const api = createExtensionApi(
-                {
-                    name: "flaky-session",
-                    version: "0.0.1",
-                    apiVersion: "1",
-                    permissions: ["lifecycle"],
-                },
-                r,
-                silentLogger,
-            );
-            api.registerSessionActivator(() => {
-                if (shouldFail) throw new Error("session boom");
-                return { disposers: [] };
+            const calls: string[] = [];
+            r.addSessionActivator("external", "broken", () => {
+                throw new Error("session boom");
             });
+            r.addSessionActivator("external", "healthy", () => ({
+                runEndHooks: [
+                    (event) => {
+                        calls.push(event.sessionId);
+                    },
+                ],
+            }));
+            r.recordLoaded({ name: "broken", version: "1", source: "external", permissions: [] });
             const workspace = await activateExtensions(r, { cwd: "/tmp" });
-            const ctx = {
+            const session = await workspace.activateSession({
                 cwd: "/tmp",
                 sessionId: "s1",
-                sessionKind: "main" as const,
+                sessionKind: "main",
                 isIm: false,
                 config: {},
-            };
-            await workspace.activateSession(ctx);
-            assert.equal(
-                r.report.failed.filter((e) => e.name === "flaky-session" && e.stage === "session")
-                    .length,
-                1,
-                "the failed activation must be recorded",
-            );
-            shouldFail = false;
-            await workspace.activateSession({ ...ctx, sessionId: "s2" });
-            assert.equal(
-                r.report.failed.filter((e) => e.name === "flaky-session" && e.stage === "session")
-                    .length,
-                0,
-                "a later success must lift the session-stage failure",
-            );
+            });
+            session.notifyRunEnd("completed");
+            await session.dispose();
+            assert.deepEqual(r.report.failed, []);
+            assert.equal(r.report.loaded[0]?.name, "broken");
+            assert.deepEqual(calls, ["s1"]);
         });
 
         it("delivers each workspace activator's frozen configuration to its run-end hooks", async () => {
@@ -984,14 +1029,14 @@ describe("gitContext", () => {
     describe("builtin git-context extension — activator", () => {
         it("keeps a conditional hook when cwd is not yet a git repo", async () => {
             const activator = buildGitContextActivator();
-            const result = await activator({ cwd: nonGitDir, config: {} });
+            const result = await activator({ cwd: nonGitDir, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
             assert.equal((await result?.activationStatus?.())?.active, false);
         });
 
         it("returns {contextHooks} (no systemPrompt) when cwd is a git repo", async () => {
             const activator = buildGitContextActivator();
-            const result = await activator({ cwd: gitDir, config: {} });
+            const result = await activator({ cwd: gitDir, isIm: false, config: {} });
             assert.ok(result, "activator should return a contribution");
             assert.ok(result.contextHooks && result.contextHooks.length > 0);
             assert.equal(result.contextHooks.length, 1);
@@ -1010,7 +1055,7 @@ describe("officeCli", () => {
         it("contributes the officecli allow-rule for any cwd", async () => {
             const activator = await officeCliManifest.activator?.({});
             assert.ok(activator, "manifest must declare an activator");
-            const contribution = await activator({ cwd: "/nonexistent", config: {} });
+            const contribution = await activator({ cwd: "/nonexistent", isIm: false, config: {} });
             assert.deepEqual(contribution?.commandPermissionRules, [OFFICECLI_RULE]);
         });
     });
@@ -1226,14 +1271,14 @@ describe("projectManifests", () => {
 
         it("keeps a conditional hook before manifests exist", async () => {
             const activator = buildProjectManifestsActivator();
-            const result = await activator({ cwd: empty, config: {} });
+            const result = await activator({ cwd: empty, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
             assert.equal((await result?.activationStatus?.())?.active, false);
         });
 
         it("returns contextHooks when a single manifest matches", async () => {
             const activator = buildProjectManifestsActivator();
-            const result = await activator({ cwd: cargoOnly, config: {} });
+            const result = await activator({ cwd: cargoOnly, isIm: false, config: {} });
             assert.ok(result, "activator must contribute when Cargo.toml is present");
             assert.ok(result?.contextHooks);
             assert.equal(result?.contextHooks.length, 1);
@@ -1241,7 +1286,7 @@ describe("projectManifests", () => {
 
         it("returns sorted, deduplicated filenames for a polyglot workspace", async () => {
             const activator = buildProjectManifestsActivator();
-            const result = await activator({ cwd: polyglot, config: {} });
+            const result = await activator({ cwd: polyglot, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
             const hook = buildProjectManifestsHook(polyglot);
             const out = await hook({ messages: makeMessages() } as ContextEvent);
@@ -1266,7 +1311,7 @@ describe("projectManifests", () => {
 
         it("matches glob patterns for filename families", async () => {
             const activator = buildProjectManifestsActivator();
-            const result = await activator({ cwd: csprojDir, config: {} });
+            const result = await activator({ cwd: csprojDir, isIm: false, config: {} });
             assert.ok(result, "activator must contribute when *.csproj / *.sln match");
             const hook = buildProjectManifestsHook(csprojDir);
             const out = await hook({ messages: makeMessages() } as ContextEvent);
@@ -1280,7 +1325,11 @@ describe("projectManifests", () => {
             t.after(() => rmSync(dir, { recursive: true, force: true }));
             mkdirSync(join(dir, ".gitignore"));
             writeFileSync(join(dir, "Cargo.toml"), "[package]\n");
-            const result = await buildProjectManifestsActivator()({ cwd: dir, config: {} });
+            const result = await buildProjectManifestsActivator()({
+                cwd: dir,
+                isIm: false,
+                config: {},
+            });
             assert.equal((await result?.activationStatus?.())?.active, true);
         });
 

@@ -97,12 +97,7 @@ function pendingRestart(registry: ExtensionRegistry): ExtensionsStatusResult["pe
     const failed = [
         ...new Set(
             report.failed
-                .filter(
-                    (entry) =>
-                        (entry.stage ?? "load") === "load" &&
-                        !currentDisabled.has(entry.name) &&
-                        changed.has(entry.name),
-                )
+                .filter((entry) => !currentDisabled.has(entry.name) && changed.has(entry.name))
                 .map((entry) => entry.name),
         ),
     ];
