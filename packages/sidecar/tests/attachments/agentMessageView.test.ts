@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import type { SessionHistory } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId, PushMethods, type SessionHistory } from "@taco-ai/protocol";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import { toSessionRuntimeSnapshot } from "../../src/runtime/harness/sessionRuntimeSnapshot.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
@@ -9,10 +10,13 @@ import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { tagWrap } from "../../src/tags/builder.ts";
 import { callMethod } from "../_helpers/handlerCall.ts";
+import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
+import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
 registerBuiltinMethods();
 
 describe("agent message display", () => {
+    const home = useTempTacoHome("agent-message-display");
     for (const relation of ["parent", "peer"] as const) {
         const provenance = { messageId: "delivery-1", senderSessionId: "sender", relation };
         const envelope = tagWrap("agent_message", "x".repeat(438), {
@@ -36,11 +40,15 @@ describe("agent message display", () => {
         });
 
         it(`keeps ${relation} provenance consistent in history, live pushes and snapshot queues`, async () => {
+            const transport = new InMemoryTransport();
             const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
+            const cwd = asWorkspaceId(mkdtempSync(join(home, "workspace-")));
             try {
+                await server.start(transport, []);
+                const ws = await server.ensureWorkspace(cwd);
                 const history = await callMethod<SessionHistory>("session.history", {
                     server,
-                    params: { workspace: "/w", sessionId: "child" },
+                    params: { workspace: cwd, sessionId: "child" },
                     workspace: {
                         getHistory: async () => ({
                             leafEntryId: "entry-1",
@@ -56,25 +64,17 @@ describe("agent message display", () => {
                         }),
                     },
                 });
-                const pushes: Array<{ event: { message: unknown } }> = [];
-                const seam = server as unknown as {
-                    wireWorkspacePush(ws: EventEmitter, workspace: string): void;
-                    emitPush(
-                        method: string,
-                        workspace: string,
-                        session: string,
-                        params: { event: { message: unknown } },
-                    ): void;
-                };
-                const ws = Object.assign(new EventEmitter(), {
-                    permissionBroker: new EventEmitter(),
-                });
-                seam.emitPush = (_method, _workspace, _session, params) => pushes.push(params);
-                seam.wireWorkspacePush(ws, "/w");
                 ws.emit("session.event", {
-                    sessionId: "child",
+                    sessionId: asSessionId("child"),
                     event: { type: "message_end", message },
                 });
+                const pushes = transport.sent.filter(
+                    (frame) => "method" in frame && frame.method === PushMethods.Event,
+                );
+                assert.equal(pushes.length, 1);
+                const push = pushes[0];
+                assert.ok("params" in push);
+                const { event } = push.params as { event: { message: unknown } };
                 const runtime = toSessionRuntimeSnapshot(
                     {
                         transcript: [],
@@ -93,7 +93,7 @@ describe("agent message display", () => {
                     agentProvenance: provenance,
                 };
                 assert.deepEqual(history.entries[0]?.payload, expected);
-                assert.deepEqual(pushes[0]?.event.message, expected);
+                assert.deepEqual(event.message, expected);
                 assert.deepEqual(runtime.queues[0]?.message, expected);
                 assert.equal(message.content, envelope);
             } finally {

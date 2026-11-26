@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { asWorkspaceId } from "@taco-ai/protocol";
 import { resolveConfig, saveGlobalConfig } from "../../src/config/config.ts";
+import { McpScope } from "../../src/mcp/mcpScope.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
@@ -28,10 +29,12 @@ test("settings writes apply one effective configuration and preserve CLI default
         providerKeyStore: new ProviderKeyStore({}),
         resolveConfig: () => resolveConfig(cli),
     });
-    const custom = t.mock.method(server, "setCustomProviders");
-    const defaults = t.mock.method(server, "setDefaultModel");
-    const broadcasts = t.mock.method(server, "broadcastModelsChanged");
+    const cwd = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-cli-config-")));
     try {
+        const workspace = await server.ensureWorkspace(cwd);
+        const custom = t.mock.method(workspace, "setCustomProviders");
+        const defaults = t.mock.method(workspace, "setDefaultModel");
+        const broadcasts = t.mock.method(server, "broadcastModelsChanged");
         const response = await server.dispatchRpc({
             id: "write",
             method: "settings.write",
@@ -48,9 +51,12 @@ test("settings writes apply one effective configuration and preserve CLI default
         assert.equal(custom.mock.callCount(), 1);
         assert.equal(defaults.mock.callCount(), 1);
         assert.deepEqual(defaults.mock.calls[0].arguments, ["model", provider.id]);
+        assert.equal(workspace.defaultModel?.id, "model");
+        assert.equal(workspace.defaultModel?.provider, provider.id);
         assert.equal(broadcasts.mock.callCount(), 1);
     } finally {
         await server.stop();
+        await rm(cwd, { recursive: true, force: true });
     }
 });
 
@@ -159,25 +165,64 @@ test("undefined constructor fields keep resolver defaults and resolved credentia
     }
 });
 
-test("an unchanged refresh preserves explicit MCP defaults until disk configuration changes", async () => {
+test("an unchanged refresh preserves explicit MCP defaults until disk configuration changes", async (t) => {
     saveGlobalConfig({ mcpServers: [] });
     const explicit = [
         { id: "explicit", transport: "stdio" as const, command: "unused", enabled: false },
     ];
+    const scope = new McpScope();
+    const acquire = t.mock.method(scope, "acquire");
     const server = new SidecarServer({
         providerKeyStore: new ProviderKeyStore({}),
         mcpServers: explicit,
+        mcpScope: scope,
     });
-    const internals = server as unknown as { mcpServers: unknown };
+    const first = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-mcp-explicit-")));
+    const second = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-mcp-updated-")));
     try {
         await server.refreshConfiguration();
-        assert.deepEqual(internals.mcpServers, explicit);
+        const existing = await server.ensureWorkspace(first);
+        assert.deepEqual(acquire.mock.calls[0].arguments[0].servers, [
+            { ...explicit[0], cwd: first },
+        ]);
         const updated = [{ ...explicit[0], id: "updated" }];
         saveGlobalConfig({ mcpServers: updated });
         await server.refreshConfiguration();
-        assert.deepEqual(internals.mcpServers, updated);
+        assert.equal(await server.ensureWorkspace(first), existing);
+        assert.equal(acquire.mock.callCount(), 1);
+        await server.ensureWorkspace(second);
+        assert.deepEqual(acquire.mock.calls[1].arguments[0].servers, [
+            { ...updated[0], cwd: second },
+        ]);
     } finally {
         await server.stop();
+        await Promise.all([first, second].map((cwd) => rm(cwd, { recursive: true, force: true })));
+    }
+});
+
+test("direct MCP reload updates the next build without a general configuration refresh", async (t) => {
+    saveGlobalConfig({ mcpServers: [] });
+    const scope = new McpScope();
+    const acquire = t.mock.method(scope, "acquire");
+    const server = new SidecarServer({
+        providerKeyStore: new ProviderKeyStore({}),
+        mcpScope: scope,
+    });
+    const cwd = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-mcp-reloaded-")));
+    try {
+        const updated = {
+            id: "reloaded",
+            transport: "stdio" as const,
+            command: "unused",
+            enabled: false,
+        };
+        saveGlobalConfig({ mcpServers: [updated] });
+        await server.reloadMcpServers();
+        await server.ensureWorkspace(cwd, { refreshConfig: false });
+        assert.deepEqual(acquire.mock.calls[0].arguments[0].servers, [{ ...updated, cwd }]);
+    } finally {
+        await server.stop();
+        await rm(cwd, { recursive: true, force: true });
     }
 });
 
@@ -194,7 +239,7 @@ test("approved config.patch uses the same refresh and does not apply again on wo
             "requestConfigApproval",
             async () => ({ approved: true, scope: "once" as const }),
         );
-        const instructions = t.mock.method(server, "refreshInstructions");
+        const instructions = t.mock.method(workspace, "updateInstructionsConfig");
         const response = await server.dispatchRpc({
             id: "approved",
             method: "config.patch",

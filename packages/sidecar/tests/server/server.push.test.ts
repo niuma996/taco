@@ -6,7 +6,7 @@ import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import type { ServerPush, WorkspaceAssociationKey, WorkspaceId } from "@taco-ai/protocol";
+import type { ServerPush, WorkspaceAssociationKey } from "@taco-ai/protocol";
 import { asSessionId, asWorkspaceId, makeImPeerAssociationId } from "@taco-ai/protocol";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
@@ -18,6 +18,8 @@ import type { EmitPushFn } from "../../src/server/pushTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { SessionEventLog } from "../../src/server/sessionEventLog.ts";
 import type { Transport } from "../../src/server/transport.ts";
+import { WorkspaceRegistry } from "../../src/server/workspaceRegistry.ts";
+import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
 describe("push.commandPermission", () => {
@@ -204,37 +206,43 @@ describe("associationsFanout", () => {
         key: WorkspaceAssociationKey;
     }
 
-    /**
-     * A bare server with two private seams stubbed for observation: the
-     * workspace registry the fan-out iterates (registering real runtimes would
-     * pull in the full workspace stack) and the push sink.
-     */
-    function makeFanoutRecorder(cwds: string[]): { server: SidecarServer; pushes: CapturedPush[] } {
-        const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
+    async function makeFanoutRecorder(
+        cwds: string[],
+    ): Promise<{ server: SidecarServer; pushes: CapturedPush[] }> {
+        const registry = new WorkspaceRegistry(async () =>
+            assert.fail("must not build a workspace"),
+        );
+        for (const cwd of cwds)
+            registry.publish(asWorkspaceId(cwd), { dispose: async () => {} } as never);
         const pushes: CapturedPush[] = [];
-        const seams = server as unknown as {
-            workspaces: { publish: (cwd: WorkspaceId, ws: never) => void };
-            emitPush: (
-                method: string,
-                workspace: string,
-                session: unknown,
-                params: { key: WorkspaceAssociationKey },
-            ) => void;
+        const sinks = new ClientSinkRegistry();
+        const transport = new InMemoryTransport();
+        transport.send = async (frame) => {
+            if ("method" in frame && frame.method === "workspace.associations_changed") {
+                pushes.push({
+                    method: frame.method,
+                    workspace: frame.workspace,
+                    key: (frame.params as { key: WorkspaceAssociationKey }).key,
+                });
+            }
         };
-        for (const cwd of cwds) {
-            seams.workspaces.publish(cwd as WorkspaceId, {} as never);
-        }
-        seams.emitPush = (method, workspace, _session, params) => {
-            pushes.push({ method, workspace, key: params.key });
-        };
+        sinks.add(transport);
+        const server = new SidecarServer({
+            providerKeyStore: new ProviderKeyStore({}),
+            workspaceRegistry: registry,
+            clientSinkRegistry: sinks,
+        });
+        await server.start(new NullTransport(), []);
         return { server, pushes };
     }
 
     describe("workspace.associations_changed fan-out", () => {
-        it("reaches a workspace whose registry spelling differs from the writer's, with the raw key", async () => {
+        it("reaches a workspace whose registry spelling differs from the writer's, with the raw key", async (t) => {
             const root = mkdtempSync(join(tmpdir(), "assoc-root-"));
-            const { server, pushes } = makeFanoutRecorder(["/tmp/a/../proj", "/tmp/other"]);
+            const { server, pushes } = await makeFanoutRecorder(["/tmp/a/../proj", "/tmp/other"]);
 
+            t.after(() => server.stop());
+            t.after(() => rm(root, { recursive: true, force: true }));
             await server.associations.set({ scope: "workspace", id: "/tmp/proj" }, [root]);
 
             assert.equal(pushes.length, 1);
@@ -243,28 +251,32 @@ describe("associationsFanout", () => {
             assert.deepEqual(pushes[0].key, { scope: "workspace", id: "/tmp/proj" });
         });
 
-        it("fans a channel-scope change to that channel's IM conversations only", async () => {
+        it("fans a channel-scope change to that channel's IM conversations only", async (t) => {
             const root = mkdtempSync(join(tmpdir(), "assoc-root-"));
-            const { server, pushes } = makeFanoutRecorder([
+            const { server, pushes } = await makeFanoutRecorder([
                 "im://chan-1/peer-1/chat-1",
                 "im://chan-2/peer-1/chat-1",
                 "/tmp/local",
             ]);
 
+            t.after(() => server.stop());
+            t.after(() => rm(root, { recursive: true, force: true }));
             await server.associations.set({ scope: "channel", id: "chan-1" }, [root]);
 
             assert.equal(pushes.length, 1);
             assert.equal(pushes[0].workspace, "im://chan-1/peer-1/chat-1");
         });
 
-        it("fans a peer-scope change to conversations under that peer only", async () => {
+        it("fans a peer-scope change to conversations under that peer only", async (t) => {
             const root = mkdtempSync(join(tmpdir(), "assoc-root-"));
-            const { server, pushes } = makeFanoutRecorder([
+            const { server, pushes } = await makeFanoutRecorder([
                 "im://chan-1/peer-1/chat-1",
                 "im://chan-1/peer-2/chat-1",
                 "im://chan-2/peer-1/chat-1",
             ]);
 
+            t.after(() => server.stop());
+            t.after(() => rm(root, { recursive: true, force: true }));
             await server.associations.set(
                 { scope: "peer", id: makeImPeerAssociationId("chan-1", "peer-1") },
                 [root],
@@ -997,7 +1009,7 @@ describe("compactionPushAdapter", () => {
      * pi 0.85 emits no `session_before_compact` / `session_compact` onto that bus.
      */
 
-    /** No-op emitPush — the interlock tests only care about inflight/await state. */
+    /** No-op frame sink — the interlock tests only care about inflight/await state. */
     const noopEmit: EmitPushFn = () => {};
 
     function newAdapter(): CompactionPushAdapter {

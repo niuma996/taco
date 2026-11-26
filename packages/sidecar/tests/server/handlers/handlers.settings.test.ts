@@ -107,10 +107,11 @@ describe("settings.write on a real server", () => {
     });
 
     it("leaves catalogs and compaction caches untouched for an unrelated patch", async (t) => {
-        const custom = t.mock.method(server, "setCustomProviders");
+        const ws = await workspace();
+        const custom = t.mock.method(ws, "setCustomProviders");
         const broadcasts = t.mock.method(server, "broadcastModelsChanged");
-        const invalidations = t.mock.method(server, "invalidateCompactionCaches");
-        const defaults = t.mock.method(server, "setDefaultModel");
+        const invalidations = t.mock.method(ws, "invalidateCompactionCache");
+        const defaults = t.mock.method(ws, "setDefaultModel");
         await write({ thinkingLevel: "low" });
         for (const spy of [custom, broadcasts, invalidations, defaults]) {
             assert.equal(spy.mock.callCount(), 0);
@@ -118,7 +119,8 @@ describe("settings.write on a real server", () => {
     });
 
     it("persists and clears the optional lite model without disturbing catalogs", async (t) => {
-        const custom = t.mock.method(server, "setCustomProviders");
+        const ws = await workspace();
+        const custom = t.mock.method(ws, "setCustomProviders");
         const broadcasts = t.mock.method(server, "broadcastModelsChanged");
         const result = await write({ liteModel: "anthropic/claude-haiku" });
         assert.equal(readGlobalConfig().liteModel, "anthropic/claude-haiku");
@@ -188,7 +190,8 @@ describe("settings.write on a real server", () => {
     });
 
     it("rejects invalid compaction before changing disk or runtime", async (t) => {
-        const invalidations = t.mock.method(server, "invalidateCompactionCaches");
+        const ws = await workspace();
+        const invalidations = t.mock.method(ws, "invalidateCompactionCache");
         const refresh = t.mock.method(server, "refreshConfiguration");
         await assert.rejects(
             write({ compaction: { threshold: 0.05 } }),

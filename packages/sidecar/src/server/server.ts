@@ -1,17 +1,7 @@
-import { disposeInOrder } from "../lib/async.ts";
-/**
- * SidecarServer — NDJSON over stdio
- *
- * Read: one line per frame, parsed as RpcRequest, routed by method to handler.
- * Write: push frames from the workspace runtime are written directly to stdout.
- *
- * Push frame deduplication is NOT done here — the runtime guarantees it
- * does not emit duplicates; the server only does "serialize + write".
- */
+/** Sidecar host: owns lifecycle and admits RPCs before dispatching to registered handlers. */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai";
 import {
     type AgentMessage,
@@ -19,18 +9,12 @@ import {
     asWorkspaceId,
     type ChannelStatusEntry,
     type ClientCapabilities,
-    type CustomModelEntry,
     type CustomProviderApi,
-    type CustomProviderConfig,
     createRpcRequest,
     ErrorCodes,
     IM_CWD_PREFIX,
-    type InstructionsConfig,
-    type McpServerConfig,
     makeImCwd,
-    type PushMethodName,
     PushMethods,
-    type PushParams,
     parseImCwd,
     RPC,
     type RpcRequest,
@@ -40,8 +24,6 @@ import {
     type SessionEventsGetResult,
     type SessionId,
     type SidecarCapabilities,
-    type SkillDiagnosticEntry,
-    type SubagentStartedPayload,
     type SupportedLocale,
     WORKSPACE_ANY,
     type WorkspaceAssociationKey,
@@ -50,14 +32,12 @@ import {
 } from "@taco-ai/protocol";
 import { Value } from "typebox/value";
 import { loadAgents } from "../agents/loadAgents.ts";
-import type { AgentDefinition } from "../agents/types.ts";
-import { viewUserContent } from "../attachments/userMessageView.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
 import { FileChannelConfigStore } from "../channels/channelConfigStore.ts";
 import { ChannelFactory } from "../channels/channelFactory.ts";
 import { ConversationRouter } from "../channels/conversationRouter.ts";
-import type { ImRoute, ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
+import type { ImRoute } from "../channels/imWorkspacePolicy.ts";
 import {
     chatPolicyKey,
     describeImChatOverrides,
@@ -74,33 +54,19 @@ import type { ChannelContext, Logger } from "../channels/types.ts";
 import { makeImSessionsRoot } from "../channels/virtualWorkspace.ts";
 import {
     defaultSessionsRoot,
-    type ResolvedCompaction,
-    type ResolvedTacoConfig,
     readGlobalConfig,
-    resolveConfig,
     validateCommandPermissions,
 } from "../config/config.ts";
-import { DEFAULT_PRODUCT_NAME, validateProductName } from "../config/productIdentity.ts";
 import { tacoHome } from "../config/tacoHome.ts";
-import {
-    resolveWorkspaceConfigSources,
-    type WorkspaceConfigSources,
-} from "../config/workspaceConfigSources.ts";
 import { activateExtensions } from "../extensions/activation.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
-import { resolveGitProjectRoot } from "../git/gitService.ts";
 import { InboxStore } from "../inbox/inboxStore.ts";
+import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
-import { createPrivateMcpLease, McpScope } from "../mcp/mcpScope.ts";
-import { LocalMemoryStore, workspaceKey } from "../memory/local/store.ts";
-import type { MemoryStore } from "../memory/types.ts";
-import { PlanPushAdapter } from "../plan/planPushAdapter.ts";
-import { DefaultDeferredToolRegistry } from "../runtime/harness/deferredToolRegistry.ts";
+import { McpScope } from "../mcp/mcpScope.ts";
+import { workspaceKey } from "../memory/local/store.ts";
 import { createQueuedWatch, type QueuedWatch } from "../runtime/harness/queuedWatch.ts";
-import { resolveProvider, resolveProviderEndpoint } from "../runtime/models/modelRegistry.ts";
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
-import type { ImageContent, TextContent, ThinkingLevel } from "../runtime/pi/types.ts";
-import { setRequestIdentity } from "../runtime/requestIdentity.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
 import type {
     ChannelControl,
@@ -109,11 +75,7 @@ import type {
     ServerRpcSurface,
     WorkspaceAssociationsControl,
 } from "../runtime/serverRpcSurface.ts";
-import { WorkspaceRuntime } from "../runtime/workspace.ts";
-import { loadSkillCatalog } from "../skills/skillCatalog.ts";
-import type { TacoSkill } from "../skills/tacoSkill.ts";
-import { TaskPushAdapter } from "../tasks/taskPushAdapter.ts";
-import { builtinToolCandidates } from "../tools/builtinCandidates.ts";
+import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
 import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
 import type { QueueScheduledWork } from "../work/workService.ts";
@@ -122,30 +84,15 @@ import {
     associationAffectsWorkspace,
     WorkspaceAssociationStore,
 } from "../workspace/associationStore.ts";
-import { createExecutionValidator } from "../workspace/executionAvailability.ts";
 import { resolveMemoryRoot } from "../workspace/memoryRoot.ts";
-import {
-    createWorkspaceStores,
-    resolveWorkspaceResourceOwners,
-    type WorkspaceStores,
-} from "../workspace/workspaceResources.ts";
-import { createWorkspaceScope, type WorkspaceScope } from "../workspace/workspaceScope.ts";
 import { type ChannelControlSurface, createChannelControl } from "./channelControl.ts";
 import { ClientSinkRegistry } from "./clientSinkRegistry.ts";
 import { CommandIdempotencyGate } from "./commandIdempotency.ts";
-import { CompactionPushAdapter } from "./compactionPushAdapter.ts";
 import { ConnectionServer } from "./connectionServer.ts";
 import type { DurablePushLog } from "./durablePushLog.ts";
-import { resolveImExecutionCwd } from "./imExecutionCwd.ts";
 import { getRegisteredMethod, listRegisteredMethods, type MethodCtx } from "./methodRegistry.ts";
 import { registerBuiltinMethods } from "./methods.ts";
-import { wirePermissionPush } from "./permissionPushAdapter.ts";
-import {
-    makePushFrame,
-    normalizeMessageUpdate,
-    SIDECAR_INSTANCE_ID,
-    toToolCallPush,
-} from "./push.ts";
+import { makePushFrame, SIDECAR_INSTANCE_ID } from "./push.ts";
 import {
     err,
     getTurnKey,
@@ -154,6 +101,7 @@ import {
     toCommandOutcome,
     withRequestId,
 } from "./rpcResponse.ts";
+import { RuntimeConfiguration, type RuntimeConfigurationOptions } from "./runtimeConfiguration.ts";
 import { SessionEventLog } from "./sessionEventLog.ts";
 import { StdioTransport } from "./stdioTransport.ts";
 import type { Transport } from "./transport.ts";
@@ -161,6 +109,8 @@ import { parseJsonPointer } from "./validation.ts";
 import { WorkPushAdapter } from "./workPushAdapter.ts";
 import { WorkspaceCleanupService } from "./workspaceCleanup.ts";
 import { WorkspaceCleanupGate } from "./workspaceCleanupGate.ts";
+import { WorkspaceFactory } from "./workspaceFactory.ts";
+import { WorkspacePush } from "./workspacePush.ts";
 import { WorkspaceRegistry } from "./workspaceRegistry.ts";
 import { createWorktreeControl } from "./worktreeControl.ts";
 import { createWorktreeHandoff } from "./worktreeHandoff.ts";
@@ -169,61 +119,11 @@ const log = createLogger("sidecar");
 
 const PUSH_METHOD_NAMES = Object.values(PushMethods).sort();
 
-export interface SidecarServerOptions {
-    /** Session persistence root; default $TACO_HOME/sessions (default ~/.taco/sessions) */
-    sessionsRoot?: string;
-    /** Default model id */
-    defaultModel?: string;
-    /** Default provider id (scopes defaultModel lookup to this provider) */
-    defaultProvider?: string;
-    /** System prompt */
-    systemPrompt?: string;
-    /** Default thinking level for new workspaces; can be overridden per-call via session.create/attach */
-    defaultThinkingLevel?: ThinkingLevel;
-    /**
-     * Resolved compaction policy (non-optional defaults filled in). Passed
-     * through to WorkspaceRuntime -> AttachedSessionOptions as the
-     * auto-compaction threshold.
-     */
-    compaction?: ResolvedCompaction;
-    /** Enable user-level memory. `undefined` = default (enabled). Passed to WorkspaceRuntime. */
-    memoryEnabled?: boolean;
-    /**
-     * Project-context instructions injection (CLAUDE.md / AGENTS.md /
-     * DESIGN.md). Threaded into every `WorkspaceRuntime` constructed
-     * by `buildWorkspace`. Hot-reloadable via `settings.write` →
-     * `refreshConfiguration`.
-     *
-     * Without this being passed at construction, every workspace falls
-     * back to `mergeWithDefaults()` and the user's `taco.json
-     * instructions` block is silently ignored (pre-fix bug; the
-     * WorkspaceRuntime `instructionsConfig` field stayed `undefined`
-     * for the entire process lifetime).
-     */
-    instructionsConfig?: InstructionsConfig;
+export interface SidecarServerOptions extends RuntimeConfigurationOptions {
     /** Disk tail for sequenced pushes, owned by the daemon's single event log. */
     pushLog?: DurablePushLog;
     /** Process-wide extension registry — shared across all workspaces */
     extensionRegistry?: ExtensionRegistry;
-    /**
-     * Process-wide API key store. Required.
-     *  - every workspace's ModelRegistry subscribes to key-change notifications
-     *  - the `settings.write` handler calls `providerKeyStore.update()` to trigger hot reload
-     * Production entry points (e.g. `src/index.ts`) construct a new
-     * `ProviderKeyStore()` with the API keys loaded from `taco.json`.
-     * Tests construct a fresh `ProviderKeyStore({})` and seed it explicitly.
-     */
-    providerKeyStore: ProviderKeyStore;
-    /** Re-resolve disk configuration with the entry point's CLI overrides. */
-    resolveConfig?: () => ResolvedTacoConfig;
-    /** Custom provider config (parsed at startup from taco.json), injected into every workspace's catalog */
-    customProviders?: readonly CustomProviderConfig[];
-    /** User-added models for built-in providers (taco.json providerExtraModels), merged into every workspace's catalog. */
-    providerExtraModels?: Record<string, CustomModelEntry[]>;
-    /** Static model ids hidden on built-in providers (taco.json providerHiddenModels), filtered out of every workspace's catalog. */
-    providerHiddenModels?: Record<string, string[]>;
-    /** MCP servers whose tools become dynamic-tool candidates (parsed at startup from taco.json). */
-    mcpServers?: readonly McpServerConfig[];
     /** Process-level MCP transport ownership shared by workspace runtimes. */
     mcpScope?: McpScope;
     /** Maximum number of settled command outcomes retained; values below 1 clamp to 1. */
@@ -241,20 +141,12 @@ export interface SidecarServerOptions {
     workspaceRegistry?: WorkspaceRegistry;
     /** Transport instance; defaults to StdioTransport. */
     transport?: Transport;
-    /** Channel configs for IM channels; Channel instances are resolved from manifest.name via ChannelFactory. */
-    channels?: readonly ChannelConfig[];
     /** Scheduler control shared by client and background RPCs. */
     jobs?: JobsControl;
     /** Optional router injection for tests and daemon startup. */
     conversationRouter?: ConversationRouter;
     /** Delivers runtime pushes to initialized daemon connections. */
     clientSinkRegistry?: ClientSinkRegistry;
-}
-
-interface RuntimePushEvent {
-    sessionId: SessionId;
-    event?: unknown;
-    error?: unknown;
 }
 
 /**
@@ -272,41 +164,6 @@ function imToolsEnabledNotice(locale: SupportedLocale | undefined): string {
     return IM_TOOLS_ENABLED_NOTICES[locale ?? "en"] ?? IM_TOOLS_ENABLED_NOTICES.en;
 }
 
-type ImPermissionNotice = "requested" | "approved" | "timeout" | "denied";
-
-/**
- * Command-approval notices sent to IM peers. Keyed by the same desktop
- * `uiLocale` as IM_TOOLS_ENABLED_NOTICES — the peer has no locale of its own.
- * The `requested` text ends at the session label; the caller appends the id.
- */
-const IM_PERMISSION_NOTICES: Readonly<
-    Record<ImPermissionNotice, Readonly<Record<SupportedLocale, string>>>
-> = {
-    requested: {
-        en: "This command needs human approval. Open the notification in the Taco desktop app and handle it in this conversation; the command will not run while waiting. Session: ",
-        zh: "此命令需要人工审批。请在 Taco 桌面端打开通知，进入此会话处理；等待期间命令不会执行。会话：",
-    },
-    approved: {
-        en: "The command was approved and will continue.",
-        zh: "命令已获批准，继续执行。",
-    },
-    timeout: {
-        en: "Command approval timed out; the command was not run. Open this conversation in the desktop app and try again.",
-        zh: "命令审批已超时，未执行。请在桌面端打开此会话后重试。",
-    },
-    denied: {
-        en: "Command approval was rejected or cancelled; the command was not run.",
-        zh: "命令审批已拒绝或取消，未执行。",
-    },
-};
-
-function imPermissionNotice(kind: ImPermissionNotice, locale: SupportedLocale | undefined): string {
-    return IM_PERMISSION_NOTICES[kind][locale ?? "en"] ?? IM_PERMISSION_NOTICES[kind].en;
-}
-
-/** How long a deleted session's tombstone stays in the replay log. */
-const TOMBSTONE_TTL_MS = 60_000;
-
 export class SidecarServer implements ServerRpcSurface {
     /**
      * Replay ring for sequenced pushes. The disk tail behind it —
@@ -318,8 +175,7 @@ export class SidecarServer implements ServerRpcSurface {
     private readonly sessionEvents: SessionEventLog;
     /** Live workspace table + cold-start single-flight — see workspaceRegistry.ts. */
     private readonly workspaces: WorkspaceRegistry;
-    /** Project-root memory stores live for the sidecar lifetime and are shared by worktree runtimes. */
-    private readonly memoryStores = new Map<string, MemoryStore>();
+    private readonly workspaceFactory: WorkspaceFactory;
     private readonly cleanupGate = new WorkspaceCleanupGate((key) => {
         const runtime = this.workspaces?.get(asWorkspaceId(key));
         const route = parseImCwd(key);
@@ -342,24 +198,17 @@ export class SidecarServer implements ServerRpcSurface {
             ),
         dispose: (key) => this.disposeWorkspace(key, { preserveSessionEvents: true }),
         onChange: (params) =>
-            this.emitPush(PushMethods.WorktreeChanged, WORKSPACE_ANY, undefined, params),
+            this.workspacePush.emit(PushMethods.WorktreeChanged, WORKSPACE_ANY, undefined, params),
     });
     private readonly worktreeHandoff = createWorktreeHandoff({
         ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
         create: (cwd, name, base) => this.worktrees.create(cwd, name, base),
         run: (cwd, operation) => this.cleanupGate.run(cwd, operation),
         emit: (params) =>
-            this.emitPush(PushMethods.WorktreeHandoff, WORKSPACE_ANY, undefined, params),
+            this.workspacePush.emit(PushMethods.WorktreeHandoff, WORKSPACE_ANY, undefined, params),
     });
-    private readonly options: SidecarServerOptions & { resolveConfig: () => ResolvedTacoConfig };
-    /**
-     * Product identity snapshot — resolved once at construction.
-     *
-     * Frozen by contract: a change takes effect on the next restart, so the
-     * refresh path must not apply it. Every workspace of this server (and
-     * every subagent it spawns) reads this same value.
-     */
-    private readonly productName: string;
+    private readonly configuration: RuntimeConfiguration;
+    private readonly startupTransport?: Transport;
     /** Command-idempotency cache + turn gate — see commandIdempotency.ts. */
     private readonly idempotency: CommandIdempotencyGate;
     /** IM workspace policy store — admin-granted, survives channel unbind. */
@@ -383,30 +232,6 @@ export class SidecarServer implements ServerRpcSurface {
      */
     private startedChannelIds: readonly string[] = [];
     readonly extensionRegistry?: ExtensionRegistry;
-    /**
-     * Currently active custom provider set — initialized at startup from
-     * options.customProviders; replaced at runtime via `setCustomProviders`
-     * (after settings.write changes customProviders). Existing workspaces'
-     * catalogs are reconciled live (add/remove); new workspaces read the
-     * latest value in ensureWorkspace.
-     */
-    private customProviders: readonly CustomProviderConfig[] = [];
-    /**
-     * User-added models for built-in providers — same lifecycle as
-     * customProviders: startup from options, runtime replacement via
-     * `setProviderExtraModels` (after settings.write), read by buildWorkspace.
-     */
-    private providerExtraModels: Record<string, CustomModelEntry[]> = {};
-    /** Same lifecycle as providerExtraModels; hidden static model ids. */
-    private providerHiddenModels: Record<string, string[]> = {};
-    /**
-     * `instructionsConfig` captured at construction. Hot updates go
-     * through `refreshInstructions()` on each SidecarServer; this field
-     * is read by `buildWorkspace()` when a new workspace is built.
-     */
-    private instructionsConfig?: InstructionsConfig;
-    /** Currently active MCP server set — see customProviders for lifecycle notes. */
-    private mcpServers: readonly McpServerConfig[] = [];
     private readonly mcpScope: McpScope;
     readonly providerKeyStore: ProviderKeyStore;
     /** Scheduler controller — exposed to `jobs.*` handlers via ServerRpcSurface.
@@ -448,35 +273,19 @@ export class SidecarServer implements ServerRpcSurface {
     private transport?: Transport;
     private connection?: ConnectionServer;
     /**
-     * True once stop() has run. Used by buildWorkspace to drop a workspace it
-     * was constructing when shutdown raced in — without this the worker would
-     * silently publish a ws that no caller will ever see (the registry was
-     * cleared). Connection handshake state belongs to ConnectionServer.
+     * True once stop() has run. Rejects new workspace requests after shutdown. The registry handles
+     * builds that were already in progress.
      */
     private stopped = false;
-    private configSnapshot?: ResolvedTacoConfig;
 
-    /** Lazily creates a StdioTransport if transport is not set (for tests that call server methods without start()). */
-    private getTransport(): Transport {
-        return this.transport ?? new StdioTransport();
-    }
-    /**
-     * Compaction state machine + push frame assembly — translates the
-     * CompactionController lifecycle pair (`taco_compaction_start` /
-     * `taco_compaction_end`) into CompactionStarted / CompactionFinished named
-     * pushes. isCompressing / awaitCompactionEnd are forwarded to RPC handlers
-     * (session.prompt / steer). See adapter.
-     */
-    private readonly compactionAdapter = new CompactionPushAdapter(
-        (method, workspace, session, params) => this.emitPush(method, workspace, session, params),
-    );
+    private readonly workspacePush: WorkspacePush;
 
     /**
      * Whether the given (cwd, sessionId) is currently compacting.
      * Forwarded to CompactionPushAdapter, kept as a ServerRpcSurface public API.
      */
     isCompressing(cwd: WorkspaceId, sessionId: SessionId): boolean {
-        return this.compactionAdapter.isCompressing(cwd, sessionId);
+        return this.workspacePush.compaction.isCompressing(cwd, sessionId);
     }
 
     /**
@@ -484,7 +293,7 @@ export class SidecarServer implements ServerRpcSurface {
      * CompactionPushAdapter, kept as a ServerRpcSurface public API.
      */
     awaitCompactionEnd(cwd: WorkspaceId, sessionId: SessionId, timeoutMs = 1500): Promise<boolean> {
-        return this.compactionAdapter.awaitCompactionEnd(cwd, sessionId, timeoutMs);
+        return this.workspacePush.compaction.awaitCompactionEnd(cwd, sessionId, timeoutMs);
     }
 
     /**
@@ -534,47 +343,17 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     constructor(options: SidecarServerOptions) {
-        const resolver =
-            options.resolveConfig ??
-            (() =>
-                resolveConfig({
-                    defaultModel: options.defaultModel,
-                    defaultProvider: options.defaultProvider,
-                    systemPrompt: options.systemPrompt,
-                    thinkingLevel: options.defaultThinkingLevel,
-                    compaction: options.compaction,
-                    memoryEnabled: options.memoryEnabled,
-                    instructions: options.instructionsConfig,
-                }));
-        const config = resolver();
-        // The product identity is a STARTUP snapshot, not hot-reloadable state.
-        // Freezing it is the contract (a change takes effect on restart), not
-        // an oversight — otherwise old workspaces would keep one name while
-        // new ones used another.
-        //
-        // Single carrier: `ResolvedTacoConfig.productName`. `resolveConfig`
-        // resolves the priority (explicit override > disk > default): the
-        // disk value is read leniently (a hand-edited `taco.json` falls back
-        // to the default with a warning), so the strict check here only ever
-        // sees an explicit startup value.
-        this.productName =
-            validateProductName(config.productName, "startup configuration") ??
-            DEFAULT_PRODUCT_NAME;
-        this.options = {
-            ...config,
-            ...options,
-            defaultModel: options.defaultModel ?? config.defaultModel,
-            defaultProvider: options.defaultProvider ?? config.defaultProvider,
-            systemPrompt: options.systemPrompt ?? config.systemPrompt,
-            compaction: options.compaction ?? config.compaction,
-            memoryEnabled: options.memoryEnabled ?? config.memoryEnabled,
-            defaultThinkingLevel: options.defaultThinkingLevel ?? config.defaultThinkingLevel,
-            resolveConfig: resolver,
-        };
-        this.configSnapshot = config;
-        setRequestIdentity({ userAgent: config.userAgent });
+        this.configuration = new RuntimeConfiguration(options, {
+            runtimes: () => this.workspaces.list(),
+            onModelsChanged: () => this.broadcastModelsChanged(),
+        });
+        this.startupTransport = options.transport;
+        // WorkspaceFactory is wired below because it depends on Work, channel
+        // controls and push hooks. WorkspaceRegistry only invokes this callback
+        // from its deferred ensure() build, never during construction.
         this.workspaces =
-            options.workspaceRegistry ?? new WorkspaceRegistry((cwd) => this.buildWorkspace(cwd));
+            options.workspaceRegistry ??
+            new WorkspaceRegistry((cwd) => this.workspaceFactory.build(cwd));
         this.idempotency = new CommandIdempotencyGate({
             ttlMs: options.commandRecordTtlMs,
             limit: options.commandRecordLimit,
@@ -582,21 +361,7 @@ export class SidecarServer implements ServerRpcSurface {
         });
         this.extensionRegistry = options.extensionRegistry;
         this.providerKeyStore = options.providerKeyStore;
-        // Embedded hosts may seed credentials directly; only configured initial keys override them.
-        this.providerKeyStore.update(
-            Object.fromEntries(Object.entries(config.apiKeys).filter(([, value]) => value !== "")),
-        );
         this._jobs = options.jobs;
-        this.customProviders = options.customProviders ?? config.customProviders ?? [];
-        this.providerExtraModels = options.providerExtraModels ?? config.providerExtraModels ?? {};
-        this.providerHiddenModels =
-            options.providerHiddenModels ?? config.providerHiddenModels ?? {};
-        // instructionsConfig is captured at construction so every
-        // workspace built by buildWorkspace() sees the same value. The
-        // existing refreshInstructions() hot-reload path stays
-        // unchanged — it updates already-built workspaces.
-        this.instructionsConfig = options.instructionsConfig ?? config.instructions;
-        this.mcpServers = options.mcpServers ?? config.mcpServers ?? [];
         this.mcpScope = options.mcpScope ?? new McpScope();
         this.imPolicyStore = new ImWorkspacePolicyStore();
         this.associationStore = new WorkspaceAssociationStore();
@@ -605,15 +370,23 @@ export class SidecarServer implements ServerRpcSurface {
         this.channelRegistry = new ChannelRegistry();
         this.channelBindBroker = new ChannelBindBroker();
         this.conversationRouter = options.conversationRouter;
-        // Process-level frames: no workspace, no session, no replay log, no IM
-        // forwarding. Straight to the desktop transport and any extra sinks.
-        // The transport promise is returned so the adapter can log a rejected
-        // write; this runs from a timer, where a rejection would be unhandled.
-        this.workPush = new WorkPushAdapter((frame) => {
-            const sent = this.getTransport().send(frame);
-            this.clientSinkRegistry.fanout(frame, this.transport);
-            return sent;
+        this.workspacePush = new WorkspacePush({
+            events: this.sessionEvents,
+            clientSinks: this.clientSinkRegistry,
+            getTransport: () => this.transport,
+            getSessionKind: (workspace, session) =>
+                this.workspaces.get(workspace)?.getSessionKind(session),
+            work: {
+                ownsInboundReply: (workspace, session) =>
+                    this.work.ownsInboundReply(workspace, session),
+                controller: {
+                    isHoldingReplies: (session, workspace) =>
+                        this.work.controller.isHoldingReplies(session, workspace),
+                },
+            },
+            pushChannel: (channelId, frame) => this.channelRegistry.push(channelId, frame),
         });
+        this.workPush = new WorkPushAdapter((frame) => this.workspacePush.sendToClients(frame));
         this.work = new WorkService({
             operations: workRuntimeAdapter((workspace) =>
                 this.ensureWorkspace(asWorkspaceId(workspace)),
@@ -684,6 +457,37 @@ export class SidecarServer implements ServerRpcSurface {
             getFailedChannels: () => this.failedChannels,
         });
         this.channels = this.channelControl.channels;
+        this.workspaceFactory = new WorkspaceFactory({
+            getDefaults: () => this.configuration.workspaceDefaults,
+            providerKeyStore: this.providerKeyStore,
+            imPolicyStore: this.imPolicyStore,
+            extensionRegistry: this.extensionRegistry,
+            mcpScope: this.mcpScope,
+            runtimeHooks: {
+                resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
+                hasApprover: () => this.clientSinkRegistry.hasClient(),
+                resolveImChannel: (channelId) => this.channelControl.resolveImChannel(channelId),
+                workHooks: this.work,
+                dispatchRpc: (req) => this.handleRpcRequest(req),
+                worktreeStart: this.worktreeHandoff,
+            },
+            resolveAssociatedRoots: (key) => this.associationStore.resolve(key).roots,
+            trackImWorkspace: (channelId, key) =>
+                this.channelRegistry.trackWorkspace(channelId, key),
+            onMemoryChanged: (dirKey) => this.broadcastMemoryChanged(dirKey),
+            onImToolsEnabled: (key) =>
+                this.workspacePush.emit(PushMethods.ImToolsEnabled, key, undefined, {
+                    text: imToolsEnabledNotice(this.requestUiLocale),
+                }),
+            emitPush: (method, workspace, session, params) =>
+                this.workspacePush.emit(method, workspace, session, params),
+            wirePush: (runtime, key) =>
+                this.workspacePush.wire(runtime, key, {
+                    work: this.work,
+                    uiLocale: () => this.requestUiLocale,
+                    onImSessionRenamed: () => this.broadcastConversationsChanged(),
+                }),
+        });
         registerBuiltinMethods();
     }
 
@@ -742,7 +546,12 @@ export class SidecarServer implements ServerRpcSurface {
                         return;
                 }
                 if (this.workspaces.get(workspace.workspaceKey) === workspace)
-                    this.emitPush(PushMethods.MemoryChanged, workspace.workspaceKey, undefined, {});
+                    this.workspacePush.emit(
+                        PushMethods.MemoryChanged,
+                        workspace.workspaceKey,
+                        undefined,
+                        {},
+                    );
             }),
         );
     }
@@ -769,8 +578,8 @@ export class SidecarServer implements ServerRpcSurface {
 
     /** Start the service — read stdin (NDJSON), write push events to stdout */
     async start(
-        transport: Transport = this.options.transport ?? new StdioTransport(),
-        channelConfigs: readonly ChannelConfig[] = this.options.channels ?? [],
+        transport: Transport = this.startupTransport ?? new StdioTransport(),
+        channelConfigs: readonly ChannelConfig[] = this.configuration.startupChannels ?? [],
     ): Promise<void> {
         this.stopped = false;
         this.workspaces.start();
@@ -1140,108 +949,6 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     /**
-     * Resolve cwd to workspace construction inputs. IM workspaces keep the
-     * im:// URL as key and route to an isolated per-channel scratch root;
-     * fs workspaces pass through with fs tools enabled.
-     */
-    private async resolveWorkspacePaths(key: WorkspaceId): Promise<{
-        scope: WorkspaceScope;
-        sessionsRoot?: string;
-        imPolicy?: ImWorkspacePolicy;
-    }> {
-        const route = parseImCwd(key);
-        if (!route)
-            return {
-                scope: createWorkspaceScope(
-                    key,
-                    key,
-                    key,
-                    (await resolveGitProjectRoot(resolve(key))) ?? key,
-                ),
-                sessionsRoot: this.options.sessionsRoot,
-            };
-        const sessionsRoot = makeImSessionsRoot(tacoHome(), route.channelId);
-        const sessionCwd = join(sessionsRoot, "scratch");
-        mkdirSync(sessionCwd, { recursive: true });
-        this.channelRegistry.trackWorkspace(route.channelId, key);
-        const imPolicy = this.imPolicyStore.resolve(route);
-        const exec = resolveImExecutionCwd({ sessionsRoot, route, policy: imPolicy });
-        if (exec.warning) log.warn(exec.warning);
-        if (
-            (imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools === "allow") &&
-            exec.shared
-        ) {
-            log.warn(
-                `IM chat ${key} now has local tools but shares ${exec.executionCwd} with every other ` +
-                    `chat on channel ${route.channelId} — set executionDir to per-chat or custom to isolate it.`,
-            );
-        }
-        return {
-            scope: createWorkspaceScope(key, sessionCwd, exec.executionCwd),
-            sessionsRoot,
-            imPolicy,
-        };
-    }
-
-    /**
-     * Scan skill directories and return the deduped, frontmatter-stamped
-     * skill list (sources tagged for `skills.list` RPC and SkillsPane).
-     * Extracted from `loadWorkspaceAssets` so hot reload can re-run this
-     * exact path instead of a second, drifting copy.
-     *
-     * Sources come from `resolveWorkspaceConfigSources` in priority order (.taco/skills
-     * → $TACO_HOME/skills → ~/.claude/skills → ~/.pi/skills → builtin).
-     */
-    private async loadSkills(
-        fsCwd: string,
-        sources = resolveWorkspaceConfigSources(fsCwd),
-    ): Promise<{ skills: TacoSkill[]; diagnostics: SkillDiagnosticEntry[] }> {
-        return loadSkillCatalog(
-            fsCwd,
-            this.extensionRegistry?.extensionSkillDirs() ?? [],
-            undefined,
-            sources,
-        );
-    }
-
-    /**
-     * Load workspace-scoped assets (skills, agents, extensions). All touch the
-     * filesystem, so they are awaited before the synchronous WorkspaceRuntime
-     * constructor.
-     */
-    private async loadWorkspaceAssets(
-        scope: WorkspaceScope,
-        sources: WorkspaceConfigSources,
-    ): Promise<{
-        skills: TacoSkill[];
-        skillDiagnostics: SkillDiagnosticEntry[];
-        agents: AgentDefinition[];
-        extensions?: Readonly<WorkspaceExtensionSet>;
-    }> {
-        const { skills, diagnostics: skillDiagnostics } = await this.loadSkills(
-            scope.executionCwd,
-            sources,
-        );
-
-        // Load agents (builtin + user-defined). Same pattern as skills:
-        // file I/O is awaited here.
-        const builtinDir = join(resourceRoot(), "agents", "builtin");
-        const agents = await loadAgents({
-            builtinDir,
-            userDirs: sources.agentDirs,
-        });
-
-        // Activate extensions: workspace activators are called here and
-        // produce a frozen WorkspaceExtensionSet.
-        const extensions = await activateExtensions(this.extensionRegistry, {
-            cwd: scope.executionCwd,
-            isIm: scope.kind === "im",
-        });
-
-        return { skills, skillDiagnostics, agents, extensions };
-    }
-
-    /**
      * For handlers / method layer — lazily created on first access.
      *
      * `refreshConfig: false` skips the per-call config re-read for batch callers
@@ -1260,417 +967,7 @@ export class SidecarServer implements ServerRpcSurface {
 
     /** Apply effective configuration once; construction-only settings wait for a new workspace. */
     async refreshConfiguration(): Promise<void> {
-        let next: ResolvedTacoConfig;
-        try {
-            next = this.options.resolveConfig();
-        } catch (error) {
-            log.warn(
-                "config refresh failed; retaining the last valid runtime configuration",
-                String(error),
-            );
-            return;
-        }
-        const previous = this.configSnapshot;
-        const changed = (key: keyof ResolvedTacoConfig) =>
-            JSON.stringify(next[key]) !== JSON.stringify(previous?.[key]);
-        const catalogChanged =
-            changed("customProviders") ||
-            changed("providerExtraModels") ||
-            changed("providerHiddenModels");
-        if (changed("apiKeys")) {
-            const removed = Object.fromEntries(
-                Object.keys(previous?.apiKeys ?? {})
-                    .filter((key) => !(key in next.apiKeys))
-                    .map((key) => [key, ""]),
-            );
-            this.providerKeyStore.update({ ...removed, ...next.apiKeys });
-        }
-        if (changed("customProviders")) this.setCustomProviders(next.customProviders ?? []);
-        if (changed("providerExtraModels") || changed("providerHiddenModels")) {
-            this.setProviderModelEdits(
-                next.providerExtraModels ?? {},
-                next.providerHiddenModels ?? {},
-            );
-        }
-        // Catalog reconciliation must finish before resolving the default model.
-        if (changed("defaultModel") || changed("defaultProvider") || catalogChanged) {
-            this.setDefaultModel(next.defaultModel, next.defaultProvider);
-        }
-        if (changed("instructions")) this.refreshInstructions(next.instructions);
-        if (changed("compaction")) {
-            this.options.compaction = next.compaction;
-            this.invalidateCompactionCaches();
-        }
-        // Disposal on this path can abort unrelated turns or deadlock a turn waiting on self-RPC.
-        if (changed("memoryEnabled")) this.options.memoryEnabled = next.memoryEnabled;
-        if (changed("systemPrompt")) this.options.systemPrompt = next.systemPrompt;
-        if (changed("defaultThinkingLevel"))
-            this.options.defaultThinkingLevel = next.defaultThinkingLevel;
-        if (changed("mcpServers")) this.mcpServers = next.mcpServers ?? [];
-        if (changed("userAgent")) setRequestIdentity({ userAgent: next.userAgent });
-        if (changed("apiKeys") || catalogChanged) this.broadcastModelsChanged();
-        this.configSnapshot = next;
-    }
-
-    private async buildWorkspace(cwd: WorkspaceId): Promise<WorkspaceRuntime> {
-        const { scope, sessionsRoot, imPolicy } = await this.resolveWorkspacePaths(cwd);
-        const validateExecution = await createExecutionValidator(scope);
-        const resourceOwners = resolveWorkspaceResourceOwners(scope);
-        const configSources = resolveWorkspaceConfigSources(
-            scope.executionCwd,
-            resourceOwners.configCwd,
-        );
-        const { skills, skillDiagnostics, agents, extensions } = await this.loadWorkspaceAssets(
-            scope,
-            configSources,
-        );
-
-        // Lease MCP providers (stdio cwd defaults to the workspace dir; local
-        // workspaces share them process-wide, IM workspaces get private ones) and build a registry whose MCP candidates are prepared lazily.
-        // Discovery failure is isolated per server and never blocks workspace
-        // startup.
-        //
-        // The workspace dir is only usable as a default cwd when it still
-        // exists. It may not: the desktop's default workspace lives under /tmp,
-        // which the OS prunes, and a workspace can be opened from history after
-        // its directory was moved or deleted. Handing a missing dir to spawn
-        // fails every stdio server with an ENOENT that names the command, so
-        // fall back to letting the child inherit our cwd instead.
-        const workspaceCwdUsable = existsSync(scope.executionCwd);
-        if (!workspaceCwdUsable && this.mcpServers.length > 0) {
-            log.warn(
-                `workspace dir missing (${scope.executionCwd}); stdio MCP servers without an explicit cwd will inherit the sidecar's`,
-            );
-        }
-        const mcpArgs = {
-            servers: this.mcpServers.map((s) => ({
-                ...s,
-                ...(s.cwd !== undefined
-                    ? { cwd: s.cwd }
-                    : workspaceCwdUsable
-                      ? { cwd: scope.executionCwd }
-                      : {}),
-            })),
-            log,
-        };
-        // IM workspaces never share transports: see createPrivateMcpLease.
-        const mcpLease =
-            scope.kind === "im" ? createPrivateMcpLease(mcpArgs) : this.mcpScope.acquire(mcpArgs);
-        const mcpProvider = mcpLease.provider;
-        const toolRegistry = new DefaultDeferredToolRegistry({
-            candidates: builtinToolCandidates(scope.kind),
-            prepare: async () => {
-                await mcpProvider.ready();
-                return mcpProvider.candidates();
-            },
-            dispose: () => mcpLease.release(),
-        });
-
-        // From here on, any failure must release the MCP lease — its stdio
-        // children / HTTP sockets outlive this scope otherwise. wireWorkspacePush
-        // can throw on broken channel registries; WorkspaceRuntime's ctor can
-        // throw on bad config; we don't get a second chance to release the
-        // provider once it leaves this function.
-        let ws: WorkspaceRuntime | undefined;
-        let stores: WorkspaceStores | undefined;
-        try {
-            const sharedMemory =
-                this.options.memoryEnabled === false
-                    ? undefined
-                    : (this.memoryStores.get(resourceOwners.memory) ??
-                      (() => {
-                          const store = new LocalMemoryStore((global) =>
-                              this.broadcastMemoryChanged(
-                                  global ? undefined : workspaceKey(resourceOwners.memory),
-                              ),
-                          );
-                          store.initialize(resourceOwners.memory);
-                          this.memoryStores.set(resourceOwners.memory, store);
-                          return store;
-                      })());
-            if (
-                scope.kind === "local" &&
-                scope.projectRoot !== scope.executionCwd &&
-                sharedMemory instanceof LocalMemoryStore
-            )
-                await sharedMemory.importWorkspaceMemory(scope.executionCwd);
-            stores = createWorkspaceStores(resourceOwners, {
-                memoryEnabled: this.options.memoryEnabled,
-                checkpointsEnabled: imPolicy ? imPolicy.tools.fsTools === "allow" : true,
-                memoryStore: sharedMemory,
-            });
-            ws = new WorkspaceRuntime({
-                scope,
-                validateExecution,
-                resourceOwners,
-                stores,
-                configSources,
-                sessionsRoot,
-                defaultModel: this.options.defaultModel,
-                defaultProvider: this.options.defaultProvider,
-                systemPrompt: this.options.systemPrompt,
-                defaultThinkingLevel: this.options.defaultThinkingLevel,
-                compaction: this.options.compaction,
-                memoryEnabled: this.options.memoryEnabled,
-                instructionsConfig: this.instructionsConfig,
-                productName: this.productName,
-                extensions,
-                providerKeyStore: this.providerKeyStore,
-                customProviders: this.customProviders,
-                providerExtraModels: this.providerExtraModels,
-                providerHiddenModels: this.providerHiddenModels,
-                agents,
-                resources: { skills },
-                skillDiagnostics,
-                imPolicy,
-                // Re-resolve per turn rather than freezing the constructor-time
-                // value: the store reads the file on each call (deliberately
-                // uncached), so a policy edited by hand or from another process
-                // reaches a live conversation on its next message.
-                resolveImPolicy: (() => {
-                    const route = scope.kind === "im" ? scope.route : undefined;
-                    return route ? () => this.imPolicyStore.resolve(route) : undefined;
-                })(),
-                // The directories associated with this workspace — the ones it
-                // may write to and `cd` into, beyond the workspace's own
-                // root. Resolved per use (the store is uncached), so a grant
-                // added or removed reaches a live conversation on its next
-                // message without rebuilding the workspace.
-                resolveAssociatedRoots: () => this.associationStore.resolve(scope.key).roots,
-                resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
-                toolRegistry,
-                // Shared workspace approvals, including scheduler runs, reach every
-                // initialized desktop. Headless runs deny asks immediately.
-                hasApprover: () => this.clientSinkRegistry.hasClient(),
-                // Hot-reload wiring: only the user-writable dirs are watched —
-                // the builtin dir ships with the binary and only changes via
-                // an app upgrade (a full restart), not hot-editing. Passing
-                // both together is what makes WorkspaceRuntime opt into
-                // watching; omitting either leaves reload off (e.g. tests that
-                // construct WorkspaceRuntime directly without a live server).
-                skillDirs: workspaceCwdUsable
-                    ? configSources.skillDirs.filter((d) => d.source === "user").map((d) => d.path)
-                    : undefined,
-                reloadSkills: workspaceCwdUsable
-                    ? () => this.loadSkills(scope.executionCwd, configSources)
-                    : undefined,
-                // IM channel identity for the <im_channel> context tag — the
-                // workspace only calls this for IM workspaces, passing the
-                // route's channelId; peer/chat ids never reach it.
-                resolveImChannel: (channelId) => this.channelControl.resolveImChannel(channelId),
-                workHooks: this.work,
-                // In-process self-RPC entry — used by the memory tool (and future
-                // self-RPC tools).
-                dispatchRpc: (req) => this.handleRpcRequest(req),
-                worktreeStart: this.worktreeHandoff,
-                // Pushes tasks.updated to the desktop TaskPanel — shares
-                // emitPush with CompactionPushAdapter; sessionKind routing is
-                // handled by emitPush's lookup of AttachedSession.sessionKind.
-                taskPushAdapter: new TaskPushAdapter((method, workspace, session, params) =>
-                    this.emitPush(method, workspace, session, params),
-                ),
-                planPushAdapter: new PlanPushAdapter((method, workspace, session, params) =>
-                    this.emitPush(method, workspace, session, params),
-                ),
-            });
-
-            this.wireWorkspacePush(ws, scope.key);
-        } catch (err) {
-            // WorkspaceRuntime / push wiring failed. Dispose the provider
-            // BEFORE rethrowing so its stdio children / HTTP sockets are
-            // released. Single failure here is preferable to a leaked
-            // process: every caller of ensureWorkspace sees the same error
-            // and can retry.
-            if (ws) await ws.dispose().catch(() => undefined);
-            else await mcpLease.release().catch(() => undefined);
-            // The ctor never ran: ws.dispose() (which would release the
-            // workspace activators' disposers) is unavailable, so the
-            // extension set acquired in loadWorkspaceAssets is released here.
-            if (!ws) await extensions?.dispose().catch(() => undefined);
-            throw err;
-        }
-
-        // One-time notice when a chat's local tools are first enabled. Keyed by
-        // workspaceKey (policy is per-chat), not sessionId, so a session switch
-        // does not repeat the notice. Skipped for non-IM workspaces.
-        if (imPolicy) {
-            const granted = imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools === "allow";
-            if (granted && !this.imPolicyStore.hasNotified(scope.key)) {
-                this.emitPush(PushMethods.ImToolsEnabled, scope.key, undefined, {
-                    text: imToolsEnabledNotice(this.requestUiLocale),
-                });
-                // The push already fired. A write failure must not surface as
-                // an RPC error to the user (who already saw the notice) and
-                // must not abort ensureWorkspace. The worst case is the
-                // notice repeating after a sidecar restart, which is
-                // acceptable.
-                try {
-                    await this.imPolicyStore.markNotified(scope.key);
-                } catch (e) {
-                    log.warn(`markNotified failed for ${scope.key}: ${e}`);
-                }
-            }
-        }
-        return ws;
-    }
-
-    /**
-     * Workspace runtime internal events -> push frames to the client.
-     *
-     * workspaceKey (im:// URL for IM, fs path otherwise) is what emitPush's
-     * IM_CWD_PREFIX branch matches against, so every frame carries the right
-     * workspace identifier.
-     */
-    private wireWorkspacePush(ws: WorkspaceRuntime, workspaceKey: WorkspaceId): void {
-        ws.on("session.event", (e: RuntimePushEvent) => {
-            // Branch: tool_start / tool_update / tool_end split into named
-            // push methods (session.tool_call_*); others stay as a blob in session.event.
-            // Named events let the client route directly by method (no per-
-            // message type switch), and reusing toolCallId as the push
-            // frame.id lets the client dispatcher dedupe.
-            const toolPush = toToolCallPush(e.event);
-            if (toolPush) {
-                this.emitPush(
-                    toolPush.method,
-                    workspaceKey,
-                    e.sessionId,
-                    toolPush.params,
-                    toolPush.id,
-                );
-                return;
-            }
-            // ── compaction status push ──
-            // The controller's paired lifecycle signal arrives here: `start`
-            // records t0 + tokensBefore, `end` carries the committed summary (or
-            // the classified failure) and removes the in-flight record. Desktop
-            // unfreezes on the finished frame either way, and shows an error
-            // toast only when it carries `failed: true`.
-            if (this.compactionAdapter.handleSessionEvent(workspaceKey, e.sessionId, e.event)) {
-                return; // adapter already emitted CompactionStarted/Finished, skip raw session.event
-            }
-            // User messages: strip hidden tags (e.g. ask_user_context) before
-            // pushing to the UI — the model context is preserved, only the
-            // display is hidden. Shallow-copy to avoid mutating the event.
-            // If the stripped content is empty, the whole message is dropped
-            // to avoid rendering an empty bubble.
-            const evt = e.event as {
-                type?: string;
-                message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
-            };
-            if (
-                evt?.type === "message_end" &&
-                evt.message?.role === "user" &&
-                evt.message.content !== undefined
-            ) {
-                const view = viewUserContent(evt.message.content);
-                if (view.empty) return;
-                this.emitPush(PushMethods.Event, workspaceKey, e.sessionId, {
-                    event: {
-                        ...evt,
-                        message: {
-                            ...evt.message,
-                            content: view.content,
-                            ...(view.agentProvenance
-                                ? { agentProvenance: view.agentProvenance }
-                                : {}),
-                            ...(view.attachments.length > 0
-                                ? { attachments: view.attachments }
-                                : {}),
-                        },
-                    },
-                });
-                return;
-            }
-            this.emitPush(PushMethods.Event, workspaceKey, e.sessionId, {
-                event: normalizeMessageUpdate(e.event),
-            });
-        });
-        wirePermissionPush({
-            broker: ws.permissionBroker,
-            workspace: workspaceKey,
-            work: this.work,
-            push: (method, sessionId, params) =>
-                this.emitPush(method, workspaceKey, sessionId, params),
-            notice: (kind, sessionId) =>
-                `${imPermissionNotice(kind, this.requestUiLocale)}${kind === "requested" ? sessionId : ""}`,
-        });
-        ws.on("session.attached", (e: RuntimePushEvent) => {
-            this.emitPush(PushMethods.Attached, workspaceKey, e.sessionId, {});
-            // Proactively push current task/plan store snapshots — covers
-            // attaching to an existing session and the case where desktop
-            // restarted without any subsequent mutation tool call.
-            ws.publishCurrentTaskSnapshot(e.sessionId);
-            ws.publishCurrentPlanSnapshot(e.sessionId);
-        });
-        ws.on("session.detached", (e: RuntimePushEvent) => {
-            this.emitPush(PushMethods.Detached, workspaceKey, e.sessionId, {});
-        });
-        ws.on("session.error", (e: RuntimePushEvent) => {
-            this.emitPush(PushMethods.Error, workspaceKey, e.sessionId, {
-                error: e.error instanceof Error ? e.error.message : String(e.error),
-            });
-        });
-        ws.on("session.deleted", (e: { sessionId: SessionId }) => {
-            // Append as a terminal sequenced event so a client that consumed
-            // seq=N receives N+1 (clearing first would reset to seq=1 and the
-            // cursor would discard it as a duplicate). Retain the tombstone
-            // for reconnect recovery, then release the stream after a short TTL.
-            this.emitPush(PushMethods.SessionDeleted, workspaceKey, e.sessionId, {});
-            setTimeout(
-                () => this.sessionEvents.clearSession(workspaceKey, e.sessionId),
-                TOMBSTONE_TTL_MS,
-            ).unref();
-        });
-        ws.on("session.renamed", (e: { sessionId: SessionId; name: string }) => {
-            this.emitPush(PushMethods.SessionRenamed, workspaceKey, e.sessionId, {
-                name: e.name,
-            });
-            // IM routes announce before the first prompt writes its placeholder
-            // title. Refresh the flat conversation list after that title lands;
-            // otherwise the row shows chatId until the user opens the session.
-            if (workspaceKey.startsWith(IM_CWD_PREFIX)) this.broadcastConversationsChanged();
-        });
-        ws.on("subagent.started", (e: SubagentStartedPayload) => {
-            this.emitPush(PushMethods.SubagentStarted, workspaceKey, e.parentSessionId, e);
-        });
-        ws.on(
-            "subagent.settled",
-            (e: {
-                parentSessionId: SessionId;
-                parentToolCallId: string;
-                subSessionId: SessionId;
-                agentType: string;
-                outcome: "completed" | "error" | "aborted";
-                runId?: string;
-            }) => {
-                this.emitPush(PushMethods.SubagentSettled, workspaceKey, e.parentSessionId, {
-                    parentSessionId: e.parentSessionId,
-                    parentToolCallId: e.parentToolCallId,
-                    subSessionId: e.subSessionId,
-                    agentType: e.agentType,
-                    outcome: e.outcome,
-                    ...(e.runId ? { runId: e.runId } : {}),
-                });
-            },
-        );
-        ws.on(
-            "subagent.spawned",
-            (e: {
-                parentSessionId: SessionId;
-                parentToolCallId: string;
-                subSessionId: SessionId;
-                agentType: string;
-                runId?: string;
-            }) => {
-                this.emitPush(PushMethods.SubagentSpawned, workspaceKey, e.parentSessionId, {
-                    parentSessionId: e.parentSessionId,
-                    parentToolCallId: e.parentToolCallId,
-                    subSessionId: e.subSessionId,
-                    agentType: e.agentType,
-                    ...(e.runId ? { runId: e.runId } : {}),
-                });
-            },
-        );
+        this.configuration.refresh();
     }
 
     assertWorkspaceAvailable(cwd: string): void {
@@ -1685,7 +982,9 @@ export class SidecarServer implements ServerRpcSurface {
         const inspectOrClean = () =>
             new WorkspaceCleanupService({
                 home: tacoHome(),
-                sessionsRoot: defaultSessionsRoot(this.options.sessionsRoot),
+                sessionsRoot: defaultSessionsRoot(
+                    this.configuration.workspaceDefaults.sessionsRoot,
+                ),
                 runtimes: () => this.workspaces.list(),
                 router: this.conversationRouter,
                 policy: this.imPolicyStore,
@@ -1700,11 +999,7 @@ export class SidecarServer implements ServerRpcSurface {
                     await this.sessionEvents.hydrate(key, asSessionId(sessionId));
                 },
                 onSessionDeleted: async (key, sessionId) => {
-                    this.emitPush(PushMethods.SessionDeleted, key, asSessionId(sessionId), {});
-                    setTimeout(
-                        () => this.sessionEvents.clearSession(key, asSessionId(sessionId)),
-                        TOMBSTONE_TTL_MS,
-                    ).unref();
+                    this.workspacePush.sessionDeleted(key, asSessionId(sessionId));
                 },
             }).run(cwd, preview);
         // Read-only previews may overlap (including StrictMode effect replays).
@@ -1750,10 +1045,15 @@ export class SidecarServer implements ServerRpcSurface {
         // ever supports parallel turns per workspace, count from sessionEvents
         // or the router instead.
         for (const key of keys) {
-            this.emitPush(PushMethods.ImWorkspacesInvalidated, asWorkspaceId(key), undefined, {
-                channelId,
-                interruptedCount: 1,
-            });
+            this.workspacePush.emit(
+                PushMethods.ImWorkspacesInvalidated,
+                asWorkspaceId(key),
+                undefined,
+                {
+                    channelId,
+                    interruptedCount: 1,
+                },
+            );
         }
         for (const key of keys) {
             await this.disposeWorkspace(asWorkspaceId(key));
@@ -1802,93 +1102,25 @@ export class SidecarServer implements ServerRpcSurface {
         this.broadcastImPolicyChanged(channelId);
     }
 
-    /**
-     * Replace the custom provider set (pushed by the handler after
-     * settings.write changes customProviders).
-     *
-     * Updates the server's held value and pushes to every existing
-     * workspace's ModelRegistry, triggering reconciliation (add/remove
-     * custom providers; builtins untouched). Newly created workspaces
-     * will then read the latest value automatically.
-     */
-    setCustomProviders(next: readonly CustomProviderConfig[]): void {
-        this.customProviders = next;
-        for (const ws of this.workspaces.list()) {
-            ws.setCustomProviders(next);
-        }
-    }
-
-    /**
-     * Replace the user's model-list edits for built-in providers (pushed by the
-     * handler after settings.write changes providerExtraModels /
-     * providerHiddenModels). Updates the server's held values for workspaces
-     * built later and re-registers wrapped built-ins in every existing
-     * workspace's ModelRegistry.
-     */
-    setProviderModelEdits(
-        extras: Record<string, CustomModelEntry[]>,
-        hidden: Record<string, string[]>,
-    ): void {
-        this.providerExtraModels = extras;
-        this.providerHiddenModels = hidden;
-        for (const ws of this.workspaces.list()) {
-            ws.setProviderModelEdits(extras, hidden);
-        }
-    }
-
     /** Resolve a registered provider's endpoint for model discovery (provider.listModels "saved" branch). */
     getProviderEndpoint(
         providerId: string,
     ): { baseUrl: string; api: CustomProviderApi } | undefined {
-        return resolveProviderEndpoint(providerId, this.customProviders);
+        return this.configuration.getProviderEndpoint(providerId);
     }
 
     /** Build the pi Provider for a registered id (provider.testConnection "saved" branch). */
     buildProvider(providerId: string): Provider | undefined {
-        return resolveProvider(
-            providerId,
-            this.customProviders,
-            this.providerExtraModels,
-            this.providerHiddenModels,
-        );
+        return this.configuration.buildProvider(providerId);
     }
 
-    /**
-     * Update the default model/provider at runtime (pushed by the settings.write
-     * handler after the user picks a provider+model in Settings/onboarding).
-     *
-     * Updates the server's held options so workspaces built LATER read the new
-     * value, and pushes into every EXISTING workspace so the next session.create
-     * resolves the configured default instead of the construction-time fallback
-     * (first catalog model, typically anthropic/*). This is the fix for a fresh
-     * session failing with "Provider is not configured: anthropic" after the
-     * user configured a different provider post-startup.
-     */
-    setDefaultModel(defaultModel?: string, defaultProvider?: string): void {
-        this.options.defaultModel = defaultModel;
-        this.options.defaultProvider = defaultProvider;
-        for (const ws of this.workspaces.list()) {
-            ws.setDefaultModel(defaultModel, defaultProvider);
-        }
-    }
-
-    /**
-     * Invalidate compaction caches in every workspace. Called by the
-     * settings.write handler after writing the compaction field, so all
-     * attached sessions' next `effectiveCompaction()` reads the new disk
-     * value immediately instead of waiting for the TTL.
-     */
     invalidateCompactionCaches(): void {
-        for (const ws of this.workspaces.list()) {
-            ws.invalidateCompactionCache();
-        }
+        this.configuration.invalidateCompactionCaches();
     }
 
     /**
      * Rescan agent definitions for every workspace after an `agents.write` /
-     * `agents.delete`. Unlike `reloadMcpServers` this does not dispose
-     * workspaces: the catalog is re-derived per workspace and installed
-     * narrowly (spawner + prompt section), so attached sessions keep running.
+     * `agents.delete` without replacing live workspaces or interrupting sessions.
      */
     async reloadAgents(): Promise<void> {
         const builtinDir = join(resourceRoot(), "agents", "builtin");
@@ -1901,26 +1133,7 @@ export class SidecarServer implements ServerRpcSurface {
 
     /** Update MCP defaults for future builds; live sessions retain their toolset until release. */
     async reloadMcpServers(): Promise<void> {
-        this.mcpServers = readGlobalConfig().mcpServers ?? [];
-    }
-
-    /**
-     * Hot-reload the `InstructionsConfig` for every workspace. Each
-     * workspace's sessionRegistry re-reads via a lazy thunk on the next LLM
-     * call — no per-session invalidation needed. Called from the
-     * `settings.write` handler after writing the `instructions` field.
-     *
-     * The instance field write mirrors `setCustomProviders` / `setDefaultModel`:
-     * without it, a server with zero built workspaces (e.g. a headless runtime
-     * before any job has fired) would silently drop the patch — the next
-     * `ensureWorkspace` would read the stale boot-time value from
-     * `buildWorkspace`.
-     */
-    refreshInstructions(next: InstructionsConfig | undefined): void {
-        this.instructionsConfig = next;
-        for (const ws of this.workspaces.list()) {
-            ws.updateInstructionsConfig(next);
-        }
+        this.configuration.reloadMcpServers();
     }
 
     /** IM channel control surface consumed by the `channels.*` handlers.
@@ -2048,7 +1261,7 @@ export class SidecarServer implements ServerRpcSurface {
     broadcastChannelStatus(channel: ChannelStatusEntry): void {
         for (const cwd of this.workspaces.keys()) {
             if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.emitPush(PushMethods.ChannelStatusChanged, cwd, undefined, { channel });
+            this.workspacePush.emit(PushMethods.ChannelStatusChanged, cwd, undefined, { channel });
         }
     }
 
@@ -2062,10 +1275,9 @@ export class SidecarServer implements ServerRpcSurface {
             workspace: WORKSPACE_ANY,
             params: {},
         });
-        void this.getTransport()
-            .send(frame)
+        void this.workspacePush
+            .sendToClients(frame)
             .catch((error) => log.warn("conversation refresh failed", error));
-        this.clientSinkRegistry.fanout(frame, this.transport);
     }
 
     broadcastModelsChanged(): void {
@@ -2074,7 +1286,7 @@ export class SidecarServer implements ServerRpcSurface {
         // don't render a model picker, so skip them like the other broadcasts.
         for (const cwd of this.workspaces.keys()) {
             if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.emitPush(PushMethods.ModelsChanged, cwd, undefined, {});
+            this.workspacePush.emit(PushMethods.ModelsChanged, cwd, undefined, {});
         }
     }
 
@@ -2093,7 +1305,7 @@ export class SidecarServer implements ServerRpcSurface {
     broadcastImPolicyChanged(channelId: string): void {
         for (const cwd of this.workspaces.keys()) {
             if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.emitPush(PushMethods.ImPolicyChanged, cwd, undefined, { channelId });
+            this.workspacePush.emit(PushMethods.ImPolicyChanged, cwd, undefined, { channelId });
         }
     }
 
@@ -2106,64 +1318,9 @@ export class SidecarServer implements ServerRpcSurface {
     broadcastAssociationsChanged(key: WorkspaceAssociationKey): void {
         for (const cwd of this.workspaces.keys()) {
             if (!associationAffectsWorkspace(cwd, key)) continue;
-            this.emitPush(PushMethods.WorkspaceAssociationsChanged, cwd, undefined, { key });
-        }
-    }
-
-    private emitPush<M extends PushMethodName>(
-        method: M,
-        workspace: WorkspaceId,
-        session: SessionId | undefined,
-        params: PushParams<M>,
-        id?: string,
-    ): void {
-        // Structural routing metadata: the client uses sessionKind to decide
-        // whether a frame belongs to the main session or a subagent session,
-        // without depending on the "known child session set" arrival timing
-        // (see ServerPush.sessionKind). Look up the AttachedSession's
-        // sessionKind synchronously via the attached map; frames without
-        // a session dimension leave it empty.
-        const sessionKind =
-            session !== undefined
-                ? this.workspaces.get(workspace)?.getSessionKind(session)
-                : undefined;
-        const frame =
-            session === undefined
-                ? makePushFrame({ method, workspace, session, sessionKind, params, id })
-                : this.sessionEvents.append(workspace, session, (seq) =>
-                      makePushFrame({ method, workspace, session, sessionKind, seq, params, id }),
-                  );
-        void this.getTransport()
-            .send(frame)
-            .catch((error) => log.warn("push delivery failed", error));
-        this.clientSinkRegistry.fanout(frame, this.transport);
-        // im:// workspaces additionally fan-out channel pushes (additive sink; no return; stdio always sends)
-        if (workspace.startsWith(IM_CWD_PREFIX)) {
-            const parsed = parseImCwd(workspace);
-            // A session whose reply is being captured as a Work notice does not
-            // also speak live: the same words would reach the peer twice, once
-            // from here and once from the Work deliverer.
-            // Only the model's own output is held: approval requests and other
-            // server notices still reach the peer, or a run waiting on the
-            // peer's approval would stall until its timeout.
-            const event =
-                method === PushMethods.Event
-                    ? (params as { event?: { type?: string; message?: { role?: string } } }).event
-                    : undefined;
-            const inboundReply =
-                session !== undefined &&
-                event?.type === "message_end" &&
-                event.message?.role === "assistant" &&
-                this.work.ownsInboundReply(workspace, session);
-            const held =
-                session !== undefined &&
-                method === PushMethods.Event &&
-                (this.work.controller.isHoldingReplies(session, workspace) || inboundReply);
-            // Child sessions report through their parent's tool result or Work
-            // notice. They have no independent IM route and must not speak here.
-            if (parsed && !held && sessionKind !== "subagent") {
-                this.channelRegistry.push(parsed.channelId, frame);
-            }
+            this.workspacePush.emit(PushMethods.WorkspaceAssociationsChanged, cwd, undefined, {
+                key,
+            });
         }
     }
 }

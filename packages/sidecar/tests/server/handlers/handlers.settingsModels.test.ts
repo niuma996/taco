@@ -31,9 +31,6 @@ import { callMethod } from "../../_helpers/handlerCall.ts";
 import { useTempTacoHome } from "../../_helpers/tempTacoHome.ts";
 
 describe("settings.providerExtraModels", () => {
-    // Settings writes exercise the host's production configuration refresh;
-    // observers below retain the setters' actual catalog behavior.
-
     const home = useTempTacoHome("settings-providerextramodels");
     const servers: SidecarServer[] = [];
     afterEach(async () => {
@@ -44,26 +41,21 @@ describe("settings.providerExtraModels", () => {
         registerBuiltinMethods();
     });
 
-    function makeServer(track: { pushes: unknown[][]; broadcasts: number }) {
+    function makeServer() {
         const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
         servers.push(server);
-        const apply = server.setProviderModelEdits.bind(server);
-        server.setProviderModelEdits = (extras, hidden) => {
-            track.pushes.push([extras, hidden]);
-            apply(extras, hidden);
-        };
-        const broadcast = server.broadcastModelsChanged.bind(server);
-        server.broadcastModelsChanged = () => {
-            track.broadcasts++;
-            broadcast();
-        };
         return server;
     }
 
+    const workspace = (server: SidecarServer) =>
+        server.ensureWorkspace(asWorkspaceId(mkdtempSync(join(home, "workspace-"))));
+
     describe("settings.write — providerExtraModels push", () => {
-        it("persists providerExtraModels and calls server.setProviderModelEdits", async () => {
-            const track = { pushes: [] as unknown[][], broadcasts: 0 };
-            const server = makeServer(track);
+        it("persists providerExtraModels and applies them to the active workspace", async (t) => {
+            const server = makeServer();
+            const ws = await workspace(server);
+            const edits = t.mock.method(ws, "setProviderModelEdits");
+            const broadcasts = t.mock.method(server, "broadcastModelsChanged");
             await callMethod("settings.write", {
                 server,
                 params: { global: { providerExtraModels: { minimax: [{ id: "MiniMax-M3.1" }] } } },
@@ -78,15 +70,17 @@ describe("settings.providerExtraModels", () => {
                     ?.getModels()
                     .some((model) => model.id === "MiniMax-M3.1"),
             );
-            assert.equal(track.pushes.length, 1);
-            // Both halves travel together so the registry wrapper never loses one.
-            assert.deepEqual(track.pushes[0], [{ minimax: [{ id: "MiniMax-M3.1" }] }, {}]);
-            assert.equal(track.broadcasts, 1, "models.changed broadcast fired once");
+            assert.equal(ws.models.getModel("minimax", "MiniMax-M3.1")?.id, "MiniMax-M3.1");
+            assert.equal(edits.mock.callCount(), 1);
+            assert.deepEqual(edits.mock.calls[0].arguments, [
+                { minimax: [{ id: "MiniMax-M3.1" }] },
+                {},
+            ]);
+            assert.equal(broadcasts.mock.callCount(), 1);
         });
 
         it("whole-object replace: a second write replaces the first", async () => {
-            const track = { pushes: [] as unknown[][], broadcasts: 0 };
-            const server = makeServer(track);
+            const server = makeServer();
             await callMethod("settings.write", {
                 server,
                 params: { global: { providerExtraModels: { deepseek: [{ id: "d-1" }] } } },
@@ -118,7 +112,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("settings.write", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: { global: { providerExtraModels: { "custom:x": [{ id: "m" }] } } },
                     }),
                 /custom provider/,
@@ -129,7 +123,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("settings.write", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: { global: { providerExtraModels: { minimax: [] } } },
                     }),
                 /non-empty array/,
@@ -137,7 +131,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("settings.write", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: {
                             global: {
                                 providerExtraModels: { minimax: [{ id: "m" }, { id: "m" }] },
@@ -148,31 +142,32 @@ describe("settings.providerExtraModels", () => {
             );
         });
 
-        it("does NOT call setProviderModelEdits when patch omits both maps", async () => {
-            const track = { pushes: [] as unknown[][], broadcasts: 0 };
-            const server = makeServer(track);
+        it("does not reconcile built-ins when the patch omits both maps", async (t) => {
+            const server = makeServer();
+            const edits = t.mock.method(await workspace(server), "setProviderModelEdits");
             await callMethod("settings.write", {
                 server,
                 params: { global: { defaultModel: "m-x" } },
             });
-            assert.equal(track.pushes.length, 0);
+            assert.equal(edits.mock.callCount(), 0);
         });
     });
 
     describe("settings.write — providerHiddenModels push", () => {
-        it("persists providerHiddenModels and pushes it with the current extras", async () => {
-            const track = { pushes: [] as unknown[][], broadcasts: 0 };
-            const server = makeServer(track);
+        it("persists providerHiddenModels and applies them with the current extras", async (t) => {
+            const server = makeServer();
+            const ws = await workspace(server);
+            const edits = t.mock.method(ws, "setProviderModelEdits");
             await callMethod("settings.write", {
                 server,
                 params: { global: { providerHiddenModels: { minimax: ["MiniMax-M2"] } } },
             });
 
             assert.deepEqual(readGlobalConfig().providerHiddenModels, { minimax: ["MiniMax-M2"] });
-            assert.equal(track.pushes.length, 1);
+            assert.equal(edits.mock.callCount(), 1);
             // Extras unchanged by this patch still ride along — the registry
             // applies hide + extras in one wrapper.
-            assert.deepEqual(track.pushes[0], [
+            assert.deepEqual(edits.mock.calls[0].arguments, [
                 { deepseek: [{ id: "d-1" }] },
                 { minimax: ["MiniMax-M2"] },
             ]);
@@ -189,7 +184,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("settings.write", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: { global: { providerHiddenModels: { "custom:x": ["m"] } } },
                     }),
                 /custom provider/,
@@ -197,7 +192,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("settings.write", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: { global: { providerHiddenModels: { minimax: [] } } },
                     }),
                 /non-empty array/,
@@ -206,10 +201,8 @@ describe("settings.providerExtraModels", () => {
     });
 
     it("hides a real catalog model while preserving previously added extras", async () => {
-        const server = makeServer({ pushes: [], broadcasts: 0 });
-        const ws = await server.ensureWorkspace(
-            asWorkspaceId(mkdtempSync(join(home, "workspace-"))),
-        );
+        const server = makeServer();
+        const ws = await workspace(server);
         const model = server.buildProvider("minimax")?.getModels()[0];
         assert.ok(model);
         await callMethod("settings.write", {
@@ -227,7 +220,7 @@ describe("settings.providerExtraModels", () => {
 
     describe("providers.revealKey", () => {
         it("returns the plaintext key from the provider key store", async () => {
-            const server = makeServer({ pushes: [], broadcasts: 0 });
+            const server = makeServer();
             server.providerKeyStore.update({ minimax: "sk-plain-text" });
             const result = (await callMethod("providers.revealKey", {
                 server,
@@ -237,7 +230,7 @@ describe("settings.providerExtraModels", () => {
         });
 
         it("returns null when no key is configured", async () => {
-            const server = makeServer({ pushes: [], broadcasts: 0 });
+            const server = makeServer();
             const result = (await callMethod("providers.revealKey", {
                 server,
                 params: { workspace: "/tmp/ws", providerId: "nope" },
@@ -249,7 +242,7 @@ describe("settings.providerExtraModels", () => {
             await assert.rejects(
                 () =>
                     callMethod("providers.revealKey", {
-                        server: makeServer({ pushes: [], broadcasts: 0 }),
+                        server: makeServer(),
                         params: { workspace: "/tmp/ws", providerId: " " },
                     }),
                 /providerId/,

@@ -940,7 +940,7 @@ describe("policyInvalidation", () => {
             server.disposeWorkspace = async () => {
                 events.push("dispose");
             };
-            // invalidateImWorkspaces emits via emitPush -> getTransport().send.
+            // Record delivery at the transport boundary so it can be ordered against disposal.
             (server as unknown as { transport: typeof transport }).transport = transport;
             server.channelRegistry.trackWorkspace("wechat", "im://wechat/u1/c1");
             server.channelRegistry.trackWorkspace("wechat", "im://wechat/u2/c1");
