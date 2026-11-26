@@ -4,9 +4,17 @@
  */
 
 import { strict as assert } from "node:assert";
+import { access, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { AgentTool } from "@taco-ai/pi-harness";
+import { asSessionId, type SessionId } from "@taco-ai/protocol";
 import type { ImWorkspacePolicy } from "../../src/channels/imWorkspacePolicy.ts";
+import type { WorkspaceExtensionSet } from "../../src/extensions/index.ts";
+import { PermissionBroker } from "../../src/permissions/permissionBroker.ts";
+import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
 import {
     CompositeDeferredToolRegistry,
     DefaultDeferredToolRegistry,
@@ -14,9 +22,20 @@ import {
     type ToolCandidate,
 } from "../../src/runtime/harness/deferredToolRegistry.ts";
 import { cancelLaneQueued, enqueueLaneMessage } from "../../src/runtime/harness/laneQueue.ts";
+import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type { AgentLane } from "../../src/runtime/pi/types.ts";
-import { filterToolsForImPolicy } from "../../src/runtime/toolAssembly.ts";
+import type { SessionTaskState } from "../../src/runtime/session/sessionTaskState.ts";
+import {
+    createWorkspaceToolBuilder,
+    filterToolsForImPolicy,
+    listVisibleDeferredTools,
+} from "../../src/runtime/toolAssembly.ts";
+import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
+import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
+import { NoopTaskPushAdapter } from "../../src/tasks/taskPushAdapter.ts";
+import type { TaskStore } from "../../src/tasks/taskTypes.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
+import { invokeTool } from "../_helpers/invokeTool.ts";
 
 const fakeTool = (name: string): TacoTool =>
     ({
@@ -377,5 +396,169 @@ describe("CompositeDeferredToolRegistry", () => {
             registry.listCandidates().map((candidate) => candidate.source),
             ["mcp"],
         );
+    });
+});
+
+describe("workspace tool assembly", () => {
+    const toolNames = (tools: TacoTool[]) => tools.map((tool) => tool.name);
+    const sessionId = asSessionId("session");
+    const taskState: SessionTaskState = {
+        taskStore: createTaskStore(sessionId),
+        planState: createPlanModeState(),
+        tasksDir: "/workspace/.tasks",
+    };
+    const options = {
+        executionCwd: "/workspace",
+        taskAdapter: new NoopTaskPushAdapter(),
+        planAdapter: new NoopPlanPushAdapter(),
+        permissionBroker: new PermissionBroker(() => ({ mode: "ask" })),
+        resolveImPolicy: () => undefined,
+        isWorktreeAvailable: () => false,
+    };
+
+    it("binds default task tools to the supplied store, directory and session", async () => {
+        const root = await mkdtemp(join(tmpdir(), "taco-default-tool-assembly-"));
+        try {
+            const store = createTaskStore(sessionId);
+            createTaskList(store, "seed-list", "Seeded");
+            addTask(store, "seed-list", {
+                content: "Read the bound store",
+                status: "pending",
+                activeForm: "Reading the bound store",
+            });
+            store.currentListId = "seed-list";
+            const tasksDir = join(root, "session-tasks");
+            const published: { sessionId: SessionId; store: TaskStore }[] = [];
+            const build = createWorkspaceToolBuilder({
+                ...options,
+                executionCwd: root,
+                taskAdapter: {
+                    publishTasksUpdated(_cwd, publishedSession, publishedStore) {
+                        published.push({ sessionId: publishedSession, store: publishedStore });
+                    },
+                },
+            });
+            const state: SessionTaskState = {
+                taskStore: store,
+                planState: createPlanModeState(),
+                tasksDir,
+            };
+            const tools = build(sessionId, state);
+            assert.deepEqual(
+                toolNames(tools),
+                [
+                    "askUser",
+                    "edit",
+                    "glob",
+                    "grep",
+                    "jobsCreate",
+                    "jobsDelete",
+                    "jobsGet",
+                    "jobsList",
+                    "jobsRunNow",
+                    "jobsUpdate",
+                    "memory",
+                    "planEnter",
+                    "planExit",
+                    "read",
+                    "shell",
+                    "taskCreate",
+                    "taskList",
+                    "taskUpdate",
+                    "todoWrite",
+                    "write",
+                ].sort((a, b) => a.localeCompare(b)),
+            );
+            const taskList = tools.find((tool) => tool.name === "taskList");
+            assert.ok(taskList);
+            const listed = await invokeTool(
+                taskList,
+                {},
+                {
+                    env: new NodeExecutionEnv({ cwd: root }),
+                },
+            );
+            const listingText = listed.content
+                .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                .join("\n");
+            assert.match(listingText, /Active list "Seeded"/);
+            assert.match(listingText, /Read the bound store/);
+
+            const todoWrite = tools.find((tool) => tool.name === "todoWrite");
+            assert.ok(todoWrite);
+            await invokeTool(
+                todoWrite,
+                {
+                    todos: [
+                        {
+                            content: "Bound task",
+                            status: "pending",
+                            activeForm: "Binding task",
+                        },
+                    ],
+                },
+                { env: new NodeExecutionEnv({ cwd: root }) },
+            );
+            assert.equal(published.length, 1);
+            assert.equal(published[0]?.sessionId, sessionId);
+            assert.equal(published[0]?.store, store);
+            await access(join(tasksDir, "seed-list.json"));
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    it("builds each session with current policy and worktree state", () => {
+        let currentPolicy: ImWorkspacePolicy | undefined;
+        let worktreeAvailable = false;
+        const build = createWorkspaceToolBuilder({
+            ...options,
+            tools: [fakeTool("read")],
+            extensions: {
+                toolsWithSource: () => [{ name: "fixture", tool: fakeTool("extension_tool") }],
+            } as unknown as WorkspaceExtensionSet,
+            resolveImPolicy: () => currentPolicy,
+            isWorktreeAvailable: () => worktreeAvailable,
+        });
+        assert.deepEqual(toolNames(build(sessionId, taskState)), ["extension_tool", "read"]);
+        worktreeAvailable = true;
+        assert.ok(toolNames(build(sessionId, taskState)).includes("worktreeStart"));
+        currentPolicy = {
+            tools: { fsTools: "deny", shell: "deny" },
+            commands: { mode: "ask" },
+        } as ImWorkspacePolicy;
+        assert.ok(!toolNames(build(sessionId, taskState)).includes("read"));
+    });
+
+    it("shares live deferred filtering between main and subagent prompt callers", () => {
+        let currentPolicy: ImWorkspacePolicy | undefined;
+        const registry = new DefaultDeferredToolRegistry({
+            candidates: [
+                {
+                    name: "read",
+                    summary: "read files",
+                    loading: "deferred",
+                    source: "mcp",
+                    load: async () => fakeTool("read"),
+                },
+                {
+                    name: "other",
+                    summary: "other",
+                    loading: "deferred",
+                    source: "mcp",
+                    load: async () => fakeTool("other"),
+                },
+            ],
+        });
+        const readCatalog = () => listVisibleDeferredTools(registry, () => currentPolicy);
+        assert.deepEqual(readCatalog(), [
+            { name: "read", summary: "read files" },
+            { name: "other", summary: "other" },
+        ]);
+        currentPolicy = {
+            tools: { fsTools: "deny", shell: "allow" },
+            commands: { mode: "ask" },
+        } as ImWorkspacePolicy;
+        assert.deepEqual(readCatalog(), [{ name: "other", summary: "other" }]);
     });
 });

@@ -1,17 +1,3 @@
-import { disposeInOrder } from "../lib/async.ts";
-import type { MemoryContextSource } from "../memory/types.ts";
-
-/**
- * WorkspaceRuntime — facade for a single workspace's runtime.
- *
- * Resolves readonly config at construction, then assembles and wires three
- * components, passing public methods through 1:1:
- *  - SessionRegistry: session CRUD + attach/detach + event fan-out
- *  - AgentSpawner: subagent spawn + skill subagent
- *  - ModelRegistry: model switching + provider key hot-update
- */
-
-import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/compat";
@@ -19,9 +5,6 @@ import type {
     CustomModelEntry,
     CustomProviderConfig,
     InstructionsConfig,
-    RpcMethodName,
-    RpcMethodParams,
-    RpcMethodResult,
     RpcRequest,
     RpcResponse,
     SessionId,
@@ -29,8 +12,7 @@ import type {
     SupportedLocale,
     WorkspaceId,
 } from "@taco-ai/protocol";
-import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
-import { writeCapability } from "../agents/filterTools.ts";
+import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
 import {
     DEFAULT_IM_WORKSPACE_POLICY,
@@ -39,12 +21,7 @@ import {
 import { CheckpointManager } from "../checkpoints/manager.ts";
 import type { CheckpointMeta, CheckpointStore, RestoreOutcome } from "../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../config/config.ts";
-import {
-    defaultSessionsRoot,
-    readGlobalConfig,
-    validateCommandPermissions,
-} from "../config/config.ts";
-import { renderInstructionBlock, resolveInstructions } from "../config/instructions.ts";
+import { defaultSessionsRoot } from "../config/config.ts";
 import { DEFAULT_PRODUCT_NAME } from "../config/productIdentity.ts";
 import {
     resolveWorkspaceConfigSources,
@@ -52,30 +29,16 @@ import {
 } from "../config/workspaceConfigSources.ts";
 import type { WorkspaceExtensionSet } from "../extensions/index.ts";
 import { listGitWorktrees } from "../git/gitService.ts";
+import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { MemoryStore } from "../memory/index.ts";
-import {
-    buildLayeredMemoryBlock,
-    prepareMemorySources,
-    resolveMemorySources,
-} from "../memory/sources.ts";
-import { PermissionBroker } from "../permissions/permissionBroker.ts";
+import type { MemoryContextSource } from "../memory/types.ts";
+import type { PermissionBroker } from "../permissions/permissionBroker.ts";
 import {
     NoopPlanPushAdapter,
     type PlanPushAdapter,
     type PlanSnapshotPublisher,
 } from "../plan/planPushAdapter.ts";
-import {
-    formatAgentsForSystemPrompt,
-    formatDeferredToolsForSystemPrompt,
-} from "../prompts/formatCatalogForSystemPrompt.ts";
-import {
-    buildSystemPrompt,
-    type EnvironmentContext,
-    formatSkillsForSystemPrompt,
-    projectContextForPrompt,
-    type SystemPromptContributor,
-} from "../prompts/index.ts";
 import { formatSkillAuthoringGuidance } from "../prompts/skillAuthoringGuidance.ts";
 import type {
     AgentHarnessResources,
@@ -96,11 +59,8 @@ import {
     type TaskPushAdapter,
     type TaskSnapshotPublisher,
 } from "../tasks/taskPushAdapter.ts";
-import type { SelfRpcCall, TacoToolContextBase } from "../tools/context.ts";
-import { isFsToolDenied, registerExtensionFileAccess } from "../tools/fileAccess.ts";
-import { defaultToolsWithTasks, type TacoTool } from "../tools/index.ts";
+import type { TacoTool } from "../tools/index.ts";
 import { orderTools, toolNamesKey } from "../tools/toolOrder.ts";
-import { createWorktreeStartTool } from "../tools/worktreeStart.ts";
 import type { BackgroundWorkHooks } from "../work/workHooks.ts";
 import { containsWorkspacePath, workspaceAccessPath } from "../workspace/pathIdentity.ts";
 import {
@@ -110,14 +70,11 @@ import {
     type WorkspaceStores,
 } from "../workspace/workspaceResources.ts";
 import { createWorkspaceScope, type WorkspaceScope } from "../workspace/workspaceScope.ts";
-import { buildWorktreeGuidance, worktreeCapabilityFromInventory } from "../worktree/capability.ts";
+import { worktreeCapabilityFromInventory } from "../worktree/capability.ts";
 import type { WorktreeStart } from "../worktree/handoff.ts";
 import type { AttachedSession } from "./harness/attachedSession.ts";
 import type { DeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
-import {
-    CompositeDeferredToolRegistry,
-    DefaultDeferredToolRegistry,
-} from "./harness/deferredToolRegistry.ts";
+import { DefaultDeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
 import { resolveLiteModel } from "./models/liteModel.ts";
 import { findModelById } from "./models/modelLookup.ts";
 import {
@@ -134,60 +91,24 @@ import type { SessionTaskState } from "./session/sessionTaskState.ts";
 import { SkillHotReloader } from "./skillHotReload.ts";
 import { AgentSpawner } from "./subagent/agentSpawner.ts";
 import { settledSubagentResultIds } from "./subagent/subagentResultsDir.ts";
-import { dedupOverride, filterToolsForImPolicy } from "./toolAssembly.ts";
+import { assembleWorkspaceTools, listVisibleDeferredTools } from "./toolAssembly.ts";
+import {
+    createWorkspaceMemoryContext,
+    createWorkspacePermissionBroker,
+    createWorkspacePromptAssembly,
+    createWorkspaceToolContext,
+    registerExtensionTooling,
+    renderParentInstructionsBlock,
+    type WorkspacePromptAssembly,
+} from "./workspaceAssembly.ts";
 
 const log = createLogger("workspace");
 
 /**
- * Synchronously probe basic git identity facts for the environment snapshot.
- * Any failure (not a repo, git missing, corrupt repo) returns a non-repo
- * result — the workspace must never fail to start because of git probing.
+ * WorkspaceRuntime owns live state and delegates session, subagent and model operations.
+ * Startup assembly lives in workspaceAssembly/toolAssembly; delegate wiring and disposal
+ * stay here so construction order and ownership remain visible.
  */
-function probeGitEnvironment(
-    cwd: string,
-): Pick<EnvironmentContext, "isGitRepository" | "currentBranch" | "defaultBranch"> {
-    try {
-        execFileSync("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], {
-            encoding: "utf8",
-            timeout: 2000,
-        });
-    } catch {
-        return { isGitRepository: false };
-    }
-
-    let currentBranch: string | undefined;
-    try {
-        currentBranch = execFileSync("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], {
-            encoding: "utf8",
-            timeout: 2000,
-        }).trim();
-    } catch {
-        // ignore
-    }
-
-    let defaultBranch: string | undefined;
-    try {
-        defaultBranch = execFileSync(
-            "git",
-            ["-C", cwd, "rev-parse", "--abbrev-ref", "origin/HEAD"],
-            { encoding: "utf8", timeout: 2000 },
-        )
-            .trim()
-            .replace(/^origin\//, "");
-    } catch {
-        // origin/HEAD is the only source that names THIS repo's default branch.
-        // `init.defaultBranch` is the user's global init preference (unrelated
-        // to this repo) and a hardcoded "main" is a guess — either could print
-        // a wrong "Default branch" fact into the prompt, so leave it unset and
-        // let the template omit the line.
-    }
-
-    return {
-        isGitRepository: true,
-        currentBranch,
-        defaultBranch,
-    };
-}
 
 export type { AttachOptions };
 
@@ -383,27 +304,10 @@ export class WorkspaceRuntime extends EventEmitter {
     readonly sessionEnv: NodeExecutionEnv;
     readonly repo: JsonlSessionRepo;
     readonly models: MutableModels;
-    /** System-prompt contributors other than the `<available_skills>` section
-     *  (config override + extension contributors). `rebuildSystemPrompt`
-     *  appends a fresh skills contributor on top of this fixed base so hot
-     *  reload doesn't need to re-derive or re-order the rest. */
-    private readonly baseSystemPromptContributors: SystemPromptContributor[];
-    /** Snapshot of `defaultModel` at construction time, same non-live
-     *  contract `<model_identity>` already documents: `setSessionModel`
-     *  switches the runtime model but does not retroactively change this. */
-    private readonly modelIdentitySnapshot: string | undefined;
-    /** Product name used in the identity line. A startup snapshot — it does
-     *  not change while the workspace lives, so a rebuild renders the same
-     *  bytes and the prompt cache stays valid. */
+    /** Startup snapshots plus their live-input renderer. */
+    private readonly promptAssembly: WorkspacePromptAssembly;
+    /** Startup identity: later configuration changes never rewrite the prompt. */
     private readonly productName: string;
-    /** `.gitignore`-derived project context, read once (sync I/O) at
-     *  construction. Reused by `rebuildSystemPrompt` so hot reload doesn't
-     *  re-read the filesystem for a section that never changes post-construction. */
-    private readonly projectContextSnapshot: string;
-    /** Stable environment snapshot (cwd/platform/shell + git identity) used
-     *  by `rebuildSystemPrompt` so hot reload doesn't re-probe the filesystem
-     *  for a section that never changes post-construction. */
-    private readonly environmentContextSnapshot: EnvironmentContext;
     // Mutable: settings.write hot-reloads the default model when the user
     // picks a provider/model after the sidecar is already running. See
     // setDefaultModel — without live update, session.create would keep using
@@ -412,7 +316,7 @@ export class WorkspaceRuntime extends EventEmitter {
     defaultModel?: Model<Api>;
     /**
      * NOT readonly: `reloadSkillsNow()` rebuilds this (via
-     * `rebuildSystemPrompt`) so the `<available_skills>` section reflects a
+     * `renderSystemPrompt`) so the `<available_skills>` section reflects a
      * post-hot-reload skill list for every subsequent `attach`. An
      * already-attached session's own baked prompt is not retroactively
      * edited — same limitation `parentInstructionsBlock` accepts today.
@@ -430,8 +334,7 @@ export class WorkspaceRuntime extends EventEmitter {
      */
     private readonly resolveAssociatedRoots: () => readonly string[];
     private readonly resolveManagedGlobalMemoryRoots: () => readonly string[];
-    /** Per-session tool builder, retained so `refreshToolset()` can re-run the
-     *  same assembly a turn is about to use. */
+    /** Per-session tool builder, retained so refreshToolset uses the same assembly. */
     private readonly toolsBuilder: (
         sessionId: SessionId,
         taskState: SessionTaskState,
@@ -486,7 +389,7 @@ export class WorkspaceRuntime extends EventEmitter {
     readonly compaction?: ResolvedCompaction;
     /**
      * Agent-type catalog used to render `<available_agents>`. Set at
-     * construction — `rebuildSystemPrompt` runs before `agentSpawner` is
+     * construction — `renderSystemPrompt` runs before `agentSpawner` is
      * assigned, so the getter `this.agents` is not safe there — and swapped by
      * `reloadAgentsNow` after an `agents.write` / `agents.delete`.
      */
@@ -636,27 +539,10 @@ export class WorkspaceRuntime extends EventEmitter {
         // used by read-only policy queries and must not mutate global policy state.
         // These declarations are configuration with process lifetime, not resources
         // owned by an individual workspace; built-in declarations remain immutable.
-        for (const entry of this.extensions?.toolsWithSource() ?? []) {
-            registerExtensionFileAccess(entry.tool.name, entry.fileAccess, entry.name);
-        }
-        const extensionToolCandidates = (this.extensions?.toolCandidates() ?? []).map(
-            ({ name, candidate }) => ({
-                ...candidate,
-                source: "extension" as const,
-                extensionName: name,
-            }),
-        );
-        for (const candidate of extensionToolCandidates) {
-            registerExtensionFileAccess(
-                candidate.name,
-                candidate.fileAccess,
-                candidate.extensionName,
-            );
-        }
-        this.toolRegistry = new CompositeDeferredToolRegistry(
-            baseToolRegistry,
-            extensionToolCandidates,
-        );
+        this.toolRegistry = registerExtensionTooling({
+            base: baseToolRegistry,
+            extensions: this.extensions,
+        });
         const imPolicy = options.imPolicy ?? (isIm ? DEFAULT_IM_WORKSPACE_POLICY : undefined);
         // Tool assembly re-reads the policy through this thunk rather than
         // closing over the value above, so a policy edited after the workspace
@@ -682,65 +568,64 @@ export class WorkspaceRuntime extends EventEmitter {
         };
         this.resolveManagedGlobalMemoryRoots =
             options.resolveManagedGlobalMemoryRoots ?? (() => []);
-        this.permissionBroker = new PermissionBroker(
-            () => {
-                const base = validateCommandPermissions(
-                    readGlobalConfig().commandPermissions,
-                    "taco.json",
-                );
-                // Extension-contributed allow-rules are appended after the
-                // user's, in memory only. Read inside the thunk (a per-evaluation
-                // call) rather than captured, so the broker always sees the
-                // runtime's current extension set.
-                const extRules = this.extensions?.commandPermissionRules() ?? [];
-                if (extRules.length === 0) return base;
-                return {
-                    ...base,
-                    allow: Array.from(new Set([...(base.allow ?? base.rules ?? []), ...extRules])),
-                };
-            },
-            {
-                resolveDisplayContext: (sid) =>
-                    this.sessionRegistry.resolveDisplayContext(asSessionId(sid)),
-                // Read through the same thunk tool assembly uses (not the
-                // `imPolicy` const above) so a hand-edited `commands` block —
-                // `mode`, `allow` — reaches command evaluation on the next
-                // call, not just the next turn's tool list.
-                imCommandPolicy: () => this.resolveImPolicy()?.commands,
-                // The directories the workspace may write to and `cd` into:
-                // the workspace's own root plus the directories the user
-                // associated with it.
-                //
-                // A thunk, not a value — the association set is user
-                // configuration that can change while a session is live, and
-                // a captured list would keep refusing a directory the user
-                // has since associated.
-                commandContext: () => ({
-                    cwd: this.executionCwd,
-                    allowedRoots: [this.executionCwd, ...this.resolveAssociatedRoots()],
-                }),
-                hasApprover: options.hasApprover,
-                // An IM conversation has no one to approve: refuse instead of
-                // waiting ten minutes on a desktop prompt nobody is watching.
-                refuseApprovals: isIm,
-            },
-        );
-        const toolContext = this.buildToolContextThunk(options);
-        const { tools, toolsBuilder } = this.assembleTools(options);
+        const getDeferredToolCatalog = () =>
+            listVisibleDeferredTools(this.toolRegistry, () => this.resolveImPolicy());
+        this.permissionBroker = createWorkspacePermissionBroker({
+            getExtensions: () => this.extensions,
+            resolveDisplayContext: (sid) =>
+                this.sessionRegistry.resolveDisplayContext(asSessionId(sid)),
+            resolveImPolicy: () => this.resolveImPolicy(),
+            executionCwd: this.executionCwd,
+            resolveAssociatedRoots: () => this.resolveAssociatedRoots(),
+            hasApprover: options.hasApprover,
+            refuseApprovals: isIm,
+        });
+        const toolContext = createWorkspaceToolContext({
+            env: this.env,
+            workspaceKey: this.workspaceKey,
+            sessionCwd: this.sessionCwd,
+            imRouting: this.imRouting,
+            dispatchRpc: options.dispatchRpc,
+            resolveImPolicy: () => this.resolveImPolicy(),
+            worktreeStart: this.worktreeStart,
+        });
+        const { tools, toolsBuilder } = assembleWorkspaceTools({
+            tools: options.tools,
+            executionCwd: this.executionCwd,
+            taskAdapter: this.taskAdapter,
+            planAdapter: this.planAdapter,
+            permissionBroker: this.permissionBroker,
+            extensions: this.extensions,
+            resolveImPolicy: () => this.resolveImPolicy(),
+            isWorktreeAvailable: () => this.worktreeAvailable,
+        });
         this.tools = tools;
         this.toolsBuilder = toolsBuilder;
 
         this.resources = options.resources ?? {};
-        const promptSnapshots = this.assemblePromptSnapshots(options, isIm);
-        this.baseSystemPromptContributors = promptSnapshots.baseContributors;
-        this.modelIdentitySnapshot = promptSnapshots.modelIdentity;
-        this.projectContextSnapshot = promptSnapshots.projectContext;
-        this.environmentContextSnapshot = promptSnapshots.environmentContext;
-        this.parentInstructionsBlock = promptSnapshots.parentInstructionsBlock;
         this.instructionsConfig = options.instructionsConfig;
         this.productName = options.productName ?? DEFAULT_PRODUCT_NAME;
         this.agentCatalog = options.agents ?? [];
-        this.systemPrompt = this.rebuildSystemPrompt(this.resources.skills ?? []);
+        this.promptAssembly = createWorkspacePromptAssembly({
+            executionCwd: this.executionCwd,
+            projectRoot: this.scope.projectRoot,
+            isIm,
+            defaultModel: this.defaultModel,
+            systemPrompt: options.systemPrompt,
+            extensions: this.extensions,
+            productName: this.productName,
+            hideWorkspacePath: isIm,
+            getTools: () => this.tools,
+            getWorktreeAvailable: () => this.worktreeAvailable,
+            getAgentCatalog: () => this.agentCatalog,
+            getDeferredToolCatalog,
+        });
+        this.parentInstructionsBlock = renderParentInstructionsBlock(
+            this.executionCwd,
+            options.instructionsConfig,
+            this.configSources,
+        );
+        this.systemPrompt = this.promptAssembly.render(this.resources.skills ?? []);
         this.streamOptions = options.streamOptions ?? {};
         this.defaultThinkingLevel = options.defaultThinkingLevel;
         this.defaultUiLocale = options.defaultUiLocale;
@@ -752,23 +637,13 @@ export class WorkspaceRuntime extends EventEmitter {
                 checkpointsEnabled: imPolicy ? imPolicy.tools.fsTools === "allow" : true,
             });
         this.memoryStore = stores.memory;
-        this.memoryContextStore =
-            isIm && this.memoryStore.enabled
-                ? {
-                      buildMemoryBlock: async () =>
-                          buildLayeredMemoryBlock(
-                              resolveMemorySources(
-                                  await prepareMemorySources(() => ({
-                                      store: this.memoryStore,
-                                      target: "channel",
-                                      associatedRoots: this.resolveAssociatedRoots(),
-                                      inheritManagedGlobal: this.inheritsManagedGlobalMemory(),
-                                      managedGlobalRoots: this.managedGlobalMemoryRoots(),
-                                  })),
-                              ),
-                          ),
-                  }
-                : this.memoryStore;
+        this.memoryContextStore = createWorkspaceMemoryContext({
+            store: this.memoryStore,
+            isIm,
+            resolveAssociatedRoots: () => this.resolveAssociatedRoots(),
+            inheritManagedGlobal: () => this.inheritsManagedGlobalMemory(),
+            resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
+        });
 
         this.checkpointStore = stores.checkpoint;
 
@@ -883,12 +758,12 @@ export class WorkspaceRuntime extends EventEmitter {
             agents,
             sessionRegistry: this.sessionRegistry,
             systemPromptContributors:
-                this.baseSystemPromptContributors.length > 0
-                    ? this.baseSystemPromptContributors
+                this.promptAssembly.baseContributors.length > 0
+                    ? [...this.promptAssembly.baseContributors]
                     : undefined,
             defaultModel: this.defaultModel,
-            projectContext: this.projectContextSnapshot,
-            environmentContext: this.environmentContextSnapshot,
+            projectContext: this.promptAssembly.projectContext,
+            environmentContext: this.promptAssembly.environmentContext,
             productName: this.productName,
             hideWorkspacePath: isIm,
             // Thunk, not a value: `updateInstructionsConfig()` re-renders the
@@ -897,13 +772,7 @@ export class WorkspaceRuntime extends EventEmitter {
             getParentInstructionsBlock: () => this.parentInstructionsBlock,
             // Same source as the main session's <deferred_tools> listing: a
             // subagent prompt narrows it to the tools its profile declared.
-            getDeferredToolCatalog: () => {
-                const fsToolsDenied = this.resolveImPolicy()?.tools.fsTools === "deny";
-                return this.toolRegistry
-                    .listDeferred()
-                    .filter((c) => !isFsToolDenied(c.name, fsToolsDenied))
-                    .map((c) => ({ name: c.name, summary: c.summary }));
-            },
+            getDeferredToolCatalog,
             workHooks: options.workHooks,
         });
 
@@ -948,7 +817,7 @@ export class WorkspaceRuntime extends EventEmitter {
                 // Guard by comparison, not by scan frequency: a no-op rescan
                 // (editor touch, unrelated skill dir) must not pay a KV-cache
                 // miss for every session attached after it.
-                const nextPrompt = this.rebuildSystemPrompt(skills);
+                const nextPrompt = this.promptAssembly.render(skills);
                 this.resources = { ...this.resources, skills };
                 this.sessionRegistry.updateSkills(skills);
                 if (nextPrompt === this.systemPrompt) return;
@@ -1006,259 +875,6 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     /**
-     * Build the per-turn tool context thunk (workspace routing key, self-RPC
-     * entry, actor identity).
-     *
-     * `ctx.workspace` is the routing key (im:// URL for IM sessions, fs cwd for
-     * IDE), NOT `sessionCwd` — which for IM is the scratch root. jobs.* RPC
-     * needs the routing key on `job.args.workspace` so server-side scope
-     * derivation matches the actor.
-     *
-     * Returning a thunk rather than a fixed object lets future wiring (e.g. a
-     * re-keyed actor after `setImChannel`) hot-update without reattaching
-     * sessions; nothing it captures changes after construction today.
-     */
-    private buildToolContextThunk(options: WorkspaceRuntimeOptions): () => TacoToolContextBase {
-        // Both memory.upsert and jobs.* close over this in their
-        // constructor-free factory; tools read it from the harness's
-        // `toolContext` instead of taking deps. id uses `self-${random}` so log
-        // lines can spot in-process tool calls; the handler ignores it except to
-        // echo back into `RpcResponse.id`.
-        const dispatchRpc = options.dispatchRpc;
-        const selfRpc: SelfRpcCall | undefined = dispatchRpc
-            ? async <M extends RpcMethodName>(
-                  method: M,
-                  _ws: WorkspaceId,
-                  params: NoInfer<RpcMethodParams<M>>,
-              ): Promise<RpcMethodResult<M>> => {
-                  const req: RpcRequest = {
-                      id: `self-${crypto.randomUUID().toLowerCase()}`,
-                      method,
-                      params,
-                  };
-                  const resp = await dispatchRpc(req);
-                  if (resp.ok) return resp.result as RpcMethodResult<M>;
-                  throw new Error(`${resp.error.code}: ${resp.error.message}`);
-              }
-            : undefined;
-        const imRouting = this.imRouting;
-        const actor = imRouting
-            ? ({
-                  kind: "im",
-                  channelId: imRouting.channelId,
-                  peerId: imRouting.peerId,
-                  chatId: imRouting.chatId,
-              } as const)
-            : dispatchRpc
-              ? ({ kind: "ide", workspace: this.sessionCwd } as const)
-              : undefined;
-        return () => ({
-            env: this.env,
-            workspace: asWorkspaceId(this.workspaceKey),
-            ...(selfRpc ? { call: selfRpc } : {}),
-            ...(actor ? { actor } : {}),
-            // Re-resolved per evaluation, like tool assembly: a deferred fs
-            // tool already loaded in an IM session must see a revocation.
-            ...(this.resolveImPolicy()?.tools.fsTools === "deny" ? { fsToolsDenied: true } : {}),
-            ...(this.worktreeStart ? { worktreeStart: this.worktreeStart } : {}),
-        });
-    }
-
-    /**
-     * Assemble the workspace toolset plus the per-session factory that rebuilds
-     * it at attach time.
-     *
-     * The workspace-level set is built against ephemeral task state — it exists
-     * for the system prompt and for subagent tool filtering, never to execute
-     * task mutations. `toolsBuilder` is what produces the real per-session set,
-     * bound to that session's hydrated `taskState` so pushes route to the right
-     * session and each session owns an independent store / planState.
-     *
-     * Requires `permissionBroker`, `taskAdapter`, `planAdapter` and `extensions`
-     * to be assigned already.
-     */
-    private assembleTools(options: WorkspaceRuntimeOptions): {
-        tools: TacoTool[];
-        toolsBuilder: (sessionId: SessionId, taskState: SessionTaskState) => TacoTool[];
-    } {
-        // Extension tools are resolved once and shared by both paths, so a
-        // per-session rebuild cannot diverge from the workspace-level set.
-        const extTools = this.extensions?.toolsWithSource() ?? [];
-        const build = (sessionId: SessionId, taskState: SessionTaskState): TacoTool[] => {
-            const base =
-                options.tools ??
-                defaultToolsWithTasks(
-                    taskState.taskStore,
-                    taskState.tasksDir,
-                    taskState.planState,
-                    this.executionCwd,
-                    this.taskAdapter,
-                    this.planAdapter,
-                    sessionId,
-                    this.permissionBroker,
-                    undefined,
-                );
-            const merged = extTools.length > 0 ? dedupOverride(base, extTools) : base;
-            // Re-resolved per build, not captured: a grant or revocation edited
-            // after construction must reach the next turn's assembly.
-            const policy = this.resolveImPolicy();
-            const filtered = policy ? filterToolsForImPolicy(merged, policy) : merged;
-            return orderTools(
-                this.worktreeAvailable ? [...filtered, createWorktreeStartTool()] : filtered,
-            );
-        };
-        const ephemeralTaskState: SessionTaskState = {
-            taskStore: { currentListId: null, lists: new Map() },
-            planState: { active: false, currentSlug: null },
-            tasksDir: "",
-        };
-        return { tools: build("" as SessionId, ephemeralTaskState), toolsBuilder: build };
-    }
-
-    /**
-     * Resolve the prompt inputs that are frozen at construction: base
-     * contributors, model identity, `<project_context>`, and the parent
-     * instruction blocks.
-     *
-     * These are snapshots by contract, not by accident — `<model_identity>`
-     * documents that a mid-session `setSessionModel` switches the runtime model
-     * without rebuilding the prompt, so the model keeps a stable self-reference
-     * for cost / context-window reasoning. `parentInstructionsBlock` is the one
-     * exception: `updateInstructionsConfig()` recomputes it, so a
-     * `settings.write` takes effect on the next subagent spawn.
-     */
-    private assemblePromptSnapshots(
-        options: WorkspaceRuntimeOptions,
-        isIm: boolean,
-    ): {
-        baseContributors: SystemPromptContributor[];
-        modelIdentity: string | undefined;
-        projectContext: string;
-        parentInstructionsBlock: string;
-        environmentContext: EnvironmentContext;
-    } {
-        // The system prompt always uses the built-in template (assembled from
-        // the current toolset + platform) and can no longer be overridden by
-        // config. A configured systemPrompt is appended after it — not silently
-        // dropped, but unable to replace or override the system base.
-        const baseContributors: SystemPromptContributor[] = [];
-        if (options.systemPrompt) baseContributors.push({ append: options.systemPrompt });
-        // git-context guidance (if cwd is a git repo) comes through
-        // activateExtensions → WorkspaceExtensionSet.systemPromptContributors(),
-        // which runs before external contributors — this ordering is preserved.
-        baseContributors.push(...(this.extensions?.systemPromptContributors() ?? []));
-
-        // Read .gitignore synchronously: runs once per workspace and the file is
-        // bounded by the per-line truncation in `projectContextForPrompt`.
-        // ENOENT returns ""; any other read failure (permissions, symlink loop,
-        // transient fs) is logged and the workspace still comes up — an
-        // unreadable .gitignore should never block startup.
-        // For IM/third-party channels the absolute workspace path is hidden from
-        // the block while the denylist is kept, so the remote platform does not
-        // see the local filesystem location.
-        let projectContext = "";
-        try {
-            projectContext = projectContextForPrompt({ cwd: this.executionCwd, hideCwd: isIm });
-        } catch (e) {
-            log.warn(
-                `failed to read .gitignore for system prompt: ${e instanceof Error ? e.message : String(e)}`,
-            );
-        }
-
-        return {
-            baseContributors,
-            modelIdentity: this.defaultModel
-                ? `${this.defaultModel.provider}/${this.defaultModel.id}`
-                : undefined,
-            projectContext,
-            // The context hook re-resolves instructions lazily on every LLM call
-            // (so a settings.write patch takes effect without restart); this
-            // snapshot drives the subagent system-prompt rebuild path.
-            // Resolution is sync (readFileSync) and bounded by the small-file
-            // assumption documented in instructions.ts.
-            parentInstructionsBlock: renderParentInstructionsBlock(
-                this.executionCwd,
-                options.instructionsConfig,
-                this.configSources,
-            ),
-            environmentContext: {
-                cwd: this.executionCwd,
-                ...(!isIm && resolve(this.executionCwd) !== resolve(this.scope.projectRoot)
-                    ? { projectRoot: this.scope.projectRoot, isWorktree: true }
-                    : {}),
-                platform: process.platform,
-                // Windows has no $SHELL; the shell tool runs PowerShell there
-                // (see shellTool.ts), so name that rather than "unknown".
-                shell:
-                    process.platform === "win32" ? "powershell" : (process.env.SHELL ?? "unknown"),
-                ...probeGitEnvironment(this.executionCwd),
-            },
-        };
-    }
-
-    /**
-     * Render the full system prompt from the current toolset/model/project
-     * context plus a fresh `<available_skills>` section for the given skill
-     * list. Constructor and `reloadSkillsNow()` both call this — the only
-     * part that varies between a cold start and a hot reload is which skill
-     * list gets passed in.
-     */
-    private rebuildSystemPrompt(skills: readonly TacoSkill[]): string {
-        const contributors = [...this.baseSystemPromptContributors];
-        if (this.worktreeAvailable) contributors.push({ append: buildWorktreeGuidance() });
-        // Only append the <available_skills> section when skills is
-        // non-empty; formatSkillsForSystemPrompt already filters
-        // disableModelInvocation and returns "" for an empty array.
-        // `requires: ["skills"]` lets the subagent rebuilder drop this section
-        // for read-only agents that have no `skill` tool — without it, the
-        // listing would be noise (visible to the model but unreachable).
-        // A skill's `<location>` only helps a session that can read files; it
-        // is how the model finds a skill's own scripts and references. With
-        // neither `read` nor `shell` — the default IM policy strips both — the
-        // path is useless and would still hand a third party an absolute host
-        // path. Keyed on the live toolset, so an IM policy edit (and the
-        // refreshToolset rebuild it triggers) is reflected.
-        const toolNames = new Set(this.tools.map((t) => t.name));
-        const skillsPrompt = formatSkillsForSystemPrompt([...skills], {
-            includeLocation: toolNames.has("read") || toolNames.has("shell"),
-        });
-        if (skillsPrompt) contributors.push({ append: skillsPrompt, requires: ["skills"] });
-        const fsToolsDenied = this.resolveImPolicy()?.tools.fsTools === "deny";
-        const deferredPrompt = formatDeferredToolsForSystemPrompt(
-            // A deferred fs tool bypasses `filterToolsForImPolicy` (it is not
-            // in the resident set), so hide it from the catalog under the same
-            // policy that would have removed it. `isFsToolDenied` is the one
-            // judgment shared with restoreTools/addTools and the attach-time
-            // allowlist prune, so the catalog and the load gates cannot drift.
-            this.toolRegistry
-                .listDeferred()
-                .filter((c) => !isFsToolDenied(c.name, fsToolsDenied))
-                .map((c) => ({ name: c.name, summary: c.summary })),
-        );
-        if (deferredPrompt) contributors.push({ append: deferredPrompt });
-        const agentsPrompt = formatAgentsForSystemPrompt(
-            this.agentCatalog.map((a) => ({
-                agentType: a.agentType,
-                description: a.description,
-                whenToUse: a.whenToUse,
-                context: a.context,
-                readOnly: isReadOnlyProfile(a),
-            })),
-        );
-        if (agentsPrompt) contributors.push({ append: agentsPrompt });
-        return buildSystemPrompt({
-            tools: orderTools(this.tools),
-            modelIdentity: this.modelIdentitySnapshot,
-            projectContext: this.projectContextSnapshot,
-            environmentContext: this.environmentContextSnapshot,
-            productName: this.productName,
-            contributors: contributors.length > 0 ? contributors : undefined,
-            sessionKind: { role: "main", depth: 0 },
-            hideWorkspacePath: this.scope.kind === "im",
-        });
-    }
-
-    /**
      * Re-scan skill directories and apply the result: `resources.skills`, the
      * workspace's baked `systemPrompt`, every attached session's live `skill`-tool
      * lookup (`SessionRegistry.updateSkills`) and `skillDiagnostics` all pick up
@@ -1285,7 +901,7 @@ export class WorkspaceRuntime extends EventEmitter {
     reloadAgentsNow(agents: AgentDefinition[]): void {
         this.agentSpawner.replaceAgents(agents);
         this.agentCatalog = agents;
-        const nextPrompt = this.rebuildSystemPrompt(this.resources.skills ?? []);
+        const nextPrompt = this.promptAssembly.render(this.resources.skills ?? []);
         if (nextPrompt !== this.systemPrompt) this.systemPrompt = nextPrompt;
     }
 
@@ -1310,7 +926,7 @@ export class WorkspaceRuntime extends EventEmitter {
         const after = next.map((t) => t.name);
         if (toolNamesKey(this.tools) === toolNamesKey(next)) return next;
         this.tools = next;
-        this.systemPrompt = this.rebuildSystemPrompt(this.resources.skills ?? []);
+        this.systemPrompt = this.promptAssembly.render(this.resources.skills ?? []);
         log.info("workspace toolset changed; rebuilt system prompt", {
             workspace: this.workspaceKey,
             added: after.filter((n) => !before.includes(n)),
@@ -1445,7 +1061,7 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     private refreshSystemPromptIfNeeded(): void {
-        const next = this.rebuildSystemPrompt(this.resources.skills ?? []);
+        const next = this.promptAssembly.render(this.resources.skills ?? []);
         if (next !== this.systemPrompt) this.systemPrompt = next;
     }
 
@@ -1710,42 +1326,6 @@ export type WorkspaceEvent =
     | "subagent.spawned"
     | "subagent.started"
     | "subagent.settled";
-
-/**
- * Resolve the workspace's instructions against `config` and render them into
- * a single string. Returns "" when disabled or no files match. Logs per-file
- * errors via the workspace logger so both the constructor and
- * `updateInstructionsConfig` share the same render path.
- */
-function renderParentInstructionsBlock(
-    cwd: string,
-    config: InstructionsConfig | undefined,
-    sources: WorkspaceConfigSources,
-): string {
-    const resolution = resolveInstructions({ cwd, config, sources });
-    for (const { name, message } of resolution.errors) {
-        log.warn(`failed to read ${name}: ${message}`);
-    }
-    if (resolution.blocks.length === 0) return "";
-    return resolution.blocks.map(renderInstructionBlock).join("\n");
-}
-
-/**
- * Whether an agent profile has no way to write a file.
- *
- * Not the same as "no `write` tool": a profile with a writable shell
- * (`verification`, which runs builds and writes throwaway scripts) can write.
- * `writeCapability` answers the whole question, so the caller-visible label
- * and the child's own `<capabilities>` note cannot drift.
- *
- * `claude-code` profiles are excluded: their whitelist names Claude Code's own
- * tools, where `Bash` writes a file regardless of what the list says, so the
- * label would over-promise.
- */
-function isReadOnlyProfile(def: AgentDefinition): boolean {
-    if (def.runtime === "claude-code") return false;
-    return writeCapability(def.tools, def.agentType) === "read-only";
-}
 
 /**
  * Forward the given events 1:1 from source to target. Each component removes its

@@ -4,10 +4,21 @@
  * testable in isolation without an EventEmitter context.
  */
 
+import type { SessionId } from "@taco-ai/protocol";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import { getImFsToolNames, IM_SHELL_TOOL_NAME } from "../channels/virtualWorkspace.ts";
+import type { WorkspaceExtensionSet } from "../extensions/index.ts";
 import { createLogger } from "../lib/logger.ts";
+import type { PermissionBroker } from "../permissions/permissionBroker.ts";
+import type { PlanSnapshotPublisher } from "../plan/planPushAdapter.ts";
+import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
+import { isFsToolDenied } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
+import { defaultToolsWithTasks } from "../tools/index.ts";
+import { orderTools } from "../tools/toolOrder.ts";
+import { createWorktreeStartTool } from "../tools/worktreeStart.ts";
+import type { DeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
+import type { SessionTaskState } from "./session/sessionTaskState.ts";
 
 const log = createLogger("taco-ext");
 
@@ -58,4 +69,77 @@ export function filterToolsForImPolicy(tools: TacoTool[], policy: ImWorkspacePol
         drop.add(IM_SHELL_TOOL_NAME);
     }
     return drop.size === 0 ? tools : tools.filter((t) => !drop.has(t.name));
+}
+
+export interface WorkspaceToolBuilderOptions {
+    tools?: TacoTool[];
+    executionCwd: string;
+    taskAdapter: TaskSnapshotPublisher;
+    planAdapter: PlanSnapshotPublisher;
+    permissionBroker: PermissionBroker;
+    extensions?: Readonly<WorkspaceExtensionSet>;
+    resolveImPolicy(): ImWorkspacePolicy | undefined;
+    isWorktreeAvailable(): boolean;
+}
+
+export type WorkspaceToolsBuilder = (
+    sessionId: SessionId,
+    taskState: SessionTaskState,
+) => TacoTool[];
+
+/** One builder for prompt placeholders and real per-session task/plan state. */
+export function createWorkspaceToolBuilder(
+    options: WorkspaceToolBuilderOptions,
+): WorkspaceToolsBuilder {
+    const extensionTools = options.extensions?.toolsWithSource() ?? [];
+    return (sessionId: SessionId, taskState: SessionTaskState): TacoTool[] => {
+        const base =
+            options.tools ??
+            defaultToolsWithTasks(
+                taskState.taskStore,
+                taskState.tasksDir,
+                taskState.planState,
+                options.executionCwd,
+                options.taskAdapter,
+                options.planAdapter,
+                sessionId,
+                options.permissionBroker,
+                undefined,
+            );
+        const merged = extensionTools.length > 0 ? dedupOverride(base, extensionTools) : base;
+        const policy = options.resolveImPolicy();
+        const filtered = policy ? filterToolsForImPolicy(merged, policy) : merged;
+        return orderTools(
+            options.isWorktreeAvailable() ? [...filtered, createWorktreeStartTool()] : filtered,
+        );
+    };
+}
+
+/** Shared live view for the main and subagent deferred-tool prompt catalogs. */
+export function listVisibleDeferredTools(
+    registry: DeferredToolRegistry,
+    resolveImPolicy: () => ImWorkspacePolicy | undefined,
+): { name: string; summary: string }[] {
+    const fsToolsDenied = resolveImPolicy()?.tools.fsTools === "deny";
+    return registry
+        .listDeferred()
+        .filter((candidate) => !isFsToolDenied(candidate.name, fsToolsDenied))
+        .map((candidate) => ({ name: candidate.name, summary: candidate.summary }));
+}
+
+/** Workspace-level tools are prompt/filter inputs and must not mutate task state. */
+export function assembleWorkspaceTools(options: WorkspaceToolBuilderOptions): {
+    tools: TacoTool[];
+    toolsBuilder: WorkspaceToolsBuilder;
+} {
+    const toolsBuilder = createWorkspaceToolBuilder(options);
+    const ephemeralTaskState: SessionTaskState = {
+        taskStore: { currentListId: null, lists: new Map() },
+        planState: { active: false, currentSlug: null },
+        tasksDir: "",
+    };
+    return {
+        tools: toolsBuilder("" as SessionId, ephemeralTaskState),
+        toolsBuilder,
+    };
 }
