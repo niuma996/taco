@@ -520,6 +520,33 @@ describe("activation", () => {
             assert.deepEqual(workspace.sessionFailures(), []);
         });
 
+        it("drops the oldest session failure once the panel cap is full", async () => {
+            const r = new ExtensionRegistry();
+            r.addSessionActivator("external", "broken", () => {
+                throw new Error("session boom");
+            });
+            const workspace = await activateExtensions(r, { cwd: "/tmp" });
+            for (let i = 0; i < 21; i++) {
+                await workspace.activateSession({
+                    cwd: "/tmp",
+                    sessionId: `s${i}`,
+                    sessionKind: "main",
+                    isIm: false,
+                    config: {},
+                });
+            }
+            const failures = workspace.sessionFailures();
+            assert.equal(failures.length, 20);
+            assert.equal(
+                failures.some((failure) => failure.sessionId === "s0"),
+                false,
+            );
+            assert.equal(
+                failures.some((failure) => failure.sessionId === "s20"),
+                true,
+            );
+        });
+
         it("keeps one workspace's session failures out of another's", async () => {
             const r = new ExtensionRegistry();
             r.addSessionActivator("external", "broken", () => {

@@ -664,6 +664,7 @@
     "pendingCount_other": "{{count}} changes pending",
     "pendingTitle": "Pending changes",
     "pendingDescription": "These saved changes take effect after the background service restarts.",
+    "pendingEmpty": "No saved changes are waiting.",
     "restartReasonDisable": "Will be turned off",
     "restartReasonEnable": "Will be turned on",
     "restartReasonConfiguration": "Configuration changed",

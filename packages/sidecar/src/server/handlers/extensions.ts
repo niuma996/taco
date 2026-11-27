@@ -84,7 +84,13 @@ function pendingRestart(
         current = readGlobalConfig();
     } catch {
         // Runtime diagnostics remain useful even when taco.json cannot be parsed.
-        return { loadedButDisabled: [], disabledButEnabled: [], failed: [], configuration: [] };
+        return {
+            loadedButDisabled: [],
+            disabledButEnabled: [],
+            failed: [],
+            configuration: [],
+            details: [],
+        };
     }
     const actual = registry.configurationSnapshot();
     const configuredDisabled =
@@ -140,8 +146,11 @@ function pendingRestart(
             disabledButEnabled,
             failed,
             configuration,
+            runScoped,
             actualExtensions: actual.extensions,
             currentExtensions,
+            actualDisabled: actual.disabled,
+            currentDisabled,
             actualValues: actual.values,
             currentValues: currentConfig,
         }),
@@ -151,16 +160,20 @@ function pendingRestart(
 /**
  * Why each plugin's saved changes wait for a restart.
  *
- * The arrays above say what changed; this says which kind of change it was,
- * so the panel can explain itself without guessing from a name.
+ * The arrays above say what changed; this says which kind of change it was.
+ * Every name in those arrays gets at least one reason, so the count and the
+ * dialog list the same plugins.
  */
 function pendingDetails(input: {
     loadedButDisabled: readonly string[];
     disabledButEnabled: readonly string[];
     failed: readonly string[];
     configuration: readonly string[];
+    runScoped: ReadonlySet<string>;
     actualExtensions: ReadonlySet<string>;
     currentExtensions: ReadonlySet<string>;
+    actualDisabled: ReadonlySet<string>;
+    currentDisabled: ReadonlySet<string>;
     actualValues: Record<string, unknown>;
     currentValues: Record<string, unknown>;
 }): ExtensionPendingRestartDetail[] {
@@ -170,22 +183,36 @@ function pendingDetails(input: {
         reasons.add(reason);
         details.set(name, reasons);
     };
-    for (const name of input.loadedButDisabled) add(name, "disable");
-    for (const name of input.disabledButEnabled) add(name, "enable");
-    for (const name of input.failed) add(name, "loadFailure");
-    for (const name of input.configuration) {
-        if (input.currentExtensions.has(name) && !input.actualExtensions.has(name)) {
-            add(name, "npmAdded");
-        } else if (input.actualExtensions.has(name) && !input.currentExtensions.has(name)) {
-            add(name, "npmRemoved");
-        }
+    const valueChanged = (name: string): boolean => {
         const before = Object.hasOwn(input.actualValues, name)
             ? (input.actualValues[name] ?? {})
             : {};
         const after = Object.hasOwn(input.currentValues, name)
             ? (input.currentValues[name] ?? {})
             : {};
-        if (!isDeepStrictEqual(before, after)) add(name, "configuration");
+        return !isDeepStrictEqual(before, after);
+    };
+    for (const name of input.loadedButDisabled) add(name, "disable");
+    for (const name of input.disabledButEnabled) add(name, "enable");
+    for (const name of input.failed) {
+        // A removed npm entry is explained as npmRemoved. loadFailure is only
+        // the saved configuration a restart will retry.
+        if (valueChanged(name)) add(name, "loadFailure");
+    }
+    for (const name of input.configuration) {
+        if (input.currentExtensions.has(name) && !input.actualExtensions.has(name)) {
+            add(name, "npmAdded");
+        } else if (input.actualExtensions.has(name) && !input.currentExtensions.has(name)) {
+            add(name, "npmRemoved");
+        }
+        if (
+            !input.runScoped.has(name) &&
+            input.currentDisabled.has(name) !== input.actualDisabled.has(name)
+        ) {
+            add(name, input.currentDisabled.has(name) ? "disable" : "enable");
+        }
+        if (valueChanged(name)) add(name, "configuration");
+        if (!details.has(name)) add(name, "configuration");
     }
     return [...details].map(([name, reasons]) => ({ name, reasons: [...reasons] }));
 }

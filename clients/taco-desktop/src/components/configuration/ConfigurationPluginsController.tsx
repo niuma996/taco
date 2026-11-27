@@ -35,6 +35,7 @@ export function ConfigurationPluginsController({
             error={plugins.extensionError}
             saving={plugins.saving}
             savedRunToggle={plugins.savedRunToggle}
+            savedToggle={plugins.savedToggle}
             toggleError={plugins.toggleError}
             legacyPending={plugins.legacyPending}
             hasRunningTasks={hasRunningTasks}

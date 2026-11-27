@@ -11,6 +11,12 @@ extension does not need to install the type package.
 preference to local workspaces. It has one boolean setting and uses no tools,
 network requests, or model API calls of its own.
 
+`@taco-ai/extension-api` publishes with Taco. The example depends on `>=0.4.4`,
+so a later 0.5.0 release still matches. Until that package is on npm, `npm install`
+in the example cannot resolve it; build the workspace package with
+`pnpm extension-api:build` and temporarily set the dependency to
+`file:../../packages/extension-api`.
+
 ```bash
 cd examples/extension-minimal
 npm install

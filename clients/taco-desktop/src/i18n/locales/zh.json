@@ -663,6 +663,7 @@
     "pendingCount_other": "{{count}} 项待生效",
     "pendingTitle": "待生效的改动",
     "pendingDescription": "以下已保存的改动将在后台服务重启后生效。",
+    "pendingEmpty": "没有等待生效的改动。",
     "restartReasonDisable": "将被关闭",
     "restartReasonEnable": "将被开启",
     "restartReasonConfiguration": "配置已变更",

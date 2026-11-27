@@ -305,7 +305,7 @@
     gap: var(--space-1) var(--space-2);
 }
 .plugins-pending-name {
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
 }
 .plugins-pending-reasons {

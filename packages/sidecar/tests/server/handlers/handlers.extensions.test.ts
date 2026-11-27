@@ -15,6 +15,21 @@ import { SidecarServer } from "../../../src/server/server.ts";
 import { callMethod } from "../../_helpers/handlerCall.ts";
 import { useTempTacoHome } from "../../_helpers/tempTacoHome.ts";
 
+function assertPendingReasonsCover(result: ExtensionsStatusResult): void {
+    const pending = result.pendingRestart;
+    const listed = new Set([
+        ...pending.loadedButDisabled,
+        ...pending.disabledButEnabled,
+        ...pending.failed,
+        ...pending.configuration,
+    ]);
+    const explained = new Set((pending.details ?? []).map((detail) => detail.name));
+    assert.deepEqual(explained, listed);
+    for (const detail of pending.details ?? []) {
+        assert.ok(detail.reasons.length > 0, detail.name);
+    }
+}
+
 describe("extensions.status", () => {
     const home = useTempTacoHome();
     before(() => {
@@ -57,6 +72,7 @@ describe("extensions.status", () => {
         ]);
         assert.deepEqual(result.loaded[0]?.contributions.tools, ["alphaTool"]);
         assert.deepEqual(result.loaded[0]?.configSchema, { type: "object" });
+        assertPendingReasonsCover(result);
         assert.equal(JSON.stringify(result).includes("not-returned"), false);
         assert.equal(
             Object.hasOwn(
@@ -98,6 +114,10 @@ describe("extensions.status", () => {
             params: {},
         });
         assert.deepEqual(changed.pendingRestart.failed, ["failed-ext"]);
+        assert.deepEqual(changed.pendingRestart.details, [
+            { name: "failed-ext", reasons: ["loadFailure", "configuration"] },
+        ]);
+        assertPendingReasonsCover(changed);
     });
     it("reports npm allowlist additions and removals requiring restart", async () => {
         const registry = new ExtensionRegistry();
@@ -116,12 +136,45 @@ describe("extensions.status", () => {
             { name: "old-package", reasons: ["npmRemoved"] },
             { name: "new-package", reasons: ["npmAdded"] },
         ]);
+        assertPendingReasonsCover(result);
         saveGlobalConfig({ extensions: start });
         const restored = await callMethod<ExtensionsStatusResult>("extensions.status", {
             server: { extensionRegistry: registry },
             params: {},
         });
         assert.deepEqual(restored.pendingRestart.configuration, []);
+        assertPendingReasonsCover(restored);
+    });
+
+    it("explains a failed plugin saved as disabled, and an npm removal as a removal", async () => {
+        const disabled = new ExtensionRegistry();
+        disabled.captureConfiguration(new Set(), {});
+        disabled.recordFailed("ghost", "syntax error");
+        saveGlobalConfig({ disabledExtensions: ["ghost"] });
+        const savedOff = await callMethod<ExtensionsStatusResult>("extensions.status", {
+            server: { extensionRegistry: disabled },
+            params: {},
+        });
+        assert.deepEqual(savedOff.pendingRestart.configuration, ["ghost"]);
+        assert.deepEqual(savedOff.pendingRestart.failed, []);
+        assert.deepEqual(savedOff.pendingRestart.details, [
+            { name: "ghost", reasons: ["disable"] },
+        ]);
+        assertPendingReasonsCover(savedOff);
+
+        const removed = new ExtensionRegistry();
+        removed.captureConfiguration(new Set(), {}, ["ghost"]);
+        removed.recordFailed("ghost", "syntax error");
+        saveGlobalConfig({ extensions: [], disabledExtensions: [] });
+        const dropped = await callMethod<ExtensionsStatusResult>("extensions.status", {
+            server: { extensionRegistry: removed },
+            params: {},
+        });
+        assert.deepEqual(dropped.pendingRestart.failed, ["ghost"]);
+        assert.deepEqual(dropped.pendingRestart.details, [
+            { name: "ghost", reasons: ["npmRemoved"] },
+        ]);
+        assertPendingReasonsCover(dropped);
     });
 
     it("applies run-scoped toggles through settings.write without discarding other pending changes", async () => {

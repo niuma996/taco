@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@taco-ai/extension-api": "^0.4.4",
+    "@taco-ai/extension-api": ">=0.4.4",
     "typescript": "^7.0.2"
   },
   "taco": {

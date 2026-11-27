@@ -9,6 +9,10 @@ Taco 插件是运行在 Sidecar 进程里的受信 JavaScript 模块。TypeScrip
 [`examples/extension-minimal`](../examples/extension-minimal) 为本地工作区添加一条回复风格偏好。
 它只有一个布尔设置，不注册工具，也不会自行发起网络请求或调用模型。
 
+`@taco-ai/extension-api` 会随 Taco 发布。示例依赖写成 `>=0.4.4`，以免之后的 0.5.0
+被排除。该包还没发布到 npm 时，示例里的 `npm install` 解析不到它；先在仓库运行
+`pnpm extension-api:build`，并把依赖临时改成 `file:../../packages/extension-api`。
+
 ```bash
 cd examples/extension-minimal
 npm install

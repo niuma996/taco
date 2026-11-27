@@ -260,18 +260,18 @@ export class WorkspaceExtensionSet {
      * activation of the same session: a retry that works clears the failure
      * rather than leaving a stale reason on screen.
      */
-    recordSessionFailure(sessionId: string, name: string, reason: string): void {
+    private recordSessionFailure(sessionId: string, name: string, reason: string): void {
         const failures = this._sessionFailures.get(sessionId) ?? [];
         if (!failures.some((failure) => failure.name === name)) {
             failures.push({ name, sessionId, reason });
         }
-        // Bounded by session count: drop the oldest session's failures first.
+        this._sessionFailures.set(sessionId, failures);
+        // Store first, then drop the oldest, so a new session cannot exceed the cap.
         while (this._sessionFailures.size > MAX_SESSION_FAILURES) {
             const oldest = this._sessionFailures.keys().next();
             if (oldest.done) break;
             this._sessionFailures.delete(oldest.value);
         }
-        this._sessionFailures.set(sessionId, failures);
     }
 
     /** The session activators that failed in this workspace. */
@@ -286,7 +286,7 @@ export class WorkspaceExtensionSet {
      * anything the user can act on, and keeping it would age the list out of
      * relevance while it still occupies a slot.
      */
-    clearSessionFailures(sessionId: string): void {
+    private clearSessionFailures(sessionId: string): void {
         this._sessionFailures.delete(sessionId);
     }
 

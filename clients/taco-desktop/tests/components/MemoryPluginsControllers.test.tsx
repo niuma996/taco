@@ -21,6 +21,7 @@ vi.mock("../../src/views/PluginsPane", () => ({
         <div
             data-testid="plugins-view"
             data-pending={Boolean(props.pendingRestartCount)}
+            data-pending-count={props.pendingRestartCount}
             data-restarting={props.restarting}
         >
             <button type="button" onClick={() => props.onToggle("demo", true)}>
@@ -77,6 +78,39 @@ describe("memory and plugins controllers", () => {
         view.rerender(<ConfigurationMemoryController {...memoryProps(client, true)} />);
         await screen.findByTestId("memory-view");
         await waitFor(() => expect(memoryList).toHaveBeenCalledTimes(2));
+    });
+
+    it("counts each pending plugin once, whatever reasons it changed in", async () => {
+        applyGlobalConfig({ disabledExtensions: [] });
+        const extensionsStatus = vi.fn(
+            async (): Promise<ExtensionsStatusResult> => ({
+                loaded: [],
+                disabled: [],
+                disabledEntries: [],
+                failed: [],
+                unauthorized: [],
+                pendingRestart: {
+                    loadedButDisabled: ["demo"],
+                    disabledButEnabled: [],
+                    failed: [],
+                    configuration: [],
+                    details: [{ name: "demo", reasons: ["disable", "configuration"] }],
+                },
+            }),
+        );
+        const client = { extensionsStatus } as unknown as TacoClient;
+        render(
+            <ConfigurationPluginsController
+                active
+                client={client}
+                activeCwd="/repo-a"
+                restartSidecar={async () => {}}
+            />,
+            queryWrapper(),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("plugins-view").getAttribute("data-pending-count")).toBe("1"),
+        );
     });
 
     it("preserves pending restart and finishes a restart while plugins are hidden", async () => {

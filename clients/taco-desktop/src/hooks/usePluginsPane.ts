@@ -1,4 +1,9 @@
-import { asWorkspaceId, type ExtensionsStatusResult } from "@taco-ai/protocol";
+import {
+    asWorkspaceId,
+    type ExtensionPendingRestartDetail,
+    type ExtensionPendingRestartReason,
+    type ExtensionsStatusResult,
+} from "@taco-ai/protocol";
 import { RpcRemoteError } from "@taco-ai/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -39,6 +44,10 @@ export function usePluginsPane(
     });
     const [saving, setSaving] = useState<Toggle | null>(null);
     const [savedRunToggle, setSavedRunToggle] = useState<Toggle | null>(null);
+    // The toggle the user last saved, whatever its scope. The panel reads its
+    // own workspace query, which the optimistic cache write does not reach, so
+    // the pending list needs this to drop a reason the user just resolved.
+    const [savedToggle, setSavedToggle] = useState<Toggle | null>(null);
     const [toggleError, setToggleError] = useState<{ name: string; message: string } | null>(null);
     const [extensionRestarting, setExtensionRestarting] = useState(false);
     const busy = useRef(false);
@@ -53,6 +62,18 @@ export function usePluginsPane(
         setSavedRunToggle((toggle) => {
             if (!toggle) return null;
             return data.disabled.includes(toggle.name) === toggle.disabled ? null : toggle;
+        });
+        // Once the server's pending state agrees with the saved toggle, the
+        // reason it would have shown is gone; the local copy is redundant.
+        setSavedToggle((toggle) => {
+            if (!toggle) return null;
+            const pending = data.pendingRestart;
+            const stillPending =
+                pending?.loadedButDisabled.includes(toggle.name) ||
+                pending?.disabledButEnabled.includes(toggle.name) ||
+                pending?.configuration.includes(toggle.name) ||
+                pending?.failed.includes(toggle.name);
+            return stillPending ? toggle : null;
         });
     }, [data]);
 
@@ -84,6 +105,7 @@ export function usePluginsPane(
                 { queryKey: allPluginsKey },
                 (data) => withSavedToggle(data, { name, disabled: savedDisabled }),
             );
+            setSavedToggle({ name, disabled: savedDisabled });
             if (status.data?.runScopedToggles?.includes(name)) {
                 setSavedRunToggle({ name, disabled: savedDisabled });
             }
@@ -115,7 +137,17 @@ export function usePluginsPane(
     };
 
     const pending = status.data?.pendingRestart;
-    const pendingNames = pending ? new Set(Object.values(pending).flat()) : null;
+    // Count the names the sidecar listed, not every field: `details` repeats
+    // the same names with their reasons, and folding it in would count a
+    // plugin once per reason.
+    const pendingNames = pending
+        ? new Set([
+              ...pending.loadedButDisabled,
+              ...pending.disabledButEnabled,
+              ...pending.failed,
+              ...pending.configuration,
+          ])
+        : null;
     const pendingRestartCount = pendingNames?.size ?? legacyPending.size;
     return {
         extensionStatus: status.data ?? null,
@@ -123,6 +155,7 @@ export function usePluginsPane(
         extensionError: actionError ?? queryError(status.error)?.message ?? null,
         saving,
         savedRunToggle,
+        savedToggle,
         toggleError,
         legacyPending,
         extensionPendingRestart: pendingRestartCount > 0,
@@ -149,4 +182,56 @@ function withSavedToggle(data: ExtensionsStatusResult | undefined, { name, disab
             disabledButEnabled,
         },
     };
+}
+
+/**
+ * The pending changes, with an unsaved toggle applied.
+ *
+ * The toggle is applied here rather than to the cached status: the panel
+ * reads its own workspace query, and the optimistic write to the shared
+ * cache does not reach it. The same rule the status arrays follow decides
+ * the reason — a plugin that runs now and is saved as off waits for a
+ * restart, and one that is off now and saved as on waits to come back.
+ */
+export function pendingDetails(
+    status: ExtensionsStatusResult | null | undefined,
+    savedToggle?: { name: string; disabled: boolean } | null,
+): ExtensionPendingRestartDetail[] | undefined {
+    const details = status?.pendingRestart?.details;
+    if (!details) return undefined;
+    if (!savedToggle) return details;
+    const { name, disabled } = savedToggle;
+    const toggleReason: ExtensionPendingRestartReason | undefined =
+        disabled && status?.loaded.some((entry) => entry.name === name)
+            ? "disable"
+            : !disabled && status?.disabled.includes(name)
+              ? "enable"
+              : undefined;
+    const next = details
+        .map((detail) =>
+            detail.name === name
+                ? {
+                      ...detail,
+                      reasons: detail.reasons.filter((reason) =>
+                          reason !== "enable" && reason !== "disable"
+                              ? true
+                              : reason === toggleReason,
+                      ),
+                  }
+                : detail,
+        )
+        .filter((detail) => detail.reasons.length > 0);
+    if (!toggleReason) return next;
+    const known = next.find((detail) => detail.name === name);
+    if (known) {
+        if (known.reasons.includes(toggleReason)) return next;
+        // A copy: the detail comes from the cached status, which must not be
+        // mutated in place.
+        return next.map((detail) =>
+            detail.name === name
+                ? { ...detail, reasons: [...detail.reasons, toggleReason] }
+                : detail,
+        );
+    }
+    return [...next, { name, reasons: [toggleReason] }];
 }

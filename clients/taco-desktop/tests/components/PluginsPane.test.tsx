@@ -145,6 +145,65 @@ describe("PluginsPane", () => {
         expect(within(dialog).getByText("session boom")).toBeTruthy();
     });
 
+    it("drops a pending enable from the reasons once the toggle is undone", async () => {
+        applyGlobalConfig({ disabledExtensions: ["demo"] });
+        // The plugin runs disabled and is saved enabled, so it waits for a
+        // restart to come back. Turning it off leaves nothing pending.
+        const calls = 0;
+        const pending = {
+            loadedButDisabled: [] as string[],
+            disabledButEnabled: ["demo"] as string[],
+            failed: [] as string[],
+            configuration: [] as string[],
+            details: [{ name: "demo", reasons: ["enable"] }] as Array<{
+                name: string;
+                reasons: Array<
+                    | "disable"
+                    | "enable"
+                    | "configuration"
+                    | "npmAdded"
+                    | "npmRemoved"
+                    | "loadFailure"
+                >;
+            }>,
+        };
+        const client = {
+            // The refresh after the write never lands, so the panel keeps the
+            // optimistic state this assertion is about.
+            extensionsStatus: vi.fn(async () => {
+                if (calls > 1) return new Promise(() => {});
+                return {
+                    loaded: [],
+                    disabled: ["demo"],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: pending,
+                };
+            }),
+            settingsWrite: vi.fn(async () => ({ global: { disabledExtensions: ["demo"] } })),
+        } as unknown as TacoClient;
+        render(
+            <ConfigurationPluginsController
+                active
+                activeCwd="/a"
+                restartSidecar={async () => {}}
+                client={client}
+            />,
+            queryWrapper(),
+        );
+        const toggle = await screen.findByRole("switch");
+        fireEvent.click(toggle);
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        // The authoritative status still says "enable", but the optimistic
+        // update must not keep claiming the plugin waits to be enabled.
+        await new Promise((r) => setTimeout(r, 200));
+        await waitFor(() =>
+            expect(within(dialog).queryByText("plugins.restartReasonEnable")).toBeNull(),
+        );
+    });
+
     it("lists the pending changes and their reasons in a dialog", () => {
         const onRestart = vi.fn();
         render(
@@ -211,6 +270,64 @@ describe("PluginsPane", () => {
         fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
         const dialog = screen.getByRole("dialog");
         expect(within(dialog).getByText("alpha")).toBeTruthy();
+    });
+
+    it("merges one plugin listed in two pending arrays by an older sidecar", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: ["alpha"],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: ["alpha"],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={1}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getAllByText("alpha")).toHaveLength(1);
+        expect(within(dialog).getByText("plugins.restartReasonDisable")).toBeTruthy();
+        expect(within(dialog).getByText("plugins.restartReasonConfiguration")).toBeTruthy();
+    });
+
+    it("lists a locally tracked change when the sidecar omits pendingRestart", () => {
+        render(
+            <PluginsPane
+                status={
+                    {
+                        loaded: [],
+                        disabled: [],
+                        disabledEntries: [],
+                        failed: [],
+                        unauthorized: [],
+                    } as unknown as ExtensionsStatusResult
+                }
+                legacyPending={new Map([["demo", true]])}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={1}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("demo")).toBeTruthy();
+        expect(within(dialog).getByText("plugins.restartReasonDisable")).toBeTruthy();
     });
 
     it("asks before a restart that would interrupt an active task", async () => {
