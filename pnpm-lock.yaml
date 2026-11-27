@@ -17,9 +17,6 @@ importers:
       '@types/node':
         specifier: ^22.7.0
         version: 22.20.1
-      jiti:
-        specifier: ^2.0.0
-        version: 2.7.0
       knip:
         specifier: ^6.48.0
         version: 6.48.0

@@ -5,7 +5,9 @@ export const gitInspectSchema = Type.Object(
     { workspace: workspaceIdSchema },
     { additionalProperties: false },
 );
+/** @alias */
 export const gitInitSchema = gitInspectSchema;
+/** @alias */
 export const worktreeListSchema = gitInspectSchema;
 export const worktreeCreateSchema = Type.Object(
     {

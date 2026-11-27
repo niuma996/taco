@@ -21,6 +21,7 @@ export const noParamsSchema = Type.Unsafe<undefined>(
     Type.Union([Type.Object({}, { additionalProperties: false }), Type.Undefined()]),
 );
 
+/** @alias */
 export const workspaceListSchema = noParamsSchema;
 
 export const workspaceEnsureSchema = Type.Object({

@@ -180,6 +180,7 @@ export const jobsIdSchema = Type.Object({
     actor: Type.Optional(actorSchema),
 });
 
+/** @alias */
 export const jobsGetSchema = jobsIdSchema;
 
 export const jobsCreateSchema = Type.Object({
@@ -192,8 +193,11 @@ export const jobsUpdateSchema = Type.Object({
     actor: Type.Optional(actorSchema),
 });
 
+/** @alias */
 export const jobsDeleteSchema = jobsIdSchema;
 
+/** @alias */
 export const jobsRunNowSchema = jobsIdSchema;
 
+/** @alias */
 export const jobsHistorySchema = jobsIdSchema;

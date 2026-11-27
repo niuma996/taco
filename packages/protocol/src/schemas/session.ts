@@ -137,6 +137,7 @@ export const sessionSteerSchema = Type.Object({
     uiLocale: Type.Optional(locale),
 });
 
+/** @alias */
 export const sessionFollowUpSchema = sessionSteerSchema;
 
 export const sessionCancelQueuedSchema = Type.Object({

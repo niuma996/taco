@@ -1,9 +1,31 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["examples/**"],
+  "ignoreDependencies": ["@openai/codex"],
+  "ignoreBinaries": ["rg"],
   "workspaces": {
+    ".": {
+      "entry": ["scripts/pack-smoke-extension.mjs"]
+    },
     "packages/sidecar": {
-      "entry": ["tests/**/*.test.ts"],
+      "entry": ["tests/**/*.test.ts", "tests/tools/selfRpcTypes.ts", "src/**/*.typecheck.ts"],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "packages/protocol": {
+      "entry": [
+        "src/index.ts!",
+        "tests/**/*.test.ts",
+        "tests/**/*.typecheck.ts",
+        "src/**/*.typecheck.ts"
+      ],
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "packages/shared": {
+      "entry": ["tests/**/*.typecheck.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "clients/taco-desktop": {
+      "entry": ["scripts/generate-provider-icons.mjs"]
     }
   },
   "tags": ["-internal"]

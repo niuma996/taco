@@ -271,71 +271,6 @@ header.topbar .topbar-picker-group {
     outline-offset: 2px;
 }
 
-.topbar-workspace-select {
-    /* Text-button style (not an input): transparent bg, no border, faint hint on hover.
-       Vertical padding 0.35rem; horizontal padding is slightly smaller (0.4rem) to give
-       the label more room next to the tighter chevron spacing. */
-    background: transparent;
-    color: var(--fg);
-    border: 0;
-    border-radius: var(--radius-sm);
-    padding: 0.35rem 0.4rem;
-    font-weight: var(--weight-title);
-    font-size: var(--text-md);
-    line-height: 1.2;
-    cursor: pointer;
-    -webkit-app-region: no-drag;
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
-    min-width: 0;
-    /* Capped to the sidebar list width; the mode tabs beside it size to their
-       own labels and stay outside this budget. */
-    max-width: calc(var(--pane-width) - 0.5rem - 4px);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.topbar-workspace-select-label {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: left;
-}
-
-.topbar-workspace-select:hover {
-    background: var(--accent-bg-hover);
-}
-
-.topbar-workspace-select:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-}
-
-.topbar-workspace-select[data-state="open"] {
-    background: var(--accent-bg-hover);
-}
-
-.topbar-workspace-select-chevron {
-    color: var(--fg-dim);
-    flex: 0 0 auto;
-    display: inline-flex;
-    transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-/* workspace folder icon — same tier as chevron (--fg-dim), hugs label left; flex:0 0 auto
-   does not participate in label compression. */
-.topbar-workspace-select-icon {
-    color: var(--fg-dim);
-    flex: 0 0 auto;
-    display: inline-flex;
-}
-
-.topbar-workspace-select[data-state="open"] .topbar-workspace-select-chevron {
-    transform: rotate(180deg);
-}
-
 /* menu / item rendered by Radix <DropdownMenu.Portal> into body end,
    not part of the header.topbar tree — scoped only by class names. */
 .topbar-workspace-menu {
@@ -385,61 +320,6 @@ header.topbar .topbar-picker-group {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-/* Source channel of an IM conversation row. */
-.topbar-workspace-item-channel {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 40%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    padding: 0 var(--space-1-5);
-    border-radius: var(--radius-pill);
-    background: var(--surface-tint);
-    color: var(--fg-dim);
-    font-size: var(--text-xs);
-    line-height: var(--leading-normal);
-}
-
-/* Per-row association editor shortcut — revealed only while the row is
-   hovered or keyboard-highlighted so the menu stays a plain list. */
-.topbar-workspace-item-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    padding: 2px;
-    border: 0;
-    border-radius: var(--radius-xs);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    opacity: 0;
-}
-
-.topbar-workspace-item[data-highlighted] .topbar-workspace-item-action,
-.topbar-workspace-item-action:focus-visible {
-    opacity: 1;
-}
-
-.topbar-workspace-item-action:hover {
-    background: var(--hover-overlay);
-}
-
-.topbar-workspace-separator {
-    height: 1px;
-    background: var(--border);
-    margin: 4px 0;
-}
-
-/* Empty state for the IM list — no conversation to switch to yet. */
-.topbar-workspace-empty {
-    padding: 0.45rem 0.8rem;
-    color: var(--fg-dim);
-    font-size: var(--text-sm);
-    line-height: var(--leading-normal);
 }
 
 /* Language + theme shortcuts, pinned after the drag spacer so they sit

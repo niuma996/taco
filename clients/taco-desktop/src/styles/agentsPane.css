@@ -453,6 +453,6 @@
     border-radius: var(--radius-sm);
 }
 
-.agent-form-command .ui-button {
+.agent-form-command .ui-btn {
     flex-shrink: 0;
 }

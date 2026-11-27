@@ -620,6 +620,10 @@ async fn workspace_ensure(
     if let Err(e) = log_file::ensure_logs_dir(&resolved_home) {
         eprintln!("taco-desktop: failed to create logs dir: {e}");
     }
+    // Wait for any previous generation's stderr reader to finish before
+    // opening fresh log files so its final flush cannot race rotation renames.
+    join_stderr_reader(&state).await;
+
     // Per-process log files. Owned by the stderr reader (which clones the
     // Arc into its task below) and *only* published to `state.log_files`
     // on the winning-install path — aborting ensures must leave the field
@@ -686,11 +690,11 @@ async fn workspace_ensure(
     // traffic by an order of magnitude.
     let stderr_buf: std::sync::Arc<std::sync::Mutex<Vec<u8>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::with_capacity(4096)));
-    if let Some(stderr) = launcher.stderr.take() {
+    let stderr_reader_handle = if let Some(stderr) = launcher.stderr.take() {
         let buf = std::sync::Arc::clone(&stderr_buf);
         let app_for_stderr = app.clone();
         let log_files = log_files_for_reader;
-        tokio::spawn(async move {
+        Some(tokio::spawn(async move {
             use std::time::Duration;
             use tokio::io::{AsyncBufReadExt, BufReader};
             use tokio::time::MissedTickBehavior;
@@ -773,8 +777,10 @@ async fn workspace_ensure(
                     }
                 }
             }
-        });
-    }
+        }))
+    } else {
+        None
+    };
 
     // Wait for the daemon to bind the socket, then connect. The bundle (in
     // daemon mode) prints nothing on stdout, so we poll the socket path
@@ -795,41 +801,47 @@ async fn workspace_ensure(
     let wait_result = tokio::select! {
         r = wait_for_daemon_socket(&socket_path, Duration::from_secs(15)) => r,
         exit = launcher.wait() => {
-            let status = match exit {
-                Ok(s) => s,
-                Err(e) => return Err(format!("failed to wait on launcher: {e}")),
-            };
-            if !status.success() {
-                // Real failure: capture stderr and surface immediately.
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                let mut captured = stderr_buf.lock().unwrap().clone();
-                while captured
-                    .last()
-                    .is_some_and(|b| b.is_ascii_whitespace() || *b == 0)
-                {
-                    captured.pop();
+            match exit {
+                Err(e) => Err(format!("failed to wait on launcher: {e}")),
+                Ok(status) if !status.success() => {
+                    // Real failure: capture stderr and surface immediately.
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    let mut captured = stderr_buf.lock().unwrap().clone();
+                    while captured
+                        .last()
+                        .is_some_and(|b| b.is_ascii_whitespace() || *b == 0)
+                    {
+                        captured.pop();
+                    }
+                    let stderr_tail = String::from_utf8_lossy(&captured).into_owned();
+                    Err(format!(
+                        "sidecar launcher exited before binding socket (status: {}{})",
+                        status,
+                        if stderr_tail.is_empty() {
+                            String::new()
+                        } else {
+                            format!("; stderr: {}", stderr_tail)
+                        },
+                    ))
                 }
-                let stderr_tail = String::from_utf8_lossy(&captured).into_owned();
-                return Err(format!(
-                    "sidecar launcher exited before binding socket (status: {}{})",
-                    status,
-                    if stderr_tail.is_empty() {
-                        String::new()
-                    } else {
-                        format!("; stderr: {}", stderr_tail)
-                    },
-                ));
+                Ok(_) => {
+                    // Exit 0 — daemon should be up; one more short socket poll
+                    // before we call it a failure. Window widened from 500ms to 2s:
+                    // on slow machines the daemon can take 1-2s to bind NDJSON
+                    // after the CLI exits 0, so the old window produced
+                    // misleading "sidecar exited" errors on first cold-start.
+                    // The next ensure() would self-heal via probeNdjsonSocket.
+                    wait_for_daemon_socket(&socket_path, Duration::from_millis(2_000)).await
+                }
             }
-            // Exit 0 — daemon should be up; one more short socket poll
-            // before we call it a failure. Window widened from 500ms to 2s:
-            // on slow machines the daemon can take 1-2s to bind NDJSON
-            // after the CLI exits 0, so the old window produced
-            // misleading "sidecar exited" errors on first cold-start.
-            // The next ensure() would self-heal via probeNdjsonSocket.
-            wait_for_daemon_socket(&socket_path, Duration::from_millis(2_000)).await
         }
     };
-    wait_result?;
+    if let Err(e) = wait_result {
+        launcher.kill().await.ok();
+        launcher.wait().await.ok();
+        abort_stderr_reader(stderr_reader_handle).await;
+        return Err(e);
+    }
 
     drop(_wait_phase);
     // Belt-and-suspenders: the select! above either returned a successful
@@ -842,7 +854,15 @@ async fn workspace_ensure(
     // owner of the fd by this point.
     let conn = {
         let _p = boot_trace::Phase::new("ensure.connect_daemon_socket");
-        connect_daemon_socket(&socket_path).await?
+        match connect_daemon_socket(&socket_path).await {
+            Ok(c) => c,
+            Err(e) => {
+                launcher.kill().await.ok();
+                launcher.wait().await.ok();
+                abort_stderr_reader(stderr_reader_handle).await;
+                return Err(e);
+            }
+        }
     };
     let (mut read_half, mut write_half) = tokio::io::split(conn);
 
@@ -906,18 +926,22 @@ async fn workspace_ensure(
     // Do not publish the connection if shutdown began during startup.
     let mut slot = state.sidecar.lock().await;
     if state.shutdown_initiated.load(Ordering::Acquire) {
+        drop(slot);
         drop(tx);
         launcher.kill().await.ok();
         launcher.wait().await.ok();
         std::mem::drop(reader_handle);
+        abort_stderr_reader(stderr_reader_handle).await;
         return Err("sidecar shutting down".into());
     }
     if slot.as_ref().is_some() {
         boot_trace::mark_rust("ensure.slot_install_lost_race");
+        drop(slot);
         drop(tx);
         launcher.kill().await.ok();
         launcher.wait().await.ok();
         std::mem::drop(reader_handle);
+        abort_stderr_reader(stderr_reader_handle).await;
         return Ok(());
     }
 
@@ -936,8 +960,34 @@ async fn workspace_ensure(
     if let Some(lf) = log_files {
         *state.log_files.lock().unwrap() = Some(lf);
     }
+    *state.stderr_reader.lock().unwrap() = stderr_reader_handle;
     boot_trace::mark_rust("ensure.slot_installed");
     Ok(())
+}
+
+/// Cancel an unpublished stderr reader task and wait until it exits so its
+/// `LogFiles` handle cannot outlive a failed or superseded `workspace_ensure`.
+async fn abort_stderr_reader(handle: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(h) = handle {
+        h.abort();
+        let _ = h.await;
+    }
+}
+
+/// Wait for the previous stderr reader task to finish so its final `flush`
+/// cannot race a new `LogFiles::open` on the same fixed paths. Bounded by a
+/// short timeout so an inherited stderr fd cannot wedge restarts or shutdown.
+async fn join_stderr_reader(state: &AppState) {
+    let prev = state.stderr_reader.lock().unwrap().take();
+    if let Some(mut handle) = prev {
+        tokio::select! {
+            _ = &mut handle => {}
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                handle.abort();
+                let _ = handle.await;
+            }
+        }
+    }
 }
 
 /// Frontend → boot trace bridge. The webview's own console never reaches disk,
@@ -1091,6 +1141,7 @@ async fn shutdown_sidecar(app: &tauri::AppHandle, allow_reconnect: bool) {
             }
         }
     }
+    join_stderr_reader(&state).await;
     if allow_reconnect {
         state.shutdown_initiated.store(false, Ordering::Release);
     }
@@ -1624,7 +1675,6 @@ pub fn run() {
             focus_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
