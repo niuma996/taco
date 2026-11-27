@@ -1,5 +1,6 @@
 import type {
     ExtensionContributionSummary,
+    ExtensionSessionFailure,
     ExtensionStatusEntry,
     ExtensionWorkspaceStatus,
 } from "@taco-ai/protocol";
@@ -12,10 +13,13 @@ export function PluginContributions({
     entry,
     t,
     activation,
+    sessionFailures,
     settings,
 }: {
     entry: ExtensionStatusEntry;
     activation?: ExtensionWorkspaceStatus;
+    /** Session activators of this plugin that failed in the workspace. */
+    sessionFailures?: readonly ExtensionSessionFailure[];
     settings?: PluginSettingsAccess;
     t: ReturnType<typeof useT>["t"];
 }): ReactElement | null {
@@ -46,7 +50,14 @@ export function PluginContributions({
     const registrations = rows(c);
     const workspace = activation ? rows(activation.contributions) : [];
     const capabilities = [...new Set([...registrations, ...workspace].map(({ key }) => key))];
-    if (capabilities.length === 0 && !activation && !entry.configSchema) return null;
+    const failedSessions = sessionFailures ?? [];
+    if (
+        capabilities.length === 0 &&
+        !activation &&
+        !entry.configSchema &&
+        failedSessions.length === 0
+    )
+        return null;
     return (
         <div className="plugins-contributions">
             <div className="plugins-contributions-summary">
@@ -55,6 +66,11 @@ export function PluginContributions({
                         {t(
                             `plugins.activation${activation.state === "active" ? "Active" : activation.state === "failed" ? "Failed" : "Inactive"}`,
                         )}
+                    </span>
+                )}
+                {failedSessions.length > 0 && (
+                    <span className="plugins-activation plugins-activation--failed">
+                        {t("plugins.sessionActivationFailed")}
                     </span>
                 )}
                 <ul className="plugins-capabilities" aria-label={t("plugins.capabilities")}>
@@ -97,6 +113,25 @@ export function PluginContributions({
                         <p className="plugins-registration-hint">
                             {t("plugins.registrationScopeHint")}
                         </p>
+                    )}
+                    {failedSessions.length > 0 && (
+                        <div className="plugins-capability-group">
+                            <p className="plugins-capability-group-title">
+                                {t("plugins.sessionFailedReason")}
+                            </p>
+                            <ul className="plugins-session-failures">
+                                {failedSessions.map((failure) => (
+                                    <li key={`${failure.sessionId}:${failure.name}`}>
+                                        <span className="plugins-session-id">
+                                            {failure.sessionId}
+                                        </span>
+                                        <span className="plugins-session-reason">
+                                            {failure.reason}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
                     )}
                 </PluginSettingsDialog>
             )}

@@ -1,5 +1,7 @@
 import type {
+    ExtensionPendingRestartReason,
     ExtensionPermission,
+    ExtensionSessionFailure,
     ExtensionStatusEntry,
     ExtensionsStatusResult,
     ExtensionWorkspaceStatus,
@@ -45,6 +47,7 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
     const { t } = useT();
     const { status, loading, error, saving, pendingRestartCount, restarting, onRestart } = props;
     const [confirmRestart, setConfirmRestart] = useState(false);
+    const [showPending, setShowPending] = useState(false);
     const hasPendingRestart = pendingRestartCount > 0 || restarting;
     const controlFor = (name: string, runningEnabled: boolean): ToggleControl => {
         const runScoped = status?.runScopedToggles?.includes(name) ?? false;
@@ -86,9 +89,16 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                         data-visible={hasPendingRestart}
                         aria-hidden={!hasPendingRestart}
                     >
-                        <span role="status">
-                            {t("plugins.pendingCount", { count: pendingRestartCount })}
-                        </span>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="plugins-apply-count"
+                            onClick={() => setShowPending(true)}
+                        >
+                            <span role="status">
+                                {t("plugins.pendingCount", { count: pendingRestartCount })}
+                            </span>
+                        </Button>
                         <Button
                             size="sm"
                             variant="primary"
@@ -107,6 +117,13 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                 <span className="plugins-config-hint-label">taco.json</span>
                 <span>{t("plugins.configHint")}</span>
             </div>
+
+            {showPending && (
+                <PendingRestartDialog
+                    pending={status?.pendingRestart}
+                    onClose={() => setShowPending(false)}
+                />
+            )}
 
             {confirmRestart && (
                 <Modal
@@ -154,6 +171,9 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                                 entry={e}
                                 activation={status.workspace?.entries.find(
                                     (item) => item.name === e.name,
+                                )}
+                                sessionFailures={status.workspace?.sessionFailures?.filter(
+                                    (failure) => failure.name === e.name,
                                 )}
                                 control={controlFor(e.name, true)}
                                 permLabel={(p) => t(PERM_LABEL_KEY[p])}
@@ -231,6 +251,75 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
     );
 }
 
+/**
+ * The saved changes that wait for a restart, and why each one waits.
+ *
+ * A separate dialog rather than an expanded panel: the panel's cards share
+ * one grid, and an inline list would change their heights.
+ */
+function PendingRestartDialog(props: {
+    pending?: ExtensionsStatusResult["pendingRestart"];
+    onClose: () => void;
+}): ReactElement {
+    const { t } = useT();
+    const pending = props.pending;
+    const details = pending?.details;
+    // An older sidecar reports no reasons: fall back to the names it did
+    // report, so the list still says what is pending.
+    const entries = details
+        ? details.map((detail) => ({ name: detail.name, reasons: detail.reasons }))
+        : [
+              ...(pending?.loadedButDisabled ?? []).map((name) => ({
+                  name,
+                  reasons: ["disable" as const],
+              })),
+              ...(pending?.disabledButEnabled ?? []).map((name) => ({
+                  name,
+                  reasons: ["enable" as const],
+              })),
+              ...(pending?.failed ?? []).map((name) => ({
+                  name,
+                  reasons: ["loadFailure" as const],
+              })),
+              ...(pending?.configuration ?? []).map((name) => ({
+                  name,
+                  reasons: ["configuration" as const],
+              })),
+          ];
+    return (
+        <Modal
+            open
+            title={t("plugins.pendingTitle")}
+            description={t("plugins.pendingDescription")}
+            onClose={props.onClose}
+            actions={
+                <Button variant="primary" onClick={props.onClose}>
+                    {t("plugins.closeDetails")}
+                </Button>
+            }
+        >
+            <ul className="plugins-pending-list">
+                {entries.map((entry) => (
+                    <li key={entry.name} className="plugins-pending-item">
+                        <span className="plugins-pending-name">{entry.name}</span>
+                        <span className="plugins-pending-reasons">
+                            {entry.reasons.map((reason) => (
+                                <span key={reason} className="plugins-perm-chip">
+                                    {t(`plugins.restartReason${capitalize(reason)}`)}
+                                </span>
+                            ))}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </Modal>
+    );
+}
+
+function capitalize(reason: ExtensionPendingRestartReason): string {
+    return reason.charAt(0).toUpperCase() + reason.slice(1);
+}
+
 function PluginSection(props: {
     title: string;
     empty: boolean;
@@ -279,11 +368,12 @@ function EnabledCard(props: {
     settings?: PluginSettingsAccess;
     entry: ExtensionStatusEntry;
     activation?: ExtensionWorkspaceStatus;
+    sessionFailures?: readonly ExtensionSessionFailure[];
     control: ToggleControl;
     permLabel: (p: ExtensionPermission) => string;
     t: ReturnType<typeof useT>["t"];
 }): ReactElement {
-    const { entry, activation, control, permLabel, t } = props;
+    const { entry, activation, sessionFailures, control, permLabel, t } = props;
     const isBuiltin = entry.source === "builtin";
     return (
         <div className="pane-card">
@@ -335,6 +425,7 @@ function EnabledCard(props: {
             <PluginContributions
                 entry={entry}
                 activation={activation}
+                sessionFailures={sessionFailures}
                 t={t}
                 settings={props.settings}
             />

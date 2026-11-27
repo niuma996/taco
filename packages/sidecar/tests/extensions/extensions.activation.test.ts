@@ -477,6 +477,67 @@ describe("activation", () => {
             assert.deepEqual(calls, ["s1"]);
         });
 
+        it("reports a failed session activator with its reason, scoped to the session", async () => {
+            const r = new ExtensionRegistry();
+            r.addSessionActivator("external", "broken", () => {
+                throw new Error("session boom");
+            });
+            const workspace = await activateExtensions(r, { cwd: "/tmp" });
+            const session = await workspace.activateSession({
+                cwd: "/tmp",
+                sessionId: "s1",
+                sessionKind: "main",
+                isIm: false,
+                config: {},
+            });
+            assert.deepEqual(workspace.sessionFailures(), [
+                { name: "broken", sessionId: "s1", reason: "session boom" },
+            ]);
+            // A session that ends takes its diagnosis with it.
+            await session.dispose();
+            assert.deepEqual(workspace.sessionFailures(), []);
+        });
+
+        it("clears a session failure when a later activation succeeds", async () => {
+            const r = new ExtensionRegistry();
+            let fail = true;
+            r.addSessionActivator("external", "flaky", () => {
+                if (fail) throw new Error("first attempt failed");
+                return undefined;
+            });
+            const workspace = await activateExtensions(r, { cwd: "/tmp" });
+            const ctx = {
+                cwd: "/tmp",
+                sessionId: "s1",
+                sessionKind: "main" as const,
+                isIm: false,
+                config: {},
+            };
+            await workspace.activateSession(ctx);
+            assert.equal(workspace.sessionFailures().length, 1);
+            fail = false;
+            await workspace.activateSession(ctx);
+            assert.deepEqual(workspace.sessionFailures(), []);
+        });
+
+        it("keeps one workspace's session failures out of another's", async () => {
+            const r = new ExtensionRegistry();
+            r.addSessionActivator("external", "broken", () => {
+                throw new Error("session boom");
+            });
+            const first = await activateExtensions(r, { cwd: "/tmp" });
+            const second = await activateExtensions(r, { cwd: "/tmp" });
+            await first.activateSession({
+                cwd: "/tmp",
+                sessionId: "s1",
+                sessionKind: "main",
+                isIm: false,
+                config: {},
+            });
+            assert.equal(first.sessionFailures().length, 1);
+            assert.deepEqual(second.sessionFailures(), []);
+        });
+
         it("delivers each workspace activator's frozen configuration to its run-end hooks", async () => {
             const registry = new ExtensionRegistry();
             const values: unknown[] = [];

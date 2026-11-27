@@ -281,6 +281,59 @@
 .plugins-apply[data-visible="false"] {
     visibility: hidden;
 }
+/* The count opens the change list; it reads as text until hovered. */
+.plugins-apply-count {
+    padding-inline: var(--space-1);
+    color: var(--fg-dim);
+    font-size: var(--text-xs);
+}
+.plugins-apply-count:hover {
+    color: var(--fg);
+}
+.plugins-pending-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.plugins-pending-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+}
+.plugins-pending-name {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+.plugins-pending-reasons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+.plugins-session-failures {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.plugins-session-failures li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    color: var(--fg-dim);
+}
+.plugins-session-id {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+}
+.plugins-session-reason {
+    overflow-wrap: anywhere;
+}
 .plugins-toggle-status {
     min-height: 1.4em;
     font-size: var(--text-xs);

@@ -8,7 +8,7 @@
  *   `extensions → runtime → extensions` cycle.
  */
 
-import type { ExtensionWorkspaceStatus } from "@taco-ai/protocol";
+import type { ExtensionSessionFailure, ExtensionWorkspaceStatus } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import type {
     ContextHookBuckets,
@@ -41,6 +41,14 @@ interface OwnedDisposer {
 
 // One budget per scope bounds asynchronous extension cleanup during detach/shutdown.
 const CLEANUP_TIMEOUT_MS = 5000;
+
+/**
+ * How many sessions' activation failures a workspace keeps.
+ *
+ * The plugin panel shows the newest ones; older sessions are gone from the
+ * panel's view and their diagnosis no longer helps.
+ */
+const MAX_SESSION_FAILURES = 20;
 
 async function awaitCleanup(task: Promise<void>, deadline: number, label: string): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +95,11 @@ export class SessionExtensionSet {
     private readonly disposal: { promise?: Promise<void> } = {};
     private disposed = false;
 
-    constructor(private readonly ctx: SessionActivatorContext) {}
+    constructor(
+        private readonly ctx: SessionActivatorContext,
+        /** Runs once when the session scope ends; see `dispose`. */
+        private readonly onDispose?: () => void,
+    ) {}
 
     addContribution(name: string, contribution: SessionContribution, ctx = this.ctx): void {
         for (const hook of contribution.runEndHooks ?? [])
@@ -129,6 +141,7 @@ export class SessionExtensionSet {
 
     private async disposeNow(): Promise<void> {
         this.disposed = true;
+        this.onDispose?.();
         const deadline = Date.now() + CLEANUP_TIMEOUT_MS;
         await awaitCleanup(
             Promise.all([...this.pending]).then(() => {}),
@@ -144,6 +157,13 @@ export class SessionExtensionSet {
  * what the workspace activators contributed, independently of startup registrations.
  */
 export class WorkspaceExtensionSet {
+    /**
+     * Session activators that failed, per session.
+     *
+     * Bounded: a long-lived workspace keeps only the most recent failures, so
+     * a plugin that breaks every session cannot grow this without limit.
+     */
+    private readonly _sessionFailures = new Map<string, ExtensionSessionFailure[]>();
     private readonly _toolsWithSource: NonNullable<WorkspaceContribution["tools"]> = [];
     private readonly _toolCandidates: ExtensionToolCandidateWithSource[] = [];
     private readonly _systemPromptContributors: SystemPromptContributor[] = [];
@@ -215,19 +235,59 @@ export class WorkspaceExtensionSet {
     }
 
     async activateSession(ctx: SessionActivatorContext): Promise<SessionExtensionSet> {
-        const set = new SessionExtensionSet(ctx);
+        // A fresh activation replaces the previous verdict: a retry that
+        // succeeds must not leave the old failure reason on screen.
+        this._sessionFailures.delete(ctx.sessionId);
+        const set = new SessionExtensionSet(ctx, () => this.clearSessionFailures(ctx.sessionId));
         for (const entry of this._sessionActivators) {
             try {
                 const extensionCtx = { ...ctx, config: entry.config ?? Object.freeze({}) };
                 const contribution = await entry.activator(extensionCtx);
                 if (contribution) set.addContribution(entry.extName, contribution, extensionCtx);
             } catch (error) {
-                log.warn(
-                    `session activator "${entry.extName}" failed: ${error instanceof Error ? error.message : String(error)}`,
-                );
+                const reason = error instanceof Error ? error.message : String(error);
+                this.recordSessionFailure(ctx.sessionId, entry.extName, reason);
+                log.warn(`session activator "${entry.extName}" failed: ${reason}`);
             }
         }
         return set;
+    }
+
+    /**
+     * Note that a session activator failed.
+     *
+     * Scoped to the workspace that ran it, and replaced on a later successful
+     * activation of the same session: a retry that works clears the failure
+     * rather than leaving a stale reason on screen.
+     */
+    recordSessionFailure(sessionId: string, name: string, reason: string): void {
+        const failures = this._sessionFailures.get(sessionId) ?? [];
+        if (!failures.some((failure) => failure.name === name)) {
+            failures.push({ name, sessionId, reason });
+        }
+        // Bounded by session count: drop the oldest session's failures first.
+        while (this._sessionFailures.size > MAX_SESSION_FAILURES) {
+            const oldest = this._sessionFailures.keys().next();
+            if (oldest.done) break;
+            this._sessionFailures.delete(oldest.value);
+        }
+        this._sessionFailures.set(sessionId, failures);
+    }
+
+    /** The session activators that failed in this workspace. */
+    sessionFailures(): ExtensionSessionFailure[] {
+        return [...this._sessionFailures.values()].flat();
+    }
+
+    /**
+     * Forget a session's failures.
+     *
+     * Called when the session ends: its diagnosis no longer describes
+     * anything the user can act on, and keeping it would age the list out of
+     * relevance while it still occupies a slot.
+     */
+    clearSessionFailures(sessionId: string): void {
+        this._sessionFailures.delete(sessionId);
     }
 
     dispose(): Promise<void> {

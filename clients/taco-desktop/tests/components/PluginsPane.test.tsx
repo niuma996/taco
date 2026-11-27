@@ -87,6 +87,132 @@ describe("PluginsPane", () => {
         expect(restart).not.toHaveBeenCalled();
     });
 
+    it("shows a session activation failure on the plugin card", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [
+                        {
+                            name: "demo",
+                            version: "1",
+                            source: "external",
+                            permissions: [],
+                            contributions: {
+                                tools: [],
+                                deferredTools: [],
+                                tags: [],
+                                skillDirs: [],
+                                commandPermissionRules: [],
+                                contextHooks: 0,
+                                toolCallHooks: 0,
+                                toolResultHooks: 0,
+                                systemPrompts: 0,
+                                workspaceActivators: 0,
+                                sessionActivators: 1,
+                            },
+                        },
+                    ],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: [],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: [],
+                    },
+                    workspace: {
+                        cwd: "/a",
+                        entries: [],
+                        sessionFailures: [
+                            { name: "demo", sessionId: "s1", reason: "session boom" },
+                        ],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={0}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        expect(screen.getByText("plugins.sessionActivationFailed")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "plugins.showRegistrations" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("plugins.sessionFailedReason")).toBeTruthy();
+        expect(within(dialog).getByText("session boom")).toBeTruthy();
+    });
+
+    it("lists the pending changes and their reasons in a dialog", () => {
+        const onRestart = vi.fn();
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: ["alpha"],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: ["new-package"],
+                        details: [
+                            { name: "alpha", reasons: ["disable"] },
+                            { name: "new-package", reasons: ["npmAdded"] },
+                        ],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={2}
+                restarting={false}
+                onRestart={onRestart}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("alpha")).toBeTruthy();
+        expect(within(dialog).getByText("plugins.restartReasonDisable")).toBeTruthy();
+        expect(within(dialog).getByText("new-package")).toBeTruthy();
+        expect(within(dialog).getByText("plugins.restartReasonNpmAdded")).toBeTruthy();
+        // Opening the list must not restart anything by itself.
+        expect(onRestart).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the pending names when the sidecar reports no reasons", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: ["alpha"],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: [],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={1}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("alpha")).toBeTruthy();
+    });
+
     it("asks before a restart that would interrupt an active task", async () => {
         const onRestart = vi.fn();
         render(

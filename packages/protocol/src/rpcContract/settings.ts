@@ -193,6 +193,32 @@ export interface ExtensionDisabledEntry {
     configSchema?: Record<string, unknown>;
 }
 
+/**
+ * Why a saved change takes effect only after a restart.
+ *
+ * - `disable` — running now, saved as disabled.
+ * - `enable` — not running now, saved as enabled.
+ * - `configuration` — the plugin's saved configuration differs from startup.
+ * - `npmAdded` — added to the npm allowlist since startup.
+ * - `npmRemoved` — removed from the npm allowlist since startup.
+ * - `loadFailure` — the plugin failed to load and its saved configuration changed.
+ */
+export type ExtensionPendingRestartReason =
+    | "disable"
+    | "enable"
+    | "configuration"
+    | "npmAdded"
+    | "npmRemoved"
+    | "loadFailure";
+
+/** The reasons one plugin's saved changes wait for a restart. */
+export interface ExtensionPendingRestartDetail {
+    /** The plugin the changes belong to. */
+    name: string;
+    /** Every reason that applies; a plugin can change in more than one way. */
+    reasons: ExtensionPendingRestartReason[];
+}
+
 export interface ExtensionPendingRestart {
     /** Currently enabled extensions disabled in the saved configuration. */
     loadedButDisabled: string[];
@@ -202,6 +228,28 @@ export interface ExtensionPendingRestart {
     failed: string[];
     /** Changes to npm allowlist, plugin configuration, or enablement not covered by the other arrays. */
     configuration: string[];
+    /**
+     * Per-plugin reasons behind the arrays above.
+     *
+     * Absent against an older sidecar: the arrays alone still say what changed,
+     * just not why.
+     */
+    details?: ExtensionPendingRestartDetail[];
+}
+
+/**
+ * A session activator that failed while a session was starting.
+ *
+ * Scoped to the workspace that ran it: the plugin loaded, but the part it
+ * contributes to a session (auto-title, notifications) did not activate.
+ */
+export interface ExtensionSessionFailure {
+    /** The plugin whose session activator failed. */
+    name: string;
+    /** The session whose activation failed. */
+    sessionId: string;
+    /** Why the activator failed. */
+    reason: string;
 }
 
 /** Actual contributions in one existing workspace, separate from startup registrations. */
@@ -217,7 +265,12 @@ export interface ExtensionsStatusResult {
     /** Built-in switches that apply to the next admitted task without a restart. */
     runScopedToggles?: string[];
     /** Absent when no workspace was requested or its runtime is not open. */
-    workspace?: { cwd: string; entries: ExtensionWorkspaceStatus[] };
+    workspace?: {
+        cwd: string;
+        entries: ExtensionWorkspaceStatus[];
+        /** Session activators that failed while this workspace's sessions started. */
+        sessionFailures?: ExtensionSessionFailure[];
+    };
     loaded: ExtensionStatusEntry[];
     failed: Array<{
         name: string;

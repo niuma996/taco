@@ -51,6 +51,10 @@ describe("extensions.status", () => {
         assert.deepEqual(result.disabled, []);
         assert.deepEqual(result.pendingRestart.loadedButDisabled, ["alpha"]);
         assert.deepEqual(result.pendingRestart.configuration.sort(), ["alpha", "secret"]);
+        assert.deepEqual(result.pendingRestart.details, [
+            { name: "alpha", reasons: ["disable", "configuration"] },
+            { name: "secret", reasons: ["configuration"] },
+        ]);
         assert.deepEqual(result.loaded[0]?.contributions.tools, ["alphaTool"]);
         assert.deepEqual(result.loaded[0]?.configSchema, { type: "object" });
         assert.equal(JSON.stringify(result).includes("not-returned"), false);
@@ -107,6 +111,10 @@ describe("extensions.status", () => {
         assert.deepEqual(result.pendingRestart.configuration.sort(), [
             "new-package",
             "old-package",
+        ]);
+        assert.deepEqual(result.pendingRestart.details, [
+            { name: "old-package", reasons: ["npmRemoved"] },
+            { name: "new-package", reasons: ["npmAdded"] },
         ]);
         saveGlobalConfig({ extensions: start });
         const restored = await callMethod<ExtensionsStatusResult>("extensions.status", {

@@ -3,7 +3,12 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
-import type { ExtensionsStatusResult, TacoGlobalConfigShape } from "@taco-ai/protocol";
+import type {
+    ExtensionPendingRestartDetail,
+    ExtensionPendingRestartReason,
+    ExtensionsStatusResult,
+    TacoGlobalConfigShape,
+} from "@taco-ai/protocol";
 import { readGlobalConfig } from "../../config/config.ts";
 import { isExtensionNameList } from "../../extensions/configuration.ts";
 import type { ExtensionRegistry, RegistryReport } from "../../extensions/registry.ts";
@@ -35,7 +40,11 @@ export function registerExtensionsHandlers(): void {
             : undefined;
         const workspace =
             scope && params?.workspace
-                ? { cwd: params.workspace, entries: await scope.activationReport() }
+                ? {
+                      cwd: params.workspace,
+                      entries: await scope.activationReport(),
+                      sessionFailures: scope.sessionFailures(),
+                  }
                 : undefined;
         const r = registry.report;
         const runScopedToggles = registry.runScopedToggleNames();
@@ -121,5 +130,62 @@ function pendingRestart(
                 .map((entry) => entry.name),
         ),
     ];
-    return { loadedButDisabled, disabledButEnabled, failed, configuration };
+    return {
+        loadedButDisabled,
+        disabledButEnabled,
+        failed,
+        configuration,
+        details: pendingDetails({
+            loadedButDisabled,
+            disabledButEnabled,
+            failed,
+            configuration,
+            actualExtensions: actual.extensions,
+            currentExtensions,
+            actualValues: actual.values,
+            currentValues: currentConfig,
+        }),
+    };
+}
+
+/**
+ * Why each plugin's saved changes wait for a restart.
+ *
+ * The arrays above say what changed; this says which kind of change it was,
+ * so the panel can explain itself without guessing from a name.
+ */
+function pendingDetails(input: {
+    loadedButDisabled: readonly string[];
+    disabledButEnabled: readonly string[];
+    failed: readonly string[];
+    configuration: readonly string[];
+    actualExtensions: ReadonlySet<string>;
+    currentExtensions: ReadonlySet<string>;
+    actualValues: Record<string, unknown>;
+    currentValues: Record<string, unknown>;
+}): ExtensionPendingRestartDetail[] {
+    const details = new Map<string, Set<ExtensionPendingRestartReason>>();
+    const add = (name: string, reason: ExtensionPendingRestartReason): void => {
+        const reasons = details.get(name) ?? new Set<ExtensionPendingRestartReason>();
+        reasons.add(reason);
+        details.set(name, reasons);
+    };
+    for (const name of input.loadedButDisabled) add(name, "disable");
+    for (const name of input.disabledButEnabled) add(name, "enable");
+    for (const name of input.failed) add(name, "loadFailure");
+    for (const name of input.configuration) {
+        if (input.currentExtensions.has(name) && !input.actualExtensions.has(name)) {
+            add(name, "npmAdded");
+        } else if (input.actualExtensions.has(name) && !input.currentExtensions.has(name)) {
+            add(name, "npmRemoved");
+        }
+        const before = Object.hasOwn(input.actualValues, name)
+            ? (input.actualValues[name] ?? {})
+            : {};
+        const after = Object.hasOwn(input.currentValues, name)
+            ? (input.currentValues[name] ?? {})
+            : {};
+        if (!isDeepStrictEqual(before, after)) add(name, "configuration");
+    }
+    return [...details].map(([name, reasons]) => ({ name, reasons: [...reasons] }));
 }
