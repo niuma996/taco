@@ -21,11 +21,7 @@ import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
 import { ConversationRouter } from "../../src/channels/conversationRouter.ts";
 import { DefaultChannelContext } from "../../src/channels/ingress.ts";
 import type { ChannelConfig } from "../../src/channels/registry.ts";
-import {
-    getImFsToolNames,
-    IM_SHELL_TOOL_NAME,
-    makeImSessionsRoot,
-} from "../../src/channels/virtualWorkspace.ts";
+import { IM_SHELL_TOOL_NAME, makeImSessionsRoot } from "../../src/channels/virtualWorkspace.ts";
 import { activateExtensions } from "../../src/extensions/activation.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { createLogger } from "../../src/lib/logger.ts";
@@ -37,6 +33,7 @@ import { ConnectionServer } from "../../src/server/connectionServer.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
+import { getBuiltinFileAccessToolNames } from "../../src/tools/fileAccess.ts";
 import { defaultTools } from "../../src/tools/index.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
@@ -777,7 +774,7 @@ describe("virtualWorkspace", () => {
                 ...pdfToolCandidates().map((c) => c.name),
                 ...builtinToolCandidates("im").map((c) => c.name),
             ]);
-            for (const disabled of getImFsToolNames()) {
+            for (const disabled of getBuiltinFileAccessToolNames()) {
                 assert.ok(registered.has(disabled), `disabled tool ${disabled} is not registered`);
             }
             // Guard: non-fs tools must never be in the disabled list (would break IM sessions).
@@ -793,7 +790,7 @@ describe("virtualWorkspace", () => {
                 "pdfFill",
                 "pdfFields",
             ]);
-            for (const disabled of getImFsToolNames()) {
+            for (const disabled of getBuiltinFileAccessToolNames()) {
                 assert.ok(fsTools.has(disabled), `${disabled} is not an fs tool`);
             }
             assert.equal(IM_SHELL_TOOL_NAME, "shell");
@@ -813,7 +810,7 @@ describe("virtualWorkspace", () => {
             assert.equal(ws.sessionCwd, scratch);
             assert.equal(ws.workspaceKey, "im://mock-1/u1/c1");
             const names = ws.tools.map((t) => t.name);
-            const disabled = [...getImFsToolNames(), IM_SHELL_TOOL_NAME];
+            const disabled = [...getBuiltinFileAccessToolNames(), IM_SHELL_TOOL_NAME];
             for (const fs of disabled) {
                 assert.ok(!names.includes(fs), `expected ${fs} to be disabled`);
             }

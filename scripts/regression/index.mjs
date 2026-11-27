@@ -26,6 +26,7 @@ function buildRuntime() {
     for (const args of [
         ["protocol:build"],
         ["shared:build"],
+        ["extension-api:build"],
         ["--filter", "@taco-ai/sidecar", "package:runtime", "--strict"],
     ]) {
         const result = spawnSync("pnpm", args, {
@@ -69,6 +70,9 @@ function verifyFiles(runtime) {
     }
     for (const grammar of ["tree-sitter", "tree-sitter-bash", "tree-sitter-powershell"]) {
         assert.ok(statSync(join(runtime, "lib/grammars", `${grammar}.wasm`)).size > 0);
+    }
+    for (const chunk of ["lib/sidecar-pdf-read.mjs", "lib/sidecar-pdf-edit.mjs"]) {
+        assert.ok(statSync(join(runtime, chunk)).size > 0, `missing or empty PDF bundle: ${chunk}`);
     }
     return { manifest, nodeName };
 }

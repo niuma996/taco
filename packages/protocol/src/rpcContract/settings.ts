@@ -261,7 +261,6 @@ export interface ExtensionWorkspaceStatus {
 }
 
 export interface ExtensionsStatusResult {
-    /** Built-ins whose enablement changes apply to newly started runs without a restart. */
     /** Built-in switches that apply to the next admitted task without a restart. */
     runScopedToggles?: string[];
     /** Absent when no workspace was requested or its runtime is not open. */

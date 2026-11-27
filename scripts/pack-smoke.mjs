@@ -18,6 +18,7 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,6 +225,12 @@ function assertSidecarShimInstalled(consumerDir) {
         "sidecar.mjs",
     );
     if (!existsSync(bundlePath)) throw new Error(`esbuild bundle missing: ${bundlePath}`);
+    for (const chunk of ["sidecar-pdf-read.mjs", "sidecar-pdf-edit.mjs"]) {
+        const chunkPath = join(dirname(bundlePath), chunk);
+        if (!existsSync(chunkPath) || statSync(chunkPath).size === 0) {
+            throw new Error(`PDF bundle missing or empty: ${chunkPath}`);
+        }
+    }
     const bridgePath = join(dirname(bundlePath), "codexCommunicationBridge.mjs");
     if (!existsSync(bridgePath)) throw new Error(`Codex bridge missing: ${bridgePath}`);
     const env = { ...process.env };

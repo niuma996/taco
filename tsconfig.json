@@ -14,7 +14,9 @@
   },
   "files": [],
   "references": [
+    { "path": "./packages/builtin-extensions/tsconfig.json" },
     { "path": "./packages/cli/tsconfig.json" },
+    { "path": "./packages/extension-api/tsconfig.json" },
     { "path": "./packages/protocol/tsconfig.json" },
     { "path": "./packages/shared/tsconfig.json" },
     { "path": "./packages/sidecar/tsconfig.json" },
