@@ -11,6 +11,11 @@
  */
 
 import { createLogger } from "../../lib/logger.ts";
+import type {
+    FileAccess,
+    ResolveExtensionFileAccess,
+    WorkspaceFileAccess,
+} from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 
 const log = createLogger("deferred-tools");
@@ -31,6 +36,7 @@ export interface ToolCandidate {
     readonly source: ToolCandidateSource;
     /** Contributing extension when source is "extension". */
     readonly extensionName?: string;
+    readonly fileAccess?: FileAccess;
     /** Lazy-load factory — tool object is only instantiated when loaded. */
     load(): Promise<TacoTool>;
 }
@@ -51,6 +57,20 @@ export async function loadToolCandidate(candidate: ToolCandidate): Promise<TacoT
 }
 
 export interface DeferredToolRegistry {
+    /**
+     * The file-access declarations of the workspace that owns this registry.
+     *
+     * Answers for the tool that owns a name there: the resident tool the
+     * workspace installs, or the deferred candidate that survived the name
+     * collisions. A candidate that lost its name is absent, so it never
+     * changes the metadata of the tool that won.
+     */
+    readonly resolveExtensionFileAccess?: ResolveExtensionFileAccess;
+    /**
+     * Declare names installed as resident tools, so a deferred candidate of
+     * the same name is known to lose the name and its declaration is ignored.
+     */
+    declareResidentToolNames?(names: Iterable<string>): void;
     /** All candidates (frozen snapshot, does not change with MCP connect/disconnect). */
     listCandidates(): readonly ToolCandidate[];
     /** Candidates still in deferred mode — shown in AddTools.description. */
@@ -160,6 +180,7 @@ export class CompositeDeferredToolRegistry implements DeferredToolRegistry {
     constructor(
         private readonly base: DeferredToolRegistry,
         extensionCandidates: readonly ToolCandidate[],
+        private readonly fileAccess?: WorkspaceFileAccess,
     ) {
         const baseNames = new Set(base.listCandidates().map((candidate) => candidate.name));
         for (const candidate of extensionCandidates) {
@@ -176,7 +197,16 @@ export class CompositeDeferredToolRegistry implements DeferredToolRegistry {
                 continue;
             }
             this.extensionByName.set(candidate.name, candidate);
+            this.fileAccess?.setCandidateAccess(candidate.name, candidate.fileAccess);
         }
+    }
+
+    declareResidentToolNames(names: Iterable<string>): void {
+        this.fileAccess?.addResidentNames(names);
+    }
+
+    get resolveExtensionFileAccess(): ResolveExtensionFileAccess | undefined {
+        return this.fileAccess?.resolver;
     }
 
     listCandidates(): readonly ToolCandidate[] {
@@ -205,6 +235,9 @@ export class CompositeDeferredToolRegistry implements DeferredToolRegistry {
                     `skipping extension tool candidate "${candidate.name}" from "${extension.extensionName ?? "unknown"}": an MCP candidate already owns the name`,
                 );
                 this.extensionByName.delete(candidate.name);
+                // The MCP candidate owns the name now, so the extension's
+                // declaration must not reach the tool that won.
+                this.fileAccess?.removeCandidate(candidate.name);
             }
         }
     }

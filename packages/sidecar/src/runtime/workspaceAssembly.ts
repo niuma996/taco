@@ -39,7 +39,7 @@ import {
 } from "../prompts/index.ts";
 import type { TacoSkill } from "../skills/tacoSkill.ts";
 import type { SelfRpcCall, TacoToolContextBase } from "../tools/context.ts";
-import { registerExtensionFileAccess } from "../tools/fileAccess.ts";
+import type { ResolveExtensionFileAccess, WorkspaceFileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { orderTools } from "../tools/toolOrder.ts";
 import { buildWorktreeGuidance } from "../worktree/capability.ts";
@@ -112,6 +112,7 @@ interface PromptRendererOptions {
     getTools(): readonly TacoTool[];
     getWorktreeAvailable(): boolean;
     getAgentCatalog(): readonly AgentDefinition[];
+    resolveExtensionFileAccess?: ResolveExtensionFileAccess;
     getDeferredToolCatalog(): readonly { name: string; summary: string }[];
 }
 
@@ -156,7 +157,7 @@ function createWorkspacePromptRenderer(
                 description: agent.description,
                 whenToUse: agent.whenToUse,
                 context: agent.context,
-                readOnly: isReadOnlyProfile(agent),
+                readOnly: isReadOnlyProfile(agent, options.resolveExtensionFileAccess),
             })),
         );
         if (agentsPrompt) contributors.push({ append: agentsPrompt });
@@ -223,24 +224,18 @@ export function createWorkspaceToolContext(options: ToolContextOptions): () => T
     });
 }
 
-/** Register process-wide file-access declarations and compose workspace candidates. */
+/** Resolve declarations alongside tool precedence, after workspace activation. */
 export function registerExtensionTooling(options: {
     base: DeferredToolRegistry;
     extensions?: Readonly<WorkspaceExtensionSet>;
+    fileAccess?: WorkspaceFileAccess;
 }): DeferredToolRegistry {
-    const { extensions } = options;
-    for (const entry of extensions?.toolsWithSource() ?? []) {
-        registerExtensionFileAccess(entry.tool.name, entry.fileAccess, entry.name);
-    }
-    const candidates = (extensions?.toolCandidates() ?? []).map(({ name, candidate }) => ({
+    const candidates = (options.extensions?.toolCandidates() ?? []).map(({ name, candidate }) => ({
         ...candidate,
         source: "extension" as const,
         extensionName: name,
     }));
-    for (const candidate of candidates) {
-        registerExtensionFileAccess(candidate.name, candidate.fileAccess, candidate.extensionName);
-    }
-    return new CompositeDeferredToolRegistry(options.base, candidates);
+    return new CompositeDeferredToolRegistry(options.base, candidates, options.fileAccess);
 }
 
 /** User rules are re-read from disk; extension rules remain live in memory. */
@@ -319,9 +314,14 @@ export function renderParentInstructionsBlock(
     return resolution.blocks.map(renderInstructionBlock).join("\n");
 }
 
-function isReadOnlyProfile(definition: AgentDefinition): boolean {
+function isReadOnlyProfile(
+    definition: AgentDefinition,
+    resolveExtension?: ResolveExtensionFileAccess,
+): boolean {
     if (definition.runtime === "claude-code") return false;
-    return writeCapability(definition.tools, definition.agentType) === "read-only";
+    return (
+        writeCapability(definition.tools, definition.agentType, resolveExtension) === "read-only"
+    );
 }
 
 /** Git probing is best-effort: an unavailable repository never blocks startup. */

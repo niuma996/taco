@@ -176,7 +176,8 @@ export class DefaultSessionToolController implements SessionToolController {
             const refused = activeNames.filter((name) =>
                 name === ADD_TOOLS_TOOL_NAME
                     ? !loaderHasWork
-                    : this.loadRefusal(name) !== undefined || isFsToolDenied(name, fsDenied),
+                    : this.loadRefusal(name) !== undefined ||
+                      isFsToolDenied(name, fsDenied, this.registry.resolveExtensionFileAccess),
             );
             // A loosened policy hands back what a tightening hid: the
             // definition stayed behind, so the name only needs re-activating.
@@ -196,7 +197,7 @@ export class DefaultSessionToolController implements SessionToolController {
                         !active.has(name) &&
                         defined.has(name) &&
                         this.loadRefusal(name) === undefined &&
-                        !isFsToolDenied(name, fsDenied),
+                        !isFsToolDenied(name, fsDenied, this.registry.resolveExtensionFileAccess),
                 ),
             ];
             if (refused.length === 0 && reactivated.length === 0) return undefined;
@@ -258,7 +259,7 @@ export class DefaultSessionToolController implements SessionToolController {
                 // name-uniqueness check.
                 continue;
             }
-            if (isFsToolDenied(name, fsDenied)) {
+            if (isFsToolDenied(name, fsDenied, this.registry.resolveExtensionFileAccess)) {
                 // Policy, not a load failure: the name is not loaded, and the
                 // attach-time prune removes it from the allowlist.
                 continue;
@@ -340,7 +341,7 @@ export class DefaultSessionToolController implements SessionToolController {
                 skipped.push(name);
                 continue;
             }
-            if (isFsToolDenied(name, fsDenied)) {
+            if (isFsToolDenied(name, fsDenied, this.registry.resolveExtensionFileAccess)) {
                 // Policy answer, not a load failure: never activate the definition.
                 blocked.push({ name, reason: FS_DENY_REASON });
                 continue;

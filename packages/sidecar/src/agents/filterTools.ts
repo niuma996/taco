@@ -11,7 +11,7 @@
  */
 
 import type { AgentHarnessTool, ExecutionToolContext } from "../runtime/pi/types.ts";
-import { fileAccessOf } from "../tools/fileAccess.ts";
+import { fileAccessOf, type ResolveExtensionFileAccess } from "../tools/fileAccess.ts";
 
 type AgentTool = AgentHarnessTool<ExecutionToolContext>;
 
@@ -134,6 +134,7 @@ export const READ_ONLY_SHELL_AGENT_TYPES: ReadonlySet<string> = new Set(["explor
 export function writeCapability(
     toolNames: readonly string[] | undefined,
     agentType: string | undefined,
+    resolveExtension?: ResolveExtensionFileAccess,
 ): "writes" | "read-only" {
     if (!toolNames) return "writes";
     const names = new Set(toolNames.map((n) => n.toLowerCase()));
@@ -146,7 +147,7 @@ export function writeCapability(
     // `fileAccessOf` is keyed by the registry's exact tool name (`pdfMerge`,
     // not `pdfmerge`), so consult the original spelling.
     for (const name of toolNames) {
-        if (fileAccessOf(name)?.write !== undefined) return "writes";
+        if (fileAccessOf(name, resolveExtension)?.write !== undefined) return "writes";
     }
     return "read-only";
 }

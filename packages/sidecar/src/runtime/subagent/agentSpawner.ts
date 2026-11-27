@@ -417,6 +417,8 @@ export class AgentSpawner extends EventEmitter {
             hideWorkspacePath: this.hideWorkspacePath,
             getParentInstructionsBlock: this.getParentInstructionsBlock,
             getDeferredToolCatalog: this.getDeferredToolCatalog,
+            resolveExtensionFileAccess:
+                this.sessionRegistry.toolRegistry?.resolveExtensionFileAccess,
         };
     }
 

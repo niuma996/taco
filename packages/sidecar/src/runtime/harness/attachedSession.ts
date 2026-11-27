@@ -536,6 +536,15 @@ export class AttachedSession extends EventEmitter {
             );
         }
 
+        const resolveExtension = args.toolRegistry?.resolveExtensionFileAccess;
+        // The session's own tools are resident too: a deferred candidate of
+        // the same name can never be loaded, so its declaration must not
+        // reach the tool that won.
+        args.toolRegistry?.declareResidentToolNames?.([
+            ...args.tools.map(({ name }) => name),
+            ADD_TOOLS_TOOL_NAME,
+        ]);
+
         // Dynamic-tool assembly (before harness to avoid construction cycle).
         let toolController: SessionToolController | undefined;
         let initialTools = args.tools;
@@ -753,7 +762,7 @@ export class AttachedSession extends EventEmitter {
         // may still have a definition. Neither may remain visible under the
         // policy. Prune before the alignment below adds anything back.
         const fsToolsDenied = args.getToolContext().fsToolsDenied === true;
-        if (await pruneDeniedFsTools(toolState, fsToolsDenied)) {
+        if (await pruneDeniedFsTools(toolState, fsToolsDenied, resolveExtension)) {
             log.info("pruned policy-denied fs tools from the persisted allowlist", {
                 sessionId: args.session.metadata.id,
             });
@@ -892,7 +901,7 @@ export class AttachedSession extends EventEmitter {
         attached.applyToolsetRefresh = async () => {
             await refreshToolset?.();
             const fsDenied = args.getToolContext().fsToolsDenied === true;
-            await pruneDeniedFsTools(toolState, fsDenied);
+            await pruneDeniedFsTools(toolState, fsDenied, resolveExtension);
             const persistentNames = new Set<string>();
             if (!refreshToolset) {
                 // A subagent's static profile is not rebuilt from the parent
@@ -912,7 +921,7 @@ export class AttachedSession extends EventEmitter {
             if (persistentNames.size > 0) {
                 const allowedPersistent = [...persistentNames].filter(
                     (name) =>
-                        !isFsToolDenied(name, fsDenied) &&
+                        !isFsToolDenied(name, fsDenied, resolveExtension) &&
                         toolController?.loadRefusal(name) === undefined,
                 );
                 await alignActiveTools(toolState, allowedPersistent);
@@ -963,6 +972,7 @@ export class AttachedSession extends EventEmitter {
                 // The workspace's associated directories — the `<associated_workspaces>`
                 // tag names them for the model.
                 getAssociatedRoots: args.getAssociatedRoots,
+                resolveExtensionFileAccess: resolveExtension,
                 extensionContextHooks: args.extensionContextHooks,
                 extensionToolCallHooks: args.extensionToolCallHooks,
                 extensionToolResultHooks: args.extensionToolResultHooks,

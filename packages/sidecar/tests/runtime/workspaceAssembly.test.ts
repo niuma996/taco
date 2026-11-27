@@ -22,11 +22,7 @@ import {
     registerExtensionTooling,
 } from "../../src/runtime/workspaceAssembly.ts";
 import type { TacoSkill } from "../../src/skills/tacoSkill.ts";
-import {
-    extensionFileAccessSnapshot,
-    fileAccessOf,
-    restoreExtensionFileAccess,
-} from "../../src/tools/fileAccess.ts";
+import { fileAccessOf, WorkspaceFileAccess } from "../../src/tools/fileAccess.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
@@ -175,43 +171,39 @@ describe("workspaceAssembly", () => {
         assert.equal(context().fsToolsDenied, true);
     });
 
-    it("composes extension candidates and their process-wide file access declarations", () => {
-        const previous = extensionFileAccessSnapshot();
-        try {
-            const registry = registerExtensionTooling({
-                base: new DefaultDeferredToolRegistry({ candidates: [] }),
-                extensions: {
-                    toolsWithSource: () => [
-                        { name: "resident", tool: tool("resident"), fileAccess: "read" },
-                    ],
-                    toolCandidates: () => [
-                        {
+    it("composes extension candidates and their workspace-scoped file access declarations", () => {
+        const fileAccess = new WorkspaceFileAccess();
+        const registry = registerExtensionTooling({
+            base: new DefaultDeferredToolRegistry({ candidates: [] }),
+            fileAccess,
+            extensions: {
+                toolsWithSource: () => [
+                    { name: "resident", tool: tool("resident"), fileAccess: { write: "out" } },
+                ],
+                toolCandidates: () => [
+                    {
+                        name: "lazy",
+                        candidate: {
                             name: "lazy",
-                            candidate: {
-                                name: "lazy",
-                                summary: "lazy summary",
-                                loading: "deferred",
-                                source: "builtin",
-                                fileAccess: "write",
-                                load: async () => tool("lazy"),
-                            },
+                            summary: "lazy summary",
+                            loading: "deferred",
+                            source: "builtin",
+                            fileAccess: { write: "out" },
+                            load: async () => tool("lazy"),
                         },
-                    ],
-                } as unknown as WorkspaceExtensionSet,
-            });
-            assert.deepEqual(
-                registry.listDeferred().map(({ name, extensionName, source }) => ({
-                    name,
-                    extensionName,
-                    source,
-                })),
-                [{ name: "lazy", extensionName: "lazy", source: "extension" }],
-            );
-            assert.equal(fileAccessOf("resident"), "read");
-            assert.equal(fileAccessOf("lazy"), "write");
-        } finally {
-            restoreExtensionFileAccess(previous);
-        }
+                    },
+                ],
+            } as unknown as WorkspaceExtensionSet,
+        });
+        assert.deepEqual(
+            registry.listDeferred().map(({ name, extensionName, source }) => ({
+                name,
+                extensionName,
+                source,
+            })),
+            [{ name: "lazy", extensionName: "lazy", source: "extension" }],
+        );
+        assert.deepEqual(fileAccessOf("lazy", fileAccess.resolver), { write: "out" });
     });
 
     it("re-reads global and extension command rules on every evaluation", () => {

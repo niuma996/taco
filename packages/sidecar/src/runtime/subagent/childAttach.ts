@@ -27,6 +27,7 @@ import {
     formatDeferredToolsForSystemPrompt,
 } from "../../prompts/formatCatalogForSystemPrompt.ts";
 import type { EnvironmentContext } from "../../prompts/index.ts";
+import type { ResolveExtensionFileAccess } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import { createShellTool } from "../../tools/shellTool.ts";
 import type { SessionTaskState } from "../session/sessionTaskState.ts";
@@ -69,6 +70,7 @@ export interface ChildAttachDeps {
      * `<deferred_tools>` listing agree — a subagent that holds the tool but
      * cannot see any loadable name would just burn turns guessing.
      */
+    readonly resolveExtensionFileAccess?: ResolveExtensionFileAccess;
     readonly getDeferredToolCatalog?: () => readonly DeferredToolCatalogEntry[];
 }
 
@@ -182,6 +184,7 @@ export async function prepareChildAttach(
         tools,
         args.agentType,
         loadableDeferred.map((c) => c.name),
+        deps.resolveExtensionFileAccess,
     );
     if (capabilitiesBlock) profileContributors.push({ append: capabilitiesBlock });
     // Role body after the generic guidance so it wins on conflict — a
@@ -231,6 +234,7 @@ function formatCapabilities(
     tools: readonly TacoTool[],
     agentType: string | undefined,
     loadableDeferredNames: readonly string[] = [],
+    resolveExtension?: ResolveExtensionFileAccess,
 ): string {
     // The verdict covers what the child could hold this run, not just what it
     // holds at attach: `addTools` can bring a declared deferred writer in
@@ -239,7 +243,7 @@ function formatCapabilities(
     const capabilityNames = [...tools.map((t) => t.name), ...loadableDeferredNames];
     if (hasDirectWriteTool(capabilityNames)) return "";
     const hasShell = tools.some((t) => t.name.toLowerCase() === "shell");
-    if (writeCapability(capabilityNames, agentType) === "writes") {
+    if (writeCapability(capabilityNames, agentType, resolveExtension) === "writes") {
         return [
             "<capabilities>",
             "You have no `write` / `edit` tools. " +

@@ -18,11 +18,7 @@ import { LocalMemoryStore } from "../../src/memory/local/store.ts";
 import { buildSystemPrompt } from "../../src/prompts/buildSystemPrompt.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { WorkspaceRuntime, type WorkspaceRuntimeOptions } from "../../src/runtime/workspace.ts";
-import {
-    extensionFileAccessSnapshot,
-    fileAccessOf,
-    restoreExtensionFileAccess,
-} from "../../src/tools/fileAccess.ts";
+import { fileAccessOf } from "../../src/tools/fileAccess.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
@@ -135,45 +131,43 @@ describe("WorkspaceRuntime ↔ extensions integration", () => {
         assert.equal((await ws.toolRegistry.load("extDeferred"))?.name, "extDeferred");
     });
 
-    it("installs workspace candidate file access only when the runtime is constructed", async () => {
-        const snapshot = extensionFileAccessSnapshot();
-        try {
-            const registry = makeRegistry([], []);
-            const api = createExtensionApi(
+    it("keeps same-named tool declarations independent between workspaces", async () => {
+        const registry = makeRegistry([], []);
+        const otherCwd = join(tmpDirCore, "other");
+        registry.addWorkspaceActivator("external", "fixture", ({ cwd }) => ({
+            toolCandidates: [
                 {
-                    name: "workspace-file-fixture",
-                    version: "0.0.1",
-                    apiVersion: "1",
-                    permissions: ["tools"],
-                },
-                registry,
-                silentLogger,
-            );
-            api.registerWorkspaceActivator(() => ({
-                toolCandidates: [
-                    {
-                        name: "forged-owner",
-                        candidate: {
-                            name: "workspaceFileCandidate",
-                            summary: "workspace file candidate",
-                            loading: "deferred",
-                            fileAccess: { write: "output" },
-                            load: async () => fakeTool("workspaceFileCandidate"),
-                        },
+                    name: "fixture",
+                    candidate: {
+                        name: "workspaceFileCandidate",
+                        summary: "workspace file candidate",
+                        loading: "deferred",
+                        fileAccess:
+                            cwd === otherCwd ? { reads: [{ key: "input" }] } : { write: "output" },
+                        load: async () => fakeTool("workspaceFileCandidate"),
                     },
-                ],
-            }));
-            const extensions = await activateExtensions(registry, { cwd: tmpDirCore });
-            assert.equal(fileAccessOf("workspaceFileCandidate"), undefined);
+                },
+            ],
+        }));
+        const create = async (cwd: string) =>
             new WorkspaceRuntime({
                 providerKeyStore: new ProviderKeyStore({}),
-                cwd: asWorkspaceId(tmpDirCore),
+                cwd: asWorkspaceId(cwd),
                 tools: [],
-                extensions,
+                extensions: await activateExtensions(registry, { cwd }),
             });
-            assert.deepEqual(fileAccessOf("workspaceFileCandidate"), { write: "output" });
+        const first = await create(tmpDirCore);
+        const second = await create(otherCwd);
+        try {
+            const access = (ws: WorkspaceRuntime) =>
+                fileAccessOf("workspaceFileCandidate", ws.fileAccess.resolver);
+            assert.deepEqual(access(first), { write: "output" });
+            assert.deepEqual(access(second), { reads: [{ key: "input" }] });
+            // A workspace without the extension sees no declaration at all.
+            assert.equal(fileAccessOf("workspaceFileCandidate"), undefined);
         } finally {
-            restoreExtensionFileAccess(snapshot);
+            await second.dispose();
+            await first.dispose();
         }
     });
 

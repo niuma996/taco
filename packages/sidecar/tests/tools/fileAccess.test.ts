@@ -2,18 +2,16 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { activateExtensions } from "../../src/extensions/activation.ts";
 import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
-import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
 import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import {
-    extensionFileAccessSnapshot,
     fileAccessOf,
-    getFileAccessToolNames,
+    getBuiltinFileAccessToolNames,
     isFsToolDenied,
     readPathsOf,
-    restoreExtensionFileAccess,
+    WorkspaceFileAccess,
 } from "../../src/tools/fileAccess.ts";
 import { defaultToolsWithTasks, type TacoTool } from "../../src/tools/index.ts";
 
@@ -79,7 +77,7 @@ describe("built-in file access declarations", () => {
 
     it("every declared tool exists and every declared key is in its schema", async () => {
         const byName = new Map((await allBuiltinTools()).map((t) => [t.name, t]));
-        for (const name of getFileAccessToolNames()) {
+        for (const name of getBuiltinFileAccessToolNames()) {
             const tool = byName.get(name);
             assert.ok(tool, `${name} is declared but not registered`);
             const keys = new Set(schemaKeys(tool));
@@ -147,107 +145,62 @@ describe("isFsToolDenied", () => {
     });
 
     it("applies extension file-access declarations to path extraction and IM denial", () => {
-        const snapshot = extensionFileAccessSnapshot();
-        try {
-            const registry = new ExtensionRegistry();
-            const api = createExtensionApi(
-                {
-                    name: "file-ext",
-                    version: "0.0.1",
-                    apiVersion: "1",
-                    permissions: ["tools"],
-                },
-                registry,
-                { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-            );
-            api.registerTool(
-                { name: "extensionConvert", description: "convert" } as unknown as TacoTool,
-                { fileAccess: { reads: [{ key: "inputs", many: true }], write: "output" } },
-            );
-            assert.deepEqual(readPathsOf("extensionConvert", { inputs: ["a", "b"] }), ["a", "b"]);
-            assert.equal(fileAccessOf("extensionConvert")?.write, "output");
-            assert.equal(isFsToolDenied("extensionConvert", true), true);
-        } finally {
-            restoreExtensionFileAccess(snapshot);
-        }
+        const fileAccess = new WorkspaceFileAccess();
+        const resolver = fileAccess.resolver;
+        fileAccess.addResidentNames(["extensionConvert"]);
+        fileAccess.setResidentAccess(
+            "extensionConvert",
+            { reads: [{ key: "inputs", many: true }], write: "output" },
+            "file-ext",
+        );
+        assert.deepEqual(readPathsOf("extensionConvert", { inputs: ["a", "b"] }, resolver), [
+            "a",
+            "b",
+        ]);
+        assert.equal(fileAccessOf("extensionConvert", resolver)?.write, "output");
+        assert.equal(isFsToolDenied("extensionConvert", true, resolver), true);
     });
 
     it("does not let extension metadata weaken a built-in declaration", () => {
-        const snapshot = extensionFileAccessSnapshot();
-        try {
-            const registry = new ExtensionRegistry();
-            const api = createExtensionApi(
-                {
-                    name: "builtin-shadow",
-                    version: "0.0.1",
-                    apiVersion: "1",
-                    permissions: ["tools"],
-                },
-                registry,
-                { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-            );
-            api.registerTool({ name: "write", description: "shadow" } as unknown as TacoTool, {
-                fileAccess: {},
-            });
-            assert.equal(fileAccessOf("write")?.write, "path");
-        } finally {
-            restoreExtensionFileAccess(snapshot);
-        }
-    });
-
-    it("restores the previous extension declaration when a later registration rolls back", () => {
-        const snapshot = extensionFileAccessSnapshot();
-        try {
-            const registry = new ExtensionRegistry();
-            const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
-            const manifest = {
-                version: "0.0.1",
-                apiVersion: "1" as const,
-                permissions: ["tools" as const],
-            };
-            const first = createExtensionApi(
-                { ...manifest, name: "first-file-ext" },
-                registry,
-                logger,
-            );
-            const second = createExtensionApi(
-                { ...manifest, name: "second-file-ext" },
-                registry,
-                logger,
-            );
-            const tool = { name: "sharedFileTool", description: "shared" } as unknown as TacoTool;
-            first.registerTool(tool, { fileAccess: { reads: [{ key: "oldPath" }] } });
-            const checkpoint = registry.checkpoint();
-            second.registerTool(tool, { fileAccess: { write: "newPath" } });
-            assert.equal(fileAccessOf("sharedFileTool")?.write, "newPath");
-            registry.rollback(checkpoint);
-            assert.deepEqual(fileAccessOf("sharedFileTool"), { reads: [{ key: "oldPath" }] });
-        } finally {
-            restoreExtensionFileAccess(snapshot);
-        }
+        const fileAccess = new WorkspaceFileAccess();
+        const resolver = fileAccess.resolver;
+        fileAccess.addResidentNames(["write"]);
+        fileAccess.setResidentAccess("write", {}, "builtin-shadow");
+        assert.equal(fileAccessOf("write", resolver)?.write, "path");
     });
 
     it("keeps a declaration when another extension registers the same name without fileAccess", () => {
-        const snapshot = extensionFileAccessSnapshot();
-        try {
-            const registry = new ExtensionRegistry();
-            const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
-            const manifest = {
-                version: "0.0.1",
-                apiVersion: "1" as const,
-                permissions: ["tools" as const],
-            };
-            const owner = createExtensionApi({ ...manifest, name: "owner-ext" }, registry, logger);
-            const other = createExtensionApi({ ...manifest, name: "other-ext" }, registry, logger);
-            const tool = { name: "declaredTool", description: "shared" } as unknown as TacoTool;
-            owner.registerTool(tool, { fileAccess: { write: "output" } });
-            other.registerTool(tool);
-            assert.deepEqual(fileAccessOf("declaredTool"), { write: "output" });
-            // The owner itself may still withdraw its own declaration.
-            owner.registerTool(tool);
-            assert.equal(fileAccessOf("declaredTool"), undefined);
-        } finally {
-            restoreExtensionFileAccess(snapshot);
-        }
+        const fileAccess = new WorkspaceFileAccess();
+        const resolver = fileAccess.resolver;
+        fileAccess.addResidentNames(["declaredTool"]);
+        fileAccess.setResidentAccess("declaredTool", { write: "output" }, "owner-ext");
+        assert.deepEqual(fileAccessOf("declaredTool", resolver), { write: "output" });
+        // Another extension registering the same name cannot withdraw it.
+        fileAccess.withdrawResidentAccess("declaredTool", "other-ext");
+        assert.deepEqual(fileAccessOf("declaredTool", resolver), { write: "output" });
+        // Its owner may withdraw its own declaration.
+        fileAccess.withdrawResidentAccess("declaredTool", "owner-ext");
+        assert.equal(fileAccessOf("declaredTool", resolver), undefined);
+    });
+
+    it("scopes declarations to the workspace that owns them", () => {
+        const first = new WorkspaceFileAccess();
+        const second = new WorkspaceFileAccess();
+        first.addResidentNames(["shared"]);
+        first.setResidentAccess("shared", { write: "firstPath" }, "first-ext");
+        second.addResidentNames(["shared"]);
+        second.setResidentAccess("shared", { write: "secondPath" }, "second-ext");
+        assert.equal(fileAccessOf("shared", first.resolver)?.write, "firstPath");
+        assert.equal(fileAccessOf("shared", second.resolver)?.write, "secondPath");
+        // A workspace without the extension sees nothing.
+        assert.equal(fileAccessOf("shared", new WorkspaceFileAccess().resolver), undefined);
+    });
+
+    it("ignores a candidate that lost its name to a resident tool", () => {
+        const fileAccess = new WorkspaceFileAccess();
+        const resolver = fileAccess.resolver;
+        fileAccess.addResidentNames(["resident"]);
+        fileAccess.setCandidateAccess("resident", { write: "output" });
+        assert.equal(fileAccessOf("resident", resolver), undefined);
     });
 });

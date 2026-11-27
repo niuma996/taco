@@ -13,12 +13,7 @@ import type { BuiltinManifest, BuiltinRegistryApi } from "@taco-ai/builtin-exten
 import type { ExtensionContributionSummary, ExtensionDisabledEntry } from "@taco-ai/protocol";
 import { registerExtensionTag, unregisterExtensionTag } from "../tags/registry.ts";
 import type { TagSpec } from "../tags/types.ts";
-import type { ExtensionFileAccessEntry, FileAccess } from "../tools/fileAccess.ts";
-import {
-    extensionFileAccessSnapshot,
-    registerExtensionFileAccess,
-    restoreExtensionFileAccess,
-} from "../tools/fileAccess.ts";
+import type { FileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { isExtensionNameList, resolveExtensionConfig } from "./configuration.ts";
 import type {
@@ -113,7 +108,6 @@ export interface ExtensionRegistryCheckpoint {
     readonly sessionActivators: number;
     readonly extensionSkillDirs: number;
     readonly extensionTagIndex: ReadonlyMap<string, ReadonlySet<string>>;
-    readonly extensionFileAccess: ReadonlyMap<string, ExtensionFileAccessEntry>;
     readonly contributions: ReadonlyMap<string, ExtensionContributionSummary>;
 }
 
@@ -166,8 +160,7 @@ export class ExtensionRegistry {
     }
 
     checkpoint(): ExtensionRegistryCheckpoint {
-        // Loading is serial and every contribution is append-only. File-access
-        // entries also need a snapshot because they live outside this object.
+        // Loading is serial and tool contributions are append-only.
         return {
             tools: this._tools.length,
             toolCandidates: this._toolCandidates.length,
@@ -183,7 +176,6 @@ export class ExtensionRegistry {
             extensionTagIndex: new Map(
                 [...this._extensionTagIndex].map(([name, tags]) => [name, new Set(tags)]),
             ),
-            extensionFileAccess: extensionFileAccessSnapshot(),
             contributions: new Map(
                 [...this._contributions].map(([name, value]) => [
                     name,
@@ -221,7 +213,6 @@ export class ExtensionRegistry {
         for (const [name, tags] of checkpoint.extensionTagIndex) {
             this._extensionTagIndex.set(name, new Set(tags));
         }
-        restoreExtensionFileAccess(checkpoint.extensionFileAccess);
         this._contributions.clear();
         for (const [name, value] of checkpoint.contributions) {
             this._contributions.set(name, value);
@@ -303,7 +294,6 @@ export class ExtensionRegistry {
      */
     addTool(name: string, tool: TacoTool, fileAccess?: FileAccess): void {
         this._tools.push({ name, tool, ...(fileAccess ? { fileAccess } : {}) });
-        registerExtensionFileAccess(tool.name, fileAccess, name);
         ExtensionRegistry.addName(this.contribution(name).tools, tool.name);
     }
 
@@ -312,7 +302,6 @@ export class ExtensionRegistry {
         contribution: ExtensionToolCandidateWithSource["candidate"],
     ): void {
         this._toolCandidates.push({ name, candidate: contribution });
-        registerExtensionFileAccess(contribution.name, contribution.fileAccess, name);
         ExtensionRegistry.addName(this.contribution(name).deferredTools, contribution.name);
     }
 

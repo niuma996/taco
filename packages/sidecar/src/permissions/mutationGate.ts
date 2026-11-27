@@ -23,7 +23,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type { PlanModeState } from "../plan/planModeState.ts";
 import { getPlansDir } from "../plan/planPersistence.ts";
-import { fileAccessOf, readPathsOf } from "../tools/fileAccess.ts";
+import { fileAccessOf, type ResolveExtensionFileAccess, readPathsOf } from "../tools/fileAccess.ts";
 import { evaluateReadOnlyCommand } from "./commandPolicy.ts";
 import {
     expandHomeAndFileUrl,
@@ -90,6 +90,7 @@ const SHELL_TOOL = "shell";
 const PATH_LIKE_KEYS = ["path", "file_path", "filepath", "filename", "file", "target"] as const;
 
 export interface MutationGateOptions {
+    readonly resolveExtensionFileAccess?: ResolveExtensionFileAccess;
     /** Workspace root; every built-in write target must resolve inside it. */
     readonly root: string;
     /**
@@ -197,10 +198,11 @@ async function fenceReadPath(
         getAssociated?: () => readonly string[];
         extra?: readonly string[];
     },
+    resolveExtension?: ResolveExtensionFileAccess,
 ): Promise<ToolCallGateResult | undefined> {
     // An empty list means the call named no path; `grep` / `glob` then
     // search the cwd, which is inside the primary root.
-    const paths = readPathsOf(event.toolName, event.input);
+    const paths = readPathsOf(event.toolName, event.input, resolveExtension);
     if (!paths) return undefined;
     const associated = [...(roots.getAssociated?.() ?? []), ...(roots.extra ?? [])];
     for (const raw of paths) {
@@ -337,7 +339,7 @@ export function createMutationGateHook(
             };
         }
 
-        const writeKey = fileAccessOf(event.toolName)?.write;
+        const writeKey = fileAccessOf(event.toolName, opts.resolveExtensionFileAccess)?.write;
         if (writeKey) {
             const raw = event.input[writeKey];
             if (typeof raw !== "string") {
@@ -364,7 +366,11 @@ export function createMutationGateHook(
             // This branch returns, so a PDF tool's reads never reach the fence
             // below. Check them here, and only when reads are fenced at all.
             if (opts.readRoots) {
-                const refusal = await fenceReadPath(event, opts.readRoots);
+                const refusal = await fenceReadPath(
+                    event,
+                    opts.readRoots,
+                    opts.resolveExtensionFileAccess,
+                );
                 if (refusal) return refusal;
             }
 
@@ -397,7 +403,11 @@ export function createMutationGateHook(
         // the unknown-tool fence below, so a read that skipped this check
         // would reach anywhere on the machine.
         if (opts.readRoots) {
-            const refusal = await fenceReadPath(event, opts.readRoots);
+            const refusal = await fenceReadPath(
+                event,
+                opts.readRoots,
+                opts.resolveExtensionFileAccess,
+            );
             if (refusal) return refusal;
         }
 

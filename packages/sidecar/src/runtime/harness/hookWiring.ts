@@ -29,7 +29,11 @@ import { createLogger } from "../../lib/logger.ts";
 import { redactString } from "../../lib/secretRedaction.ts";
 import { buildMemoryContextHook } from "../../memory/memoryTag.ts";
 import type { MemoryContextSource } from "../../memory/types.ts";
-import { createMutationGateHook, type PlanWriteApprover } from "../../permissions/mutationGate.ts";
+import {
+    createMutationGateHook,
+    type MutationGateOptions,
+    type PlanWriteApprover,
+} from "../../permissions/mutationGate.ts";
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
     buildAssociatedWorkspacesContextHook,
@@ -179,6 +183,7 @@ export interface HookWiringOptions {
      * rather than relying on the injected directive.
      */
     mutationGateRoot?: string;
+    resolveExtensionFileAccess?: MutationGateOptions["resolveExtensionFileAccess"];
     /**
      * Extra `write` / `edit` roots outside `mutationGateRoot` (see
      * `MutationGateOptions.extraWriteRoots`). The caller decides who gets
@@ -564,6 +569,7 @@ export async function wireHarnessHooks(
         const checkpoints = opts.checkpointManager;
         const gate = createMutationGateHook({
             root: opts.mutationGateRoot,
+            resolveExtensionFileAccess: opts.resolveExtensionFileAccess,
             extraWriteRoots: opts.mutationGateExtraWriteRoots,
             getAssociatedRoots: opts.getMutationGateAssociatedRoots,
             readRoots: opts.mutationGateReadRoots,

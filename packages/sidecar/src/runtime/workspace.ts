@@ -59,6 +59,7 @@ import {
     type TaskPushAdapter,
     type TaskSnapshotPublisher,
 } from "../tasks/taskPushAdapter.ts";
+import { WorkspaceFileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { orderTools, toolNamesKey } from "../tools/toolOrder.ts";
 import type { BackgroundWorkHooks } from "../work/workHooks.ts";
@@ -406,6 +407,8 @@ export class WorkspaceRuntime extends EventEmitter {
     readonly permissionBroker: PermissionBroker;
     /** Dynamic-tool candidate directory (enables AddTools when present). */
     readonly toolRegistry: DeferredToolRegistry;
+    /** This workspace's extension file-access declarations. */
+    readonly fileAccess: WorkspaceFileAccess;
 
     /** Owns the skill watcher, its debounce timer and the in-flight scan. */
     private readonly skillHotReload: SkillHotReloader;
@@ -532,17 +535,6 @@ export class WorkspaceRuntime extends EventEmitter {
         this.taskAdapter = options.taskPushAdapter ?? new NoopTaskPushAdapter();
         this.planAdapter = options.planPushAdapter ?? new NoopPlanPushAdapter();
 
-        const baseToolRegistry =
-            options.toolRegistry ?? new DefaultDeferredToolRegistry({ candidates: [] });
-        // Policy helpers resolve file access process-wide by tool name. Install
-        // declarations only when a real runtime is constructed: activation is also
-        // used by read-only policy queries and must not mutate global policy state.
-        // These declarations are configuration with process lifetime, not resources
-        // owned by an individual workspace; built-in declarations remain immutable.
-        this.toolRegistry = registerExtensionTooling({
-            base: baseToolRegistry,
-            extensions: this.extensions,
-        });
         const imPolicy = options.imPolicy ?? (isIm ? DEFAULT_IM_WORKSPACE_POLICY : undefined);
         // Tool assembly re-reads the policy through this thunk rather than
         // closing over the value above, so a policy edited after the workspace
@@ -568,8 +560,6 @@ export class WorkspaceRuntime extends EventEmitter {
         };
         this.resolveManagedGlobalMemoryRoots =
             options.resolveManagedGlobalMemoryRoots ?? (() => []);
-        const getDeferredToolCatalog = () =>
-            listVisibleDeferredTools(this.toolRegistry, () => this.resolveImPolicy());
         this.permissionBroker = createWorkspacePermissionBroker({
             getExtensions: () => this.extensions,
             resolveDisplayContext: (sid) =>
@@ -589,7 +579,7 @@ export class WorkspaceRuntime extends EventEmitter {
             resolveImPolicy: () => this.resolveImPolicy(),
             worktreeStart: this.worktreeStart,
         });
-        const { tools, toolsBuilder } = assembleWorkspaceTools({
+        const toolOptions = {
             tools: options.tools,
             executionCwd: this.executionCwd,
             taskAdapter: this.taskAdapter,
@@ -598,6 +588,21 @@ export class WorkspaceRuntime extends EventEmitter {
             extensions: this.extensions,
             resolveImPolicy: () => this.resolveImPolicy(),
             isWorktreeAvailable: () => this.worktreeAvailable,
+        };
+        // Extension declarations live in this workspace, not in a process-wide
+        // table: two workspaces may declare the same tool name with different
+        // metadata without either seeing the other's.
+        this.fileAccess = new WorkspaceFileAccess();
+        this.toolRegistry = registerExtensionTooling({
+            base: options.toolRegistry ?? new DefaultDeferredToolRegistry({ candidates: [] }),
+            extensions: this.extensions,
+            fileAccess: this.fileAccess,
+        });
+        const getDeferredToolCatalog = () =>
+            listVisibleDeferredTools(this.toolRegistry, () => this.resolveImPolicy());
+        const { tools, toolsBuilder } = assembleWorkspaceTools({
+            ...toolOptions,
+            fileAccess: this.fileAccess,
         });
         this.tools = tools;
         this.toolsBuilder = toolsBuilder;
@@ -619,6 +624,7 @@ export class WorkspaceRuntime extends EventEmitter {
             getWorktreeAvailable: () => this.worktreeAvailable,
             getAgentCatalog: () => this.agentCatalog,
             getDeferredToolCatalog,
+            resolveExtensionFileAccess: this.fileAccess.resolver,
         });
         this.parentInstructionsBlock = renderParentInstructionsBlock(
             this.executionCwd,

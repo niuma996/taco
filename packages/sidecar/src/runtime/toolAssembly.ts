@@ -6,13 +6,17 @@
 
 import type { SessionId } from "@taco-ai/protocol";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
-import { getImFsToolNames, IM_SHELL_TOOL_NAME } from "../channels/virtualWorkspace.ts";
+import { IM_SHELL_TOOL_NAME } from "../channels/virtualWorkspace.ts";
 import type { WorkspaceExtensionSet } from "../extensions/index.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { PermissionBroker } from "../permissions/permissionBroker.ts";
 import type { PlanSnapshotPublisher } from "../plan/planPushAdapter.ts";
 import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
-import { isFsToolDenied } from "../tools/fileAccess.ts";
+import {
+    isFsToolDenied,
+    type ResolveExtensionFileAccess,
+    type WorkspaceFileAccess,
+} from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { defaultToolsWithTasks } from "../tools/index.ts";
 import { orderTools } from "../tools/toolOrder.ts";
@@ -60,15 +64,19 @@ export function dedupOverride(
  * extension cannot reintroduce a tool the policy denies. Non-fs tools
  * (agent, skill, todo_write, memory, ask_user) are never removed.
  */
-export function filterToolsForImPolicy(tools: TacoTool[], policy: ImWorkspacePolicy): TacoTool[] {
-    const drop = new Set<string>();
-    if (policy.tools.fsTools === "deny") {
-        for (const name of getImFsToolNames()) drop.add(name);
-    }
-    if (policy.tools.shell === "deny") {
-        drop.add(IM_SHELL_TOOL_NAME);
-    }
-    return drop.size === 0 ? tools : tools.filter((t) => !drop.has(t.name));
+export function filterToolsForImPolicy(
+    tools: TacoTool[],
+    policy: ImWorkspacePolicy,
+    resolveExtension?: ResolveExtensionFileAccess,
+): TacoTool[] {
+    const denyFs = policy.tools.fsTools === "deny";
+    const denyShell = policy.tools.shell === "deny";
+    if (!denyFs && !denyShell) return tools;
+    return tools.filter(
+        ({ name }) =>
+            !(denyShell && name === IM_SHELL_TOOL_NAME) &&
+            !isFsToolDenied(name, denyFs, resolveExtension),
+    );
 }
 
 export interface WorkspaceToolBuilderOptions {
@@ -79,6 +87,8 @@ export interface WorkspaceToolBuilderOptions {
     permissionBroker: PermissionBroker;
     extensions?: Readonly<WorkspaceExtensionSet>;
     resolveImPolicy(): ImWorkspacePolicy | undefined;
+    /** The workspace's extension declarations; see `WorkspaceFileAccess`. */
+    fileAccess?: WorkspaceFileAccess;
     isWorktreeAvailable(): boolean;
 }
 
@@ -107,8 +117,29 @@ export function createWorkspaceToolBuilder(
                 undefined,
             );
         const merged = extensionTools.length > 0 ? dedupOverride(base, extensionTools) : base;
+        // The resident set owns these names: an extension tool that overrides
+        // a built-in one keeps the built-in declaration, and a deferred
+        // candidate of the same name can never be loaded — so its
+        // declaration must not reach the tool that won.
+        options.fileAccess?.addResidentNames(merged.map(({ name }) => name));
+        // A registration without a declaration does not withdraw the
+        // declaration another extension made for the same name: the metadata
+        // is safety information, and only its owner may withdraw it.
+        for (const entry of extensionTools) {
+            if (entry.fileAccess) {
+                options.fileAccess?.setResidentAccess(
+                    entry.tool.name,
+                    entry.fileAccess,
+                    entry.name,
+                );
+            } else {
+                options.fileAccess?.withdrawResidentAccess(entry.tool.name, entry.name);
+            }
+        }
         const policy = options.resolveImPolicy();
-        const filtered = policy ? filterToolsForImPolicy(merged, policy) : merged;
+        const filtered = policy
+            ? filterToolsForImPolicy(merged, policy, options.fileAccess?.resolver)
+            : merged;
         return orderTools(
             options.isWorktreeAvailable() ? [...filtered, createWorktreeStartTool()] : filtered,
         );
@@ -123,7 +154,10 @@ export function listVisibleDeferredTools(
     const fsToolsDenied = resolveImPolicy()?.tools.fsTools === "deny";
     return registry
         .listDeferred()
-        .filter((candidate) => !isFsToolDenied(candidate.name, fsToolsDenied))
+        .filter(
+            (candidate) =>
+                !isFsToolDenied(candidate.name, fsToolsDenied, registry.resolveExtensionFileAccess),
+        )
         .map((candidate) => ({ name: candidate.name, summary: candidate.summary }));
 }
 
