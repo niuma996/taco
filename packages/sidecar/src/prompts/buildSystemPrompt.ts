@@ -8,6 +8,7 @@
  * (not `.md`) so no dist-path resolution and strings are type-checked.
  */
 
+import type { SystemPromptContributor, SystemPromptContributorTag } from "@taco-ai/extension-api";
 import { DEFAULT_PRODUCT_NAME } from "../config/productIdentity.ts";
 import { buildPlatformPrompt } from "./buildPlatformPrompt.ts";
 import { fillPlaceholders } from "./fillPlaceholders.ts";
@@ -31,19 +32,8 @@ import { toolSummaryForPrompt } from "./toolSummary.ts";
 import type { NamedTool } from "./types.ts";
 
 // Re-export for callers that already import `NamedTool` from this module.
+export type { SystemPromptContributor, SystemPromptContributorTag } from "@taco-ai/extension-api";
 export type { NamedTool } from "./types.ts";
-
-/**
- * Tags callers can attach to a contributor so the rebuild path (subagent
- * construction) can decide whether the section still applies to a reduced
- * toolset. Add new tags here when a contributor's relevance depends on a
- * specific capability being present — keeps the decision logic in one place.
- *
- * Every tag must map to at least one tool name: a tag with no tool to satisfy
- * it can never be satisfied, so a contributor requiring it would be dropped
- * silently. IM-channel gating is not a tag — it rides on `hideWorkspacePath`.
- */
-export type SystemPromptContributorTag = "skills" | "agents" | "plan" | "tasks" | "memory";
 
 /** Runtime role of the session this prompt is being assembled for. */
 export interface SessionKind {
@@ -51,17 +41,6 @@ export interface SessionKind {
     role: "main" | "subagent";
     /** Subagent nesting depth; 0 for main sessions. */
     depth: number;
-}
-
-/** A section a caller wants to graft onto the assembled prompt. */
-export interface SystemPromptContributor {
-    prepend?: string;
-    append?: string;
-    /** Optional capabilities the contributor requires. The subagent rebuilder
-     *  drops a contributor whose required tags are not satisfied by the
-     *  child's toolset, so a read-only agent does not see a `<skill>`
-     *  listing it cannot act on. */
-    requires?: ReadonlyArray<SystemPromptContributorTag>;
 }
 
 /**

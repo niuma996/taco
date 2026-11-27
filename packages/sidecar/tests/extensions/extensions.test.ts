@@ -501,6 +501,16 @@ describe("loader", () => {
     };
 
     describe("loadExtensions — directory discovery", () => {
+        it("does not report the npm installation directory as a directory plugin", async () => {
+            const installRoot = process.env.TACO_EXTENSIONS_DIR ?? "";
+            mkdirSync(join(installRoot, "node_modules", "some-package"), { recursive: true });
+            const registry = await loadExtensions({ extensions: [] });
+            assert.equal(
+                registry.report.failed.some((entry) => entry.name === "node_modules"),
+                false,
+            );
+        });
+
         it("loads a valid extension from TACO_EXTENSIONS_DIR", async () => {
             makeExt(
                 "good-ext",
@@ -780,6 +790,7 @@ describe("loader", () => {
             );
             assert.ok(r.report.disabled.includes("@taco/builtin-output-redaction"));
             assert.deepEqual(r.toolResultHooks().builtins, []);
+            assert.equal(r.toolResultHooks().runScopedBuiltins?.[0]?.isEnabled(), false);
         });
     });
 });
@@ -896,7 +907,8 @@ describe("integration", () => {
             assert.deepEqual([...builtin.permissions], []);
             // And the hook must be in the builtins bucket, not external.
             const buckets = r.toolResultHooks();
-            assert.equal(buckets.builtins.length, 1);
+            assert.equal(buckets.runScopedBuiltins?.length, 1);
+            assert.equal(buckets.runScopedBuiltins?.[0]?.isEnabled(), true);
             assert.equal(buckets.external.length, 0);
         });
 
@@ -913,7 +925,8 @@ describe("integration", () => {
 
         it("output-redaction hook redacts API keys from tool output", async () => {
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const secret = "sk-1234567890abcdefghijklmnopqrstuvwxyz1234567890";
             const event: ToolResultEvent = {
                 type: "tool_result",
@@ -934,7 +947,8 @@ describe("integration", () => {
 
         it("output-redaction hook passes through output with no secrets", async () => {
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const event: ToolResultEvent = {
                 type: "tool_result",
                 toolCallId: "test-call",
@@ -954,7 +968,8 @@ describe("integration", () => {
 
         it("output-redaction hook redacts GitHub tokens and AWS access keys", async () => {
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const githubToken = "ghp_abcdefghijklmnopqrstuvwxyz1234567890";
             const awsKey = "AKIAIOSFODNN7EXAMPLE";
             const bearer = "Authorization: Bearer abcdef1234567890abcdef1234567890";
@@ -984,7 +999,8 @@ describe("integration", () => {
 
         it("output-redaction hook fails silently on malformed event", async () => {
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             // Missing required fields — the hook must not throw, must not crash
             // the tool pipeline. Pass-through (undefined) is acceptable.
             const event = {
@@ -1007,7 +1023,8 @@ describe("integration", () => {
             // \bsk-[A-Za-z0-9]{20,}\b failed because the body contains '-'
             // (e.g. "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ...").
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const secret =
                 "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
             const event: ToolResultEvent = {
@@ -1028,7 +1045,8 @@ describe("integration", () => {
 
         it("output-redaction hook redacts OpenAI sk-proj / sk-svcacct keys", async () => {
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const secret = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
             const event: ToolResultEvent = {
                 type: "tool_result",
@@ -1050,7 +1068,8 @@ describe("integration", () => {
             // Regression for session 019f97cf-... — real minimax-cn key looks
             // like "sk-cp-GYH8_QwteRydXXWvLHlJIkn..." with embedded '_'.
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const secret = "sk-cp-GYH8_QwteRydXXWvLHlJIknHxWqlNiU1o_mXJ0GZwGvR_FHfYX5UqDTC3rhltJko";
             const event: ToolResultEvent = {
                 type: "tool_result",
@@ -1072,7 +1091,8 @@ describe("integration", () => {
             // Belt-and-suspenders: shell/bash tools may surface secrets via
             // details (e.g. env-shaped metadata). Patch details when hit.
             const r = await loadExtensions({ extensions: [] });
-            const hook = r.toolResultHooks().builtins[0];
+            const hook = r.toolResultHooks().runScopedBuiltins?.[0]?.hook;
+            assert.ok(hook);
             const secret =
                 "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
             const event: ToolResultEvent = {

@@ -140,13 +140,13 @@ so the local preflight below must pass before pushing tags.
 ### Pre-flight (local)
 
 ```bash
-# 1. Bump version in the five files that carry it:
-#      packages/{shared,protocol,cli,sidecar}/package.json
+# 1. Bump the version in the release manifests:
+#      packages/{shared,protocol,extension-api,cli,sidecar}/package.json
 #      clients/taco-desktop/src-tauri/tauri.conf.json
 #    The root package.json and clients/{taco-desktop,debug-console} are
 #    "private": true and deliberately stay off the release line.
 #    Author release-notes/vX.Y.Z.md in the same commit.
-#    Do NOT touch the version in packages/sidecar/src/extensions/builtin/* —
+#    Do NOT touch the version in packages/builtin-extensions/src/* —
 #    each built-in extension versions itself, independently of the sidecar.
 pnpm install --no-frozen-lockfile
 pnpm install --frozen-lockfile   # must succeed - proves CI will install
@@ -235,7 +235,7 @@ small fixes; re-request review after addressing comments.
    case through the registered schema. Contract assertions check method/scope
    coverage and reject untyped params; runtime tests cover constraints such
    as `minLength`, patterns and handler semantics.
-6. Run `pnpm protocol:build` and `pnpm shared:build` before consumer tests,
+6. Run `pnpm protocol:build`, `pnpm shared:build`, and `pnpm extension-api:build` before consumer tests,
    then lint, typecheck, dependency checks and the relevant tests. Run
    `pnpm sidecar:docs` and commit the regenerated method inventory.
 
@@ -260,10 +260,10 @@ configuration; do not add them to a sidecar request just to reuse its envelope.
 
 ## Adding a new built-in extension
 
-1. Create `packages/sidecar/src/extensions/builtin/<name>/index.ts`
-   with a default export matching the `ExtensionModule` shape.
-2. Register the manifest in
-   `packages/sidecar/src/extensions/builtin/manifest.ts`.
+1. Add the implementation and any `skills/` under `packages/builtin-extensions/src/<name>/`.
+   Export a `BuiltinManifest` or a manifest factory from a package subpath.
+2. Add it to `packages/sidecar/src/extensions/builtinManifests.ts`. If it needs
+   a Sidecar service, pass the service through a narrow interface from the host.
 3. If it injects tag content, register the tag spec via
    `registry.addExtensionTag(name, tagName, spec)` — tags declared
    outside this path will not survive `tuiVisibility` filtering.

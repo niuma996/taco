@@ -8,7 +8,7 @@
 
 A minimal sidecar protocol layer + multi-client debug terminal built on Pi's `AgentHarness`, exposing an NDJSON-over-stdio JSON-RPC surface so any client in any language can drive multi-workspace, multi-session agent conversations.
 
-Taco ships four packages: the sidecar server (`@taco-ai/sidecar`), the typed Node client (`@taco-ai/shared`), the wire contract (`@taco-ai/protocol`), and the Tauri 2 + React desktop (`@taco-ai/desktop`).
+Taco includes a sidecar server (`@taco-ai/sidecar`), a typed Node client (`@taco-ai/shared`), a wire contract (`@taco-ai/protocol`), types for extension authors (`@taco-ai/extension-api`), and a Tauri 2 + React desktop app.
 
 ## Project Highlights
 
@@ -35,11 +35,14 @@ taco/
 ├── packages/
 │   ├── protocol/              # Wire contract (types + constants)
 │   ├── shared/                # Typed Node client + spawn helper
+│   ├── extension-api/         # Public extension author types
+│   ├── builtin-extensions/    # Built-in plugins shipped with the runtime
 │   └── sidecar/               # NDJSON over stdio service process
 ├── clients/
 │   └── taco-desktop/          # Tauri 2 + React desktop client
 ├── examples/
 │   ├── python-cli/            # Python integration sample
+│   ├── extension-minimal/      # Minimal extension example
 │   └── node-tui/              # Node TUI integration sample
 ├── docs/                      # Design docs + protocol spec
 ├── assets/                    # Images
@@ -56,6 +59,7 @@ taco/
 git clone <repo> taco
 cd taco
 pnpm install
+pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 ```
 
 ### Run the sidecar
@@ -124,6 +128,8 @@ server replies: initialize      { serverVersion, serverCapabilities, instanceId,
 Full wire spec: [docs/sidecar-protocol.md](docs/sidecar-protocol.md). Regenerate with `pnpm sidecar:docs` after RPC changes.
 
 ## Third-Party Integration
+
+For extensions that run inside Taco, see the [extension authoring guide](docs/05-extension-authoring.md) and the [minimal example](examples/extension-minimal).
 
 `@taco-ai/sidecar` is published to npm as a standalone process; any language with a stdio interface can drive it.
 

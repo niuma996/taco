@@ -97,7 +97,10 @@ async function main() {
     // resourceRoot(), which at runtime is this output dir — so each extension's
     // skills/ subtree must land at extensions/builtin/<name>/skills. Clear the
     // dest first so a removed extension leaves no stale skills behind.
-    const srcExtBuiltin = join(PKG_DIR, "src", "extensions", "builtin");
+    const builtinPackage = dirname(
+        fileURLToPath(import.meta.resolve("@taco-ai/builtin-extensions/package.json")),
+    );
+    const srcExtBuiltin = join(builtinPackage, "src");
     const outExtBuiltin = join(outDir, "extensions", "builtin");
     rmSync(outExtBuiltin, { recursive: true, force: true });
     for (const name of readdirSync(srcExtBuiltin)) {

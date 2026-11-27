@@ -3,10 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
+import { createPdfTools } from "@taco-ai/builtin-extensions/pdf-edit/tools";
 import { PDFDocument } from "pdf-lib";
 import { Value } from "typebox/value";
-import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
-import { createPdfTools } from "../../src/extensions/builtin/pdfEdit/pdfTools.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { defaultTools } from "../../src/tools/index.ts";

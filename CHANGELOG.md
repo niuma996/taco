@@ -8,6 +8,15 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+### Changed
+
+- Plugin switches reflect saved intent immediately and can be undone before
+  restarting. The Plugins page keeps its cards in place during background
+  refresh and shows pending changes beside the restart action. — `desktop`
+- The output redaction plugin can be switched on or off for the next task
+  without restarting the background service. Running tasks retain their
+  original setting. — `sidecar` + `desktop`
+
 ## [0.4.4] — 2026-11-26
 
 This release brings Git worktrees into the product, lets you rename the

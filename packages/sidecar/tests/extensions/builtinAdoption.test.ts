@@ -4,12 +4,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import type { BuiltinManifest } from "@taco-ai/builtin-extensions/contract";
+import { manifest as officeManifest } from "@taco-ai/builtin-extensions/office-cli";
 import { activateExtensions } from "../../src/extensions/activation.ts";
-import { manifest as gitManifest } from "../../src/extensions/builtin/gitContext/index.ts";
-import { manifest as officeManifest } from "../../src/extensions/builtin/officeCli/index.ts";
-import { manifest as redactionManifest } from "../../src/extensions/builtin/outputRedaction/index.ts";
-import { manifest as projectManifest } from "../../src/extensions/builtin/projectManifests/index.ts";
-import type { BuiltinManifest } from "../../src/extensions/builtinContract.ts";
+import {
+    gitContextManifest as gitManifest,
+    projectManifestsManifest as projectManifest,
+    outputRedactionManifest as redactionManifest,
+} from "../../src/extensions/builtinManifests.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { WorkspaceExtensionDiagnostics } from "../../src/extensions/workspaceDiagnostics.ts";
 import { toToolCallPush } from "../../src/server/push.ts";
@@ -209,7 +211,7 @@ describe("builtin adoption", () => {
         await registerBuiltinExtensions(registry, new Set([redactionManifest.name]), [
             redactionManifest,
         ]);
-        assert.equal(registry.toolResultHooks().builtins.length, 0);
+        assert.equal(registry.toolResultHooks().runScopedBuiltins?.[0]?.isEnabled(), false);
         const secret = "sk-proj-" + "x".repeat(40);
         const frame = toToolCallPush({
             type: "tool_start",
@@ -221,7 +223,7 @@ describe("builtin adoption", () => {
         assert.ok(!JSON.stringify(frame).includes(secret));
         assert.match(JSON.stringify(frame), /REDACTED/);
         const enabled = await load(redactionManifest);
-        const patch = await enabled.toolResultHooks().builtins[0]?.({
+        const patch = await enabled.toolResultHooks().runScopedBuiltins?.[0]?.hook({
             type: "tool_result",
             input: {},
             details: undefined,

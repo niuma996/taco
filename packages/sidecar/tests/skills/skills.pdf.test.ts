@@ -7,23 +7,15 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
+import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
+import { extensionSkillPath } from "../../src/runtime/runtimeResources.ts";
 import { parseYamlFrontmatter } from "../../src/skills/skillFrontmatter.ts";
 import { defaultTools } from "../../src/tools/index.ts";
 
-const DR_HERE = dirname(fileURLToPath(import.meta.url));
 const SKILL_PATH = join(
-    DR_HERE,
-    "..",
-    "..",
-    "src",
-    "extensions",
-    "builtin",
-    "pdfEdit",
-    "skills",
+    extensionSkillPath("extensions/builtin/pdfEdit/skills"),
     "pdf-edit",
     "SKILL.md",
 );

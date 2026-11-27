@@ -843,6 +843,9 @@ export default function App() {
                     />
                     <ConfigurationPluginsController
                         active={mainView === "plugins"}
+                        hasRunningTasks={Object.values(workspaces).some((workspace) =>
+                            Object.values(workspace.pendingBySessionId).some(Boolean),
+                        )}
                         client={client}
                         activeCwd={activeCwd}
                         restartSidecar={restartSidecar}

@@ -52,9 +52,9 @@ jobs:
           cache: pnpm
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      # protocol + shared emit the dist/*.d.ts that cross-workspace imports
+      # The library builds emit the dist/*.d.ts that cross-workspace imports
       # resolve against; without them tsc fails with TS2307 on a fresh runner.
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       - run: pnpm typecheck
       - run: pnpm deps:circular
 
@@ -77,7 +77,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Tests import @taco-ai/protocol / @taco-ai/shared through their package
       # exports, which point at dist/ — build them before running.
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       # Split the package suite across both runners. Run the smaller suites
       # once each on separate shards rather than duplicating them.
       - name: Package tests
@@ -105,6 +105,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm protocol:build
       - run: pnpm shared:build
+      - run: pnpm extension-api:build
       - run: pnpm --filter @taco-ai/sidecar build
       - name: Build portable runtime
         run: pnpm --filter @taco-ai/sidecar package:runtime --strict
@@ -114,6 +115,7 @@ jobs:
         run: |
           ls packages/protocol/dist/*.d.ts
           ls packages/shared/dist/*.d.ts
+          ls packages/extension-api/dist/*.d.ts
 
   desktop-build:
     name: desktop build (tsc + vite)
@@ -130,7 +132,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The desktop bundle imports @taco-ai/protocol / @taco-ai/shared, whose
       # exports resolve to dist/ — build them before tsc + vite run.
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       - run: pnpm --filter @taco-ai/desktop build
 
   # ── Rust gate ─────────────────────────────────────────────────
@@ -168,12 +170,12 @@ jobs:
         run: cargo test --all-targets
 
   # ── Consumer pack-smoke ──────────────────────────────────────
-  # Heavy: packs three tarballs into a fresh dir, installs them, exercises
-  # the entry points. Gated on push to main so fork PRs don't pay the
+  # Heavy: packs release tarballs into a fresh dir, installs them, exercises
+  # the entry points. Runs for in-repo PRs and manual dispatch so fork PRs don't pay the
   # supply-chain cost. Mirrored as a publish gate in release-sidecar.yml.
   pack-smoke:
     name: pack + consumer install smoke
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -185,7 +187,4 @@ jobs:
           cache: pnpm
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm protocol:build
-      - run: pnpm shared:build
-      - run: pnpm --filter @taco-ai/sidecar build
       - run: pnpm pack:smoke

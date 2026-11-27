@@ -7,6 +7,7 @@
 ```bash
 cd taco
 pnpm install
+pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 ```
 
 `pnpm install` 一次性安装所有 workspace package（`@taco-ai/sidecar` + `@taco-ai/shared` +
@@ -162,6 +163,8 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
   }
 }
 ```
+
+在插件页保存输出脱敏开关后，下一轮任务会使用新设置；正在运行的任务沿用开始时的状态。其他插件的启停仍需重启后台服务。
 
 本地会话的自动审批模式在未配置 `commandPermissions.deny` 时，支持简单 Bash
 `ls` 路径通配符，例如 `ls src/*.ts`、`ls src/*/`、`ls ./*`；裸通配符需放在

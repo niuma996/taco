@@ -1,4 +1,4 @@
-import type { ExtensionToolCandidate } from "../../types.ts";
+import type { ExtensionToolCandidate } from "@taco-ai/extension-api";
 
 // The factories return schemas without loading pdf-lib, including for tools.list.
 export function pdfToolCandidates(): ExtensionToolCandidate[] {

@@ -1,6 +1,4 @@
-/* pluginsPane.css — plugins pane. Shared scaffolding (config-hint, restart
-   banner, card shell, section title, empty/loading) lives in paneShared.css;
-   only plugins-specific shapes stay here. */
+/* Plugin cards, toggle feedback, and details dialog. */
 
 .plugins-pane {
     display: flex;
@@ -26,14 +24,12 @@
     flex-direction: column;
     gap: var(--section-gap);
 }
-/* State modifiers — these classes were referenced in the tsx but never styled,
-   so failed/unauthorized/disabled cards used to look identical to enabled. */
 .plugins-card-failed,
 .plugins-card-unauthorized {
     border-color: var(--danger);
 }
-.plugins-card-disabled {
-    opacity: 0.6;
+.plugins-card-disabled .pane-card-name {
+    color: var(--fg-dim);
 }
 .plugins-card-source {
     font-size: var(--text-2xs);
@@ -267,4 +263,44 @@
 .plugins-config-error {
     color: var(--danger);
     font-size: var(--text-xs);
+}
+
+.plugins-pane .pane-content-header {
+    flex-wrap: nowrap;
+}
+.plugins-apply {
+    display: flex;
+    white-space: nowrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--fg-dim);
+    font-size: var(--text-xs);
+    max-width: 100%;
+}
+.plugins-apply[data-visible="false"] {
+    visibility: hidden;
+}
+.plugins-toggle-status {
+    min-height: 1.4em;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    color: var(--fg-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.plugins-toggle-status[data-tone="pending"] {
+    color: var(--accent);
+}
+.plugins-toggle-status[data-tone="error"] {
+    color: var(--danger);
+}
+
+@container configuration (max-width: 28rem) {
+    .plugins-pane .pane-content-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+    }
 }

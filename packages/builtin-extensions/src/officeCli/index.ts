@@ -15,8 +15,8 @@
  * every `set`/`add` — the bulk of the workflow — so it would buy nothing.
  */
 
-import type { BuiltinManifest } from "../../builtinContract.ts";
-import type { WorkspaceActivator, WorkspaceContribution } from "../../types.ts";
+import type { WorkspaceActivator, WorkspaceContribution } from "@taco-ai/extension-api";
+import type { BuiltinManifest } from "../contract.ts";
 
 const BUILTIN_NAME = "@taco/builtin-officecli";
 

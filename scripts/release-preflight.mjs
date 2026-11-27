@@ -87,9 +87,10 @@ check("lint:comments", () => runPnpm(["lint:comments"], { label: "lint:comments"
 // The libs must be built before typecheck and the tests: both resolve
 // @taco-ai/protocol through the workspace link, which points at dist/.
 // A stale dist makes the suite assert against the previous release.
-check("protocol+shared:build", () => {
+check("release libraries:build", () => {
     runPnpm(["protocol:build"], { label: "protocol:build" });
     runPnpm(["shared:build"], { label: "shared:build" });
+    runPnpm(["extension-api:build"], { label: "extension-api:build" });
 });
 check("typecheck", () => runPnpm(["typecheck"], { label: "typecheck" }));
 check("deps:circular", () => runPnpm(["deps:circular"], { label: "deps:circular" }));

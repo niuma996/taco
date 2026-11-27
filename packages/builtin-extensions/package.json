@@ -1,0 +1,31 @@
+{
+  "name": "@taco-ai/builtin-extensions",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contract": "./src/contract.ts",
+    "./git-context": "./src/gitContext/index.ts",
+    "./office-cli": "./src/officeCli/index.ts",
+    "./output-redaction": "./src/outputRedaction/index.ts",
+    "./package.json": "./package.json",
+    "./pdf-edit": "./src/pdfEdit/index.ts",
+    "./pdf-edit/candidates": "./src/pdfEdit/pdfCandidates.ts",
+    "./pdf-edit/engine": "./src/pdfEdit/pdfOps.ts",
+    "./pdf-edit/tools": "./src/pdfEdit/pdfTools.ts",
+    "./project-manifests": "./src/projectManifests/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@taco-ai/extension-api": "workspace:*",
+    "@taco-ai/pi-harness": "0.2.1",
+    "pdf-lib": "1.17.1",
+    "typebox": "^1.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "typescript": "^7.0.2"
+  }
+}

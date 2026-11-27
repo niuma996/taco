@@ -4,7 +4,7 @@
 
 ## Release regression checks
 
-From the repository root, run `pnpm protocol:build`, `pnpm shared:build`,
+From the repository root, run `pnpm protocol:build`, `pnpm shared:build`, `pnpm extension-api:build`,
 `pnpm lint`, `pnpm lint:comments`, `pnpm typecheck`, `pnpm deps:circular`,
 `pnpm test`, the desktop build, and `pnpm pack:smoke`. These checks require no
 paid model call; SDK tests use isolated fake providers and transports.

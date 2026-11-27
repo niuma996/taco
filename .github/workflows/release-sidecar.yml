@@ -33,15 +33,15 @@ jobs:
           node-version-file: ${{ env.NODE_VERSION_FILE }}
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      # protocol:build + shared:build emit the dist/.d.ts declarations
+      # The library builds emit the dist/.d.ts declarations
       # that pnpm typecheck needs to resolve cross-workspace imports.
       # Without them a fresh runner fails with TS2307 on every
       # `import "@taco-ai/protocol"` (and "@taco-ai/shared").
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       - run: pnpm typecheck
       - run: pnpm lint
 
-  # ── Build @taco-ai/protocol + @taco-ai/shared ─────────────────────────────
+  # ── Build protocol, shared, and extension-api ─────────────────────────────
   build-libs:
     name: build libs
     runs-on: ubuntu-latest
@@ -54,16 +54,18 @@ jobs:
           node-version-file: ${{ env.NODE_VERSION_FILE }}
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       - run: |
           ls packages/protocol/dist/*.d.ts
           ls packages/shared/dist/*.d.ts
+          ls packages/extension-api/dist/*.d.ts
       - uses: actions/upload-artifact@v4
         with:
           name: taco-libs
           path: |
             packages/protocol/dist/
             packages/shared/dist/
+            packages/extension-api/dist/
           if-no-files-found: error
 
   # ── Build sidecar runtime — 5 hard-gate platforms (gate publish) ────────
@@ -114,7 +116,7 @@ jobs:
       # protocol + shared must be built before sidecar bundles, otherwise
       # the esbuild runtime build cannot resolve @taco-ai/protocol or
       # @taco-ai/shared (their exports point at ./dist/*.js).
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 
       - name: Build runtime
         run: pnpm --filter @taco-ai/sidecar package:runtime -- --target ${{ matrix.target }} --strict
@@ -167,9 +169,6 @@ jobs:
           node-version-file: ${{ env.NODE_VERSION_FILE }}
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm protocol:build
-      - run: pnpm shared:build
-      - run: pnpm --filter @taco-ai/sidecar build
       - run: pnpm pack:smoke
 
   # ── Stage platform packages + publish ─────────────────────────────────
@@ -232,6 +231,7 @@ jobs:
         run: |
           V="${{ steps.version.outputs.version }}"
           npm pkg set version="$V" --prefix packages/protocol
+          npm pkg set version="$V" --prefix packages/extension-api
           npm pkg set version="$V" --prefix packages/shared
           npm pkg set version="$V" --prefix packages/sidecar
           npm pkg set version="$V" --prefix packages/cli
@@ -249,7 +249,7 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
 
       # Build libs (dist/) — cheap, pure TS compile, no cross-platform concern.
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 
       # Bundle lib/sidecar.mjs for the main package tarball.
       - name: Build sidecar bundle
@@ -344,12 +344,17 @@ jobs:
             ( cd "$dir" && npm publish --access public )
           done
 
-      # Publish the three libraries with pnpm so `workspace:*` deps are
+      # Publish the libraries with pnpm so `workspace:*` deps are
       # rewritten to the real version (npm publish would ship them verbatim).
       - name: Publish @taco-ai/protocol
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: pnpm --filter @taco-ai/protocol publish --access public --no-git-checks
+
+      - name: Publish @taco-ai/extension-api
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm --filter @taco-ai/extension-api publish --access public --no-git-checks
 
       - name: Publish @taco-ai/shared
         env:
@@ -370,4 +375,4 @@ jobs:
       # checkout (or a re-run) sees the original source-of-truth values.
       - name: Reset working tree
         if: always()
-        run: git checkout -- packages/protocol/package.json packages/shared/package.json packages/sidecar/package.json packages/cli/package.json clients/taco-desktop/src-tauri/Cargo.toml clients/taco-desktop/src-tauri/tauri.conf.json docs/sidecar-protocol.md
+        run: git checkout -- packages/protocol/package.json packages/extension-api/package.json packages/shared/package.json packages/sidecar/package.json packages/cli/package.json clients/taco-desktop/src-tauri/Cargo.toml clients/taco-desktop/src-tauri/tauri.conf.json docs/sidecar-protocol.md

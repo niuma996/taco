@@ -1,6 +1,11 @@
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 
+/** A hand-edited config value can fall outside its declared JSON shape. */
+export function isExtensionNameList(value: unknown): value is readonly string[] {
+    return Array.isArray(value) && value.every((name) => typeof name === "string");
+}
+
 export function freezeExtensionConfig<T>(value: T, seen = new WeakSet<object>()): T {
     if (!value || typeof value !== "object" || seen.has(value)) return value;
     seen.add(value);

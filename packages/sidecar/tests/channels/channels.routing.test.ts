@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import { manifest as pdfEditManifest } from "@taco-ai/builtin-extensions/pdf-edit";
+import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
 import type { RpcRequest, RpcResponse } from "@taco-ai/protocol";
 import {
     asSessionId,
@@ -25,8 +27,6 @@ import {
     makeImSessionsRoot,
 } from "../../src/channels/virtualWorkspace.ts";
 import { activateExtensions } from "../../src/extensions/activation.ts";
-import { manifest as pdfEditManifest } from "../../src/extensions/builtin/pdfEdit/index.ts";
-import { pdfToolCandidates } from "../../src/extensions/builtin/pdfEdit/pdfCandidates.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";

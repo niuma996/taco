@@ -7,6 +7,7 @@
  *
  * 用法:
  *   node scripts/stagePlatformPackages.mjs --version 0.1.0 [--dry-run]
+ *   --target stages one runtime; --out-dir overrides the staging root.
  */
 
 import {
@@ -20,6 +21,8 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { parseTargetCli } from "./triple.mjs";
 
 const SCRIPT_DIR = fileURLToPath(import.meta.url);
 const PKG_DIR = resolve(SCRIPT_DIR, "..", "..");
@@ -38,27 +41,40 @@ const PLATFORMS = [
 
 function main() {
     const args = process.argv.slice(2);
-    const dryRun = args.includes("--dry-run");
-    const versionArg = args[args.indexOf("--version") + 1];
-
-    if (!versionArg) {
-        console.error("Usage: stagePlatformPackages.mjs --version <semver> [--dry-run]");
+    const { values } = parseArgs({
+        args,
+        options: {
+            version: { type: "string" },
+            target: { type: "string" },
+            "out-dir": { type: "string" },
+            "dry-run": { type: "boolean" },
+        },
+    });
+    if (!values.version) {
+        console.error(
+            "Usage: stagePlatformPackages.mjs --version <semver> [--dry-run] [--target <triple>] [--out-dir <path>]",
+        );
         process.exit(1);
     }
-    const version = versionArg;
+    const version = values.version;
+    const dryRun = values["dry-run"];
+    const target = parseTargetCli(args);
+    const stagingRoot = values["out-dir"] ? resolve(values["out-dir"]) : STAGING_ROOT;
 
     const manifest = JSON.parse(readFileSync(join(PKG_DIR, "package.json"), "utf8"));
     const repo = manifest.repository ?? "github:niuma996/taco";
 
-    mkdirSync(STAGING_ROOT, { recursive: true });
+    mkdirSync(stagingRoot, { recursive: true });
 
     for (const { triple, name, os, cpu } of PLATFORMS) {
+        if (target && target !== triple) continue;
         const srcDir = join(DIST, triple);
-        const outDir = join(STAGING_ROOT, `sidecar-${name}`);
+        const outDir = join(stagingRoot, `sidecar-${name}`);
         const binDir = join(outDir, "bin");
         const libDir = join(outDir, "lib");
 
         if (!existsSync(srcDir)) {
+            if (target) throw new Error(`runtime ${target} not found; build it first`);
             console.warn(
                 `[stage] SKIP ${triple} — dist/runtime/${triple} not found (build it first)`,
             );
@@ -123,10 +139,7 @@ function main() {
     }
 
     if (!dryRun) {
-        console.log(`\n[stage] All platform packages staged at ${STAGING_ROOT}`);
-        console.log(
-            `[stage] To publish: for d in .release-staging/sidecar-*; do cd "$d" && npm publish; done`,
-        );
+        console.log(`\n[stage] All platform packages staged at ${stagingRoot}`);
     }
 }
 

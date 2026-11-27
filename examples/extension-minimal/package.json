@@ -1,0 +1,47 @@
+{
+  "name": "taco-extension-minimal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@taco-ai/extension-api": "^0.4.4",
+    "typescript": "^7.0.2"
+  },
+  "taco": {
+    "apiVersion": "1",
+    "permissions": [
+      "systemPrompt"
+    ],
+    "description": "Adds a short response preference to local workspaces.",
+    "skipOnIm": true,
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "noteEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Prefer concise replies",
+          "description": "Suggests concise replies to the agent in local workspaces.",
+          "x-i18n": {
+            "zh": {
+              "title": "优先使用简短回复",
+              "description": "建议本地工作区的助手简短回复。"
+            }
+          }
+        }
+      }
+    }
+  }
+}

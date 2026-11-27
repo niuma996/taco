@@ -194,13 +194,13 @@ export interface ExtensionDisabledEntry {
 }
 
 export interface ExtensionPendingRestart {
-    /** Currently loaded extensions disabled in the saved configuration. */
+    /** Currently enabled extensions disabled in the saved configuration. */
     loadedButDisabled: string[];
-    /** Extensions skipped at startup but enabled in the saved configuration. */
+    /** Currently disabled extensions enabled in the saved configuration. */
     disabledButEnabled: string[];
     /** Load failures whose saved configuration has changed since startup. */
     failed: string[];
-    /** Names with changed enablement, npm allowlist membership, or configuration. */
+    /** Changes to npm allowlist, plugin configuration, or enablement not covered by the other arrays. */
     configuration: string[];
 }
 
@@ -213,6 +213,9 @@ export interface ExtensionWorkspaceStatus {
 }
 
 export interface ExtensionsStatusResult {
+    /** Built-ins whose enablement changes apply to newly started runs without a restart. */
+    /** Built-in switches that apply to the next admitted task without a restart. */
+    runScopedToggles?: string[];
     /** Absent when no workspace was requested or its runtime is not open. */
     workspace?: { cwd: string; entries: ExtensionWorkspaceStatus[] };
     loaded: ExtensionStatusEntry[];
@@ -224,11 +227,11 @@ export interface ExtensionsStatusResult {
         configSchema?: Record<string, unknown>;
     }>;
     unauthorized: Array<{ name: string; method: string }>;
-    /** Names skipped at startup via disabledExtensions, across all sources. */
+    /** Extensions currently disabled, across all sources. */
     disabled: string[];
-    /** Available manifest details for extensions skipped at startup. */
+    /** Available manifest details for disabled extensions. */
     disabledEntries: ExtensionDisabledEntry[];
-    /** Differences between startup state and saved configuration; empty if unreadable. */
+    /** Differences between effective state and saved configuration; empty if unreadable. */
     pendingRestart: ExtensionPendingRestart;
 }
 

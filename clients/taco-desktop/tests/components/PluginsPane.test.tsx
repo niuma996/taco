@@ -1,14 +1,192 @@
 import type { ExtensionsStatusResult } from "@taco-ai/protocol";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConfigurationPluginsController } from "../../src/components/configuration/ConfigurationPluginsController";
+import type { TacoClient } from "../../src/lib/clients/tacoClient";
+import { applyGlobalConfig } from "../../src/lib/globalConfig";
 import { PluginsPane } from "../../src/views/PluginsPane";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 vi.mock("react-i18next", () => ({
-    useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useTranslation: () => ({
+        t: (key: string, options?: { reason?: string }) =>
+            options?.reason ? `${key}: ${options.reason}` : key,
+        i18n: { language: "en" },
+    }),
 }));
 
 describe("PluginsPane", () => {
     afterEach(cleanup);
+
+    it("updates the switch immediately, keeps the cards during refresh, and lets the user undo", async () => {
+        applyGlobalConfig({ disabledExtensions: [] });
+        const initial = {
+            loaded: [{ name: "demo", version: "1", source: "external", permissions: [] }],
+            disabled: [],
+            failed: [],
+            unauthorized: [],
+            pendingRestart: {
+                loadedButDisabled: [],
+                disabledButEnabled: [],
+                failed: [],
+                configuration: [],
+            },
+        };
+        let savedDisabled = false;
+        let releaseSave!: () => void;
+        let releaseRefresh!: () => void;
+        const saved = new Promise<void>((resolve) => {
+            releaseSave = resolve;
+        });
+        const refreshed = new Promise<void>((resolve) => {
+            releaseRefresh = resolve;
+        });
+        const extensionsStatus = vi.fn(async () => {
+            if (!savedDisabled) return initial;
+            await refreshed;
+            return {
+                ...initial,
+                pendingRestart: { ...initial.pendingRestart, loadedButDisabled: ["demo"] },
+            };
+        });
+        const settingsWrite = vi.fn(async ({ global }) => {
+            await saved;
+            savedDisabled = global.disabledExtensions.includes("demo");
+            return { global };
+        });
+        const restart = vi.fn(async () => {});
+        render(
+            <ConfigurationPluginsController
+                active
+                activeCwd="/a"
+                restartSidecar={restart}
+                client={{ extensionsStatus, settingsWrite } as unknown as TacoClient}
+            />,
+            queryWrapper(),
+        );
+        const toggle = await screen.findByRole("switch");
+        expect(toggle.getAttribute("aria-checked")).toBe("true");
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute("aria-checked")).toBe("false");
+        expect(screen.getByText("plugins.toggleSaving")).toBeTruthy();
+        await act(async () => releaseSave());
+        await waitFor(() => expect(extensionsStatus).toHaveBeenCalledTimes(2));
+        expect(screen.queryByText("plugins.loading")).toBeNull();
+        expect(screen.getByRole("switch")).toBe(toggle);
+        expect(screen.getByText("plugins.pendingDisable")).toBeTruthy();
+        const header = screen.getByRole("banner");
+        expect(within(header).getByRole("button", { name: "plugins.restartNow" })).toBeTruthy();
+        await act(async () => releaseRefresh());
+        await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute("aria-checked")).toBe("true");
+        await waitFor(() =>
+            expect(within(header).queryByRole("button", { name: "plugins.restartNow" })).toBeNull(),
+        );
+        expect(settingsWrite).toHaveBeenLastCalledWith({ global: { disabledExtensions: [] } });
+        expect(restart).not.toHaveBeenCalled();
+    });
+
+    it("asks before a restart that would interrupt an active task", async () => {
+        const onRestart = vi.fn();
+        render(
+            <PluginsPane
+                status={null}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={1}
+                restarting={false}
+                hasRunningTasks
+                onRestart={onRestart}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "plugins.restartNow" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("plugins.restartRunningTasks")).toBeTruthy();
+        expect(onRestart).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole("button", { name: "session.cancel" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "plugins.restartNow" }));
+        fireEvent.click(
+            within(screen.getByRole("dialog")).getByRole("button", { name: "plugins.restartNow" }),
+        );
+        expect(onRestart).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a live toggle in its saved position while diagnostics refresh, without a restart prompt", async () => {
+        applyGlobalConfig({ disabledExtensions: [] });
+        const initial = {
+            loaded: [{ name: "model-redaction", version: "1", source: "builtin", permissions: [] }],
+            disabled: [],
+            failed: [],
+            unauthorized: [],
+            runScopedToggles: ["model-redaction"],
+            pendingRestart: {
+                loadedButDisabled: [],
+                disabledButEnabled: [],
+                failed: [],
+                configuration: [],
+            },
+        };
+        let finish!: (value: unknown) => void;
+        const refresh = new Promise((resolve) => {
+            finish = resolve;
+        });
+        const extensionsStatus = vi
+            .fn()
+            .mockResolvedValueOnce(initial)
+            .mockReturnValueOnce(refresh);
+        const settingsWrite = vi.fn(async ({ global }) => ({ global }));
+        render(
+            <ConfigurationPluginsController
+                active
+                activeCwd="/a"
+                restartSidecar={async () => {}}
+                client={{ extensionsStatus, settingsWrite } as unknown as TacoClient}
+            />,
+            queryWrapper(),
+        );
+        const toggle = await screen.findByRole("switch");
+        fireEvent.click(toggle);
+        await waitFor(() => expect(extensionsStatus).toHaveBeenCalledTimes(2));
+        expect(toggle.getAttribute("aria-checked")).toBe("false");
+        expect(screen.queryByRole("button", { name: "plugins.restartNow" })).toBeNull();
+        await act(async () => finish({ ...initial, loaded: [], disabled: ["model-redaction"] }));
+        await waitFor(() =>
+            expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false"),
+        );
+        expect(screen.getByText("plugins.runScopedToggle")).toBeTruthy();
+    });
+
+    it("restores the switch and shows an inline failure when saving fails", async () => {
+        applyGlobalConfig({ disabledExtensions: ["demo"] });
+        const client = {
+            extensionsStatus: vi.fn(async () => ({
+                loaded: [],
+                disabled: ["demo"],
+                failed: [],
+                unauthorized: [],
+            })),
+            settingsWrite: vi.fn().mockRejectedValue(new Error("disk full")),
+        } as unknown as TacoClient;
+        render(
+            <ConfigurationPluginsController
+                active
+                activeCwd="/a"
+                client={client}
+                restartSidecar={async () => {}}
+            />,
+            queryWrapper(),
+        );
+        const toggle = await screen.findByRole("switch");
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute("aria-checked")).toBe("true");
+        const error = await screen.findByRole("alert");
+        expect(error.closest(".pane-card")).toBe(toggle.closest(".pane-card"));
+        expect(error.textContent).toContain("disk full");
+        expect(toggle.getAttribute("aria-checked")).toBe("false");
+    });
 
     it("renders responses from a sidecar without lifecycle diagnostics", () => {
         const legacy = {
@@ -22,9 +200,8 @@ describe("PluginsPane", () => {
                 status={legacy}
                 loading={false}
                 error={null}
-                savingName={null}
                 onToggle={() => {}}
-                pendingRestart={false}
+                pendingRestartCount={0}
                 restarting={false}
                 onRestart={() => {}}
             />,
@@ -70,9 +247,8 @@ describe("PluginsPane", () => {
                 status={status}
                 loading={false}
                 error={null}
-                savingName={null}
                 onToggle={() => {}}
-                pendingRestart={false}
+                pendingRestartCount={0}
                 restarting={false}
                 onRestart={() => {}}
             />,
@@ -141,9 +317,8 @@ describe("PluginsPane", () => {
                 status={status}
                 loading={false}
                 error={null}
-                savingName={null}
                 onToggle={() => {}}
-                pendingRestart={false}
+                pendingRestartCount={0}
                 restarting={false}
                 onRestart={() => {}}
             />,

@@ -967,7 +967,11 @@ export class SidecarServer implements ServerRpcSurface {
 
     /** Apply effective configuration once; construction-only settings wait for a new workspace. */
     async refreshConfiguration(): Promise<void> {
-        this.configuration.refresh();
+        const config = this.configuration.refresh();
+        if (config)
+            this.extensionRegistry?.refreshRunScopedToggles(
+                config.disabledExtensions === undefined ? [] : config.disabledExtensions,
+            );
     }
 
     assertWorkspaceAvailable(cwd: string): void {

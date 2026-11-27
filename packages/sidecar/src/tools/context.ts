@@ -15,11 +15,11 @@
  * declared `unknown` when they exist only to reach a later position.
  */
 
+import type { TacoToolContext as ExtensionToolContext } from "@taco-ai/extension-api";
 import type {
     RpcMethodName,
     RpcMethodParams,
     RpcMethodResult,
-    SessionId,
     WorkspaceId,
 } from "@taco-ai/protocol";
 import type { NodeExecutionEnv } from "../runtime/pi/node.ts";
@@ -66,15 +66,6 @@ export interface TacoToolContextBase {
     worktreeStart?: WorktreeStart;
 }
 
-export interface TacoToolContext extends TacoToolContextBase {
-    /** The session this tool call belongs to. */
-    sessionId: SessionId;
-    /**
-     * Whether the caller is the user's own session or a delegated one.
-     * "subagent" means a child the model spawned — it runs without the
-     * user watching, so tools that change global state refuse it.
-     */
-    sessionKind: "main" | "subagent";
-    /** True for IM workspaces — a third party drives the conversation. */
-    isIm: boolean;
-}
+export interface TacoToolContext
+    extends TacoToolContextBase,
+        Pick<ExtensionToolContext, "sessionId" | "sessionKind" | "isIm"> {}

@@ -1,18 +1,29 @@
 #!/usr/bin/env node
 /**
  * pack-smoke.mjs — consumer install + entry-point smoke test.
- * Builds the three published packages, packs each into a tarball, installs them
+ * Builds the published library and sidecar packages, packs each into a tarball, installs them
  * into a fresh consumer dir, and asserts the public surface still resolves.
  * Catches breakage that escapes workspace-relative tests: bad `files`
  * whitelist, missing build artifact, stale `workspace:*`, broken `exports`.
  * Run from repo root. Exits 0 on success, 1 on first failure.
  */
 
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { currentTriple } from "../packages/sidecar/scripts/triple.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, "..");
@@ -26,11 +37,12 @@ function run(cmd, args, opts = {}) {
         stdio: ["ignore", "pipe", "pipe"],
         encoding: "utf8",
         env: { ...process.env, ...(opts.env ?? {}) },
+        timeout: opts.timeout,
     });
     if (opts.capture && result.stdout) process.stdout.write(result.stdout);
     if (!opts.silent && result.stderr) process.stderr.write(result.stderr);
     if (result.status !== 0) {
-        throw new Error(`${label} exited ${result.status}`);
+        throw new Error(`${label} exited ${result.status}`, { cause: result.error });
     }
     return result;
 }
@@ -61,6 +73,7 @@ function parsePackOutput(stdout) {
 
 const pkgDefs = [
     { filter: "@taco-ai/protocol", label: "protocol" },
+    { filter: "@taco-ai/extension-api", label: "extension-api" },
     { filter: "@taco-ai/shared", label: "shared" },
     { filter: "@taco-ai/sidecar", label: "sidecar" },
 ];
@@ -80,6 +93,7 @@ async function main() {
         run("pnpm", ["protocol:build"], { label: "pnpm protocol:build" });
         console.log("[STEP] build shared");
         run("pnpm", ["shared:build"], { label: "pnpm shared:build" });
+        run("pnpm", ["extension-api:build"], { label: "pnpm extension-api:build" });
         console.log("[STEP] build sidecar bundle");
         run("pnpm", ["--filter", "@taco-ai/sidecar", "build"], {
             label: "pnpm --filter @taco-ai/sidecar build",
@@ -119,6 +133,9 @@ async function main() {
             cwd: consumerDir,
             label: "npm install protocol",
         });
+        run("npm", ["install", "--no-fund", "--no-audit", tarballs["extension-api"]], {
+            cwd: consumerDir,
+        });
         console.log("[STEP] npm install shared tarball");
         run("npm", ["install", "--no-fund", "--no-audit", tarballs.shared], {
             cwd: consumerDir,
@@ -136,8 +153,9 @@ async function main() {
         await assertSharedNodeExports(consumerDir);
         await assertSharedSpawnExports(consumerDir);
         assertSidecarShimInstalled(consumerDir);
-        await assertSidecarBinShimErrorsCleanlyOnNoPlatform(consumerDir);
+        await assertSidecarBinShimErrorsCleanlyOnLinux(consumerDir);
         await assertTypescriptConsumerCompiles(consumerDir);
+        assertExternalExtensionLoads(consumerDir, pkgsDir);
 
         console.log("\n[OK] pack-smoke");
     } finally {
@@ -222,7 +240,7 @@ function assertSidecarShimInstalled(consumerDir) {
     }
 }
 
-async function assertSidecarBinShimErrorsCleanlyOnNoPlatform(consumerDir) {
+async function assertSidecarBinShimErrorsCleanlyOnLinux(consumerDir) {
     console.log("[CHECK] sidecar: bin shim behaves on missing platform");
     // The shim's missing-platform branch only fires when no matching
     // @taco-ai/sidecar-<platform> optional dep is installed. The release
@@ -233,7 +251,7 @@ async function assertSidecarBinShimErrorsCleanlyOnNoPlatform(consumerDir) {
     // assertion would always fail there. Skip on non-linux platforms.
     if (process.platform !== "linux") {
         console.log(
-            `  [SKIP] non-linux platform (${process.platform}) - native sidecar-* tarball installed`,
+            `  [SKIP] non-linux platform (${process.platform}) - missing-platform case not assumed`,
         );
         return;
     }
@@ -255,6 +273,57 @@ async function assertSidecarBinShimErrorsCleanlyOnNoPlatform(consumerDir) {
     );
 }
 
+function assertExternalExtensionLoads(consumerDir, pkgsDir) {
+    console.log("[CHECK] external extension compiles, installs, and activates in packaged sidecar");
+    const example = join(consumerDir, "extension-minimal");
+    cpSync(join(REPO_ROOT, "examples", "extension-minimal"), example, {
+        recursive: true,
+        filter: (path) =>
+            !["node_modules", "dist"].includes(basename(path)) && !path.endsWith(".tgz"),
+    });
+    const name = JSON.parse(readFileSync(join(example, "package.json"), "utf8")).name;
+    const tsc = join(REPO_ROOT, "node_modules", "typescript", "bin", "tsc");
+    run(process.execPath, [tsc, "-p", "tsconfig.json"], { cwd: example });
+    run("npm", ["pack", "--pack-destination", example], { cwd: example });
+    const archive = readdirSync(example).find((file) => file.endsWith(".tgz"));
+    assert.ok(archive, "missing example tarball");
+    run("npm", ["install", "--no-fund", "--no-audit", join(example, archive)], {
+        cwd: consumerDir,
+    });
+    installHostRuntime(consumerDir, pkgsDir);
+    const smoke = join(consumerDir, "extension-smoke.mjs");
+    cpSync(join(SCRIPT_DIR, "pack-smoke-extension.mjs"), smoke);
+    run(process.execPath, [smoke, name], {
+        cwd: consumerDir,
+        capture: true,
+        timeout: 30_000,
+    });
+}
+
+function installHostRuntime(consumerDir, pkgsDir) {
+    run("pnpm", ["--filter", "@taco-ai/sidecar", "package:runtime"], { timeout: 120_000 });
+    const staging = join(pkgsDir, "platform");
+    const sidecar = join(REPO_ROOT, "packages", "sidecar");
+    const { version } = JSON.parse(readFileSync(join(sidecar, "package.json"), "utf8"));
+    run(process.execPath, [
+        join(sidecar, "scripts", "stagePlatformPackages.mjs"),
+        "--version",
+        version,
+        "--target",
+        currentTriple(),
+        "--out-dir",
+        staging,
+    ]);
+    const staged = join(staging, `sidecar-${process.platform}-${process.arch}`);
+    const result = run("npm", ["pack", "--json", "--pack-destination", pkgsDir], { cwd: staged });
+    const [{ filename }] = JSON.parse(result.stdout);
+    run(
+        "npm",
+        ["install", "--no-fund", "--no-audit", "--ignore-scripts", join(pkgsDir, filename)],
+        { cwd: consumerDir },
+    );
+}
+
 async function assertTypescriptConsumerCompiles(consumerDir) {
     console.log("[CHECK] TS consumer compiles against installed tarballs");
     const consumerTs = join(consumerDir, "consumer.ts");
@@ -263,13 +332,26 @@ async function assertTypescriptConsumerCompiles(consumerDir) {
         [
             `import { SIDECAR_PROTOCOL_VERSION, type AgentMessage, type ThinkingLevel } from "@taco-ai/protocol";`,
             `import type { TacoClient } from "@taco-ai/shared/node";`,
+            `import type { ExtensionApi, ExtensionToolCandidate, SessionRunEndEvent, TacoTool, TagSpec } from "@taco-ai/extension-api";`,
+            `import { Type } from "typebox";`,
             `import type { SidecarSpawn } from "@taco-ai/shared/spawn";`,
             `const _msg: AgentMessage = { role: "user", content: "x", timestamp: 0 };`,
             `const _lvl: ThinkingLevel = "high";`,
             "const _v: typeof SIDECAR_PROTOCOL_VERSION = SIDECAR_PROTOCOL_VERSION;",
             "const _c: TacoClient | null = null;",
             "const _s: SidecarSpawn | null = null;",
-            "export {};",
+            "export function register(api: ExtensionApi) {",
+            `  const tool: TacoTool = { name: "localContext", label: "Local context", description: "Return the workspace ID", parameters: Type.Object({}), async execute(_id, _params, _update, ctx) {`,
+            "    // @ts-expect-error The internal self-RPC dispatcher is outside the author contract.",
+            "    void ctx.call;",
+            `    return { content: [{ type: "text", text: ctx.workspace }], details: null };`,
+            "  } };",
+            `  const candidate: ExtensionToolCandidate = { name: tool.name, summary: tool.description, loading: "deferred", load: async () => tool };`,
+            `  const tag: TagSpec = { name: "local_context", scope: "user-context", compression: { kind: "drop" }, tuiVisibility: "hidden", parser: { kind: "xml-balanced" }, description: "Local context" };`,
+            "  api.registerToolCandidate(candidate);",
+            "  api.registerTag(tag);",
+            "  api.registerSessionActivator(() => ({ runEndHooks: [(event: SessionRunEndEvent) => { void event.config; }] }));",
+            "}",
         ].join("\n"),
     );
 

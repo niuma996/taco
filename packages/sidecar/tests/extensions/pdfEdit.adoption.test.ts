@@ -8,26 +8,19 @@
 
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { activateExtensions } from "../../src/extensions/activation.ts";
-import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtin/manifest.ts";
+import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
+import { extensionSkillPath } from "../../src/runtime/runtimeResources.ts";
 import { parseYamlFrontmatter } from "../../src/skills/skillFrontmatter.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { fileAccessOf } from "../../src/tools/fileAccess.ts";
 
 const PDF_TOOL_NAMES = ["pdfMerge", "pdfSplit", "pdfFill", "pdfFields"] as const;
 const SKILL_PATH = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "src",
-    "extensions",
-    "builtin",
-    "pdfEdit",
-    "skills",
+    extensionSkillPath("extensions/builtin/pdfEdit/skills"),
     "pdf-edit",
     "SKILL.md",
 );

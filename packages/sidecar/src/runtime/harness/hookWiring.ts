@@ -375,19 +375,23 @@ export async function wireHarnessHooks(
     const onToolResult = (
         hook: (
             event: ToolResultEvent,
+            runId: string,
         ) => ToolResultPatch | undefined | Promise<ToolResultPatch | undefined>,
     ): (() => void) =>
         harness.hooks.on("after_tool", async (event) => {
-            const result = await hook({
-                type: "tool_result",
-                toolCallId: event.toolCallId,
-                toolName: event.toolName,
-                input: event.args,
-                content: event.content as ToolResultEvent["content"],
-                details: event.details,
-                isError: event.isError,
-                ...(event.usage === undefined ? {} : { usage: event.usage }),
-            });
+            const result = await hook(
+                {
+                    type: "tool_result",
+                    toolCallId: event.toolCallId,
+                    toolName: event.toolName,
+                    input: event.args,
+                    content: event.content as ToolResultEvent["content"],
+                    details: event.details,
+                    isError: event.isError,
+                    ...(event.usage === undefined ? {} : { usage: event.usage }),
+                },
+                event.runId,
+            );
             if (result === undefined) return undefined;
             return {
                 ...(result.content === undefined
@@ -622,6 +626,31 @@ export async function wireHarnessHooks(
     );
 
     const extToolResultHooks = opts.extensionToolResultHooks ?? { builtins: [], external: [] };
+    const runScoped = extToolResultHooks.runScopedBuiltins ?? [];
+    if (runScoped.length > 0) {
+        // Take the snapshot at the admitted operation's first drive, not from an
+        // event delivered later. The operation ID is stable across retries and resumes.
+        let run: { id: string; enabled: boolean[] } | undefined;
+        disposers.push(
+            harness.hooks.on("before_drive", (event) => {
+                if (
+                    event.lane === lane.name &&
+                    event.operation === "run" &&
+                    run?.id !== event.runId
+                ) {
+                    run = { id: event.runId, enabled: runScoped.map((entry) => entry.isEnabled()) };
+                }
+            }),
+        );
+        runScoped.forEach(({ hook }, index) => {
+            const wrapped = wrapHook(hook, "tool_result:builtin");
+            disposers.push(
+                onToolResult((event, runId) =>
+                    run?.id === runId && run.enabled[index] ? wrapped(event) : undefined,
+                ),
+            );
+        });
+    }
     for (const hook of extToolResultHooks.builtins) {
         disposers.push(onToolResult(wrapHook(hook, "tool_result:builtin")));
     }
@@ -630,7 +659,7 @@ export async function wireHarnessHooks(
     }
     // Registered last: pi chains after_tool handlers in order, so the cap sees
     // what extensions produced and nothing after it can re-inflate the result.
-    disposers.push(onToolResult(capToolResult));
+    disposers.push(onToolResult((event) => capToolResult(event)));
 
     // ── prompt-cache fingerprint (always on; hashes only, no payload body) ──
     // Logs system / tools / messages[0] hashes so a later cacheRead≈128 miss

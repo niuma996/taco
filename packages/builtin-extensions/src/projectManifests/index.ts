@@ -19,17 +19,18 @@
  * ~/.taco/taco.json.
  */
 
-import type { ContextEvent, ContextResult } from "../../../extensions/types.ts";
-import { appendUserTag } from "../../../tags/appendUserTag.ts";
-import { escapeTagText, tagWrap } from "../../../tags/builder.ts";
-import type { TagSpec } from "../../../tags/types.ts";
-import {
-    listSearchFiles,
-    MANIFEST_SAFE_DEFAULT_IGNORES,
-    relativeSearchPath,
-} from "../../../workspace/workspaceSearch.ts";
-import type { BuiltinManifest } from "../../builtinContract.ts";
-import type { ContextHook, WorkspaceActivator } from "../../types.ts";
+import type {
+    ContextEvent,
+    ContextHook,
+    ContextResult,
+    TagSpec,
+    WorkspaceActivator,
+} from "@taco-ai/extension-api";
+import type { BuiltinManifest, WorkspaceContextTags } from "../contract.ts";
+
+export interface ProjectManifestsHost extends WorkspaceContextTags {
+    listManifestPaths(cwd: string, patterns: readonly string[]): Promise<string[]>;
+}
 
 const TAG_NAME = "project_manifests";
 const BUILTIN_NAME = "@taco/builtin-project-manifest";
@@ -106,17 +107,16 @@ const TAG_GUIDANCE =
  * match both the project file and its shared props file; we surface both
  * because both are useful).
  */
-async function detectManifests(cwd: string): Promise<ReadonlyArray<string>> {
-    const matches = await listSearchFiles(MANIFEST_PATTERNS, {
-        root: cwd,
-        ignores: MANIFEST_SAFE_DEFAULT_IGNORES,
-    });
-    return [...new Set(matches.map((path) => relativeSearchPath(cwd, path)))].sort();
+async function detectManifests(
+    host: ProjectManifestsHost,
+    cwd: string,
+): Promise<ReadonlyArray<string>> {
+    return [...new Set(await host.listManifestPaths(cwd, MANIFEST_PATTERNS))].sort();
 }
 
 /** Build the tag body from detected manifests. */
-function formatManifests(filenames: ReadonlyArray<string>): string {
-    const lines = [TAG_GUIDANCE, "", ...filenames.map((f) => `- ${escapeTagText(f)}`)];
+function formatManifests(host: ProjectManifestsHost, filenames: ReadonlyArray<string>): string {
+    const lines = [TAG_GUIDANCE, "", ...filenames.map((f) => `- ${host.escapeTagText(f)}`)];
     return lines.join("\n");
 }
 
@@ -126,25 +126,21 @@ function formatManifests(filenames: ReadonlyArray<string>): string {
  * Re-detects manifests per context build so newly created or removed files
  * are reflected without reopening the workspace.
  */
-export function buildProjectManifestsHook(cwd: string): ContextHook {
+export function buildProjectManifestsHook(host: ProjectManifestsHost, cwd: string): ContextHook {
     return async (event: ContextEvent): Promise<ContextResult | undefined> => {
-        const manifests = await detectManifests(cwd);
+        const manifests = await detectManifests(host, cwd);
         if (manifests.length === 0) return undefined;
-        appendUserTag(
-            event.messages,
-            tagWrap(TAG_NAME, formatManifests(manifests), { source: "workspace" }),
-            "external-data",
-        );
+        host.appendWorkspaceTag(event.messages, TAG_NAME, formatManifests(host, manifests));
         return { messages: event.messages };
     };
 }
 
 /** Install a conditional hook even before the project has any manifests. */
-export function buildProjectManifestsActivator(): WorkspaceActivator {
+export function buildProjectManifestsActivator(host: ProjectManifestsHost): WorkspaceActivator {
     return (ctx) => ({
-        contextHooks: [buildProjectManifestsHook(ctx.cwd)],
+        contextHooks: [buildProjectManifestsHook(host, ctx.cwd)],
         activationStatus: async () => {
-            const files = await detectManifests(ctx.cwd);
+            const files = await detectManifests(host, ctx.cwd);
             return {
                 active: files.length > 0,
                 reason: files.length > 0 ? undefined : "noProjectManifests",
@@ -159,17 +155,19 @@ export function getProjectManifestsTagSpec(): TagSpec {
 }
 
 /** Builtin manifest — self-describes metadata, tag spec, and workspace activator. */
-export const manifest: BuiltinManifest = {
-    name: BUILTIN_NAME,
-    version: "0.2.0",
-    description:
-        "Injects a hidden <project_manifests> tag listing detected root-level manifest filenames (package.json, Cargo.toml, etc.) so the model can recognize the language stack and package manager. Survives compaction. Silently no-ops when no manifest is detected. Always disabled on IM/third-party channels (see extensions/activation.ts).",
-    configSchema: { type: "object", additionalProperties: false },
-    whenToUse:
-        "Use to recognize project languages and package managers, including manifests created during the session. Only filenames are shared with the model.",
-    register: (registry) => {
-        registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
-    },
-    skipOnIm: true,
-    activator: buildProjectManifestsActivator,
-};
+export function createManifest(host: ProjectManifestsHost): BuiltinManifest {
+    return {
+        name: BUILTIN_NAME,
+        version: "0.2.0",
+        description:
+            "Injects a hidden <project_manifests> tag listing detected root-level manifest filenames (package.json, Cargo.toml, etc.) so the model can recognize the language stack and package manager. Survives compaction. Silently no-ops when no manifest is detected. Always disabled on IM/third-party channels (see extensions/activation.ts).",
+        configSchema: { type: "object", additionalProperties: false },
+        whenToUse:
+            "Use to recognize project languages and package managers, including manifests created during the session. Only filenames are shared with the model.",
+        register: (registry) => {
+            registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
+        },
+        skipOnIm: true,
+        activator: () => buildProjectManifestsActivator(host),
+    };
+}

@@ -4,7 +4,7 @@
 
 ## 发布回归检查
 
-在仓库根目录运行 `pnpm protocol:build`、`pnpm shared:build`、`pnpm lint`、
+在仓库根目录运行 `pnpm protocol:build`、`pnpm shared:build`、`pnpm extension-api:build`、`pnpm lint`、
 `pnpm lint:comments`、`pnpm typecheck`、`pnpm deps:circular`、`pnpm test`、
 桌面构建和 `pnpm pack:smoke`。这些检查不需要付费模型调用；SDK 测试使用隔离的
 假 provider 与 transport。

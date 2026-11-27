@@ -1,11 +1,3 @@
-/**
- * PluginsPane — full-screen view for ActivityRail's "Plugins" entry.
- *
- * Runtime diagnostics sourced from extensions.status: Enabled,
- * Disabled, Failed, Unauthorized. Pure view: data + toggles + restart live in
- * ConfigurationPluginsController; a sidecar restart is required for toggles to take effect.
- */
-
 import type {
     ExtensionPermission,
     ExtensionStatusEntry,
@@ -15,6 +7,7 @@ import type {
 import { type ReactElement, useState } from "react";
 import { ContentHeader } from "../components/ContentHeader";
 import { Button } from "../components/ui/Button.tsx";
+import { Modal } from "../components/ui/Modal.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { useT } from "../i18n/useI18n";
 import { PluginContributions } from "./PluginContributions";
@@ -25,9 +18,13 @@ export interface PluginsPaneProps {
     status: ExtensionsStatusResult | null;
     loading: boolean;
     error: string | null;
-    savingName: string | null;
+    saving?: { name: string; disabled: boolean } | null;
+    savedRunToggle?: { name: string; disabled: boolean } | null;
+    toggleError?: { name: string; message: string } | null;
+    legacyPending?: ReadonlyMap<string, boolean>;
+    hasRunningTasks?: boolean;
     onToggle: (name: string, nextDisabled: boolean) => void;
-    pendingRestart: boolean;
+    pendingRestartCount: number;
     restarting: boolean;
     onRestart: () => void;
 }
@@ -46,25 +43,94 @@ const PERM_LABEL_KEY: Record<ExtensionPermission, string> = {
 
 export function PluginsPane(props: PluginsPaneProps): ReactElement {
     const { t } = useT();
-    const { status, loading, error, savingName, onToggle, pendingRestart, restarting, onRestart } =
-        props;
+    const { status, loading, error, saving, pendingRestartCount, restarting, onRestart } = props;
+    const [confirmRestart, setConfirmRestart] = useState(false);
+    const hasPendingRestart = pendingRestartCount > 0 || restarting;
+    const controlFor = (name: string, runningEnabled: boolean): ToggleControl => {
+        const runScoped = status?.runScopedToggles?.includes(name) ?? false;
+        const pending = runningEnabled
+            ? status?.pendingRestart?.loadedButDisabled?.includes(name)
+            : status?.pendingRestart?.disabledButEnabled?.includes(name);
+        const savedEnabled =
+            props.savedRunToggle?.name === name
+                ? !props.savedRunToggle.disabled
+                : pending
+                  ? !runningEnabled
+                  : runningEnabled;
+        const legacyDisabled = props.legacyPending?.get(name);
+        const isSaving = saving?.name === name;
+        return {
+            name,
+            runningEnabled,
+            enabled: isSaving
+                ? !saving.disabled
+                : legacyDisabled === undefined
+                  ? savedEnabled
+                  : !legacyDisabled,
+            saving: isSaving,
+            locked: Boolean(saving) || restarting,
+            runScoped,
+            error: props.toggleError?.name === name ? props.toggleError.message : undefined,
+            change: (enabled) => props.onToggle(name, !enabled),
+        };
+    };
 
     return (
         <div className="plugins-pane">
-            <ContentHeader title={t("plugins.title")} description={t("plugins.subtitle")} />
+            <ContentHeader
+                title={t("plugins.title")}
+                description={t("plugins.subtitle")}
+                actions={
+                    <div
+                        className="plugins-apply"
+                        data-visible={hasPendingRestart}
+                        aria-hidden={!hasPendingRestart}
+                    >
+                        <span role="status">
+                            {t("plugins.pendingCount", { count: pendingRestartCount })}
+                        </span>
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={!hasPendingRestart || restarting || Boolean(saving)}
+                            onClick={() =>
+                                props.hasRunningTasks ? setConfirmRestart(true) : onRestart()
+                            }
+                        >
+                            {restarting ? t("plugins.restarting") : t("plugins.restartNow")}
+                        </Button>
+                    </div>
+                }
+            />
 
             <div className="pane-config-hint">
                 <span className="plugins-config-hint-label">taco.json</span>
                 <span>{t("plugins.configHint")}</span>
             </div>
 
-            {pendingRestart && (
-                <div className="pane-restart-banner">
-                    <span>{t("plugins.restartBanner")}</span>
-                    <Button size="sm" variant="primary" onClick={onRestart} disabled={restarting}>
-                        {restarting ? t("plugins.restarting") : t("plugins.restartNow")}
-                    </Button>
-                </div>
+            {confirmRestart && (
+                <Modal
+                    open
+                    title={t("plugins.restartNow")}
+                    description={t("plugins.restartRunningTasks")}
+                    onClose={() => setConfirmRestart(false)}
+                    actions={
+                        <>
+                            <Button variant="ghost" onClick={() => setConfirmRestart(false)}>
+                                {t("session.cancel")}
+                            </Button>
+                            <Button
+                                variant="primary"
+                                onClick={() => {
+                                    setConfirmRestart(false);
+                                    if (hasPendingRestart) onRestart();
+                                }}
+                            >
+                                {t("plugins.restartNow")}
+                            </Button>
+                        </>
+                    }
+                />
             )}
 
             {error && (
@@ -72,7 +138,7 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                     {error}
                 </div>
             )}
-            {loading && <div className="pane-loading">{t("plugins.loading")}</div>}
+            {loading && !status && <div className="pane-loading">{t("plugins.loading")}</div>}
 
             {status && (
                 <div className="plugins-sections">
@@ -89,14 +155,9 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                                 activation={status.workspace?.entries.find(
                                     (item) => item.name === e.name,
                                 )}
-                                saving={savingName === e.name}
-                                onDisable={() => onToggle(e.name, true)}
+                                control={controlFor(e.name, true)}
                                 permLabel={(p) => t(PERM_LABEL_KEY[p])}
                                 t={t}
-                                pendingDisable={
-                                    status.pendingRestart?.loadedButDisabled?.includes(e.name) ??
-                                    false
-                                }
                             />
                         ))}
                     </PluginSection>
@@ -112,12 +173,7 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                                 settings={props.settings}
                                 name={name}
                                 entry={status.disabledEntries?.find((entry) => entry.name === name)}
-                                pendingEnable={
-                                    status.pendingRestart?.disabledButEnabled?.includes(name) ??
-                                    false
-                                }
-                                saving={savingName === name}
-                                onEnable={() => onToggle(name, false)}
+                                control={controlFor(name, false)}
                             />
                         ))}
                     </PluginSection>
@@ -197,32 +253,21 @@ function DisabledCard(props: {
     settings?: PluginSettingsAccess;
     name: string;
     entry?: ExtensionsStatusResult["disabledEntries"][number];
-    pendingEnable: boolean;
-    saving: boolean;
-    onEnable: () => void;
+    control: ToggleControl;
 }): ReactElement {
-    const { name, entry, pendingEnable, saving, onEnable } = props;
+    const { name, entry, control } = props;
     const { t } = useT();
     return (
         <div className="pane-card plugins-card-disabled">
             <div className="pane-card-header">
                 <span className="pane-card-name">{name}</span>
                 {entry?.version && <span className="pane-card-version">v{entry.version}</span>}
-                {pendingEnable && (
-                    <span className="plugins-perm-chip">{t("plugins.pendingEnable")}</span>
-                )}
                 {entry?.configSchema && (
                     <span className="plugins-perm-chip">{t("plugins.configSchema")}</span>
                 )}
-                <Switch
-                    checked={false}
-                    disabled={saving}
-                    onChange={(next) => {
-                        if (next) onEnable();
-                    }}
-                    label={`Enable ${name}`}
-                />
+                <PluginSwitch {...control} />
             </div>
+            <PluginToggleStatus {...control} />
             {entry?.configSchema && (
                 <PluginConfigureButton entry={{ ...entry, name }} settings={props.settings} />
             )}
@@ -234,13 +279,11 @@ function EnabledCard(props: {
     settings?: PluginSettingsAccess;
     entry: ExtensionStatusEntry;
     activation?: ExtensionWorkspaceStatus;
-    saving: boolean;
-    onDisable: () => void;
-    pendingDisable: boolean;
+    control: ToggleControl;
     permLabel: (p: ExtensionPermission) => string;
     t: ReturnType<typeof useT>["t"];
 }): ReactElement {
-    const { entry, activation, saving, onDisable, pendingDisable, permLabel, t } = props;
+    const { entry, activation, control, permLabel, t } = props;
     const isBuiltin = entry.source === "builtin";
     return (
         <div className="pane-card">
@@ -250,21 +293,12 @@ function EnabledCard(props: {
                 <span className="plugins-card-source">
                     {isBuiltin ? t("plugins.sourceBuiltin") : t("plugins.sourceExternal")}
                 </span>
-                {pendingDisable && (
-                    <span className="plugins-perm-chip">{t("plugins.pendingDisable")}</span>
-                )}
                 {entry.configSchema && (
                     <span className="plugins-perm-chip">{t("plugins.configSchema")}</span>
                 )}
-                <Switch
-                    checked
-                    disabled={saving}
-                    onChange={(next) => {
-                        if (!next) onDisable();
-                    }}
-                    label={`Disable ${entry.name}`}
-                />
+                <PluginSwitch {...control} />
             </div>
+            <PluginToggleStatus {...control} />
             <p
                 className="pane-card-desc plugins-card-desc"
                 title={entry.description ?? t("plugins.noDescription")}
@@ -304,6 +338,53 @@ function EnabledCard(props: {
                 t={t}
                 settings={props.settings}
             />
+        </div>
+    );
+}
+
+type ToggleControl = {
+    name: string;
+    runningEnabled: boolean;
+    enabled: boolean;
+    saving: boolean;
+    locked: boolean;
+    runScoped: boolean;
+    error: string | undefined;
+    change: (enabled: boolean) => void;
+};
+
+function PluginSwitch({ name, enabled, locked, change }: ToggleControl) {
+    const { t } = useT();
+    return (
+        <Switch
+            checked={enabled}
+            disabled={locked}
+            onChange={change}
+            label={t("plugins.toggleLabel", { name })}
+        />
+    );
+}
+
+function PluginToggleStatus({ runningEnabled, enabled, saving, error, runScoped }: ToggleControl) {
+    const { t } = useT();
+    const pending = runningEnabled !== enabled;
+    const text = error
+        ? t("plugins.toggleError", { reason: error })
+        : saving
+          ? t("plugins.toggleSaving")
+          : runScoped
+            ? t("plugins.runScopedToggle")
+            : pending
+              ? t(enabled ? "plugins.pendingEnable" : "plugins.pendingDisable")
+              : undefined;
+    return (
+        <div
+            className="plugins-toggle-status"
+            data-tone={error ? "error" : pending && !runScoped ? "pending" : undefined}
+            role={error ? "alert" : "status"}
+            title={text}
+        >
+            {text}
         </div>
     );
 }

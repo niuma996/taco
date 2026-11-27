@@ -12,19 +12,9 @@
  * catalog can consult it without loading a tool's implementation.
  */
 
-export interface PathArg {
-    /** Top-level input key holding the path. */
-    readonly key: string;
-    /** The value is an array of paths rather than a single one. */
-    readonly many?: boolean;
-}
+import type { FileAccess } from "@taco-ai/extension-api";
 
-export interface FileAccess {
-    /** Optional path arguments the tool reads; an absent one means the cwd. */
-    readonly reads?: readonly PathArg[];
-    /** Required string argument naming the write target (a file, or for pdfSplit a directory). */
-    readonly write?: string;
-}
+export type { FileAccess, PathArg } from "@taco-ai/extension-api";
 
 const BUILTIN_FILE_ACCESS: Readonly<Record<string, FileAccess>> = {
     read: { reads: [{ key: "path" }] },

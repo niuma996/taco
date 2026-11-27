@@ -4,18 +4,21 @@
  * compression="pin". Returns `undefined` when not a git repo or `git` not on PATH.
  */
 
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import type { ContextEvent, ContextResult } from "../../../extensions/types.ts";
-import { HIDDEN_WINDOWS_SPAWN } from "../../../lib/hiddenWindowsSpawn.ts";
-import { scrubbedProcessEnv } from "../../../runtime/models/providerKeyStore.ts";
-import { appendUserTag } from "../../../tags/appendUserTag.ts";
-import { escapeTagText, tagWrap } from "../../../tags/builder.ts";
-import type { TagSpec } from "../../../tags/types.ts";
-import type { BuiltinManifest } from "../../builtinContract.ts";
-import type { ContextHook, WorkspaceActivator } from "../../types.ts";
+import type {
+    ContextEvent,
+    ContextHook,
+    ContextResult,
+    TagSpec,
+    WorkspaceActivator,
+} from "@taco-ai/extension-api";
+import type { BuiltinManifest, WorkspaceContextTags } from "../contract.ts";
 
-const execFileAsync = promisify(execFile);
+export interface GitContextHost extends WorkspaceContextTags {
+    runGit(
+        args: string[],
+        options: { timeout: number; maxBuffer?: number },
+    ): Promise<{ stdout: string }>;
+}
 
 const TAG_NAME = "recent_git_commits";
 const WORKING_TREE_TAG_NAME = "working_tree_changes";
@@ -85,12 +88,10 @@ interface GitProbeResult {
     readonly reason?: string;
 }
 
-async function probeGit(cwd: string): Promise<GitProbeResult> {
+async function probeGit(host: GitContextHost, cwd: string): Promise<GitProbeResult> {
     try {
-        await execFileAsync("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], {
+        await host.runGit(["-C", cwd, "rev-parse", "--is-inside-work-tree"], {
             timeout: PROBE_TIMEOUT_MS,
-            env: scrubbedProcessEnv(),
-            ...HIDDEN_WINDOWS_SPAWN,
         });
         return { ok: true };
     } catch (e) {
@@ -104,11 +105,10 @@ async function probeGit(cwd: string): Promise<GitProbeResult> {
  *   hash\x1fsubject\x1fauthor\x1fdate
  * followed by a `--stat` summary (capped at `STAT_FILE_LIMIT` files) for each.
  */
-async function readRecentCommits(cwd: string, n: number): Promise<Commit[]> {
+async function readRecentCommits(host: GitContextHost, cwd: string, n: number): Promise<Commit[]> {
     // --no-pager avoids spawning the pager process when stdout is non-tty.
     const fmt = ["%h%x1f%s%x1f%an%x1f%ar"];
-    const out = await execFileAsync(
-        "git",
+    const out = await host.runGit(
         [
             "-C",
             cwd,
@@ -126,8 +126,6 @@ async function readRecentCommits(cwd: string, n: number): Promise<Commit[]> {
         {
             timeout: LOG_TIMEOUT_MS,
             maxBuffer: 256 * 1024,
-            env: scrubbedProcessEnv(),
-            ...HIDDEN_WINDOWS_SPAWN,
         },
     );
     const stdout = out.stdout.trim();
@@ -156,7 +154,7 @@ async function readRecentCommits(cwd: string, n: number): Promise<Commit[]> {
     return commits;
 }
 
-function formatCommits(commits: ReadonlyArray<Commit>): string {
+function formatCommits(host: GitContextHost, commits: ReadonlyArray<Commit>): string {
     if (commits.length === 0) {
         return "(no commits)";
     }
@@ -164,7 +162,7 @@ function formatCommits(commits: ReadonlyArray<Commit>): string {
         const stat = c.stat ? `\n${c.stat}` : "";
         return `• ${c.hash} — ${c.subject}\n  by ${c.author}, ${c.date}${stat}`;
     });
-    return `⚠️ ${TAG_GUIDANCE}\n\n${escapeTagText(items.join("\n\n"))}`;
+    return `⚠️ ${TAG_GUIDANCE}\n\n${host.escapeTagText(items.join("\n\n"))}`;
 }
 
 /**
@@ -186,14 +184,16 @@ interface UncommittedFiles {
  * Format: staged "A  path", unstaged " M path", untracked "?? path".
  * All three calls run in parallel to minimize latency.
  */
-export async function readUncommittedFiles(cwd: string): Promise<UncommittedFiles> {
+export async function readUncommittedFiles(
+    host: GitContextHost,
+    cwd: string,
+): Promise<UncommittedFiles> {
     const run = (args: string[]): Promise<{ code: number; stdout: string }> =>
-        execFileAsync("git", ["-C", cwd, ...UNQUOTED_PATHS, ...args], {
-            timeout: STATUS_TIMEOUT_MS,
-            maxBuffer: 64 * 1024,
-            env: scrubbedProcessEnv(),
-            ...HIDDEN_WINDOWS_SPAWN,
-        })
+        host
+            .runGit(["-C", cwd, ...UNQUOTED_PATHS, ...args], {
+                timeout: STATUS_TIMEOUT_MS,
+                maxBuffer: 64 * 1024,
+            })
             .then((out) => ({ code: 0, stdout: out.stdout }))
             .catch((e: unknown) => {
                 const err = e as { code?: number; stdout?: string };
@@ -250,6 +250,7 @@ function formatUncommittedFiles(files: UncommittedFiles, limit: number): string 
  * Re-probes on every context build so repositories initialized mid-session work.
  */
 export function buildGitContextHook(
+    host: GitContextHost,
     cwd: string,
     config: Readonly<Record<string, unknown>> = {},
 ): ContextHook {
@@ -260,27 +261,19 @@ export function buildGitContextHook(
         // on a non-git directory every command fails fast and the probe verdict
         // below discards their output.
         const [probe, commits, uncommittedFiles] = await Promise.all([
-            probeGit(cwd),
+            probeGit(host, cwd),
             // An unborn branch has no log, but its untracked files are still useful.
             config.includeCommits === false || commitLimit === 0
                 ? Promise.resolve([])
-                : readRecentCommits(cwd, commitLimit).catch(() => []),
+                : readRecentCommits(host, cwd, commitLimit).catch(() => []),
             config.includeWorkingTree === false
                 ? Promise.resolve({ staged: [], unstaged: [], untracked: [] })
-                : readUncommittedFiles(cwd),
+                : readUncommittedFiles(host, cwd),
         ]);
         if (!probe.ok) return undefined;
         const gitAttrs = { source: "workspace", n: String(commits.length) };
-        const commitsTag =
-            commits.length > 0 ? tagWrap(TAG_NAME, formatCommits(commits), gitAttrs) : undefined;
         const uncommittedText = formatUncommittedFiles(uncommittedFiles, fileLimit);
-        const uncommittedTag = uncommittedText
-            ? tagWrap(WORKING_TREE_TAG_NAME, escapeTagText(uncommittedText), {
-                  source: "workspace",
-              })
-            : undefined;
-
-        if (!commitsTag && !uncommittedTag) return undefined;
+        if (commits.length === 0 && !uncommittedText) return undefined;
 
         // Append (in-place) so `messages[0]` stays the original user turn. A
         // fresh array prepend used to sit in front of every other hook and
@@ -293,8 +286,21 @@ export function buildGitContextHook(
         // (activation.ts builds one hook per workspace), so a per-hook
         // "last pushed" cache let whichever session built context first claim
         // the tag and silently starve the others.
-        if (commitsTag) appendUserTag(event.messages, commitsTag, "external-data");
-        if (uncommittedTag) appendUserTag(event.messages, uncommittedTag, "external-data");
+        if (commits.length > 0) {
+            host.appendWorkspaceTag(
+                event.messages,
+                TAG_NAME,
+                formatCommits(host, commits),
+                gitAttrs,
+            );
+        }
+        if (uncommittedText) {
+            host.appendWorkspaceTag(
+                event.messages,
+                WORKING_TREE_TAG_NAME,
+                host.escapeTagText(uncommittedText),
+            );
+        }
         return { messages: event.messages };
     };
 }
@@ -314,7 +320,7 @@ export function getWorkingTreeChangesTagSpec(): TagSpec {
  *
  * Installs a conditional hook; repository availability can change after startup.
  */
-export function buildGitContextActivator(): WorkspaceActivator {
+export function buildGitContextActivator(host: GitContextHost): WorkspaceActivator {
     return (ctx) => {
         if (
             (ctx.config.includeCommits === false || ctx.config.commitLimit === 0) &&
@@ -322,9 +328,9 @@ export function buildGitContextActivator(): WorkspaceActivator {
         )
             return { activationStatus: () => ({ active: false, reason: "configurationDisabled" }) };
         return {
-            contextHooks: [buildGitContextHook(ctx.cwd, ctx.config)],
+            contextHooks: [buildGitContextHook(host, ctx.cwd, ctx.config)],
             activationStatus: async () => {
-                const result = await probeGit(ctx.cwd);
+                const result = await probeGit(host, ctx.cwd);
                 return { active: result.ok, reason: result.ok ? undefined : "notGitRepository" };
             },
         };
@@ -332,77 +338,83 @@ export function buildGitContextActivator(): WorkspaceActivator {
 }
 
 /** Builtin manifest — self-describes metadata, tag spec, and workspace activator. */
-export const manifest: BuiltinManifest = {
-    name: BUILTIN_NAME,
-    version: "0.2.0",
-    description:
-        "Injects <recent_git_commits> (last N commits: hash, subject, author, date, --stat) and <working_tree_changes> (staged, unstaged, untracked files) as hidden tags with inline usage guidance. Silently no-ops on non-git repos or when git is unavailable.",
-    whenToUse:
-        "Use for repository tasks that benefit from recent commits and uncommitted changes. Git state is refreshed on each context build.",
-    configSchema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-            commitLimit: {
-                type: "integer",
-                minimum: 0,
-                maximum: 50,
-                default: 5,
-                title: "Recent commits",
-                description:
-                    "Number of recent commits to include (0–50). Zero disables commit history.",
-                "x-i18n": {
-                    zh: {
-                        title: "最近提交数量",
-                        description: "注入最近 0–50 条提交；设为 0 关闭提交历史。",
+export function createManifest(host: GitContextHost): BuiltinManifest {
+    return {
+        name: BUILTIN_NAME,
+        version: "0.2.0",
+        description:
+            "Injects <recent_git_commits> (last N commits: hash, subject, author, date, --stat) and <working_tree_changes> (staged, unstaged, untracked files) as hidden tags with inline usage guidance. Silently no-ops on non-git repos or when git is unavailable.",
+        whenToUse:
+            "Use for repository tasks that benefit from recent commits and uncommitted changes. Git state is refreshed on each context build.",
+        configSchema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+                commitLimit: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 50,
+                    default: 5,
+                    title: "Recent commits",
+                    description:
+                        "Number of recent commits to include (0–50). Zero disables commit history.",
+                    "x-i18n": {
+                        zh: {
+                            title: "最近提交数量",
+                            description: "注入最近 0–50 条提交；设为 0 关闭提交历史。",
+                        },
                     },
                 },
-            },
-            fileLimit: {
-                type: "integer",
-                minimum: 1,
-                maximum: 200,
-                default: 50,
-                title: "Files per group",
-                description:
-                    "Maximum filenames in each staged, unstaged and untracked group (1–200).",
-                "x-i18n": {
-                    zh: {
-                        title: "每组文件上限",
-                        description: "已暂存、未暂存、未跟踪三组各展示最多 1–200 个文件名。",
+                fileLimit: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 200,
+                    default: 50,
+                    title: "Files per group",
+                    description:
+                        "Maximum filenames in each staged, unstaged and untracked group (1–200).",
+                    "x-i18n": {
+                        zh: {
+                            title: "每组文件上限",
+                            description: "已暂存、未暂存、未跟踪三组各展示最多 1–200 个文件名。",
+                        },
                     },
                 },
-            },
-            includeCommits: {
-                type: "boolean",
-                default: true,
-                title: "Include recent commits",
-                description: "Provide recent commit history as context for the model.",
-                "x-i18n": {
-                    zh: {
-                        title: "包含最近提交",
-                        description: "将最近提交历史提供给模型作为上下文。",
+                includeCommits: {
+                    type: "boolean",
+                    default: true,
+                    title: "Include recent commits",
+                    description: "Provide recent commit history as context for the model.",
+                    "x-i18n": {
+                        zh: {
+                            title: "包含最近提交",
+                            description: "将最近提交历史提供给模型作为上下文。",
+                        },
                     },
                 },
-            },
-            includeWorkingTree: {
-                type: "boolean",
-                default: true,
-                title: "Include working tree changes",
-                description: "Provide staged, unstaged and untracked filenames as context.",
-                "x-i18n": {
-                    zh: {
-                        title: "包含工作区变更",
-                        description: "提供已暂存、未暂存和未跟踪文件列表作为上下文。",
+                includeWorkingTree: {
+                    type: "boolean",
+                    default: true,
+                    title: "Include working tree changes",
+                    description: "Provide staged, unstaged and untracked filenames as context.",
+                    "x-i18n": {
+                        zh: {
+                            title: "包含工作区变更",
+                            description: "提供已暂存、未暂存和未跟踪文件列表作为上下文。",
+                        },
                     },
                 },
             },
         },
-    },
-    register: (registry) => {
-        registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
-        registry.addExtensionTag(BUILTIN_NAME, WORKING_TREE_TAG_SPEC.name, WORKING_TREE_TAG_SPEC);
-    },
-    skipOnIm: true,
-    activator: buildGitContextActivator,
-};
+        register: (registry) => {
+            registry.addExtensionTag(BUILTIN_NAME, TAG_SPEC.name, TAG_SPEC);
+            registry.addExtensionTag(
+                BUILTIN_NAME,
+                WORKING_TREE_TAG_SPEC.name,
+                WORKING_TREE_TAG_SPEC,
+            );
+        },
+        skipOnIm: true,
+        activator: () => buildGitContextActivator(host),
+    };
+}

@@ -5,15 +5,22 @@ import { before, beforeEach, describe, it } from "node:test";
 import type { ExtensionsStatusResult } from "@taco-ai/protocol";
 import { saveGlobalConfig } from "../../../src/config/config.ts";
 import { activateExtensions } from "../../../src/extensions/activation.ts";
+import { outputRedactionManifest } from "../../../src/extensions/builtinManifests.ts";
+import { loadExtensions } from "../../../src/extensions/loader.ts";
 import { ExtensionRegistry } from "../../../src/extensions/registry.ts";
+import { ProviderKeyStore } from "../../../src/runtime/models/providerKeyStore.ts";
 import { registerExtensionsHandlers } from "../../../src/server/handlers/extensions.ts";
-import { toView } from "../../../src/server/handlers/settings.ts";
+import { registerSettingsHandlers, toView } from "../../../src/server/handlers/settings.ts";
+import { SidecarServer } from "../../../src/server/server.ts";
 import { callMethod } from "../../_helpers/handlerCall.ts";
 import { useTempTacoHome } from "../../_helpers/tempTacoHome.ts";
 
 describe("extensions.status", () => {
     const home = useTempTacoHome();
-    before(() => registerExtensionsHandlers());
+    before(() => {
+        registerExtensionsHandlers();
+        registerSettingsHandlers();
+    });
     beforeEach(() => writeFileSync(join(home, "taco.json"), "{}"));
 
     it("separates actual loaded state from pending disable and configuration changes", async () => {
@@ -107,6 +114,76 @@ describe("extensions.status", () => {
             params: {},
         });
         assert.deepEqual(restored.pendingRestart.configuration, []);
+    });
+
+    it("applies run-scoped toggles through settings.write without discarding other pending changes", async () => {
+        const redaction = outputRedactionManifest.name;
+        const office = "@taco/builtin-officecli";
+        // A reserved builtin name can also appear in the persisted npm list.
+        const extensions = [redaction];
+        saveGlobalConfig({ extensions, disabledExtensions: [redaction] });
+        const registry = await loadExtensions({ extensions, disabledExtensions: [redaction] });
+        const server = new SidecarServer({
+            extensionRegistry: registry,
+            providerKeyStore: new ProviderKeyStore({}),
+        });
+        const read = () => callMethod<ExtensionsStatusResult>("extensions.status", { server });
+        const write = (disabledExtensions: string[]) =>
+            callMethod("settings.write", {
+                server,
+                params: { global: { disabledExtensions } },
+            });
+        try {
+            assert.deepEqual(
+                (await read()).disabled.filter((name) => name === redaction),
+                [redaction],
+            );
+            await write([office]);
+            const enabled = await read();
+            assert.deepEqual(enabled.runScopedToggles, [redaction]);
+            assert.ok(!enabled.disabled.includes(redaction));
+            assert.equal(
+                enabled.loaded.find((entry) => entry.name === redaction)?.contributions
+                    .toolResultHooks,
+                1,
+            );
+            assert.deepEqual(enabled.pendingRestart.loadedButDisabled, [office]);
+            assert.deepEqual(enabled.pendingRestart.disabledButEnabled, []);
+            assert.deepEqual(enabled.pendingRestart.configuration, []);
+
+            await write([redaction, office]);
+            const disabled = await read();
+            assert.ok(disabled.disabled.includes(redaction));
+            assert.ok(!disabled.loaded.some((entry) => entry.name === redaction));
+            assert.deepEqual(disabled.pendingRestart.loadedButDisabled, [office]);
+        } finally {
+            await server.stop();
+        }
+    });
+
+    it("does not require restart for a hand-edited run-scoped switch, and retains its last setting if the list is malformed", async () => {
+        const redaction = outputRedactionManifest.name;
+        const registry = await loadExtensions({ extensions: [] });
+        const server = new SidecarServer({
+            extensionRegistry: registry,
+            providerKeyStore: new ProviderKeyStore({}),
+        });
+        const read = () => callMethod<ExtensionsStatusResult>("extensions.status", { server });
+        try {
+            saveGlobalConfig({ disabledExtensions: [redaction] });
+            const beforeRefresh = await read();
+            assert.ok(beforeRefresh.loaded.some((entry) => entry.name === redaction));
+            assert.deepEqual(beforeRefresh.pendingRestart.loadedButDisabled, []);
+            assert.deepEqual(beforeRefresh.pendingRestart.configuration, []);
+            await server.refreshConfiguration();
+            assert.ok((await read()).disabled.includes(redaction));
+
+            writeFileSync(join(home, "taco.json"), JSON.stringify({ disabledExtensions: {} }));
+            await server.refreshConfiguration();
+            assert.ok((await read()).disabled.includes(redaction));
+        } finally {
+            await server.stop();
+        }
     });
 
     it("keeps runtime diagnostics available when config JSON is invalid", async () => {

@@ -37,7 +37,7 @@ import type { ChannelConfig } from "../channels/registry.ts";
 import { createLogger } from "../lib/logger.ts";
 import { validatePermissionRule } from "../permissions/shellRuleMatching.ts";
 import type { ThinkingLevel } from "../runtime/pi/types.ts";
-import { resourceRoot } from "../runtime/runtimeResources.ts";
+import { extensionSkillPath } from "../runtime/runtimeResources.ts";
 import { ConfigStore } from "./configStore.ts";
 import { DEFAULT_PRODUCT_NAME, validateProductName } from "./productIdentity.ts";
 import { tacoHome } from "./tacoHome.ts";
@@ -344,7 +344,7 @@ function tacoGlobalConfigPath(): string {
  */
 export function extensionSkillDirInputs(dirs: readonly string[]): SkillDirInput[] {
     const fwd = (p: string) => p.replace(/\\/g, "/");
-    return dirs.map((dir) => ({ path: fwd(resolvePath(resourceRoot(), dir)), source: "builtin" }));
+    return dirs.map((dir) => ({ path: fwd(extensionSkillPath(dir)), source: "builtin" }));
 }
 
 /**

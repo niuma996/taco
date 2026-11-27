@@ -1,0 +1,41 @@
+/** Tag identifier. Valid names must be accepted by the host tag registry. */
+export type TagName = string;
+
+/** Which phase of processing a tag applies to. */
+export type TagScope = "system" | "user-context" | "user-request" | "assistant-output" | "summary";
+
+/** How a tag's body is handled during context compression. */
+export type CompressionPolicy =
+    | { readonly kind: "pin" }
+    | { readonly kind: "pinOnce" }
+    | { readonly kind: "summarize" }
+    | { readonly kind: "drop" };
+
+/** How the tag's content boundaries are determined. Sole kind — add a new variant when a real use case appears. */
+export type ParserKind = { readonly kind: "xml-balanced" };
+
+/** Immutable tag specification. */
+export interface TagSpec {
+    readonly name: TagName;
+    readonly scope: TagScope;
+    readonly compression: CompressionPolicy;
+    /** Whether the tag is visible to the user in the TUI. */
+    readonly tuiVisibility: "visible" | "hidden" | "ephemeral";
+    readonly parser: ParserKind;
+    /** Human-readable description for tooling / debug output. */
+    readonly description: string;
+}
+
+/** Capabilities required for a prompt section to apply to the current toolset. */
+export type SystemPromptContributorTag = "skills" | "agents" | "plan" | "tasks" | "memory";
+
+/** A section a caller wants to graft onto the assembled prompt. */
+export interface SystemPromptContributor {
+    prepend?: string;
+    append?: string;
+    /** Optional capabilities the contributor requires. The subagent rebuilder
+     *  drops a contributor whose required tags are not satisfied by the
+     *  child's toolset, so a read-only agent does not see a `<skill>`
+     *  listing it cannot act on. */
+    requires?: ReadonlyArray<SystemPromptContributorTag>;
+}

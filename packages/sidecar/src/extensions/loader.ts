@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { tacoHome } from "../config/config.ts";
 import { createLogger } from "../lib/logger.ts";
 import { extensionRequireRoot } from "../runtime/runtimeResources.ts";
-import { BUILTIN_EXTENSIONS } from "./builtin/manifest.ts";
+import { BUILTIN_EXTENSIONS } from "./builtinManifests.ts";
 import { resolveExtensionConfig } from "./configuration.ts";
 import { createExtensionApi } from "./extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "./registry.ts";
@@ -139,6 +139,8 @@ function candidatesFromDir(root: string): Candidate[] {
     if (!existsSync(root)) return [];
     const out: Candidate[] = [];
     for (const name of readdirSync(root)) {
+        // npm installs into this same root; its dependency tree is not a plugin.
+        if (name === "node_modules") continue;
         const dir = join(root, name);
         try {
             if (!statSync(dir).isDirectory()) continue;
@@ -341,6 +343,7 @@ export async function loadExtensions(config: LoadedConfig): Promise<ExtensionReg
     registry.captureConfiguration(disabled, config.extensionConfig ?? {}, config.extensions);
     await registerBuiltinExtensions(registry, disabled, BUILTIN_EXTENSIONS, config.extensionConfig);
 
+    const builtinNames = new Set(BUILTIN_EXTENSIONS.map((manifest) => manifest.name));
     const dirRoot = process.env.TACO_EXTENSIONS_DIR ?? join(tacoHome(), "extensions");
 
     // disabledExtensions applies uniformly: a builtin, directory, or npm name listed in
@@ -348,7 +351,7 @@ export async function loadExtensions(config: LoadedConfig): Promise<ExtensionReg
     // load pipeline, so it can never end up in failed/unauthorized (disabled
     // and failed are mutually exclusive by construction).
     for (const name of new Set(config.extensions)) {
-        if (disabled.has(name)) {
+        if (disabled.has(name) && !builtinNames.has(name)) {
             registry.recordDisabled(name);
         }
     }
@@ -357,7 +360,6 @@ export async function loadExtensions(config: LoadedConfig): Promise<ExtensionReg
         ...candidatesFromDir(dirRoot),
         ...candidatesFromNpm([...new Set(config.extensions)]),
     ]);
-    const builtinNames = new Set(BUILTIN_EXTENSIONS.map((manifest) => manifest.name));
     for (const c of candidates) {
         if (builtinNames.has(c.name)) {
             log.warn(`external extension "${c.name}" conflicts with a builtin; skipped`);

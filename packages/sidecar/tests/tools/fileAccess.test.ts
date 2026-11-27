@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { activateExtensions } from "../../src/extensions/activation.ts";
-import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtin/manifest.ts";
+import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";

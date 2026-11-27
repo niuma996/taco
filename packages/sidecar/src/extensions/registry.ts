@@ -9,6 +9,7 @@
  * `addWorkspaceActivator`; `activateExtensions` invokes them per workspace.
  */
 
+import type { BuiltinManifest, BuiltinRegistryApi } from "@taco-ai/builtin-extensions/contract";
 import type { ExtensionContributionSummary, ExtensionDisabledEntry } from "@taco-ai/protocol";
 import { registerExtensionTag, unregisterExtensionTag } from "../tags/registry.ts";
 import type { TagSpec } from "../tags/types.ts";
@@ -19,8 +20,7 @@ import {
     restoreExtensionFileAccess,
 } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
-import type { BuiltinManifest, BuiltinRegistryApi } from "./builtinContract.ts";
-import { resolveExtensionConfig } from "./configuration.ts";
+import { isExtensionNameList, resolveExtensionConfig } from "./configuration.ts";
 import type {
     ContextHook,
     ExtensionPermission,
@@ -52,7 +52,7 @@ export interface RegistryReport {
     loaded: LoadedEntry[];
     failed: Array<{ name: string; reason: string; stage: "load" }>;
     unauthorized: Array<{ name: string; method: ExtensionPermission }>;
-    /** Extension names matched by disabledExtensions and never loaded (recorded by the loader's subtraction step). */
+    /** Extension names whose contributions are currently disabled. */
     disabled: string[];
     disabledEntries: ExtensionDisabledEntry[];
 }
@@ -74,9 +74,15 @@ export interface ContextHookBuckets {
     external: ContextHook[];
 }
 
+export interface RunScopedToolResultHook {
+    readonly hook: ToolResultHook;
+    readonly isEnabled: () => boolean;
+}
+
 export interface ToolResultHookBuckets {
     builtins: ToolResultHook[];
     external: ToolResultHook[];
+    runScopedBuiltins?: readonly RunScopedToolResultHook[];
 }
 
 export interface WorkspaceActivatorEntry {
@@ -124,6 +130,10 @@ export class ExtensionRegistry {
     };
     private readonly _toolCallHooks: ToolCallHook[] = [];
     private readonly _toolResultHooks: ToolResultHookBuckets = { builtins: [], external: [] };
+    private readonly runScopedBuiltins = new Map<
+        string,
+        { hook: ToolResultHook; enabled: boolean }
+    >();
     private readonly _workspaceActivators: WorkspaceActivatorEntry[] = [];
     private readonly _sessionActivators: SessionActivatorEntry[] = [];
     private readonly _extensionSkillDirs: string[] = [];
@@ -141,8 +151,8 @@ export class ExtensionRegistry {
     };
     private readonly _report: { loaded: LoadedEntry[] } & Pick<
         RegistryReport,
-        "failed" | "unauthorized" | "disabled"
-    > = { loaded: [], failed: [], unauthorized: [], disabled: [] };
+        "failed" | "unauthorized"
+    > = { loaded: [], failed: [], unauthorized: [] };
 
     private readonly configSchemas = new Map<string, Record<string, unknown>>();
 
@@ -241,6 +251,41 @@ export class ExtensionRegistry {
             values: structuredClone(values),
             extensions: new Set(extensions),
         };
+    }
+
+    registerRunScopedBuiltin(
+        manifest: BuiltinManifest,
+        hook: ToolResultHook,
+        enabled: boolean,
+    ): void {
+        const { name, version, description, whenToUse, configSchema } = manifest;
+        this.runScopedBuiltins.set(name, { hook, enabled });
+        this.contribution(name).toolResultHooks++;
+        this.recordLoaded({
+            name,
+            version,
+            description,
+            whenToUse,
+            configSchema,
+            source: "builtin",
+            permissions: [],
+        });
+    }
+
+    runScopedToggleNames(): string[] {
+        return [...this.runScopedBuiltins.keys()];
+    }
+
+    refreshRunScopedToggles(disabled: unknown): void {
+        if (this.runScopedBuiltins.size === 0 || !isExtensionNameList(disabled)) return;
+        const saved = new Set(disabled);
+        const effective = new Set(this.runtimeConfig.disabled);
+        for (const [name, entry] of this.runScopedBuiltins) {
+            entry.enabled = !saved.has(name);
+            if (entry.enabled) effective.delete(name);
+            else effective.add(name);
+        }
+        this.runtimeConfig = { ...this.runtimeConfig, disabled: effective };
     }
 
     configurationSnapshot(): {
@@ -389,7 +434,6 @@ export class ExtensionRegistry {
      * editing, but the extension module is never imported.
      */
     recordDisabled(name: string, details: Omit<ExtensionDisabledEntry, "name"> = {}): void {
-        if (!this._report.disabled.includes(name)) this._report.disabled.push(name);
         this._disabledEntries.set(name, { ...this._disabledEntries.get(name), name, ...details });
     }
 
@@ -428,6 +472,14 @@ export class ExtensionRegistry {
         return {
             builtins: [...this._toolResultHooks.builtins],
             external: [...this._toolResultHooks.external],
+            ...(this.runScopedBuiltins.size > 0
+                ? {
+                      runScopedBuiltins: [...this.runScopedBuiltins.values()].map((entry) => ({
+                          hook: entry.hook,
+                          isEnabled: () => entry.enabled,
+                      })),
+                  }
+                : {}),
         };
     }
 
@@ -445,12 +497,29 @@ export class ExtensionRegistry {
     }
 
     get report(): RegistryReport {
+        const loaded: LoadedEntry[] = [];
+        const disabledEntries = [...this._disabledEntries.values()];
+        for (const entry of this._report.loaded) {
+            if (this.runScopedBuiltins.get(entry.name)?.enabled === false) {
+                const { name, version, source, description, whenToUse, configSchema } = entry;
+                disabledEntries.push({
+                    name,
+                    version,
+                    source,
+                    description,
+                    whenToUse,
+                    configSchema,
+                });
+            } else {
+                loaded.push(entry);
+            }
+        }
         return {
-            loaded: [...this._report.loaded],
+            loaded,
             failed: [...this._report.failed],
             unauthorized: [...this._report.unauthorized],
-            disabled: [...this._report.disabled],
-            disabledEntries: [...this._disabledEntries.values()],
+            disabled: disabledEntries.map((entry) => entry.name),
+            disabledEntries,
         };
     }
 }
@@ -474,6 +543,24 @@ export async function registerBuiltinExtensions(
     // the dispatcher below owns that bookkeeping exclusively.
     for (const manifest of manifests) {
         registry.registerConfigSchema(manifest.name, manifest.configSchema);
+        if (manifest.runScopedToolResultHook) {
+            try {
+                resolveExtensionConfig(manifest.name, extensionConfig, manifest.configSchema);
+                registry.registerRunScopedBuiltin(
+                    manifest,
+                    manifest.runScopedToolResultHook,
+                    !disabledExtensions.has(manifest.name),
+                );
+                continue;
+            } catch (error) {
+                if (!disabledExtensions.has(manifest.name)) {
+                    registry.recordFailed(manifest.name, (error as Error).message);
+                    continue;
+                }
+                // A disabled plugin with invalid config remains disabled. A
+                // restart can load it after its configuration has been repaired.
+            }
+        }
         if (disabledExtensions.has(manifest.name)) {
             registry.recordDisabled(manifest.name, {
                 version: manifest.version,

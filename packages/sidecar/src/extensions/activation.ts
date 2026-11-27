@@ -27,7 +27,6 @@ import type {
     SessionRunEndHook,
     SystemPromptContributor,
     ToolCallHook,
-    ToolResultHook,
     WorkspaceContribution,
 } from "./types.ts";
 
@@ -259,10 +258,17 @@ export class WorkspaceExtensionSet {
         return [...this._toolCallHooks];
     }
 
-    toolResultHooks(): { builtins: ToolResultHook[]; external: ToolResultHook[] } {
+    addRunScopedToolResultHooks(hooks: ToolResultHookBuckets["runScopedBuiltins"]): void {
+        this._toolResultHooks.runScopedBuiltins = hooks;
+    }
+
+    toolResultHooks(): ToolResultHookBuckets {
         return {
             builtins: [...this._toolResultHooks.builtins],
             external: [...this._toolResultHooks.external],
+            ...(this._toolResultHooks.runScopedBuiltins
+                ? { runScopedBuiltins: this._toolResultHooks.runScopedBuiltins }
+                : {}),
         };
     }
 
@@ -349,10 +355,12 @@ export async function activateExtensions(
             set.addContribution("external", { toolCallHooks });
         }
         // tool_result hooks from process-level registry (builtins + external)
-        for (const h of registry.toolResultHooks().builtins) {
+        const resultHooks = registry.toolResultHooks();
+        set.addRunScopedToolResultHooks(resultHooks.runScopedBuiltins);
+        for (const h of resultHooks.builtins) {
             set.addContribution("builtin", { toolResultHooks: [h] });
         }
-        for (const h of registry.toolResultHooks().external) {
+        for (const h of resultHooks.external) {
             set.addContribution("external", { toolResultHooks: [h] });
         }
     }

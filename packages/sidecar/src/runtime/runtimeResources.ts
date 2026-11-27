@@ -6,7 +6,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tacoHome } from "../config/tacoHome.ts";
 
 // esbuild `--define:__TACO_SIDECAR_VERSION__` injects this global at bundle time.
@@ -24,6 +25,23 @@ declare const __TACO_SIDECAR_VERSION__: unknown;
 export function resourceRoot(): string {
     if (process.env.TACO_SIDECAR_RESOURCES) return process.env.TACO_SIDECAR_RESOURCES;
     return join(import.meta.dirname, "..");
+}
+
+const BUNDLED_EXTENSION_PREFIX = "extensions/builtin/";
+
+/** Resolve bundled skill paths in a portable runtime or a source checkout. */
+export function extensionSkillPath(dir: string): string {
+    if (
+        !process.env.TACO_SIDECAR_RESOURCES &&
+        import.meta.url.endsWith(".ts") &&
+        dir.startsWith(BUNDLED_EXTENSION_PREFIX)
+    ) {
+        const pkg = dirname(
+            fileURLToPath(import.meta.resolve("@taco-ai/builtin-extensions/package.json")),
+        );
+        return resolve(pkg, "src", dir.slice(BUNDLED_EXTENSION_PREFIX.length));
+    }
+    return resolve(resourceRoot(), dir);
 }
 
 /**

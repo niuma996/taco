@@ -113,7 +113,7 @@ export class RuntimeConfiguration {
         return this.defaults;
     }
 
-    refresh(): void {
+    refresh(): ResolvedTacoConfig | undefined {
         let next: ResolvedTacoConfig;
         try {
             next = this.resolve();
@@ -179,6 +179,7 @@ export class RuntimeConfiguration {
         if (changed("userAgent")) setRequestIdentity({ userAgent: next.userAgent });
         if (keysChanged || catalogChanged) this.hooks.onModelsChanged();
         this.snapshot = next;
+        return next;
     }
 
     getProviderEndpoint(providerId: string) {

@@ -12,12 +12,12 @@
  * adding a new tool is a single-file change with no caller signature updates.
  */
 
+import type { TacoTool as ExtensionTool, TacoToolMetadata } from "@taco-ai/extension-api";
 import type { SessionId } from "@taco-ai/protocol";
 import { commandOnPath } from "../lib/commandOnPath.ts";
 import type { PermissionBroker } from "../permissions/permissionBroker.ts";
 import type { PlanModeState } from "../plan/planModeState.ts";
 import type { PlanSnapshotPublisher } from "../plan/planPushAdapter.ts";
-import type { AgentHarnessTool } from "../runtime/pi/types.ts";
 import { createEditTool, createReadTool, createWriteTool } from "../runtime/pi/values.ts";
 import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
 import type { TaskStore } from "../tasks/taskTypes.ts";
@@ -38,30 +38,8 @@ import { createTaskUpdateTool } from "./taskUpdate.ts";
 import { createTodoWriteTool } from "./todoWrite.ts";
 import { orderTools } from "./toolOrder.ts";
 
-export type TacoTool = AgentHarnessTool<TacoToolContext>;
-
-/**
- * Metadata the system-prompt builder reads off each tool. Optional — tools
- * that omit `promptSummary` get a fallback line so they never disappear from
- * the prompt silently when a new one ships.
- *
- * Lives next to the tool's `create*Tool` factory rather than in a central
- * table, so adding a tool means changing exactly one file.
- */
-export interface TacoToolMetadata {
-    /** One-paragraph prose (≤ 350 chars). Should explain *when* to use this
-     *  tool vs. a sibling, not re-state the schema description verbatim. */
-    readonly promptSummary?: string;
-    /** Whether this tool mutates workspace state. Drives the
-     *  `[read-only]` / `[mutates]` tag in the system prompt. Defaults to
-     *  `true` when omitted — failure mode is conservative (model treats
-     *  unknown tools as mutating). */
-    readonly mutates?: boolean;
-    /** Whether this tool is destructive / hard to reverse (e.g. overwrite,
-     *  delete, raw shell). Shown as an additional `[destructive]` tag in the
-     *  routing guide and may feed the permission layer. Defaults to false. */
-    readonly destructive?: boolean;
-}
+export type TacoTool = ExtensionTool<TacoToolContext>;
+export type { TacoToolMetadata } from "@taco-ai/extension-api";
 
 declare module "@taco-ai/pi-harness" {
     // Augments `AgentTool` (an interface in pi-agent-core's barrel). Every

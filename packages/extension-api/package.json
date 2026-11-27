@@ -1,0 +1,38 @@
+{
+  "name": "@taco-ai/extension-api",
+  "version": "0.4.4",
+  "description": "TypeScript contracts for Taco extensions",
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": "github:niuma996/taco",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.5.2",
+    "@taco-ai/pi-harness": "0.2.1",
+    "@taco-ai/protocol": "workspace:*",
+    "typebox": "^1.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "typescript": "^7.0.2"
+  }
+}

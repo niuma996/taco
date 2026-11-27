@@ -8,7 +8,7 @@
 
 Taco 是一个极简 sidecar 协议层 + 多客户端调试终端，基于 Pi 的 `AgentHarness` 构建，以 NDJSON-over-stdio JSON-RPC 接口暴露，使任何语言、任何客户端都能驱动多工作区、多会话的 agent 对话。
 
-包含：sidecar 服务端（`@taco-ai/sidecar`）、Node 类型化客户端（`@taco-ai/shared`）、协议合约（`@taco-ai/protocol`）和 Tauri 2 + React 桌面端（`@taco-ai/desktop`）。
+包含：sidecar 服务端（`@taco-ai/sidecar`）、Node 类型化客户端（`@taco-ai/shared`）、协议合约（`@taco-ai/protocol`）、插件作者类型契约（`@taco-ai/extension-api`）和 Tauri 2 + React 桌面端。
 
 ## 项目特色
 
@@ -35,11 +35,14 @@ taco/
 ├── packages/
 │   ├── protocol/              # 协议合约（类型 + 常量）
 │   ├── shared/                # Node 类型化客户端 + spawn helper
+│   ├── extension-api/         # 插件作者类型契约
+│   ├── builtin-extensions/    # 随运行时交付的内置插件
 │   └── sidecar/               # NDJSON over stdio 服务进程
 ├── clients/
 │   └── taco-desktop/          # Tauri 2 + React 桌面客户端
 ├── examples/
 │   ├── python-cli/            # Python 接入示例
+│   ├── extension-minimal/      # 最小插件示例
 │   └── node-tui/              # Node TUI 接入示例
 ├── docs/                      # 设计文档 + 协议规范
 ├── assets/                    # 图片资源
@@ -56,6 +59,7 @@ taco/
 git clone <repo> taco
 cd taco
 pnpm install
+pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 ```
 
 ### 启动 sidecar
@@ -123,6 +127,8 @@ Taco 强制两步握手（自 v1.0）：
 完整协议见 [docs/sidecar-protocol.md](docs/sidecar-protocol.md)。修改 RPC 后用 `pnpm sidecar:docs` 重新生成。
 
 ## 第三方接入
+
+插件开发见[插件作者指南](docs/05-extension-authoring.zh.md)和[最小示例](examples/extension-minimal)。
 
 `@taco-ai/sidecar` 已发布 npm，任何支持 stdio 的语言均可驱动。
 

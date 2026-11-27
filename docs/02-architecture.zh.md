@@ -352,7 +352,7 @@ env (TACO_*, ANTHROPIC_API_KEY, ...)
 
 Git 默认注入五条提交，并在已暂存／未暂存／未跟踪三组中各展示最多五十个文件名。`commitLimit` 范围为 0–50，`0` 表示关闭提交历史；`fileLimit` 范围为 1–200。两个注入开关默认均为 `true`。OfficeCLI 的 `bundledSkill` 和 `autoApprove` 默认也均为 `true`，分别控制内置技能和内存中的 `officecli *` 放行规则；整个插件禁用时两者都移除。`@taco/builtin-pdf-edit` 默认启用，贡献延迟加载的 `pdfMerge`、`pdfSplit`、`pdfFill`、`pdfFields` 和 `pdf-edit` 技能。禁用它只移除这些编辑能力和技能；通过 `read` 读取 PDF 仍是内置能力。项目清单、输出脱敏和 PDF 编辑目前只接受空配置对象。配置无效会在注册前隔离该插件。
 
-内置插件专属的工具，其候选注册、参数定义、执行实现和随附技能都放在 `packages/sidecar/src/extensions/builtin/<extension>/` 下。核心 `tools/` 保留内置工具、通用工具基础设施，以及不可被插件覆盖的文件访问声明。PDF 编辑可作为后续迁移的参考，PDF 读取仍留在核心。
+内置插件的 manifest、工具、配置文案和随附技能位于私有子包 `packages/builtin-extensions`。Sidecar 负责内置注册、宿主接口和资源打包，保留内置工具的文件访问声明及 PDF 读取能力。第三方作者使用独立的 `@taco-ai/extension-api`；用法见[插件作者指南](05-extension-authoring.zh.md)。
 
 Git 和项目清单在每次构建上下文时重新读取，支持工作区打开后初始化仓库、新增或删除清单文件。不使用文件监听器或进程级探测缓存。尚无提交的仓库即使读取提交历史失败，也不会丢失工作区变更。项目清单追加到上下文，保留原始消息前缀。
 
@@ -364,9 +364,9 @@ Git 和项目清单在每次构建上下文时重新读取，支持工作区打�
 
 配置文案归插件所有。字段支持 `title`、`description`、`enumNames`，以及 `"x-i18n": { "zh": { "title": "最近提交数量", "description": "注入的最近提交条数" } }`。前端按当前地区语言、基础语言、英文、默认注解／字段名依次回退。Git 和 OfficeCLI 的中英文配置文案与插件 manifest 放在一起，不进入桌面翻译目录。
 
-`extensions.configGet({ name })` 返回保留的 schema、已声明的非敏感简单配置值、敏感字段是否存在及待重启状态。`extensions.configUpdate({ name, values, unset? })` 在磁盘配置事务内只修改编辑过的字段，校验合并后的完整插件配置，保留其他插件、未知字段、复杂结构与未修改的敏感值。配置只在弹窗打开时读取，不写入进程状态报告或全局设置缓存。禁用插件只读取 manifest 而不执行代码；配置错误导致加载失败的插件也保留 schema，便于修正后重启。
+`extensions.configGet({ name })` 返回保留的 schema、已声明的非敏感简单配置值、敏感字段是否存在及待重启状态。`extensions.configUpdate({ name, values, unset? })` 在磁盘配置事务内只修改编辑过的字段，校验合并后的完整插件配置，保留其他插件、未知字段、复杂结构与未修改的敏感值。配置只在弹窗打开时读取，不写入进程状态报告或全局设置缓存。禁用外部插件只读取 manifest 而不执行代码；配置错误导致加载失败的插件也保留 schema，便于修正后重启。
 
-输出脱敏插件开关控制发给模型的工具结果。核心工具参数／权限事件、运行时快照和调试载荷继续通过公共脱敏模块处理，不随插件关闭。
+输出脱敏插件开关控制发给模型的工具结果。Sidecar 刷新配置后，现有及新会话从下一轮任务开始使用新状态；任务开始时锁定该状态。`extensions.status.runScopedToggles` 列出支持此行为的内置插件。核心工具参数／权限事件、运行时快照和调试载荷继续通过公共脱敏模块处理，不随插件关闭。
 
 **safe view**：`settings.get` / `settings.write` 返回的是
 `TacoGlobalConfigView`，跨 IPC 边界前剥离所有秘密字段：

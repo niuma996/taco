@@ -219,7 +219,7 @@ describe("management queries", () => {
         const view = renderHook(() => usePluginsPane(client, true, "/a", async () => {}), options);
         await waitFor(() => expect(view.result.current.extensionStatus).toEqual(initial));
         await act(async () => view.result.current.toggleExtension("demo", true));
-        expect(view.result.current.extensionError).toBe("disk full");
+        expect(view.result.current.toggleError).toEqual({ name: "demo", message: "disk full" });
         expect(options.queryClient.getQueryData(resourceQueryKey(client, "plugins", "/a"))).toEqual(
             initial,
         );

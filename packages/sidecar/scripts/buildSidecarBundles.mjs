@@ -12,8 +12,11 @@ const EXTERNAL = [
 ];
 
 const PDF_ENTRIES = [
-    { input: "src/tools/pdfReadEngine.ts", output: "sidecar-pdf-read.mjs" },
-    { input: "src/extensions/builtin/pdfEdit/pdfOps.ts", output: "sidecar-pdf-edit.mjs" },
+    { input: join(PACKAGE_ROOT, "src/tools/pdfReadEngine.ts"), output: "sidecar-pdf-read.mjs" },
+    {
+        input: fileURLToPath(import.meta.resolve("@taco-ai/builtin-extensions/pdf-edit/engine")),
+        output: "sidecar-pdf-edit.mjs",
+    },
 ];
 
 export async function buildSidecarBundles(libDir = join(PACKAGE_ROOT, "lib"), options = {}) {
@@ -43,7 +46,7 @@ export async function buildSidecarBundles(libDir = join(PACKAGE_ROOT, "lib"), op
         PDF_ENTRIES.map(({ input, output }) =>
             build({
                 ...common,
-                entryPoints: [join(PACKAGE_ROOT, input)],
+                entryPoints: [input],
                 outfile: join(libDir, output),
             }),
         ),
@@ -52,9 +55,7 @@ export async function buildSidecarBundles(libDir = join(PACKAGE_ROOT, "lib"), op
 }
 
 function splitPdfEngines() {
-    const bySource = new Map(
-        PDF_ENTRIES.map(({ input, output }) => [join(PACKAGE_ROOT, input), output]),
-    );
+    const bySource = new Map(PDF_ENTRIES.map(({ input, output }) => [input, output]));
     return {
         name: "split-pdf-engines",
         setup(build) {

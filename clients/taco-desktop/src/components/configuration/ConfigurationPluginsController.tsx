@@ -9,6 +9,7 @@ export interface ConfigurationPluginsControllerProps {
     client: TacoClient;
     activeCwd: string | undefined;
     restartSidecar: () => Promise<void>;
+    hasRunningTasks?: boolean;
 }
 
 export function ConfigurationPluginsController({
@@ -16,6 +17,7 @@ export function ConfigurationPluginsController({
     client,
     activeCwd,
     restartSidecar,
+    hasRunningTasks,
 }: ConfigurationPluginsControllerProps) {
     const queryClient = useQueryClient();
     const plugins = usePluginsPane(client, active, activeCwd, restartSidecar);
@@ -31,9 +33,13 @@ export function ConfigurationPluginsController({
             status={plugins.extensionStatus}
             loading={plugins.extensionLoading}
             error={plugins.extensionError}
-            savingName={plugins.extensionSavingName}
+            saving={plugins.saving}
+            savedRunToggle={plugins.savedRunToggle}
+            toggleError={plugins.toggleError}
+            legacyPending={plugins.legacyPending}
+            hasRunningTasks={hasRunningTasks}
             onToggle={(name, nextDisabled) => void plugins.toggleExtension(name, nextDisabled)}
-            pendingRestart={plugins.extensionPendingRestart}
+            pendingRestartCount={plugins.pendingRestartCount}
             restarting={plugins.extensionRestarting}
             onRestart={() => void plugins.restartForPlugins()}
         />

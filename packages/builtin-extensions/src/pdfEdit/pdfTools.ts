@@ -16,12 +16,11 @@
  */
 
 import { basename, join } from "node:path";
+import type { TacoTool, TacoToolContext, ToolExecutionContext } from "@taco-ai/extension-api";
+import { getOrThrow } from "@taco-ai/pi-harness";
 import { type Static, Type } from "typebox";
-import type { AgentHarnessTool, Context } from "../../../runtime/pi/types.ts";
-import { getOrThrow } from "../../../runtime/pi/values.ts";
-import type { TacoToolContext } from "../../../tools/context.ts";
 
-export type PdfTool = AgentHarnessTool<TacoToolContext>;
+export type PdfTool = TacoTool;
 
 const IM_REFUSAL =
     "The PDF tools are not available in this session. IM conversations deny file access, " +
@@ -109,7 +108,7 @@ const fieldsSchema = Type.Object({
 async function readPdfFile(
     toolContext: TacoToolContext,
     path: string,
-    context: Context,
+    context: ToolExecutionContext,
 ): Promise<Uint8Array> {
     const absolute = getOrThrow(await toolContext.env.absolutePath(path, context));
     return getOrThrow(await toolContext.env.readBinaryFile(absolute, context));
@@ -120,7 +119,7 @@ async function writePdfFile(
     toolContext: TacoToolContext,
     path: string,
     bytes: Uint8Array,
-    context: Context,
+    context: ToolExecutionContext,
 ): Promise<void> {
     const absolute = getOrThrow(await toolContext.env.absolutePath(path, context));
     getOrThrow(await toolContext.env.writeFile(absolute, bytes, context));
@@ -167,7 +166,7 @@ export function createPdfMergeTool(): PdfTool {
             _onUpdate: unknown,
             toolContext: TacoToolContext,
             _invocation: unknown,
-            context: Context,
+            context: ToolExecutionContext,
         ) {
             refuseInIm(toolContext);
             const sources: Uint8Array[] = [];
@@ -220,7 +219,7 @@ export function createPdfSplitTool(): PdfTool {
             _onUpdate: unknown,
             toolContext: TacoToolContext,
             _invocation: unknown,
-            context: Context,
+            context: ToolExecutionContext,
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);
@@ -274,7 +273,7 @@ export function createPdfFillTool(): PdfTool {
             _onUpdate: unknown,
             toolContext: TacoToolContext,
             _invocation: unknown,
-            context: Context,
+            context: ToolExecutionContext,
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);
@@ -319,7 +318,7 @@ export function createPdfFieldsTool(): PdfTool {
             _onUpdate: unknown,
             toolContext: TacoToolContext,
             _invocation: unknown,
-            context: Context,
+            context: ToolExecutionContext,
         ) {
             refuseInIm(toolContext);
             const bytes = await readPdfFile(toolContext, params.input, context);

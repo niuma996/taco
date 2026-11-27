@@ -6,7 +6,7 @@
  * It is enabled unless the user disables it; disabling removes both together.
  */
 
-import type { BuiltinManifest } from "../../builtinContract.ts";
+import type { BuiltinManifest } from "../contract.ts";
 import { pdfToolCandidates } from "./pdfCandidates.ts";
 
 const BUILTIN_NAME = "@taco/builtin-pdf-edit";

@@ -23,11 +23,11 @@ jobs:
           node-version-file: ${{ env.NODE_VERSION_FILE }}
       - run: node scripts/prepareCiInstall.mjs
       - run: pnpm install --frozen-lockfile
-      # protocol:build + shared:build emit the dist/.d.ts declarations
+      # The library builds emit the dist/.d.ts declarations
       # that pnpm typecheck needs to resolve cross-workspace imports.
       # Without them a fresh runner fails with TS2307 on every
       # `import "@taco-ai/protocol"` (and "@taco-ai/shared").
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
       - run: pnpm typecheck
       - run: pnpm lint
 
@@ -106,7 +106,7 @@ jobs:
       # protocol). Sidecar is staged automatically by `tauri build`'s
       # beforeBuildCommand (tauri.conf.json runs stageSidecar.mjs, which
       # owns its own build invocation) — no separate step needed here.
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 
       # Vite frontend bundle — produces ../dist which Tauri loads as
       # frontendDist.
@@ -253,7 +253,7 @@ jobs:
           sed -i '' "s|^version = \".*\"|version = \"$V\"|" clients/taco-desktop/src-tauri/Cargo.toml
           sed -i '' "s|\"version\": \"[^\"]*\"|\"version\": \"$V\"|" clients/taco-desktop/src-tauri/tauri.conf.json
 
-      - run: pnpm protocol:build && pnpm shared:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 
       - name: Build frontend
         run: pnpm --filter @taco-ai/desktop build

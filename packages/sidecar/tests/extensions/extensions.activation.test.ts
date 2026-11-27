@@ -2,29 +2,29 @@ import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { extensionSkillDirInputs } from "../../src/config/config.ts";
-import {
-    activateExtensions,
-    SessionExtensionSet,
-    WorkspaceExtensionSet,
-} from "../../src/extensions/activation.ts";
 import {
     buildGitContextActivator,
     buildGitContextHook,
     getRecentGitCommitsTagSpec,
     getWorkingTreeChangesTagSpec,
     readUncommittedFiles,
-} from "../../src/extensions/builtin/gitContext/index.ts";
-import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtin/manifest.ts";
-import { manifest as officeCliManifest } from "../../src/extensions/builtin/officeCli/index.ts";
+} from "@taco-ai/builtin-extensions/git-context";
+import { manifest as officeCliManifest } from "@taco-ai/builtin-extensions/office-cli";
 import {
     buildProjectManifestsActivator,
     buildProjectManifestsHook,
     getProjectManifestsTagSpec,
-} from "../../src/extensions/builtin/projectManifests/index.ts";
+} from "@taco-ai/builtin-extensions/project-manifests";
+import { extensionSkillDirInputs } from "../../src/config/config.ts";
+import {
+    activateExtensions,
+    SessionExtensionSet,
+    WorkspaceExtensionSet,
+} from "../../src/extensions/activation.ts";
+import { gitContextHost, projectManifestsHost } from "../../src/extensions/builtinHosts.ts";
+import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import type { ContextEvent } from "../../src/extensions/types.ts";
@@ -116,12 +116,10 @@ describe("activation", () => {
             assert.equal(setB.contextHooks().builtins.length, 2);
         });
 
-        it("process-level builtin tool_result hooks reach the workspace set", async () => {
+        it("run-scoped builtin tool result hooks reach the workspace set", async () => {
             const set = await activateExtensions(registry, { cwd: nonGitDir });
-            assert.ok(
-                set.toolResultHooks().builtins.length > 0,
-                "output-redaction builtin hook should be merged into the workspace set",
-            );
+            const hook = set.toolResultHooks().runScopedBuiltins?.[0];
+            assert.ok(hook?.isEnabled());
         });
 
         it("workspace diagnostics exclude process-level registrations", async () => {
@@ -834,7 +832,7 @@ describe("gitContext", () => {
 
     describe("builtin git-context extension — hook", () => {
         it("returns undefined when cwd is not a git repo", async () => {
-            const hook = buildGitContextHook(nonGitDir);
+            const hook = buildGitContextHook(gitContextHost, nonGitDir);
             const result = await hook({ messages: makeMessages() } as ContextEvent);
             assert.equal(result, undefined);
         });
@@ -863,7 +861,7 @@ describe("gitContext", () => {
                     { cwd: dir, stdio: "ignore" },
                 );
                 writeFileSync(join(dir, "pending&name.txt"), "fixture");
-                const hook = buildGitContextHook(dir);
+                const hook = buildGitContextHook(gitContextHost, dir);
                 const result = await hook({ messages: makeMessages() } as ContextEvent);
                 assert.ok(result?.messages);
                 const texts = result.messages.slice(1).map((m) => {
@@ -886,7 +884,7 @@ describe("gitContext", () => {
         });
 
         it("injects a <recent_git_commits> tag with inline guidance when cwd is a git repo", async () => {
-            const hook = buildGitContextHook(gitDir);
+            const hook = buildGitContextHook(gitContextHost, gitDir);
             const original = makeMessages();
             const result = await hook({ messages: original } as ContextEvent);
             assert.ok(result?.messages, "hook should return messages");
@@ -918,7 +916,7 @@ describe("gitContext", () => {
 
         it("injects uncommitted files (staged, unstaged, untracked) into the working_tree_changes tag", async () => {
             // gitDir has: staged.txt (staged), modified README.md (unstaged), untracked.txt (untracked)
-            const hook = buildGitContextHook(gitDir);
+            const hook = buildGitContextHook(gitContextHost, gitDir);
             const result = await hook({ messages: makeMessages() } as ContextEvent);
             assert.ok(result?.messages, "hook should return messages");
             // Original user stays at [0]; tags append at the tail.
@@ -950,7 +948,7 @@ describe("gitContext", () => {
             // later turn. One hook instance serves the main session and all
             // subagents, so a shared "last pushed" cache starved whichever session
             // did not build context first.
-            const hook = buildGitContextHook(gitDir);
+            const hook = buildGitContextHook(gitContextHost, gitDir);
             const first = await hook({ messages: makeMessages() } as ContextEvent);
             const second = await hook({ messages: makeMessages() } as ContextEvent);
 
@@ -980,7 +978,7 @@ describe("gitContext", () => {
 
     describe("builtin git-context extension — uncommitted files", () => {
         it("readUncommittedFiles returns staged, unstaged, and untracked items", async () => {
-            const files = await readUncommittedFiles(gitDir);
+            const files = await readUncommittedFiles(gitContextHost, gitDir);
             // gitDir setup: staged.txt (A), README.md (M), untracked.txt (??)
             assert.ok(files.staged.some((s) => s.includes("staged.txt")));
             assert.ok(files.unstaged.some((s) => s.includes("README.md")));
@@ -988,7 +986,7 @@ describe("gitContext", () => {
         });
 
         it("readUncommittedFiles returns empty arrays on a non-git directory", async () => {
-            const files = await readUncommittedFiles(nonGitDir);
+            const files = await readUncommittedFiles(gitContextHost, nonGitDir);
             // Errors are swallowed; all three arrays fall back to [].
             assert.equal(files.staged.length, 0);
             assert.equal(files.unstaged.length, 0);
@@ -998,7 +996,7 @@ describe("gitContext", () => {
 
     describe("builtin git-context extension — path rendering", () => {
         it("renders full, unescaped paths in the commit stat with a single summary line", async () => {
-            const hook = buildGitContextHook(gitDir);
+            const hook = buildGitContextHook(gitContextHost, gitDir);
             const result = await hook({ messages: makeMessages() } as ContextEvent);
             const text = (result?.messages ?? [])
                 .map((m) => (m as { content?: unknown }).content)
@@ -1020,7 +1018,7 @@ describe("gitContext", () => {
         });
 
         it("readUncommittedFiles returns unescaped non-ASCII paths", async () => {
-            const files = await readUncommittedFiles(gitDir);
+            const files = await readUncommittedFiles(gitContextHost, gitDir);
             assert.ok(files.unstaged.some((s) => s.includes(cjkFile)));
             assert.ok(files.untracked.includes("新文件.txt"));
         });
@@ -1028,14 +1026,14 @@ describe("gitContext", () => {
 
     describe("builtin git-context extension — activator", () => {
         it("keeps a conditional hook when cwd is not yet a git repo", async () => {
-            const activator = buildGitContextActivator();
+            const activator = buildGitContextActivator(gitContextHost);
             const result = await activator({ cwd: nonGitDir, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
             assert.equal((await result?.activationStatus?.())?.active, false);
         });
 
         it("returns {contextHooks} (no systemPrompt) when cwd is a git repo", async () => {
-            const activator = buildGitContextActivator();
+            const activator = buildGitContextActivator(gitContextHost);
             const result = await activator({ cwd: gitDir, isIm: false, config: {} });
             assert.ok(result, "activator should return a contribution");
             assert.ok(result.contextHooks && result.contextHooks.length > 0);
@@ -1142,7 +1140,7 @@ describe("officeCli", () => {
             assert.equal(found.length, 1, "expected exactly one officecli skill");
             assert.equal(found[0]?.source, "builtin");
             assert.ok(
-                found[0]?.filePath.includes(`${SKILL_DIR}/officecli/SKILL.md`),
+                found[0]?.filePath.endsWith("/officeCli/skills/officecli/SKILL.md"),
                 `filePath should resolve under the extension dir, got ${found[0]?.filePath}`,
             );
         });
@@ -1154,16 +1152,8 @@ describe("officeCli", () => {
 });
 
 describe("officecliSkill", () => {
-    const HERE = dirname(fileURLToPath(import.meta.url));
     const SKILL_PATH = join(
-        HERE,
-        "..",
-        "..",
-        "src",
-        "extensions",
-        "builtin",
-        "officeCli",
-        "skills",
+        extensionSkillDirInputs(["extensions/builtin/officeCli/skills"])[0].path,
         "officecli",
         "SKILL.md",
     );
@@ -1270,14 +1260,14 @@ describe("projectManifests", () => {
         });
 
         it("keeps a conditional hook before manifests exist", async () => {
-            const activator = buildProjectManifestsActivator();
+            const activator = buildProjectManifestsActivator(projectManifestsHost);
             const result = await activator({ cwd: empty, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
             assert.equal((await result?.activationStatus?.())?.active, false);
         });
 
         it("returns contextHooks when a single manifest matches", async () => {
-            const activator = buildProjectManifestsActivator();
+            const activator = buildProjectManifestsActivator(projectManifestsHost);
             const result = await activator({ cwd: cargoOnly, isIm: false, config: {} });
             assert.ok(result, "activator must contribute when Cargo.toml is present");
             assert.ok(result?.contextHooks);
@@ -1285,10 +1275,10 @@ describe("projectManifests", () => {
         });
 
         it("returns sorted, deduplicated filenames for a polyglot workspace", async () => {
-            const activator = buildProjectManifestsActivator();
+            const activator = buildProjectManifestsActivator(projectManifestsHost);
             const result = await activator({ cwd: polyglot, isIm: false, config: {} });
             assert.ok(result?.contextHooks);
-            const hook = buildProjectManifestsHook(polyglot);
+            const hook = buildProjectManifestsHook(projectManifestsHost, polyglot);
             const out = await hook({ messages: makeMessages() } as ContextEvent);
             assert.ok(out, "hook must inject on polyglot workspace");
             // Pull just the bullet list — the guidance text also references
@@ -1310,10 +1300,10 @@ describe("projectManifests", () => {
         });
 
         it("matches glob patterns for filename families", async () => {
-            const activator = buildProjectManifestsActivator();
+            const activator = buildProjectManifestsActivator(projectManifestsHost);
             const result = await activator({ cwd: csprojDir, isIm: false, config: {} });
             assert.ok(result, "activator must contribute when *.csproj / *.sln match");
-            const hook = buildProjectManifestsHook(csprojDir);
+            const hook = buildProjectManifestsHook(projectManifestsHost, csprojDir);
             const out = await hook({ messages: makeMessages() } as ContextEvent);
             const text = JSON.stringify(out?.messages);
             assert.match(text, /App\.csproj/);
@@ -1325,7 +1315,7 @@ describe("projectManifests", () => {
             t.after(() => rmSync(dir, { recursive: true, force: true }));
             mkdirSync(join(dir, ".gitignore"));
             writeFileSync(join(dir, "Cargo.toml"), "[package]\n");
-            const result = await buildProjectManifestsActivator()({
+            const result = await buildProjectManifestsActivator(projectManifestsHost)({
                 cwd: dir,
                 isIm: false,
                 config: {},
@@ -1339,7 +1329,7 @@ describe("projectManifests", () => {
             writeFileSync(join(dir, "Cargo.toml"), '[package]\nname = "x"\n');
             writeFileSync(join(dir, ".gitignore"), "Cargo.toml\n");
             try {
-                const hook = buildProjectManifestsHook(dir);
+                const hook = buildProjectManifestsHook(projectManifestsHost, dir);
                 const out = await hook({ messages: makeMessages() } as ContextEvent);
                 const text = JSON.stringify(out?.messages);
                 assert.match(text, /package\.json/);
@@ -1366,7 +1356,7 @@ describe("projectManifests", () => {
         });
 
         it("returns undefined when no manifest is detected", async () => {
-            const hook = buildProjectManifestsHook(empty);
+            const hook = buildProjectManifestsHook(projectManifestsHost, empty);
             const result = await hook({ messages: makeMessages() } as ContextEvent);
             assert.equal(result, undefined);
         });
@@ -1375,7 +1365,7 @@ describe("projectManifests", () => {
             const dir = mkdtempSync(join(tmpdir(), "taco-manifest-tag-boundary-"));
             try {
                 writeFileSync(join(dir, "A&B.csproj"), "private fixture content");
-                const hook = buildProjectManifestsHook(dir);
+                const hook = buildProjectManifestsHook(projectManifestsHost, dir);
                 const result = await hook({ messages: makeMessages() } as ContextEvent);
                 const text = JSON.stringify(result?.messages);
                 assert.match(text, /A&amp;B\.csproj/);
@@ -1387,7 +1377,7 @@ describe("projectManifests", () => {
         });
 
         it("appends a <project_manifests> tag without changing the original message prefix", async () => {
-            const hook = buildProjectManifestsHook(withManifest);
+            const hook = buildProjectManifestsHook(projectManifestsHost, withManifest);
             const result = await hook({ messages: makeMessages() } as ContextEvent);
             assert.ok(result, "hook must inject on package.json workspace");
             const messages = result?.messages ?? [];

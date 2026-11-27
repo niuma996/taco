@@ -20,7 +20,7 @@ vi.mock("../../src/views/PluginsPane", () => ({
     PluginsPane: (props: PluginsPaneProps) => (
         <div
             data-testid="plugins-view"
-            data-pending={props.pendingRestart}
+            data-pending={Boolean(props.pendingRestartCount)}
             data-restarting={props.restarting}
         >
             <button type="button" onClick={() => props.onToggle("demo", true)}>

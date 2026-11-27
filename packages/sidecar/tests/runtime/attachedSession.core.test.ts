@@ -10,7 +10,10 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
-import { SessionExtensionSet } from "../../src/extensions/activation.ts";
+import { activateExtensions, SessionExtensionSet } from "../../src/extensions/activation.ts";
+import { outputRedactionManifest } from "../../src/extensions/builtinManifests.ts";
+import { loadExtensions } from "../../src/extensions/loader.ts";
+import type { ToolResultHookBuckets } from "../../src/extensions/registry.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { createPlanModeState } from "../../src/plan/planModeState.ts";
 import {
@@ -71,6 +74,7 @@ describe("attachedSession.streaming", () => {
             shouldAbortOperation?: (operationId: string) => Promise<boolean>;
             tokensPerSecond?: number;
             extensionSession?: SessionExtensionSet;
+            extensionToolResultHooks?: ToolResultHookBuckets;
         } = {},
     ) {
         const env = new NodeExecutionEnv({ cwd: tmp });
@@ -111,10 +115,70 @@ describe("attachedSession.streaming", () => {
             sessionCwd: tmp as never,
             getToolContext: () => ({ env, workspace: tmp as never }) as never,
             extensionSession: options.extensionSession,
+            extensionToolResultHooks: options.extensionToolResultHooks,
         } as never);
 
         return attached;
     }
+
+    it("keeps model output redaction fixed for a running task and applies toggles to later tasks on the same attachment", {
+        timeout: 5000,
+    }, async () => {
+        const name = outputRedactionManifest.name;
+        const registry = await loadExtensions({ extensions: [], disabledExtensions: [name] });
+        const set = await activateExtensions(registry, { cwd: tmp });
+        const secret = "sk-proj-" + "q".repeat(40);
+        let entered!: () => void;
+        let release!: () => void;
+        const started = new Promise<void>((resolve) => {
+            entered = resolve;
+        });
+        const blocked = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const tool = {
+            name: "redactionProbe",
+            label: "probe",
+            description: "probe",
+            parameters: { type: "object", properties: {} },
+            async execute() {
+                entered();
+                await blocked;
+                return { content: [{ type: "text", text: secret }], details: {} };
+            },
+        };
+        const attached = await makeAttached("", true, {
+            extensionToolResultHooks: set.toolResultHooks(),
+            tools: [tool],
+            responses: [1, 2, 3].flatMap((index) => [
+                fauxAssistantMessage([
+                    { type: "toolCall", id: `probe-${index}`, name: tool.name, arguments: {} },
+                ]),
+                fauxAssistantMessage([fauxText("done")]),
+            ]),
+        });
+        const results: string[] = [];
+        attached.on("event", (event) => {
+            if (event.type === "tool_end") results.push(JSON.stringify(event.result));
+        });
+        const first = attached.prompt("start");
+        try {
+            await started;
+            registry.refreshRunScopedToggles([]);
+            release();
+            await first;
+            assert.match(results[0] ?? "", new RegExp(secret));
+            await attached.prompt("second");
+            assert.match(results[1] ?? "", /REDACTED/);
+            registry.refreshRunScopedToggles([name]);
+            await attached.prompt("third");
+            assert.match(results[2] ?? "", new RegExp(secret));
+        } finally {
+            release();
+            await first.catch(() => undefined);
+            await attached.dispose();
+        }
+    });
 
     it("delivers run completion and disposes the extension session scope", async () => {
         const calls: string[] = [];

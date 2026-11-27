@@ -7,6 +7,7 @@
 ```bash
 cd taco
 pnpm install
+pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 ```
 
 `pnpm install` resolves the workspace packages (`@taco-ai/sidecar`,
@@ -167,6 +168,8 @@ below).
   }
 }
 ```
+
+The output redaction switch applies to the next task after it is saved in the Plugins pane. A running task keeps the setting it started with. Other plugins still show pending changes until the background service restarts.
 
 Local automatic sessions also support simple Bash `ls` path globs when
 `commandPermissions.deny` is empty, for example `ls src/*.ts`, `ls src/*/`, and
