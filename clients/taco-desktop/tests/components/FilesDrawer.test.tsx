@@ -7,6 +7,8 @@ import { strict as assert } from "node:assert";
  * Mocks @tauri-apps/plugin-fs (+ stat size gate), @tauri-apps/plugin-opener,
  * and shiki (echoes code unhighlighted so token spans don't split assertions).
  */
+import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +31,14 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
         if (abs === "/proj/src") {
             return [{ name: "index.ts", isDirectory: false }];
         }
+        if (abs === "/home/user/.taco/workspace") {
+            return [
+                { name: "回复内容.PDF", isDirectory: false },
+                { name: "archive.zip", isDirectory: false },
+                { name: "report.custom", isDirectory: false },
+                { name: "large.md", isDirectory: false },
+            ];
+        }
         return [];
     }),
     readTextFile: vi.fn(async (abs: string) => {
@@ -36,13 +46,13 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
         if (abs.endsWith("index.ts")) return "console.log('x')";
         throw new Error("not found");
     }),
-    stat: vi.fn(async () => ({ size: 100 })),
+    stat: vi.fn(async (abs: string) => ({ size: abs.endsWith("/large.md") ? 1024 * 1024 : 100 })),
     readFile: vi.fn(async () => new Uint8Array()),
 }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
     revealItemInDir: vi.fn(async () => {}),
-    openPath: vi.fn(async () => {}),
+    openUrl: vi.fn(async () => {}),
 }));
 
 // shiki's codeToHtml echoes the source wrapped in a .shiki pre — the test then
@@ -82,9 +92,59 @@ describe("FilesDrawer integration", () => {
             assert.ok(screen.getByText("console.log('x')"));
         });
     });
+    it.each([
+        ["回复内容.PDF", "%E5%9B%9E%E5%A4%8D%E5%86%85%E5%AE%B9.PDF", "files.pdfPreviewUnavailable"],
+        ["archive.zip", "archive.zip", "files.binaryFile"],
+        ["report.custom", "report.custom", "files.unsupported"],
+        ["large.md", "large.md", "files.tooLarge"],
+    ])(
+        "opens %s from a hidden workspace only on click, without reading it",
+        async (name, encoded, hint) => {
+            render(
+                <FilesDrawer
+                    open={true}
+                    activeCwd="/home/user/.taco/workspace"
+                    onClose={() => {}}
+                />,
+            );
+            const user = userEvent.setup({ delay: null });
+
+            await user.click(await screen.findByText(name));
+            expect(openUrl).not.toHaveBeenCalled();
+            expect(await screen.findByText(hint)).toBeTruthy();
+            expect(screen.getByRole("button", { name: "files.revealInFolder" })).toBeTruthy();
+            await user.click(screen.getByRole("button", { name: "files.openInDefaultApp" }));
+
+            expect(openUrl).toHaveBeenCalledExactlyOnceWith(
+                `file:///home/user/.taco/workspace/${encoded}`,
+            );
+            expect(readTextFile).not.toHaveBeenCalled();
+            expect(readFile).not.toHaveBeenCalled();
+        },
+    );
+
+    it("shows a recoverable error if the system cannot open the file", async () => {
+        vi.mocked(openUrl).mockRejectedValueOnce(new Error("No default app"));
+        render(
+            <FilesDrawer open={true} activeCwd="/home/user/.taco/workspace" onClose={() => {}} />,
+        );
+        const user = userEvent.setup({ delay: null });
+
+        await user.click(await screen.findByText("archive.zip"));
+        const open = screen.getByRole("button", { name: "files.openInDefaultApp" });
+        await user.click(open);
+
+        expect((await screen.findByRole("alert")).textContent).toBe("files.openFailed");
+        expect(screen.getByRole("button", { name: "files.revealInFolder" })).toBeTruthy();
+        await user.click(open);
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+});
 describe("FilesDrawer Git integration", () => {
     it("merges polled deleted files without reading them for preview", async () => {
         const client = {

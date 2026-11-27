@@ -3,7 +3,7 @@
  *
  * Render rules:
  *  - loading → "…"
- *  - block ("binary" | "unsupported" | "tooLarge") → hint + reveal-in-folder button
+ *  - blocked → hint and actions to open in the default app or reveal in folder
  *  - forbidden → grant-access prompt (path outside the FS scope)
  *  - error → error message
  *  - markdown → rendered view (AssistantMarkdown) with a rendered/source toggle
@@ -34,7 +34,7 @@ export interface FilesPreviewPaneProps {
     block: PreviewBlock | null;
     error: string | null;
     loading: boolean;
-    /** Absolute path, used by the reveal-in-folder button on blocked states. */
+    /** Absolute path for opening or revealing the file outside the preview. */
     absPath: string;
     /** Read failed because the path is outside the FS scope. */
     forbidden: boolean;
@@ -51,6 +51,14 @@ export function FilesPreviewPane(props: FilesPreviewPaneProps) {
     const isImage = imageMimeFor(selectedRelPath) !== null;
     const [mdView, setMdView] = useState<"rendered" | "source">(isHtml ? "source" : "rendered");
     const [openError, setOpenError] = useState<string | null>(null);
+
+    function openExternally() {
+        setOpenError(null);
+        void openUrl(fileUrl(absPath)).catch((err: unknown) => {
+            console.error("[taco] open file failed", err);
+            setOpenError(errorText(err));
+        });
+    }
 
     return (
         <div className="files-preview-pane">
@@ -78,13 +86,7 @@ export function FilesPreviewPane(props: FilesPreviewPaneProps) {
                             <button
                                 type="button"
                                 className="files-preview-action"
-                                onClick={() => {
-                                    setOpenError(null);
-                                    void openUrl(fileUrl(absPath)).catch((err: unknown) => {
-                                        console.error("[taco] open in browser failed", err);
-                                        setOpenError(errorText(err));
-                                    });
-                                }}
+                                onClick={openExternally}
                             >
                                 {t("files.viewBrowser")}
                             </button>
@@ -100,7 +102,12 @@ export function FilesPreviewPane(props: FilesPreviewPaneProps) {
                 )}
                 {loading && <div className="files-preview-empty">…</div>}
                 {!loading && block !== null && (
-                    <BlockedPreview block={block} fileName={selectedRelPath} absPath={absPath} />
+                    <BlockedPreview
+                        block={block}
+                        fileName={selectedRelPath}
+                        absPath={absPath}
+                        onOpen={openExternally}
+                    />
                 )}
                 {!loading && block === null && error && forbidden && (
                     <ForbiddenPreview absPath={absPath} onGrantAccess={onGrantAccess} />
@@ -173,36 +180,47 @@ function ForbiddenPreview({
     );
 }
 
-/** Hint + reveal-in-folder button for files that can't be previewed. */
+/** Offer system actions for files that can't be previewed. */
 function BlockedPreview({
     block,
     fileName,
     absPath,
+    onOpen,
 }: {
     block: PreviewBlock;
     fileName: string;
     absPath: string;
+    onOpen: () => void;
 }) {
     const { t } = useT();
+    const ext = getExtension(fileName);
     const message =
-        block === "binary"
-            ? t("files.binaryFile", { ext: getExtension(fileName) || "bin" })
-            : block === "tooLarge"
-              ? t("files.tooLarge")
-              : t("files.unsupported");
+        block === "binary" && ext === "pdf"
+            ? t("files.pdfPreviewUnavailable")
+            : block === "binary"
+              ? t("files.binaryFile", { ext: ext || "bin" })
+              : block === "tooLarge"
+                ? t("files.tooLarge")
+                : t("files.unsupported");
     return (
         <div className="files-preview-blocked">
             <div className="files-preview-blocked-message">{message}</div>
-            <Button
-                size="sm"
-                onClick={() => {
-                    void revealItemInDir(absPath).catch((err: unknown) => {
-                        console.error("[taco] reveal file failed", err);
-                    });
-                }}
-            >
-                {t("files.revealInFolder")}
-            </Button>
+            <div className="files-preview-blocked-actions">
+                <Button size="sm" onClick={onOpen}>
+                    {t("files.openInDefaultApp")}
+                </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                        void revealItemInDir(absPath).catch((err: unknown) => {
+                            console.error("[taco] reveal file failed", err);
+                        });
+                    }}
+                >
+                    {t("files.revealInFolder")}
+                </Button>
+            </div>
         </div>
     );
 }
