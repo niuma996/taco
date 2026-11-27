@@ -105,9 +105,10 @@ export function usePluginsPane(
                 { queryKey: allPluginsKey },
                 (data) => withSavedToggle(data, { name, disabled: savedDisabled }),
             );
-            setSavedToggle({ name, disabled: savedDisabled });
             if (status.data?.runScopedToggles?.includes(name)) {
                 setSavedRunToggle({ name, disabled: savedDisabled });
+            } else {
+                setSavedToggle({ name, disabled: savedDisabled });
             }
             void queryClient.invalidateQueries({ queryKey: allPluginsKey });
         } catch (e) {
@@ -127,6 +128,7 @@ export function usePluginsPane(
             await restartSidecar();
             setLegacyPending(new Map());
             setSavedRunToggle(null);
+            setSavedToggle(null);
             await refreshQueries(queryClient, { queryKey: allPluginsKey });
         } catch (e) {
             failWith(e);
@@ -199,7 +201,7 @@ export function pendingDetails(
 ): ExtensionPendingRestartDetail[] | undefined {
     const details = status?.pendingRestart?.details;
     if (!details) return undefined;
-    if (!savedToggle) return details;
+    if (!savedToggle || status.runScopedToggles?.includes(savedToggle.name)) return details;
     const { name, disabled } = savedToggle;
     const toggleReason: ExtensionPendingRestartReason | undefined =
         disabled && status?.loaded.some((entry) => entry.name === name)

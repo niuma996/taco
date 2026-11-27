@@ -140,9 +140,11 @@ export function createWorkspaceToolBuilder(
         const filtered = policy
             ? filterToolsForImPolicy(merged, policy, options.fileAccess?.resolver)
             : merged;
-        return orderTools(
-            options.isWorktreeAvailable() ? [...filtered, createWorktreeStartTool()] : filtered,
-        );
+        const worktreeTools = options.isWorktreeAvailable() ? [createWorktreeStartTool()] : [];
+        if (worktreeTools.length > 0) {
+            options.fileAccess?.addResidentNames(worktreeTools.map(({ name }) => name));
+        }
+        return orderTools([...filtered, ...worktreeTools]);
     };
 }
 

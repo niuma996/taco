@@ -199,45 +199,46 @@ export class WorkspaceFactory {
             configSources,
         );
 
-        // Use the workspace as the default stdio cwd only if it still exists.
-        // Sessions reopened from history can outlive their original directory;
-        // passing a missing cwd makes every stdio child fail with ENOENT.
-        const { mcpServers } = this.options.getDefaults();
-        const workspaceCwdUsable = existsSync(scope.executionCwd);
-        if (!workspaceCwdUsable && mcpServers.length > 0) {
-            log.warn(
-                `workspace dir missing (${scope.executionCwd}); stdio MCP servers without an explicit cwd will inherit the sidecar's`,
-            );
-        }
-        const mcpArgs = {
-            servers: mcpServers.map((s) => ({
-                ...s,
-                ...(s.cwd !== undefined
-                    ? { cwd: s.cwd }
-                    : workspaceCwdUsable
-                      ? { cwd: scope.executionCwd }
-                      : {}),
-            })),
-            log,
-        };
-        // IM workspaces never share transports: see createPrivateMcpLease.
-        const mcpLease =
-            scope.kind === "im"
-                ? createPrivateMcpLease(mcpArgs)
-                : this.options.mcpScope.acquire(mcpArgs);
-        const mcpProvider = mcpLease.provider;
-        const toolRegistry = new DefaultDeferredToolRegistry({
-            candidates: builtinToolCandidates(scope.kind),
-            prepare: async () => {
-                await mcpProvider.ready();
-                return mcpProvider.candidates();
-            },
-            dispose: () => mcpLease.release(),
-        });
-
         // Construction and wiring failures must not strand the MCP lease or activators.
+        let mcpLease: ReturnType<McpScope["acquire"]> | undefined;
         let ws: WorkspaceRuntime | undefined;
         try {
+            // Use the workspace as the default stdio cwd only if it still exists.
+            // Sessions reopened from history can outlive their original directory;
+            // passing a missing cwd makes every stdio child fail with ENOENT.
+            const { mcpServers } = this.options.getDefaults();
+            const workspaceCwdUsable = existsSync(scope.executionCwd);
+            if (!workspaceCwdUsable && mcpServers.length > 0) {
+                log.warn(
+                    `workspace dir missing (${scope.executionCwd}); stdio MCP servers without an explicit cwd will inherit the sidecar's`,
+                );
+            }
+            const mcpArgs = {
+                servers: mcpServers.map((s) => ({
+                    ...s,
+                    ...(s.cwd !== undefined
+                        ? { cwd: s.cwd }
+                        : workspaceCwdUsable
+                          ? { cwd: scope.executionCwd }
+                          : {}),
+                })),
+                log,
+            };
+            // IM workspaces never share transports: see createPrivateMcpLease.
+            const lease =
+                scope.kind === "im"
+                    ? createPrivateMcpLease(mcpArgs)
+                    : this.options.mcpScope.acquire(mcpArgs);
+            mcpLease = lease;
+            const mcpProvider = lease.provider;
+            const toolRegistry = new DefaultDeferredToolRegistry({
+                candidates: builtinToolCandidates(scope.kind),
+                prepare: async () => {
+                    await mcpProvider.ready();
+                    return mcpProvider.candidates();
+                },
+                dispose: () => lease.release(),
+            });
             const sharedMemory =
                 this.options.getDefaults().memoryEnabled === false
                     ? undefined
@@ -322,7 +323,7 @@ export class WorkspaceFactory {
         } catch (err) {
             if (ws) await ws.dispose().catch(() => undefined);
             else {
-                await mcpLease.release().catch(() => undefined);
+                await mcpLease?.release().catch(() => undefined);
                 await extensions?.dispose().catch(() => undefined);
             }
             throw err;

@@ -57,3 +57,31 @@ test("a failed workspace wiring releases its MCP lease and extensions before ret
     }
     assert.deepEqual([releases, disposals], [2, 2]);
 });
+
+test("an MCP lease acquisition failure still disposes already-activated extensions", async (t) => {
+    const cwd = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-workspace-factory-mcp-")));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const extensionRegistry = new ExtensionRegistry();
+    let disposals = 0;
+    extensionRegistry.addWorkspaceActivator("builtin", "test", () => ({
+        disposers: [
+            () => {
+                disposals++;
+            },
+        ],
+    }));
+    const factory = new WorkspaceFactory({
+        getDefaults: () => ({ memoryEnabled: false, mcpServers: [] }),
+        providerKeyStore: new ProviderKeyStore({}),
+        imPolicyStore: new ImWorkspacePolicyStore(),
+        extensionRegistry,
+        mcpScope: {
+            acquire: () => {
+                throw new Error("mcp lease failed");
+            },
+        },
+        wirePush: () => {},
+    });
+    await assert.rejects(factory.build(cwd), /mcp lease failed/);
+    assert.equal(disposals, 1);
+});

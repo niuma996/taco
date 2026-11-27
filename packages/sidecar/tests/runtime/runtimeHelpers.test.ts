@@ -34,6 +34,7 @@ import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
 import { NoopTaskPushAdapter } from "../../src/tasks/taskPushAdapter.ts";
 import type { TaskStore } from "../../src/tasks/taskTypes.ts";
+import { WorkspaceFileAccess } from "../../src/tools/fileAccess.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
 
@@ -528,6 +529,20 @@ describe("workspace tool assembly", () => {
             commands: { mode: "ask" },
         } as ImWorkspacePolicy;
         assert.ok(!toolNames(build(sessionId, taskState)).includes("read"));
+    });
+
+    it("records worktreeStart as a resident tool so deferred candidates cannot shadow its metadata", () => {
+        const fileAccess = new WorkspaceFileAccess();
+        fileAccess.setCandidateAccess("worktreeStart", { write: "path" });
+        const build = createWorkspaceToolBuilder({
+            ...options,
+            tools: [fakeTool("read")],
+            fileAccess,
+            resolveImPolicy: () => undefined,
+            isWorktreeAvailable: () => true,
+        });
+        assert.ok(toolNames(build(sessionId, taskState)).includes("worktreeStart"));
+        assert.equal(fileAccess.resolve("worktreeStart"), undefined);
     });
 
     it("shares live deferred filtering between main and subagent prompt callers", () => {

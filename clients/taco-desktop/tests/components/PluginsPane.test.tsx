@@ -402,6 +402,49 @@ describe("PluginsPane", () => {
         expect(screen.getByText("plugins.runScopedToggle")).toBeTruthy();
     });
 
+    it("does not add a run-scoped toggle to pending restart details alongside other pending changes", async () => {
+        applyGlobalConfig({ disabledExtensions: [] });
+        const initial = {
+            loaded: [
+                { name: "model-redaction", version: "1", source: "builtin", permissions: [] },
+                { name: "alpha", version: "1", source: "external", permissions: [] },
+            ],
+            disabled: [],
+            failed: [],
+            unauthorized: [],
+            runScopedToggles: ["model-redaction"],
+            pendingRestart: {
+                loadedButDisabled: ["alpha"],
+                disabledButEnabled: [],
+                failed: [],
+                configuration: [],
+                details: [{ name: "alpha", reasons: ["disable"] }],
+            },
+        };
+        const refresh = new Promise(() => {});
+        const extensionsStatus = vi
+            .fn()
+            .mockResolvedValueOnce(initial)
+            .mockReturnValueOnce(refresh);
+        const settingsWrite = vi.fn(async ({ global }) => ({ global }));
+        render(
+            <ConfigurationPluginsController
+                active
+                activeCwd="/a"
+                restartSidecar={async () => {}}
+                client={{ extensionsStatus, settingsWrite } as unknown as TacoClient}
+            />,
+            queryWrapper(),
+        );
+        const switches = await screen.findAllByRole("switch");
+        fireEvent.click(switches[0]);
+        await waitFor(() => expect(extensionsStatus).toHaveBeenCalledTimes(2));
+        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("alpha")).toBeTruthy();
+        expect(within(dialog).queryByText("model-redaction")).toBeNull();
+    });
+
     it("restores the switch and shows an inline failure when saving fails", async () => {
         applyGlobalConfig({ disabledExtensions: ["demo"] });
         const client = {
