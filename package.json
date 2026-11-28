@@ -12,6 +12,8 @@
     "dev:design": "node scripts/design-bridge.mjs --dev",
     "lint": "biome check .",
     "lint:comments": "node scripts/check-comments.mjs",
+    "lint:i18n": "node scripts/check-i18n.mjs",
+    "knip": "knip",
     "typecheck": "pnpm run typecheck:desktop && pnpm run typecheck:cli && pnpm run typecheck:extension-api && pnpm run typecheck:builtin-extensions && pnpm run typecheck:sidecar && pnpm run typecheck:protocol && pnpm run typecheck:shared && pnpm run typecheck:debug-console && pnpm run test:typecheck",
     "typecheck:desktop": "tsc -p clients/taco-desktop/tsconfig.json --noEmit",
     "typecheck:desktop:test": "tsc -p clients/taco-desktop/tsconfig.test.json --noEmit",
@@ -39,7 +41,7 @@
     "sidecar:docs": "node scripts/generateProtocolDoc.mjs",
     "pack:smoke": "node scripts/pack-smoke.mjs",
     "regression": "node scripts/regression/index.mjs",
-    "ci:local": "pnpm protocol:build && pnpm shared:build && pnpm extension-api:build && pnpm lint && pnpm lint:comments && pnpm typecheck && pnpm deps:circular && pnpm test && pnpm --filter @taco-ai/desktop build && pnpm pack:smoke",
+    "ci:local": "pnpm protocol:build && pnpm shared:build && pnpm extension-api:build && pnpm lint && pnpm lint:comments && pnpm lint:i18n && pnpm knip && pnpm typecheck && pnpm deps:circular && pnpm test && pnpm --filter @taco-ai/desktop build && pnpm pack:smoke",
     "release:preflight": "node scripts/release-preflight.mjs",
     "release:tag": "node scripts/release-tag.mjs"
   },

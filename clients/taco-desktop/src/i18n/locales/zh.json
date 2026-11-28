@@ -647,6 +647,7 @@
     "toggleError": "保存失败：{{reason}}",
     "restartRunningTasks": "重启后台服务会中断正在运行的任务，已保存的聊天记录会保留。",
     "runScopedToggle": "下一轮任务生效 · 无需重启",
+    "pendingCount_one": "{{count}} 项待生效",
     "pendingCount_other": "{{count}} 项待生效",
     "pendingTitle": "待生效的改动",
     "pendingDescription": "以下已保存的改动将在后台服务重启后生效。",
