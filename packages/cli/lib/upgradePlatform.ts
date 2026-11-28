@@ -31,7 +31,7 @@ const TRIPLE_BY_KEY: Record<PlatformKey, string> = {
     "win32-arm64": "aarch64-pc-windows-msvc",
 };
 
-export const PLATFORM_PKG_PREFIX = "@taco-ai/sidecar-";
+const PLATFORM_PKG_PREFIX = "@taco-ai/sidecar-";
 
 /** npm package name for the current platform, e.g. `@taco-ai/sidecar-darwin-arm64`. */
 export function currentPlatformPkg(): { key: PlatformKey; pkg: string } {
@@ -45,7 +45,7 @@ export function currentTriple(): string {
     return TRIPLE_BY_KEY[currentPlatformKey()];
 }
 
-export function currentPlatformKey(): PlatformKey {
+function currentPlatformKey(): PlatformKey {
     const platform = process.platform;
     const arch = process.arch;
     const key = `${platform}-${arch}`;

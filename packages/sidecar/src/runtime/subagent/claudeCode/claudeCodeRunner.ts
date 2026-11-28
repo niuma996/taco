@@ -44,7 +44,6 @@ import {
 } from "./claudeCodeSdk.ts";
 import { ClaudeCodeTranscript } from "./claudeCodeTranscript.ts";
 
-export type { ClaudeCodeCommunicationTools } from "./claudeCodeCommunication.ts";
 export type { ClaudeCodeInputHandle } from "./claudeCodeInput.ts";
 
 const log = createLogger("sidecar.claudeCodeRunner");
@@ -60,10 +59,10 @@ export const CLAUDE_CODE_TOOL_PRESET = { type: "preset", preset: "claude_code" }
  * against SDK 0.3.299 + CLI 2.1.295: a disallowed tool never appears in the
  * init frame's tool list.
  */
-export const CLAUDE_CODE_BLOCKED_TOOLS = ["AskUserQuestion"] as const;
+const CLAUDE_CODE_BLOCKED_TOOLS = ["AskUserQuestion"] as const;
 
 /** Permission mode when a definition names none. */
-export const DEFAULT_CLAUDE_CODE_PERMISSION_MODE: ClaudeCodePermissionMode = "auto";
+const DEFAULT_CLAUDE_CODE_PERMISSION_MODE: ClaudeCodePermissionMode = "auto";
 
 /** Turn cap when the agent definition sets none. */
 export const DEFAULT_CLAUDE_CODE_MAX_TURNS = 100;

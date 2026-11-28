@@ -17,7 +17,7 @@ import type {
     MessageAttachment,
 } from "@taco-ai/protocol";
 
-export interface ContentPart {
+interface ContentPart {
     type?: string;
     text?: string;
     thinking?: string;

@@ -118,7 +118,7 @@ export interface FireContext {
     readonly onWork: (workId: string) => void;
 }
 
-export type CommandInvoker = (job: Job, fire?: FireContext) => Promise<InvokeResult | undefined>;
+type CommandInvoker = (job: Job, fire?: FireContext) => Promise<InvokeResult | undefined>;
 
 export interface SchedulerOptions {
     store: {

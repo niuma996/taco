@@ -49,7 +49,7 @@ export interface PendingSubagentResult {
 type PendingMap = Record<string, PendingSubagentResult>;
 
 /** Address of the pending-results record. One per parent session. */
-export const SUBAGENT_PENDING = value<PendingMap>("taco.subagent.pending");
+const SUBAGENT_PENDING = value<PendingMap>("taco.subagent.pending");
 
 /** Read the parent's undelivered notices. `{}` when there are none. */
 export async function readPendingSubagentResults(

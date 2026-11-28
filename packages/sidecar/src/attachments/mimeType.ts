@@ -53,7 +53,7 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
-export const FALLBACK_MIME = "application/octet-stream";
+const FALLBACK_MIME = "application/octet-stream";
 
 /**
  * The MIME a file name implies.

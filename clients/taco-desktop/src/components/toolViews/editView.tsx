@@ -119,7 +119,7 @@ function readPatch(details: unknown): string | undefined {
     return typeof patch === "string" ? patch : undefined;
 }
 
-export function EditToolView({ tool }: ToolViewProps) {
+function EditToolView({ tool }: ToolViewProps) {
     const { t } = useT();
     const edits = extractEdits(tool.args);
     const isRunning = tool.status === "running";

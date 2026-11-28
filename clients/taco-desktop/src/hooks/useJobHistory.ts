@@ -7,7 +7,7 @@ import { queryError, refreshQueries } from "../lib/queries/queryClient";
 import { subscribeWorkChanged } from "../lib/workEvents";
 
 /** Built-in fires and pre-session failures need polling even when no Work push arrives. */
-export const JOB_HISTORY_POLL_MS = 10_000;
+const JOB_HISTORY_POLL_MS = 10_000;
 
 export function useJobHistory(client: TacoClient, jobId: string | undefined) {
     const queryClient = useQueryClient();

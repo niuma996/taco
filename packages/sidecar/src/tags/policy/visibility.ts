@@ -18,14 +18,14 @@ import type { TagName } from "../types.ts";
 import { mergeRanges, stripRanges } from "./textRanges.ts";
 
 /** Tag names with `hidden` TUI visibility. */
-export function getHiddenTagNames(): ReadonlyArray<TagName> {
+function getHiddenTagNames(): ReadonlyArray<TagName> {
     return Object.values(tagRegistry)
         .filter((s) => s.tuiVisibility === "hidden")
         .map((s) => s.name);
 }
 
 /** Tag names with `ephemeral` TUI visibility. */
-export function getEphemeralTagNames(): ReadonlyArray<TagName> {
+function getEphemeralTagNames(): ReadonlyArray<TagName> {
     return Object.values(tagRegistry)
         .filter((s) => s.tuiVisibility === "ephemeral")
         .map((s) => s.name);

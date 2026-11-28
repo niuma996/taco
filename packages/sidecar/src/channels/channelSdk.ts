@@ -12,7 +12,7 @@ const SDKS = {
 
 export type ChannelSdkName = keyof typeof SDKS;
 
-export function channelSdkPrefix(): string {
+function channelSdkPrefix(): string {
     return join(tacoHome(), "vendor");
 }
 

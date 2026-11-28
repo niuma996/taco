@@ -13,7 +13,7 @@
 import type { ToolResultEvent, ToolResultPatch } from "../../extensions/types.ts";
 
 /** ~25k tokens at the usual 2-4 chars/token — a few of these still fit a 200k window. */
-export const TOOL_RESULT_MAX_CHARS = 100_000;
+const TOOL_RESULT_MAX_CHARS = 100_000;
 
 const HEAD_SHARE = 0.4;
 

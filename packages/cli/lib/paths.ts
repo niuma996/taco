@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** Resolve the absolute $TACO_HOME directory (env > $HOME/.taco). Empty/whitespace env is treated as unset. */
-export function resolveTacoHome(): string {
+function resolveTacoHome(): string {
     const raw = process.env.TACO_HOME?.trim();
     if (raw && raw.length > 0) {
         return raw;
@@ -48,8 +48,7 @@ export function resolveTacoRuntimeDir(
 }
 
 /** Current process daemon runtime directory. */
-export const RUNTIME_DIR = resolveTacoRuntimeDir();
-export const BIN_DIR = join(TACO_HOME, "bin");
+const RUNTIME_DIR = resolveTacoRuntimeDir();
 
 /** Normalize a runtime directory so debug/release/verbatim Windows paths hash
  *  to the same pipe slug. Slash direction, a trailing separator, and the
@@ -91,15 +90,6 @@ export function runtimePidFile(runtimeDir: string = RUNTIME_DIR): string {
 
 /** Upgrade marker file. */
 export const UPGRADE_MARKER = join(TACO_HOME, "upgrade-marker.json");
-
-/** Logs root — launchd/schtasks redirect the daemon's stdout/stderr here. */
-export const LOG_DIR = join(TACO_HOME, "logs");
-
-/** Upgrade staging area — the new bundle is downloaded here before swapping. */
-export const STAGING_DIR = join(TACO_HOME, "staging");
-
-/** Scheduler job definitions root. */
-export const JOBS_DIR = join(TACO_HOME, "jobs");
 
 /** Create the directory tree under $TACO_HOME that `taco install` + later PRs rely on.
  *  Idempotent (recursive mkdir). Modes are 0o755 so launchd / schtasks can read

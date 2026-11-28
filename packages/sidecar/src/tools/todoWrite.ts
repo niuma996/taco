@@ -14,7 +14,7 @@ const todoWriteSchema = Type.Object({
     todos: Type.Array(taskItemSchema),
 });
 
-export type TodoWriteInput = Static<typeof todoWriteSchema>;
+type TodoWriteInput = Static<typeof todoWriteSchema>;
 
 export function createTodoWriteTool(
     store: TaskStore,

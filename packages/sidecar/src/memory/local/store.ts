@@ -48,7 +48,7 @@ export { parseTopicFrontmatter } from "./topicCodec.ts";
 const MEMORY_INDEX_HEADER = "# Memory\n";
 
 /** Archived topics live here, below the topic dir, so injection never sees them. */
-export const ARCHIVE_DIR = "archive";
+const ARCHIVE_DIR = "archive";
 
 /** Older archived copies of a re-archived id, under `archive/`. */
 const ARCHIVE_HISTORY_DIR = "history";

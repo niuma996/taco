@@ -18,7 +18,7 @@ import { makePushFrame } from "./push.ts";
 const log = createLogger("sidecar.work.push");
 
 /** Longest a change waits before it is announced. */
-export const WORK_PUSH_COALESCE_MS = 100;
+const WORK_PUSH_COALESCE_MS = 100;
 
 export class WorkPushAdapter {
     private pending = false;

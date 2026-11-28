@@ -22,7 +22,7 @@
     },
     "packages/shared": {
       "entry": ["tests/**/*.typecheck.ts"],
-      "project": ["src/**/*.ts", "tests/**/*.ts"]
+      "project": ["*.ts", "tests/**/*.ts"]
     },
     "clients/taco-desktop": {
       "entry": ["scripts/generate-provider-icons.mjs"]

@@ -39,13 +39,13 @@ import { SidecarEpochs } from "../sidecarEpoch";
  *  operationally interesting case — it means the daemon process owning
  *  this session changed (typical on daemon restart; rare on upgrade
  *  swap mid-session). */
-export interface SessionEpochEvent {
+interface SessionEpochEvent {
     workspace: WorkspaceId;
     sessionId: string;
     transition: EpochTransition;
 }
 
-export interface TacoClientOptions {
+interface TacoClientOptions {
     sidecar?: SidecarClient;
     /** Upper bound for an unanswered RPC. Long-running prompts may override this at construction. */
     rpcTimeoutMs?: number;

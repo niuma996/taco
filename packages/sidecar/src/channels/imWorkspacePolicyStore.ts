@@ -22,7 +22,6 @@ import { writeTextAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
 import {
     chatPolicyKey,
-    DEFAULT_IM_WORKSPACE_POLICY,
     IM_POLICY_DOCUMENT_VERSION,
     type ImRoute,
     type ImWorkspacePolicy,
@@ -37,7 +36,7 @@ import {
 
 const log = createLogger("channel:im-policy-store");
 
-export function imWorkspacePoliciesDir(home: string = tacoHome()): string {
+function imWorkspacePoliciesDir(home: string = tacoHome()): string {
     return path.join(home, "im-workspace-policies");
 }
 
@@ -271,6 +270,4 @@ export class ImWorkspacePolicyStore {
         });
     }
 }
-
 // Re-exported for callers that validate a patch before persisting.
-export { DEFAULT_IM_WORKSPACE_POLICY };

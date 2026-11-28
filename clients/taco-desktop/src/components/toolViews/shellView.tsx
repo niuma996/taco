@@ -22,7 +22,7 @@ function trimResult(s: string, max = 480): string {
     return truncate(s, max);
 }
 
-export function ShellToolView({ tool }: ToolViewProps) {
+function ShellToolView({ tool }: ToolViewProps) {
     const args = (tool.args ?? {}) as { command?: unknown };
     const command = typeof args.command === "string" ? args.command : "";
     const isRunning = tool.status === "running";
@@ -51,6 +51,6 @@ export function ShellToolView({ tool }: ToolViewProps) {
 // Registered as "shell" — the sidecar's tool name (createShellTool). The
 // earlier "bash" / "powershell" keys never matched a real tool, so this view
 // had never rendered and shell cards fell back to the default body.
-export const shellSpec: ToolViewSpec = { summary: () => null, body: ShellToolView };
+const shellSpec: ToolViewSpec = { summary: () => null, body: ShellToolView };
 
 toolViews.shell = shellSpec;

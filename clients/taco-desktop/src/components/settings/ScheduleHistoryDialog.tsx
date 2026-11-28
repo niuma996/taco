@@ -98,7 +98,7 @@ export function formatDreamFailureReason(
 }
 
 /** Wall-clock length of a finished entry, or undefined while it runs. */
-export function entryDurationMs(entry: JobHistoryEntry): number | undefined {
+function entryDurationMs(entry: JobHistoryEntry): number | undefined {
     if (!entry.ended_at) return undefined;
     const ms = Date.parse(entry.ended_at) - Date.parse(entry.started_at);
     return Number.isFinite(ms) && ms >= 0 ? ms : undefined;

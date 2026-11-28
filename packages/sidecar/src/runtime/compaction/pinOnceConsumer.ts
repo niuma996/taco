@@ -14,7 +14,7 @@
 import type { Entry } from "../pi/types.ts";
 
 /** Persisted shape stored in `CompactionEntry.details`. */
-export interface PinOnceConsumedDetails {
+interface PinOnceConsumedDetails {
     readonly consumedPinOnceInstances: readonly string[];
 }
 

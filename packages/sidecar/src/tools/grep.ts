@@ -89,7 +89,7 @@ const grepSchema = Type.Object({
     ignoreCase: Type.Optional(Type.Boolean({ description: "Case-insensitive match." })),
 });
 
-export type GrepToolInput = Static<typeof grepSchema>;
+type GrepToolInput = Static<typeof grepSchema>;
 
 /** Probe whether rg is on PATH (process-lifetime cache). */
 let rgAvailable: boolean | null = null;

@@ -32,11 +32,10 @@ import { toolSummaryForPrompt } from "./toolSummary.ts";
 import type { NamedTool } from "./types.ts";
 
 // Re-export for callers that already import `NamedTool` from this module.
-export type { SystemPromptContributor, SystemPromptContributorTag } from "@taco-ai/extension-api";
-export type { NamedTool } from "./types.ts";
+export type { SystemPromptContributor } from "@taco-ai/extension-api";
 
 /** Runtime role of the session this prompt is being assembled for. */
-export interface SessionKind {
+interface SessionKind {
     /** `"main"` for the user's primary session; `"subagent"` for agent-tool delegations. */
     role: "main" | "subagent";
     /** Subagent nesting depth; 0 for main sessions. */

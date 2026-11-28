@@ -27,10 +27,6 @@ export function setRequestIdentity(next: RequestIdentity): void {
     current = { userAgent: next.userAgent?.trim() || undefined };
 }
 
-export function getRequestIdentity(): RequestIdentity {
-    return current;
-}
-
 /**
  * Build the identity headers for one outbound model request.
  *

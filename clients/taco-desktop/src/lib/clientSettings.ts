@@ -70,7 +70,7 @@ export const LS_THEME = "taco.theme";
 export const LS_DEBUG_MODE = "taco.debugMode";
 export const LS_LLM_DUMP_TO_FILE = "taco.llmDumpToFile";
 export const LS_UI_LANGUAGE = "taco.uiLanguage";
-export const LS_SIDEBAR_COLLAPSED = "taco.sidebarCollapsed";
+const LS_SIDEBAR_COLLAPSED = "taco.sidebarCollapsed";
 export const LS_RIGHT_PANEL_RATIO = "taco.rightPanelRatio";
 /** Legacy pixel preference; consumed once by the ratio migration. */
 export const LS_RIGHT_PANEL_WIDTH_LEGACY = "taco.rightPanelWidth";

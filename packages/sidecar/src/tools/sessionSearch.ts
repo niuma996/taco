@@ -86,8 +86,8 @@ const listSchema = Type.Object({
     offset: Type.Optional(Type.Integer({ minimum: 0, description: "Sessions to skip." })),
 });
 
-export type SessionSearchInput = Static<typeof searchSchema>;
-export type SessionListInput = Static<typeof listSchema>;
+type SessionSearchInput = Static<typeof searchSchema>;
+type SessionListInput = Static<typeof listSchema>;
 
 const REFUSAL =
     "Past sessions are not available here. Only the user's own local main session may read " +

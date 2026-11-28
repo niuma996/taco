@@ -10,7 +10,7 @@ import { isInjectedEnvKey, scrubbedProcessEnv } from "../runtime/models/provider
 import type { TextContent } from "../runtime/pi/types.ts";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
-export const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
+const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 
 /**
  * Escalate even after a POSIX group leader exits: descendants can still hold

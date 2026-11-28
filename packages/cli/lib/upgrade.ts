@@ -28,7 +28,7 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
 const FETCH_TIMEOUT_MS = 30_000;
 
 /** Test/CLI seam — replace `fetch` to inject canned responses. */
-export type Fetcher = typeof fetch;
+type Fetcher = typeof fetch;
 
 export interface UpgradeOptions {
     /** Override `fetch` (tests inject a fake here). */

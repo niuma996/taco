@@ -92,7 +92,7 @@ export const HOOK_TIMEOUT_MS = 2_000;
  * (`"foo hook timed out after 2000ms"`) so downstream log scrapers and
  * error-string assertions keep working.
  */
-export function withHookTimeout<T>(
+function withHookTimeout<T>(
     promise: Promise<T>,
     label: string,
     timeoutMs = HOOK_TIMEOUT_MS,

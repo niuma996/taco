@@ -45,7 +45,7 @@ export interface SidecarClient {
     upgradeApply(): Promise<string>;
 }
 
-export function createSidecarClient(deps: {
+function createSidecarClient(deps: {
     invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
     listen: typeof tauriListen;
 }): SidecarClient {

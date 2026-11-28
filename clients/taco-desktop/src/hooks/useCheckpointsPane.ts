@@ -18,7 +18,7 @@ import { useCallback, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 
-export type RestoreResult = { ok: true; protectionId?: string } | { ok: false; reason: string };
+type RestoreResult = { ok: true; protectionId?: string } | { ok: false; reason: string };
 
 export interface UseCheckpointsPaneResult {
     data: CheckpointsListResult | null;

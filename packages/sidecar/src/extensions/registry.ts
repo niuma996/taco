@@ -69,7 +69,7 @@ export interface ContextHookBuckets {
     external: ContextHook[];
 }
 
-export interface RunScopedToolResultHook {
+interface RunScopedToolResultHook {
     readonly hook: ToolResultHook;
     readonly isEnabled: () => boolean;
 }

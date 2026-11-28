@@ -36,8 +36,8 @@ export type WorkStatus = WireWorkStatus;
 export type ResultCompleteness = WorkCompleteness;
 export type DeliveryStatus = WorkDeliveryStatus;
 
-export type WorkKind = WireWorkKind;
-export type WorkWaiting = WorkWaitingSummary;
+type WorkKind = WireWorkKind;
+type WorkWaiting = WorkWaitingSummary;
 export type WaitingTool = WorkWaitingTool;
 
 /** Where the user is told. Frozen when the Work settles. */
@@ -82,7 +82,7 @@ export interface WorkDelivery {
     readonly createdAt: number;
 }
 
-export interface WorkAttempt {
+interface WorkAttempt {
     /** The independent queue owns recovery for this attempt only. */
     readonly queueId?: string;
     readonly interaction?: { readonly sessionId: string; readonly toolCallId: string };
@@ -115,7 +115,7 @@ export interface WorkSettlementIntent {
 }
 
 /** A crash closes a claimed model notification to replay; platform delivery is independent. */
-export interface ParentNoticeClaim {
+interface ParentNoticeClaim {
     readonly attemptId: string;
     readonly claimId: string;
     readonly ownerInstanceId: string;
@@ -125,7 +125,7 @@ export interface ParentNoticeClaim {
 }
 
 /** Persisted identity of an expired question, so a late answer cannot run untracked. */
-export interface ExpiredWorkInteraction {
+interface ExpiredWorkInteraction {
     readonly workspace?: string;
     readonly sessionId: string;
     readonly toolCallId: string;
@@ -201,9 +201,4 @@ export function isTerminal(status: WorkStatus): boolean {
         status === "cancelled" ||
         status === "interrupted"
     );
-}
-
-/** Delivery states that will never send anything more without a manual retry. */
-export function isDeliveryFinal(status: DeliveryStatus): boolean {
-    return status !== "pending";
 }

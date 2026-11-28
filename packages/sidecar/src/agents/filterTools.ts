@@ -15,7 +15,7 @@ import { fileAccessOf, type ResolveExtensionFileAccess } from "../tools/fileAcce
 
 type AgentTool = AgentHarnessTool<ExecutionToolContext>;
 
-export const AGENT_TOOL_NAME = "agent";
+const AGENT_TOOL_NAME = "agent";
 
 /**
  * Tools a subagent (depth>=1) never receives.
@@ -31,7 +31,7 @@ export const AGENT_TOOL_NAME = "agent";
  * A subagent that needs a user decision reports it in its final reply and
  * the parent asks.
  */
-export const MAIN_SESSION_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+const MAIN_SESSION_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
     AGENT_TOOL_NAME,
     "askUser",
     "planEnter",

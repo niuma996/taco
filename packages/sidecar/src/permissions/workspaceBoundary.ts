@@ -47,13 +47,13 @@ export function normalizeBuiltinToolPath(path: string): string {
     return expandHomeAndFileUrl(spaced.startsWith("@") ? spaced.slice(1) : spaced);
 }
 
-export interface BoundaryAllowed {
+interface BoundaryAllowed {
     readonly ok: true;
     /** Lexically resolved target; callers pass this to comparisons, not to fs. */
     readonly absolutePath: string;
 }
 
-export interface BoundaryDenied {
+interface BoundaryDenied {
     readonly ok: false;
     readonly reason: string;
 }

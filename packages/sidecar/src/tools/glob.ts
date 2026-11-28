@@ -30,7 +30,7 @@ const globSchema = Type.Object({
     ),
 });
 
-export type GlobToolInput = Static<typeof globSchema>;
+type GlobToolInput = Static<typeof globSchema>;
 
 export function createGlobTool(): GlobTool {
     return {

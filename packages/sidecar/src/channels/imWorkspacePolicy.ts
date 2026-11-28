@@ -46,7 +46,6 @@ export type {
     ImCommandPolicy,
     ImPolicyChatOverrideEntry,
     ImRoute,
-    ImToolPolicy,
     ImWorkspacePolicy,
     ImWorkspacePolicyDocument,
     ImWorkspacePolicyPatch,
@@ -301,7 +300,7 @@ export function mergeImWorkspacePolicyPatch(
 
 /** Deep-merge a patch over a base. `tools`/`commands`/`memory` merge
  *  field-wise; `binding` and `perChatScratch` replace wholesale. */
-export function mergeImWorkspacePolicy(
+function mergeImWorkspacePolicy(
     base: ImWorkspacePolicy,
     patch: ImWorkspacePolicyPatch,
 ): ImWorkspacePolicy {

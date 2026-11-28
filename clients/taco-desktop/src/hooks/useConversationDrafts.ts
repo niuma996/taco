@@ -16,12 +16,7 @@ import {
     type DraftSubmission,
 } from "../lib/chat/conversationDrafts";
 
-export type {
-    ConversationTarget,
-    DraftRecovery,
-    DraftSubmission,
-    DraftTarget,
-} from "../lib/chat/conversationDrafts";
+export type { ConversationTarget } from "../lib/chat/conversationDrafts";
 
 export interface UseConversationDraftsResult extends ConversationDraftState {
     setInput: Dispatch<SetStateAction<string>>;

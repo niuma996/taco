@@ -18,7 +18,7 @@ import { IconSwap } from "./IconSwap.tsx";
 
 export type CopyState = "idle" | "copied" | "failed";
 
-export interface CopyButtonLabels {
+interface CopyButtonLabels {
     /** aria-label + initial title. */
     idle: string;
     /** title shown briefly after a successful copy. */

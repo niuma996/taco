@@ -22,25 +22,9 @@ import { value } from "../pi/values.ts";
 export type TitleSource = "placeholder" | "summary" | "user";
 
 /** Address of the title-provenance record. One per session. */
-export const SESSION_TITLE_SOURCE = value<TitleSource>("taco.session.titleSource");
+const SESSION_TITLE_SOURCE = value<TitleSource>("taco.session.titleSource");
 /** Namespace string baked into `SESSION_TITLE_SOURCE`. The JSONL scanner matches this. */
 export const SESSION_TITLE_SOURCE_NAMESPACE = SESSION_TITLE_SOURCE.namespace;
-
-/**
- * Read who last set this session's title.
- *
- * Returns `undefined` for a session that predates this feature, or that has
- * never had its title provenance recorded. Callers treat that the same as
- * "user" (see sessionRegistry.ts) — a title of unknown origin is not safe for
- * auto-generated text to overwrite.
- */
-export async function readTitleSource(
-    session: Session,
-    context: Context = harnessContext,
-): Promise<TitleSource | undefined> {
-    const stored = await session.getValue(SESSION_TITLE_SOURCE, context);
-    return stored?.value;
-}
 
 /** Record who just set this session's title. */
 export async function writeTitleSource(

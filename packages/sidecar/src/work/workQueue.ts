@@ -20,7 +20,7 @@ type QueueWorkStatus =
     | "cancelled"
     | "interrupted"
     | "missing";
-export interface WorkQueueAdmission {
+interface WorkQueueAdmission {
     beforeAccept(): Promise<void>;
     afterAccept(): Promise<void>;
 }

@@ -98,7 +98,7 @@ export function toView(raw: TacoGlobalConfigShape): TacoGlobalConfigView {
 }
 
 /** Persist a patch, then apply the effective configuration through the runtime's refresh path. */
-export async function applyGlobalConfigPatch(
+async function applyGlobalConfigPatch(
     server: ServerRpcSurface,
     globalPatch: GlobalConfigPatch,
 ): Promise<TacoGlobalConfigView> {

@@ -92,7 +92,7 @@ export interface BuiltinProviderEntry {
  * name mapping needed (so google→GEMINI / moonshotai→MOONSHOT and similar
  * name-mismatch issues do not arise).
  */
-export const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
+const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
     { id: "anthropic", name: "Anthropic", factory: () => anthropicProvider() },
     { id: "openai", name: "OpenAI", factory: () => openaiProvider() },
     { id: "google", name: "Google Gemini", factory: () => googleProvider() },

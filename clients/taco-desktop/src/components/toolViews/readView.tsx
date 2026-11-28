@@ -50,7 +50,7 @@ export function countReadLines(resultText: string): number {
     return withoutTrailingNewline.split("\n").length;
 }
 
-export function ReadToolView({ tool }: ToolViewProps): ReactElement | null {
+function ReadToolView({ tool }: ToolViewProps): ReactElement | null {
     const { t } = useT();
     const opener = useFilePreviewOpener();
     const args = (tool.args ?? {}) as { path?: unknown };

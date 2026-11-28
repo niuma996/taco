@@ -9,7 +9,7 @@
  * Desensitization is the caller's responsibility, not this module's.
  */
 
-export type LogLevel = "error" | "warn" | "info" | "debug";
+type LogLevel = "error" | "warn" | "info" | "debug";
 
 /**
  * Context fields for child(). Values are restricted to string|number — objects would tempt callers
@@ -22,7 +22,7 @@ export type LogLevel = "error" | "warn" | "info" | "debug";
  * Do not log PII. For IM: only log channelId / sessionId — peerId and chatId are the platform's
  * real user identifiers; to trace a person, use sessionId to look up the conversation jsonl's metadata.imRouting.
  */
-export type LogFields = Record<string, string | number>;
+type LogFields = Record<string, string | number>;
 
 export interface Logger {
     error(msg: string, ...args: unknown[]): void;

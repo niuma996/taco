@@ -14,7 +14,7 @@ export const PRODUCT_NAME_EDIT_GUIDANCE =
     "Ask the user to set productName in $TACO_HOME/taco.json and restart the sidecar.";
 
 /** Maximum length of a product name, counted in Unicode code points. */
-export const PRODUCT_NAME_MAX_CODE_POINTS = 80;
+const PRODUCT_NAME_MAX_CODE_POINTS = 80;
 
 /**
  * Characters a name may never contain:

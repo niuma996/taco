@@ -16,7 +16,7 @@ import type { MessageAttachment } from "@taco-ai/protocol";
 import { escapeAttr, tagWrap } from "../tags/builder.ts";
 import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
 
-export const ATTACHMENTS_TAG = "attachments";
+const ATTACHMENTS_TAG = "attachments";
 
 /** `&amp;` etc. back to characters; the inverse of `escapeAttr`. */
 function unescapeAttr(value: string): string {

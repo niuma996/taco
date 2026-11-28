@@ -13,8 +13,6 @@
 
 export {
     clampThinkingLevel,
-    createProvider,
-    envApiKeyAuth,
     normalizeContext,
 } from "@earendil-works/pi-ai";
 export { estimateContextTokens as estimateApiContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -43,7 +41,6 @@ export {
     prepareCompaction,
     Result,
     setDefaultStreamFn,
-    shouldCompact,
     uuidv7,
     value,
     withAbortSignal,

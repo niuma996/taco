@@ -25,10 +25,10 @@ import { useT } from "../i18n/useI18n";
 import type { UserMessageGuideEntry } from "../lib/chat/userMessageGuide";
 
 /** Characters kept in a preview before the text is cut short. */
-export const PREVIEW_TEXT_LIMIT = 800;
+const PREVIEW_TEXT_LIMIT = 800;
 
 /** Image thumbnails shown in a preview. */
-export const PREVIEW_IMAGE_LIMIT = 4;
+const PREVIEW_IMAGE_LIMIT = 4;
 
 export interface UserMessageGuideProps {
     /** Every user message of the session, in order. */

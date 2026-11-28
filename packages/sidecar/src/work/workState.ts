@@ -31,7 +31,7 @@ export function withWaitingDeadline(record: WorkRecord): WorkRecord {
 }
 
 /** Also evaluates legacy records before their first migration has been persisted. */
-export function isWaitingExpired(record: WorkRecord, now: number): boolean {
+function isWaitingExpired(record: WorkRecord, now: number): boolean {
     if (record.status !== "waiting") return false;
     const deadline = withWaitingDeadline(record).expiresAt;
     return deadline !== undefined && now >= deadline;
@@ -108,7 +108,7 @@ const OUTCOME_STATUS: Readonly<Record<SettleOutcome, WorkStatus>> = {
     aborted: "cancelled",
 };
 
-export function statusForOutcome(outcome: SettleOutcome): WorkStatus {
+function statusForOutcome(outcome: SettleOutcome): WorkStatus {
     return OUTCOME_STATUS[outcome];
 }
 

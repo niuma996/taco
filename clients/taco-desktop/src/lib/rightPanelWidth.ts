@@ -14,7 +14,7 @@ export const RIGHT_PANEL_DEFAULT_RATIO = 0.3;
 export const RIGHT_PANEL_MAX_RATIO = 0.5;
 
 /** Absolute floor in px. Below this the panel's own header stops fitting. */
-export const RIGHT_PANEL_MIN_WIDTH = 250;
+const RIGHT_PANEL_MIN_WIDTH = 250;
 
 /**
  * Activity rail width, mirroring `--rail-width` in theme.css. Duplicated in

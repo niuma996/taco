@@ -3,7 +3,7 @@ import { type DeliveryClock, systemClock } from "./workDelivery.ts";
 
 const log = createLogger("sidecar.work.maintenance");
 
-export const WORK_MAINTENANCE_INTERVAL_MS = 60_000;
+const WORK_MAINTENANCE_INTERVAL_MS = 60_000;
 
 /** Runs serial maintenance passes; stopping also fences an in-flight pass from rearming. */
 export class WorkMaintenance {

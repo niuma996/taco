@@ -11,7 +11,7 @@ const log = createLogger("tasks");
  * versioning have no `schemaVersion` and are read as v1; files from a newer
  * sidecar are skipped rather than parsed with a stale shape.
  */
-export const TASK_LIST_SCHEMA_VERSION = 1;
+const TASK_LIST_SCHEMA_VERSION = 1;
 
 export async function saveTaskListToDisk(baseDir: string, list: TaskList): Promise<void> {
     await mkdir(baseDir, { recursive: true });

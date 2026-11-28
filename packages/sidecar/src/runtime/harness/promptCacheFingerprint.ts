@@ -48,7 +48,7 @@ interface TrackedState {
 
 const previousByKey = new Map<string, TrackedState>();
 
-export function hashText(value: string): string {
+function hashText(value: string): string {
     return createHash("sha256").update(value).digest("hex").slice(0, HASH_LEN);
 }
 

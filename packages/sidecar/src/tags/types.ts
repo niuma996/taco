@@ -1,8 +1,6 @@
 export type {
     CompressionPolicy,
-    ParserKind,
     TagName,
-    TagScope,
     TagSpec,
 } from "@taco-ai/extension-api";
 

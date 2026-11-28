@@ -24,7 +24,7 @@ import type { ParamsLacksShape, RpcContractRow } from "./types.js";
 import { workContract, workMethods, workSchemas } from "./work.js";
 import { workspaceContract, workspaceMethods, workspaceSchemas } from "./workspace.js";
 
-export type { RpcContractRow, RpcRouteParam, RpcScope } from "./types.js";
+export type { RpcScope } from "./types.js";
 
 /** Wire names for every method the sidecar serves. */
 export const RPC = {
@@ -170,4 +170,4 @@ type MissingRouteParams = {
         ? never
         : K;
 }[WorkspaceScopedKey];
-export const routeParamsAreTyped: [MissingRouteParams] extends [never] ? true : false = true;
+const _routeParamsAreTyped: [MissingRouteParams] extends [never] ? true : false = true;

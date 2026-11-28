@@ -101,8 +101,8 @@ const configPatchSchema = Type.Object({
     ),
 });
 
-export type ConfigGetToolInput = Static<typeof configGetSchema>;
-export type ConfigPatchToolInput = Static<typeof configPatchSchema>;
+type ConfigGetToolInput = Static<typeof configGetSchema>;
+type ConfigPatchToolInput = Static<typeof configPatchSchema>;
 
 /**
  * The only config fields the model may write.
@@ -150,7 +150,7 @@ function summarizeConfig(view: TacoGlobalConfigView): string {
  * IM conversations are driven by a third party, and a subagent runs without
  * the user watching. Neither may rewrite the global config.
  */
-export function configToolsAllowed(ctx: TacoToolContext): boolean {
+function configToolsAllowed(ctx: TacoToolContext): boolean {
     return ctx.sessionKind === "main" && !ctx.isIm;
 }
 

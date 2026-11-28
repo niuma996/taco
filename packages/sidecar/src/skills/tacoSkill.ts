@@ -9,7 +9,7 @@
 import type { SkillDiagnosticEntry } from "@taco-ai/protocol";
 import type { Skill } from "../runtime/pi/types.ts";
 
-export type SkillSource = "builtin" | "user";
+type SkillSource = "builtin" | "user";
 
 export interface TacoSkill extends Skill {
     source: SkillSource;

@@ -718,7 +718,7 @@ export class WorkController {
  * each scheduled job has its own. A Work with a notice still pending stays,
  * whatever its age — removing it would lose a message someone is owed.
  */
-export function pruneTargets(all: readonly WorkRecord[], now: number): Set<string> {
+function pruneTargets(all: readonly WorkRecord[], now: number): Set<string> {
     const removable = all
         .filter((w) => isTerminal(w.status) && w.delivery?.status !== "pending")
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -787,7 +787,7 @@ export function templateNotice(args: TemplateArgs): string {
 }
 
 /** The notice sent when the process driving a Work died before it settled. */
-export function interruptionNotice(args: { title: string; agentType?: string }): string {
+function interruptionNotice(args: { title: string; agentType?: string }): string {
     const label = args.title.trim() === "" ? (args.agentType ?? "") : args.title.trim();
     return [
         `Background task was interrupted: ${label}`,

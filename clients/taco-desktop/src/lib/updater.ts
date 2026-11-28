@@ -24,7 +24,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 
-export type UpdateState = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
+type UpdateState = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 
 export interface UpdateStatus {
     state: UpdateState;

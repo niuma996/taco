@@ -14,9 +14,9 @@ import { buildMemoryContextBlock } from "./contextBlock.ts";
 import { LocalMemoryStore, workspaceKey } from "./local/store.ts";
 import type { MemoryEntry, MemoryStore } from "./types.ts";
 
-export type MemoryTargetKind = "workspace" | "channel";
+type MemoryTargetKind = "workspace" | "channel";
 
-export interface MemoryLayerEntries {
+interface MemoryLayerEntries {
     readonly key: string;
     readonly label: string;
     readonly entries: readonly MemoryEntry[];

@@ -22,7 +22,7 @@
  */
 
 /** Marks the body so CSS can drop panel transitions. */
-export const RESIZING_ATTRIBUTE = "data-panel-resizing";
+const RESIZING_ATTRIBUTE = "data-panel-resizing";
 
 /** Live suppression holders. The mark is set while any of them is held. */
 let holders = 0;

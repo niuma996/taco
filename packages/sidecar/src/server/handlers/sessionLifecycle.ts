@@ -497,7 +497,7 @@ export function normalizeLimit(limit: number | undefined): number {
  * untitled session is searchable by the id prefix it displays. An empty or
  * whitespace-only query is no filter at all.
  */
-export function filterSessionsByQuery(
+function filterSessionsByQuery(
     sessions: SessionListEntry[],
     query: string | undefined,
 ): SessionListEntry[] {

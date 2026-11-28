@@ -30,7 +30,7 @@ import { extractExtendedFileOps } from "./extendedFileOps.ts";
 const log = createLogger("taco:pin-aware-compact");
 
 /** Persisted details shape on a CompactionEntry. Extends pi's `details`. */
-export interface PinAwareCompactionDetails {
+interface PinAwareCompactionDetails {
     readonly readFiles: string[];
     readonly modifiedFiles: string[];
     /** pinOnce instanceIds consumed in this compaction — prevents re-injection. */

@@ -55,7 +55,7 @@ export interface SessionMeta {
     messageCount?: number;
 }
 
-export type { BackgroundSubagentState, SubagentSpawnedEntry } from "./sessionState";
+export type { BackgroundSubagentState } from "./sessionState";
 
 export interface WorkspaceState {
     cwd: string;
@@ -87,7 +87,7 @@ export interface WorkspaceState {
  * agent calls and must be mapped separately. Reverse lookup via the
  * `parentSessionId + parentToolCallId` pair.
  */
-export function subagentKey(parentSessionId: string, parentToolCallId: string): string {
+function subagentKey(parentSessionId: string, parentToolCallId: string): string {
     return `${parentSessionId}:${parentToolCallId}`;
 }
 

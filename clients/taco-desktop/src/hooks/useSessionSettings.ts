@@ -16,7 +16,7 @@ import { defaultThinkingLevelForNewSession, getGlobalConfig } from "../lib/globa
 import type { PushNotificationOptions } from "../lib/notifications";
 
 /** An omitted draft id preserves the single-draft API within each workspace. */
-export interface DraftTarget {
+interface DraftTarget {
     workspace: string;
     draftId?: string;
 }
@@ -69,7 +69,7 @@ function useVersionedMap<V>() {
 }
 
 /** Level + model to open a brand-new session with, resolved before its id exists. */
-export interface NewSessionDefaults {
+interface NewSessionDefaults {
     initialLevel: ThinkingLevel;
     /** Staged pick from the ModelMenu, or null to let the server choose. */
     initialModel: ModelSelection | null;

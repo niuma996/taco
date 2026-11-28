@@ -41,7 +41,7 @@ import type { SidecarAction } from "./useSidecarStream";
 import { useWorkspaceLifecycle } from "./useWorkspaceLifecycle";
 import type { UseWorkspacesApi } from "./workspacesTypes";
 
-export type { SessionMeta, WorkspaceState } from "../lib/chat/workspaceReducer";
+export type { WorkspaceState } from "../lib/chat/workspaceReducer";
 
 // ─────────────────────────────────────────────────────────────────────
 // useWorkspaces

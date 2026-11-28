@@ -4,7 +4,7 @@ import type { ResumeSubagentArgs } from "./subagentResume.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
 import type { SubagentSessionArgs } from "./subagentTypes.ts";
 
-export type SubagentOutcome = "completed" | "error" | "aborted";
+type SubagentOutcome = "completed" | "error" | "aborted";
 
 /** Execution services expose runs without exposing facade bookkeeping. */
 export interface SubagentExecution {
@@ -23,7 +23,7 @@ export interface SubagentEvents {
     settleChat(runId: string, outcome: SubagentOutcome): boolean;
 }
 
-export interface SubagentChatStarted {
+interface SubagentChatStarted {
     parentSessionId: SessionId;
     parentToolCallId: string;
     subSessionId: SessionId;

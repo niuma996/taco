@@ -10,7 +10,7 @@ import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
 import type { TacoToolContext, TacoToolContextBase } from "../../src/tools/context.ts";
 
 /** The workspace-level part only — what `getToolContext` returns. */
-export function baseToolContext(overrides: Partial<TacoToolContextBase> = {}): TacoToolContextBase {
+function baseToolContext(overrides: Partial<TacoToolContextBase> = {}): TacoToolContextBase {
     return {
         env: undefined as never,
         workspace: asWorkspaceId("/tmp/test"),

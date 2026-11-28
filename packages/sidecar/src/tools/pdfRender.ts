@@ -22,7 +22,7 @@ const CANVAS_PACKAGE = "@napi-rs/canvas";
 const CANVAS_VERSION = "1.2.0";
 
 /** How the canvas dependency is loaded, so tests can supply their own. */
-export type CanvasLoader = () => Promise<typeof import("@napi-rs/canvas")>;
+type CanvasLoader = () => Promise<typeof import("@napi-rs/canvas")>;
 
 type CanvasModule = Awaited<ReturnType<CanvasLoader>>;
 

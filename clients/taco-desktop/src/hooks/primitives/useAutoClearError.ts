@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** How long a transient pane error stays on screen. */
-export const PANE_ERROR_CLEAR_MS = 4000;
+const PANE_ERROR_CLEAR_MS = 4000;
 
 export interface UseAutoClearErrorResult {
     error: string | null;

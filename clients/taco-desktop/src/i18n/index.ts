@@ -41,7 +41,7 @@ let bootstrapped = false;
  * The `next !== i18n.language` guard prevents a no-op `changeLanguage` on the
  * first post-init write (which would still re-emit `languageChanged` and refresh every component).
  */
-export function wireI18nToClientSettings(): () => void {
+function wireI18nToClientSettings(): () => void {
     return subscribeGlobalConfig((state) => {
         const next = state.client.uiLanguage;
         if (next && next !== i18n.language) {

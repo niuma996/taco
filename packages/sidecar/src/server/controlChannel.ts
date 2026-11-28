@@ -26,7 +26,7 @@ interface PingResult {
     pid: number;
 }
 
-export interface ControlRequest {
+interface ControlRequest {
     method: string;
     params?: unknown;
     id?: number;

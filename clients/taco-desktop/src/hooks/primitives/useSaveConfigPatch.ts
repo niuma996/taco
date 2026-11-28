@@ -22,7 +22,7 @@ import type { TacoClientSettingsShape } from "../../lib/clientSettings.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { applyGlobalConfig, writeClientSettings } from "../../lib/globalConfig.ts";
 
-export type SavePatchInput =
+type SavePatchInput =
     | { kind: "global"; patch: GlobalConfigPatch }
     | { kind: "client"; patch: Partial<TacoClientSettingsShape> };
 

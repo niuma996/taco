@@ -5,8 +5,8 @@
 // positioning, hover-reveal) — never for color, size or radius.
 import type { ComponentPropsWithRef } from "react";
 
-export type IconButtonSize = "sm" | "md" | "lg";
-export type IconButtonVariant = "ghost" | "outline";
+type IconButtonSize = "sm" | "md" | "lg";
+type IconButtonVariant = "ghost" | "outline";
 export type IconButtonTone = "default" | "danger";
 
 export interface IconButtonProps extends ComponentPropsWithRef<"button"> {

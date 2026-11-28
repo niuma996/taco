@@ -36,7 +36,7 @@ export interface ProjectContextOptions {
     hideCwd?: boolean;
 }
 
-export const DEFAULT_PROJECT_CONTEXT_MAX_CHARS = 2000;
+const DEFAULT_PROJECT_CONTEXT_MAX_CHARS = 2000;
 
 /**
  * Read `.gitignore` at `cwd` and return the `<project_context>` block.
@@ -84,7 +84,7 @@ export function projectContextForPrompt(options: ProjectContextOptions): string 
  * caller can wrap it in fences without doubling the boundary marker.
  * Exported for tests.
  */
-export function truncateByLines(text: string, maxChars: number): string {
+function truncateByLines(text: string, maxChars: number): string {
     if (text.length <= maxChars) return stripTrailingNewline(text);
     // Walk line boundaries. The budget is on the *content* — the block
     // wrapper adds another ~300 chars of framing.

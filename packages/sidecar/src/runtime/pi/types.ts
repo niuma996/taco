@@ -30,7 +30,6 @@ export type {
     // pi-harness's own `ThinkingLevel` (below) carries the "off" that the
     // protocol surface uses.
     ThinkingLevel as ApiThinkingLevel,
-    Usage,
 } from "@earendil-works/pi-ai";
 export type {
     AgentHarness,

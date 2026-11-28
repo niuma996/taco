@@ -18,7 +18,7 @@ export function launchdPlistPath(): string {
 }
 
 /** POSIX wrapper script name under $TACO_HOME/bin/. */
-export function posixWrapperPath(tacoHome: string): string {
+function posixWrapperPath(tacoHome: string): string {
     return join(tacoHome, "bin", "taco-sidecar-daemon");
 }
 
@@ -113,7 +113,7 @@ export interface InstallLaunchdInput {
 /** Probe the NDJSON socket until a connect attempt succeeds or the deadline
  *  expires. Mirrors the CLI's waitForSocket (start.ts) so launchd and the
  *  desktop agree on the "ready" heuristic. */
-export function waitForSocket(path: string, timeoutMs: number): Promise<void> {
+function waitForSocket(path: string, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     return new Promise((resolve, reject) => {
         const attempt = () => {

@@ -7,7 +7,7 @@ export interface ChannelManifest {
     readonly description?: string;
 }
 
-export interface ChannelCapabilities {
+interface ChannelCapabilities {
     /** Maximum platform text reply length (chars). The only P0 field consumed. */
     readonly maxMessageLength: number;
     readonly requiresPersistentProcess?: boolean;
@@ -142,7 +142,7 @@ export interface ChannelInboundMessage {
 }
 
 /** P1 passive-reply payload (WeCom / WeChat-MP HTTP sync response). P0 placeholder only. */
-export interface ChannelOutboundMessage {
+interface ChannelOutboundMessage {
     readonly text: string;
     readonly media?: readonly ChannelMediaRef[];
 }

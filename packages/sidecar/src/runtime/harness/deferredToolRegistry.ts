@@ -20,7 +20,7 @@ import type { TacoTool } from "../../tools/index.ts";
 
 const log = createLogger("deferred-tools");
 
-export type ToolCandidateSource = "builtin" | "mcp" | "extension";
+type ToolCandidateSource = "builtin" | "mcp" | "extension";
 
 export type ToolLoadingMode = "deferred" | "always";
 

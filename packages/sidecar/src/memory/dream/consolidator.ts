@@ -107,7 +107,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * fire timeout, so a hung provider fails this run cleanly (lock released,
  * nothing applied) instead of outliving a fire the history already wrote off.
  */
-export const DREAM_CALL_TIMEOUT_MS = 4 * 60 * 1000;
+const DREAM_CALL_TIMEOUT_MS = 4 * 60 * 1000;
 
 /**
  * Rough ceiling on the topic data sent in one call, in characters (about a

@@ -2,7 +2,7 @@ import { type ImConversationEntry, makeImCwd } from "@taco-ai/protocol";
 import { conversationActivityKey, getConversationActivity } from "./conversationActivity";
 import type { WorkspaceState } from "./workspaceReducer";
 
-export interface ConversationGroupItem {
+interface ConversationGroupItem {
     cwd: string;
     sessionId: string;
     label: string;

@@ -16,7 +16,7 @@ import { writeTextAtomic } from "../store/atomicFile.ts";
 import { isValidChannelId } from "./configValidator.ts";
 import type { ChannelConfigStore } from "./types.ts";
 
-export function channelStateDir(home: string = tacoHome()): string {
+function channelStateDir(home: string = tacoHome()): string {
     return path.join(home, "channels");
 }
 

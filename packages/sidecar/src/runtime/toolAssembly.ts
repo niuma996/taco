@@ -35,7 +35,7 @@ const log = createLogger("taco-ext");
  *   - extension vs extension same name (last-registered wins) → already warned at extensionApi.registerTool;
  *     here we only dedupe to the last version, no additional warn
  */
-export function dedupOverride(
+function dedupOverride(
     base: TacoTool[],
     overrides: Array<{ name: string; tool: TacoTool }>,
 ): TacoTool[] {

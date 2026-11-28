@@ -23,7 +23,7 @@ export function codexSdkPrefix(): string {
 
 export type CodexAuthState = "signed-in" | "signed-out" | "unknown";
 
-export interface CodexUsage {
+interface CodexUsage {
     input_tokens: number;
     cached_input_tokens: number;
     cache_write_input_tokens: number;
@@ -90,7 +90,7 @@ export interface LoadedCodexSdk {
 }
 
 /** The pinned SDK package could not be loaded from either search location. */
-export class CodexSdkMissingError extends Error {
+class CodexSdkMissingError extends Error {
     constructor(cause: unknown) {
         super(
             `Codex subagents need the optional ${CODEX_SDK_PACKAGE}@${CODEX_SDK_VERSION} package. ` +

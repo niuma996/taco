@@ -34,7 +34,7 @@ const REFRESH_EVENT_TYPES = new Set<string>(["turn_end"]);
 const COMPACTION_WATCHDOG_MS = 40_000;
 
 /** Latest compaction result for the parent to toast before refreshing. */
-export type CompactionResultForToast =
+type CompactionResultForToast =
     | {
           failed: true;
           durationMs: number;
@@ -53,7 +53,7 @@ export type CompactionResultForToast =
 
 /** One-shot payload tagged with a monotonic id so the consumer can tell a new
  *  event from a stale effect re-run. */
-export type TaggedCompactionResult = {
+type TaggedCompactionResult = {
     id: number;
     result: CompactionResultForToast;
 };

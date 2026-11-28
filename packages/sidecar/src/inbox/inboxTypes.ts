@@ -3,13 +3,7 @@ import type { SessionTarget } from "@taco-ai/protocol";
 import type { ChannelMediaRef } from "../channels/types.ts";
 
 export const INBOX_SCHEMA_VERSION = 1 as const;
-export type InboxReceiptStatus =
-    | "preparing"
-    | "ready"
-    | "batched"
-    | "processing"
-    | "completed"
-    | "failed";
+type InboxReceiptStatus = "preparing" | "ready" | "batched" | "processing" | "completed" | "failed";
 
 export interface InboxPreparation {
     readonly format: string;

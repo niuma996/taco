@@ -80,7 +80,7 @@ const askUserSchema = Type.Object({
     ),
 });
 
-export type AskUserToolInput = Static<typeof askUserSchema>;
+type AskUserToolInput = Static<typeof askUserSchema>;
 
 function formatQuestionsAsText(questions: AskUserQuestion[]): string {
     return questions

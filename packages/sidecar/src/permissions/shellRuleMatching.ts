@@ -20,7 +20,7 @@ const ESCAPED_BACKSLASH = "\x00ESC_BSLASH\x00";
  * would slip through). Same list gates rule validation here and the broker's
  * first-token gate in `commandPolicy.matchesRule`.
  */
-export const SHELL_WRAPPERS: ReadonlySet<string> = new Set([
+const SHELL_WRAPPERS: ReadonlySet<string> = new Set([
     "bash",
     "sh",
     "zsh",

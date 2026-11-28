@@ -1053,6 +1053,6 @@ function settleArgs(
     }
 }
 
-export function scheduledSourceEventId(jobId: string, fireId: string): string {
+function scheduledSourceEventId(jobId: string, fireId: string): string {
     return `job:${jobId}:${fireId}`;
 }

@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-export interface OptionCardItem<T extends string> {
+interface OptionCardItem<T extends string> {
     value: T;
     label: string;
     icon: ReactNode;

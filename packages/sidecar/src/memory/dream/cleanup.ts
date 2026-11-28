@@ -10,7 +10,7 @@ import {
 
 export type ArchiveRetentionDays = 7 | 30 | 90;
 
-export interface ArchivePurgeCandidate {
+interface ArchivePurgeCandidate {
     readonly key: string;
     readonly id: string;
     readonly entry: unknown;
@@ -55,7 +55,7 @@ function reportArchiveIds(report: CleanupReport): Set<string> {
 }
 
 /** Reports and previews are the only DREAM state that can name archive ids. */
-export function protectedArchiveIds(topicDir: string): Set<string> {
+function protectedArchiveIds(topicDir: string): Set<string> {
     const protectedIds = new Set<string>();
     const pending = readJson<Record<string, unknown>>(topicDir, ".dream/pending.json");
     for (const action of Array.isArray(pending?.actions) ? pending.actions : []) {

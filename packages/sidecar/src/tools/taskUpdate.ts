@@ -25,7 +25,7 @@ const taskUpdateSchema = Type.Object({
     }),
 });
 
-export type TaskUpdateInput = Static<typeof taskUpdateSchema>;
+type TaskUpdateInput = Static<typeof taskUpdateSchema>;
 
 export function createTaskUpdateTool(
     store: TaskStore,

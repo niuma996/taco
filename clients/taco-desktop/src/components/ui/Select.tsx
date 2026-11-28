@@ -10,7 +10,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
 import type { AriaAttributes, ReactElement } from "react";
 
-export type SelectOption = {
+type SelectOption = {
     value: string;
     label: string;
     /** Short tag after the label (e.g. "Default"), shown in the list and the trigger. */

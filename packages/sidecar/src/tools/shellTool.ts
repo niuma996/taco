@@ -89,7 +89,7 @@ function denialReasonCode(
     return "permission_denied";
 }
 
-export type ShellToolInput = Static<typeof shellSchema>;
+type ShellToolInput = Static<typeof shellSchema>;
 
 /**
  * Prefix a PowerShell command with statements that force UTF-8 output.

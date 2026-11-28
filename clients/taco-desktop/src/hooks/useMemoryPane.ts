@@ -6,12 +6,12 @@ import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { MEMORY_ROOT_ID, memoryTopicRowId } from "../lib/memoryPaneTypes.js";
 import { jobQuery, publishJob, refreshJobs } from "../lib/queries/jobsQueries";
 
-export interface MemoryConflict {
+interface MemoryConflict {
     currentContent: string;
     currentHash: string;
 }
 
-export type SaveMemoryResult = { ok: true } | { ok: false; conflict: MemoryConflict };
+type SaveMemoryResult = { ok: true } | { ok: false; conflict: MemoryConflict };
 
 export interface UseMemoryPaneResult {
     memoryData: MemoryListResult | null;
@@ -51,7 +51,7 @@ export interface MemoryDreamConfig {
 export type DreamBusy = "run" | "apply" | "discard" | "undo" | "restore" | "schedule";
 
 /** Id of the daemon's built-in consolidation job (sidecar builtinJobs.ts). */
-export const MEMORY_DREAM_JOB_ID = "memory-dream";
+const MEMORY_DREAM_JOB_ID = "memory-dream";
 
 /**
  * Loads memory topics + handles save/delete/dream for the memory pane.

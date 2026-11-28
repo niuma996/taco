@@ -8,7 +8,7 @@
  * matters when the sidecar dies unexpectedly.
  */
 
-export type SidecarLogLevel = "error" | "warn" | "info" | "debug";
+type SidecarLogLevel = "error" | "warn" | "info" | "debug";
 
 export interface ParsedLogLine {
     /** undefined when the line is not logger-formatted. */

@@ -15,10 +15,10 @@ import { pathToFileURL } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { tacoHome } from "../../../config/tacoHome.ts";
 
-export const CLAUDE_CODE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+const CLAUDE_CODE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
 /** Install prefix the desktop runtime looks in; it ships no node_modules of its own. */
-export function claudeCodeSdkPrefix(): string {
+function claudeCodeSdkPrefix(): string {
     return join(tacoHome(), "vendor");
 }
 
@@ -68,7 +68,7 @@ export interface SdkUserMessage {
     session_id?: string;
 }
 
-export type SdkPermissionMode =
+type SdkPermissionMode =
     | "default"
     | "acceptEdits"
     | "bypassPermissions"
@@ -109,7 +109,7 @@ export interface ClaudeAgentSdk {
 }
 
 /** The SDK package is not installed where the sidecar can find it. */
-export class ClaudeCodeSdkMissingError extends Error {
+class ClaudeCodeSdkMissingError extends Error {
     constructor(cause: unknown) {
         super(
             `Claude Code subagents need the optional ${CLAUDE_CODE_SDK_PACKAGE} package. ` +

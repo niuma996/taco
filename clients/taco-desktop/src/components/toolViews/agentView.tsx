@@ -79,8 +79,8 @@ function AgentSessionCard({ tool }: ToolViewProps): ReactElement {
     );
 }
 
-export const AgentToolView = AgentSessionCard;
-export const ChatToAgentToolView = AgentSessionCard;
+const AgentToolView = AgentSessionCard;
+const ChatToAgentToolView = AgentSessionCard;
 
 toolViews.agent = { summary: () => null, body: AgentToolView };
 toolViews.chatToAgent = { summary: () => null, body: ChatToAgentToolView };

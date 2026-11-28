@@ -411,7 +411,7 @@ export interface ErrorParams {
 export type ModelsChangedParams = Record<string, never>;
 
 /** `memory.changed` is an invalidate signal; desktop re-pulls `memory.list`. */
-export type MemoryChangedParams = Record<string, never>;
+type MemoryChangedParams = Record<string, never>;
 
 /** `session.deleted` params — emitted by `session.delete` and as the
  *  terminal sequenced event in the event-log stream. Empty; the push

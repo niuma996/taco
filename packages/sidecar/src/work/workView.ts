@@ -90,7 +90,7 @@ function compareNewestFirst(a: WorkRecord, b: WorkRecord): number {
     return sortKey(b) - sortKey(a) || (a.workId < b.workId ? 1 : a.workId > b.workId ? -1 : 0);
 }
 
-export function encodeCursor(work: WorkRecord): string {
+function encodeCursor(work: WorkRecord): string {
     return `${sortKey(work)}:${work.workId}`;
 }
 

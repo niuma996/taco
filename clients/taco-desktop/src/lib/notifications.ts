@@ -17,7 +17,7 @@
  * cares about ("this directory would not open") without latching onto whatever
  * unrelated message happens to be newest in the list.
  */
-export type AppNotificationKind = "generic" | "workspace-open";
+type AppNotificationKind = "generic" | "workspace-open";
 
 /**
  * `client` — the reply to something the user just did (sent a prompt, opened a
@@ -25,10 +25,10 @@ export type AppNotificationKind = "generic" | "workspace-open";
  * (stderr log lines, `session.error` pushes, push-driven recovery), unprompted
  * by any click.
  */
-export type AppNotificationSource = "client" | "sidecar";
+type AppNotificationSource = "client" | "sidecar";
 
 /** `warn` rows are degradations (a skipped file, a rebuilt cache), not failures. */
-export type AppNotificationLevel = "error" | "warn";
+type AppNotificationLevel = "error" | "warn";
 
 export interface ApprovalNotificationTarget {
     cwd: string;

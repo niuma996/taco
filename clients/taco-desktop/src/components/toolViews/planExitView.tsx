@@ -9,7 +9,7 @@
 import { AskUserToolView } from "./askUserView";
 import { type ToolViewProps, toolViews } from "./registry";
 
-export function PlanExitToolView(props: ToolViewProps) {
+function PlanExitToolView(props: ToolViewProps) {
     return <AskUserToolView {...props} />;
 }
 

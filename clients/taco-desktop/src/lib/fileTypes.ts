@@ -74,7 +74,7 @@ export const BINARY_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** Image extensions previewable inline, mapped to their MIME type. Image files stay in BINARY_EXTENSIONS too; previewKindFor checks this set first. */
-export const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
+const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
     png: "image/png",
     jpg: "image/jpeg",
     jpeg: "image/jpeg",

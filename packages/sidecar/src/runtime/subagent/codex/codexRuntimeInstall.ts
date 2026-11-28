@@ -96,7 +96,7 @@ export function parseCodexLoginStatus(output: string): CodexAuthState {
     return "unknown";
 }
 
-export function readCodexLoginState(cliEntry: string): Promise<CodexAuthState> {
+function readCodexLoginState(cliEntry: string): Promise<CodexAuthState> {
     return new Promise((resolve) => {
         try {
             execFile(
@@ -214,7 +214,7 @@ export function installCodexRuntime(
     return next;
 }
 
-export function resolveNpm(): { command: string; argsPrefix: string[] } | undefined {
+function resolveNpm(): { command: string; argsPrefix: string[] } | undefined {
     const paths = [dirname(process.execPath), ...(process.env.PATH ?? "").split(delimiter)];
     const candidates = paths.flatMap((path) => [
         join(path, "node_modules/npm/bin/npm-cli.js"),

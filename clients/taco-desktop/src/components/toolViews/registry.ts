@@ -27,7 +27,7 @@ export interface ToolViewProps {
 }
 
 /** Body region. null renders no body — the head still carries name / status / summary. */
-export type ToolView = (props: ToolViewProps) => React.ReactElement | null;
+type ToolView = (props: ToolViewProps) => React.ReactElement | null;
 
 /**
  * Summary region — the one-line input digest beside the tool name.
@@ -40,7 +40,7 @@ export type ToolView = (props: ToolViewProps) => React.ReactElement | null;
  * hooks or state, so keeping it a plain function makes that a type error rather
  * than a convention.
  */
-export type ToolSummary = (tool: UiToolCall) => ReactNode;
+type ToolSummary = (tool: UiToolCall) => ReactNode;
 
 /**
  * Per-region overrides for one tool. Every field is optional — declare only the

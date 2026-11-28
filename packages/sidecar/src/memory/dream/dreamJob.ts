@@ -38,7 +38,7 @@ export const MAX_WORKSPACES_PER_RUN = 5;
  * one in flight is cancelled at the deadline, so a fire never keeps applying
  * plans after the history recorded it as timed out.
  */
-export const DREAM_FIRE_BUDGET_MS = 4.5 * 60 * 1000;
+const DREAM_FIRE_BUDGET_MS = 4.5 * 60 * 1000;
 
 /** Summary of a fire that had no model to run with; not a failure. */
 export const NO_MODEL_SUMMARY = "skipped: no model is configured for memory consolidation";

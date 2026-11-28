@@ -5,11 +5,10 @@ import type { StagedAttachment } from "../attachments";
 export type ConversationTarget =
     | ({ readonly kind: "session" } & SessionTarget)
     | { readonly kind: "draft"; readonly workspace: string; readonly draftId: string };
-export type DraftTarget = ConversationTarget;
 
 type Update<T> = T | ((previous: T) => T);
 
-export interface DraftRecovery {
+interface DraftRecovery {
     readonly id: number;
     readonly target: ConversationTarget;
     readonly input: string;

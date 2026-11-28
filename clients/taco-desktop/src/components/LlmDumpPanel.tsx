@@ -37,7 +37,7 @@ interface DragHandlers {
     dragMovedRef: React.MutableRefObject<boolean>;
 }
 
-export interface LlmDumpFabProps {
+interface LlmDumpFabProps {
     count: number;
     /** null = use the CSS default anchored to the input footer. */
     pos: Position | null;
@@ -47,7 +47,7 @@ export interface LlmDumpFabProps {
 
 /** Translucent floating entry above the input area. Rendered whenever debug
  *  mode is on or there are entries — LlmDumpDock owns the gating. */
-export function LlmDumpFab(props: LlmDumpFabProps) {
+function LlmDumpFab(props: LlmDumpFabProps) {
     const { t } = useT();
     const waiting = props.count === 0;
     const label = waiting
@@ -82,7 +82,7 @@ export function LlmDumpFab(props: LlmDumpFabProps) {
     );
 }
 
-export interface LlmDumpPanelProps {
+interface LlmDumpPanelProps {
     entries: LlmDumpEntry[];
     pos: Position | null;
     dragHandlers: DragHandlers;
@@ -121,7 +121,7 @@ function parseDumpLine(line: string): ParsedDumpLine {
     return { kind: "plain", body: line };
 }
 
-export function LlmDumpPanel(props: LlmDumpPanelProps) {
+function LlmDumpPanel(props: LlmDumpPanelProps) {
     const { entries, onClear, onCollapse } = props;
     const { t } = useT();
     const [copyState, setCopyState] = useState<"idle" | "done" | "fail">("idle");

@@ -9,7 +9,7 @@ import type { AgentHarnessTool, ExecutionToolContext, TextContent } from "../run
 
 const planEnterSchema = Type.Object({});
 
-export type PlanEnterInput = Static<typeof planEnterSchema>;
+type PlanEnterInput = Static<typeof planEnterSchema>;
 
 export function createPlanEnterTool(
     state: PlanModeState,

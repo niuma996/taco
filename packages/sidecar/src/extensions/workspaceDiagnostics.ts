@@ -11,7 +11,7 @@ type ProbeResult = Awaited<ReturnType<Probe>>;
  */
 const PROBE_CACHE_TTL_MS = 5_000;
 
-export function emptyContributions(): ExtensionContributionSummary {
+function emptyContributions(): ExtensionContributionSummary {
     return {
         tools: [],
         deferredTools: [],

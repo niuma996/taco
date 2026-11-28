@@ -2,8 +2,8 @@
 import { LoaderCircle } from "lucide-react";
 import type { ComponentPropsWithRef } from "react";
 
-export type ButtonVariant = "ghost" | "default" | "primary" | "danger";
-export type ButtonSize = "sm" | "md";
+type ButtonVariant = "ghost" | "default" | "primary" | "danger";
+type ButtonSize = "sm" | "md";
 
 export interface ButtonProps extends ComponentPropsWithRef<"button"> {
     variant?: ButtonVariant;

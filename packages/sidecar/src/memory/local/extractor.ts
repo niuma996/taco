@@ -9,7 +9,6 @@
  */
 
 import { MEMORY_CONTENT_MAX_CHARS, type MemorySource } from "@taco-ai/protocol";
-import { extractJsonSpan } from "../../lib/jsonExtract.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { textBlocks } from "../../lib/textBlocks.ts";
 import { completeSimpleWithLiteFallback } from "../../runtime/models/liteModel.ts";
@@ -168,7 +167,7 @@ interface RawMemoryEntry {
     futureUse?: unknown;
 }
 
-export type MemoryExtractionAction =
+type MemoryExtractionAction =
     | { action: "add"; entry: MemoryEntry }
     | {
           action: "update";
@@ -178,26 +177,6 @@ export type MemoryExtractionAction =
           description?: string;
           sources?: readonly MemorySource[];
       };
-
-/** Legacy text parser for direct callers; runtime extraction accepts only result-tool submissions. */
-export function parseExtractionResult(
-    raw: string,
-    createdAt: string,
-    workspaceId?: string,
-    admission?: { users: readonly AgentMessage[]; sessionId: string; conservative?: boolean },
-): MemoryExtractionAction[] {
-    // Strip markdown fences first; the broader extractJsonSpan handles prose.
-    const trimmed = raw.trim();
-    const json = trimmed
-        .replace(/^```json\s*/i, "")
-        .replace(/```\s*$/i, "")
-        .trim();
-
-    const parsed = extractJsonSpan(json, "[]");
-    if (!Array.isArray(parsed)) return [];
-
-    return admitExtractionActions(parsed, createdAt, workspaceId, admission);
-}
 
 function admitExtractionActions(
     actions: unknown[],

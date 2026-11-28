@@ -3,11 +3,6 @@
 import { uninstallLaunchd as runUninstallLaunchd } from "./uninstallLaunchd.ts";
 import { uninstallSchtasks as runUninstallSchtasks } from "./uninstallSchtasks.ts";
 
-export interface UninstallOptions {
-    /** Override $TACO_HOME (defaults to env / ~/.taco). */
-    tacoHome?: string;
-}
-
 export interface UninstallResult {
     /** Service manager that was asked to drop the daemon. */
     serviceManager: "launchd" | "schtasks" | "none";

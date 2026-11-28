@@ -18,7 +18,7 @@ import { type MemoryEntry, type MemoryEntryType, normalizeMemoryTopicId } from "
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
-export interface DreamMergeAction {
+interface DreamMergeAction {
     readonly action: "merge";
     readonly sourceIds: readonly string[];
     readonly id: string;
@@ -28,7 +28,7 @@ export interface DreamMergeAction {
     readonly content: string;
 }
 
-export interface DreamRewriteAction {
+interface DreamRewriteAction {
     readonly action: "rewrite";
     readonly id: string;
     readonly content: string;
@@ -36,7 +36,7 @@ export interface DreamRewriteAction {
     readonly description?: string;
 }
 
-export interface DreamArchiveAction {
+interface DreamArchiveAction {
     readonly action: "archive";
     readonly id: string;
     readonly reason: string;
@@ -54,7 +54,7 @@ export const DREAM_ARCHIVE_CATEGORIES = [
     "invalidated",
     "stale",
 ] as const;
-export type DreamArchiveCategory = (typeof DREAM_ARCHIVE_CATEGORIES)[number];
+type DreamArchiveCategory = (typeof DREAM_ARCHIVE_CATEGORIES)[number];
 
 export type DreamAction = DreamMergeAction | DreamRewriteAction | DreamArchiveAction;
 
@@ -79,7 +79,7 @@ export const DEFAULT_DREAM_OPTIONS: DreamOptions = {
 };
 
 /** Upper bound on the share of topics one plan may archive (merge sources included). */
-export const MAX_ARCHIVE_RATIO = 0.3;
+const MAX_ARCHIVE_RATIO = 0.3;
 
 /** How many topics one plan may retire. The floor keeps one binary merge possible. */
 export function retirementCap(topicCount: number): number {
@@ -109,7 +109,7 @@ export interface DreamTopicView {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Latest activity across write and read time. */
-export function lastActivityAt(topic: MemoryEntry, lastReadAt: string | undefined): number {
+function lastActivityAt(topic: MemoryEntry, lastReadAt: string | undefined): number {
     const stamps = [topic.createdAt, topic.updatedAt, lastReadAt]
         .filter((at): at is string => typeof at === "string")
         .map((at) => Date.parse(at))

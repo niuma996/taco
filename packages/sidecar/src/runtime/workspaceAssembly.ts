@@ -53,7 +53,7 @@ import type { Api, Model } from "./pi/types.ts";
 
 const log = createLogger("workspace");
 
-export interface WorkspacePromptSnapshots {
+interface WorkspacePromptSnapshots {
     readonly baseContributors: readonly SystemPromptContributor[];
     readonly modelIdentity?: string;
     readonly projectContext: string;

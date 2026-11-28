@@ -38,7 +38,7 @@ export interface QueuedWatch {
     stop(): void;
 }
 
-export interface LaneEvent {
+interface LaneEvent {
     type?: string;
     entryId?: string;
     message?: AgentMessage;

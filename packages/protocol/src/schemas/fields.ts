@@ -24,7 +24,7 @@ export const toolCallIdSchema = Type.Unsafe<ToolCallId>(Type.String({ minLength:
  * to the model: an unsupported type fails the whole request upstream, and an
  * unbounded body would let one frame carry anything.
  */
-export const imageInputSchema = Type.Object({
+const imageInputSchema = Type.Object({
     type: Type.Literal("image"),
     data: Type.String({ maxLength: IMAGE_INPUT_MAX_BASE64_LENGTH }),
     // Static type stays `string` (matching `ImageInput` and pi's ImageContent);

@@ -8,21 +8,10 @@
  * can use them without re-importing the policy files.
  */
 
-export {
-    type AskUserRehydrateEntry,
-    type ParsedAskUserContext,
-    parseAskUserContext,
-    rehydrateAskUserDetails,
-} from "./askUserRehydrate.ts";
-export {
-    type BuildAssociatedWorkspacesContextHookOptions,
-    buildAssociatedWorkspacesContextHook,
-} from "./associatedWorkspacesContext.ts";
-export { tagWrap } from "./builder.ts";
-export {
-    buildCompactionReminderHook,
-    type CompactionReminderHandle,
-} from "./compactionReminder.ts";
+export { rehydrateAskUserDetails } from "./askUserRehydrate.ts";
+export { buildAssociatedWorkspacesContextHook } from "./associatedWorkspacesContext.ts";
+
+export { buildCompactionReminderHook } from "./compactionReminder.ts";
 export {
     applyTuiVisibility,
     applyTuiVisibilityToContent,
@@ -31,32 +20,16 @@ export {
     buildStripThinkingContextHook,
 } from "./convertToLlm.ts";
 export { buildEnvContextHook } from "./envContext.ts";
-export { serializeMessagesForFacts } from "./factExtractor.ts";
-export { findBalancedTagsSkippingFences } from "./fenceAware.ts";
+
 export {
     buildImChannelContextHook,
     type ImChannelContext,
 } from "./imChannelContext.ts";
 export { buildPlanModeContextHook } from "./planMode.ts";
-export { stripDropTagsFromMessages } from "./policy/dropPolicy.ts";
-export type { ExtendedFileOps } from "./policy/extendedFileOps.ts";
-export { extractExtendedFileOps } from "./policy/extendedFileOps.ts";
-export type {
-    PinAwareCompactHookOptions,
-    PinAwareCompactionDetails,
-} from "./policy/pinAwareCompact.ts";
+
 // Pin-aware compression hook — sole consumer is `runtime/harness/hookWiring.ts`,
 // which registers it as a trusted `session_before_compact` hook.
 export { buildPinAwareCompactHook } from "./policy/pinAwareCompact.ts";
 export { isContentEmptyAfterVisibility } from "./policy/visibility.ts";
 export { tagRegistry } from "./registry.ts";
 export { buildReplyLanguageContextHook } from "./replyLanguage.ts";
-export type {
-    BalancedTag,
-    CompressionPolicy,
-    ParserKind,
-    PinnedSegment,
-    TagName,
-    TagScope,
-    TagSpec,
-} from "./types.ts";

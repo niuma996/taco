@@ -52,7 +52,7 @@ export function modelInput(entry: CustomModelEntry): ("text" | "image")[] {
  * user's own claims, since a custom endpoint exposes no catalog to read them
  * from.
  */
-export function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api> {
+function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api> {
     return {
         id: entry.id,
         name: entry.name ?? entry.id,

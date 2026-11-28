@@ -3,9 +3,7 @@
  * Must be rendered near the root so descendants can call `useToast()`.
  */
 import type { ReactNode } from "react";
-import { ToastContext, type ToastLevel, useToastManager } from "../hooks/primitives/useToast";
-
-export type { ToastLevel };
+import { ToastContext, useToastManager } from "../hooks/primitives/useToast";
 
 export function ToastProvider({ children }: { children: ReactNode }) {
     const { state, show, dismiss } = useToastManager();

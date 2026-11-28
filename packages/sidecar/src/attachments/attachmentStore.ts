@@ -50,7 +50,7 @@ export class AttachmentError extends Error {
 }
 
 /** `<tacoHome>/staging/attachments` — the parent of every workspace's staging tree. */
-export function stagingBase(): string {
+function stagingBase(): string {
     return join(tacoHome(), "staging", "attachments");
 }
 

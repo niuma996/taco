@@ -52,7 +52,7 @@ export interface PendingParentNotice {
     readonly path?: string;
 }
 
-export interface WorkWaiting {
+interface WorkWaiting {
     readonly toolCallId: string;
     readonly toolName: "askUser" | "planExit";
     readonly sessionId: string;

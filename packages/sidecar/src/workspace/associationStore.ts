@@ -86,7 +86,7 @@ export interface AssociationStoreOptions {
  *
  * Channel and peer keys are stable ids, not paths, so they are left alone.
  */
-export function normalizeAssociationKey(key: WorkspaceAssociationKey): string {
+function normalizeAssociationKey(key: WorkspaceAssociationKey): string {
     if (key.scope === "channel" || key.scope === "peer") return key.id;
     if (key.id.startsWith(IM_CWD_PREFIX)) return key.id;
     return path.resolve(key.id);

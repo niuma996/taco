@@ -18,5 +18,5 @@ export interface WorktreeStartRequest {
     readonly signal?: AbortSignal;
 }
 
-export type WorktreeStartResult = WorktreeHandoffParams;
+type WorktreeStartResult = WorktreeHandoffParams;
 export type WorktreeStart = (request: WorktreeStartRequest) => Promise<WorktreeStartResult>;

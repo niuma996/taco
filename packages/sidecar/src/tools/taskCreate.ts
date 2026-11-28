@@ -15,7 +15,7 @@ const taskCreateSchema = Type.Object({
     tasks: Type.Array(taskItemSchema),
 });
 
-export type TaskCreateInput = Static<typeof taskCreateSchema>;
+type TaskCreateInput = Static<typeof taskCreateSchema>;
 
 export function createTaskCreateTool(
     store: TaskStore,

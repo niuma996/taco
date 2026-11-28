@@ -34,7 +34,7 @@ export interface McpClientHandle {
 
 export type McpClientFactory = (cfg: McpServerConfig) => Promise<McpClientHandle>;
 
-export const DEFAULT_MCP_TIMEOUT_MS = 15_000;
+const DEFAULT_MCP_TIMEOUT_MS = 15_000;
 
 const CLIENT_NAME = "taco-sidecar";
 const CLIENT_VERSION = "0.1.0";

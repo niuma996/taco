@@ -109,7 +109,7 @@ function toImageContent(data: unknown): ImageContent | undefined {
  * Map MCP result content to pi content. Images become image blocks when they
  * carry bytes a provider accepts; every other block becomes text.
  */
-export function mapMcpContent(content: readonly unknown[]): (TextContent | ImageContent)[] {
+function mapMcpContent(content: readonly unknown[]): (TextContent | ImageContent)[] {
     const out: (TextContent | ImageContent)[] = [];
     let images = 0;
     for (const block of content) {

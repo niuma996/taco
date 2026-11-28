@@ -1322,7 +1322,7 @@ export class WorkspaceRuntime extends EventEmitter {
  * (subagent.spawned). `forwardEvents` constrains its `events` parameter to this
  * union, so add the literal here first when a component gains a new event.
  */
-export type WorkspaceEvent =
+type WorkspaceEvent =
     | "session.event"
     | "session.error"
     | "session.attached"

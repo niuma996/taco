@@ -22,9 +22,9 @@ import {
 } from "./workspaceConfigSources.ts";
 
 /** Canonical file names; order matches the section comment above. */
-export type InstructionFileName = "CLAUDE.md" | "AGENTS.md" | "DESIGN.md";
+type InstructionFileName = "CLAUDE.md" | "AGENTS.md" | "DESIGN.md";
 
-export const INSTRUCTION_FILE_NAMES: ReadonlyArray<InstructionFileName> = [
+const INSTRUCTION_FILE_NAMES: ReadonlyArray<InstructionFileName> = [
     "CLAUDE.md",
     "AGENTS.md",
     "DESIGN.md",
@@ -49,7 +49,7 @@ const FILE_SWITCH_TABLE: Record<InstructionFileName, FileSwitchEntry> = {
  *  Note: per-file defaults must match `FILE_SWITCH_TABLE[name].defaultEnabled`
  *  (CLAUDE.md / AGENTS.md enabled, DESIGN.md opt-in) so a missing flag and
  *  a `null` config resolve to the same outcome. */
-export const DEFAULT_INSTRUCTIONS_CONFIG: Required<InstructionsConfig> = {
+const DEFAULT_INSTRUCTIONS_CONFIG: Required<InstructionsConfig> = {
     enabled: true,
     files: { claudeMd: true, agentsMd: true, designMd: false },
     filesOverride: {},
@@ -59,12 +59,7 @@ export const DEFAULT_INSTRUCTIONS_CONFIG: Required<InstructionsConfig> = {
 /** One resolved file — content + a path hint for the `<instructions>` source
  *  attribute. The hint is a relative label, not an absolute path, so the
  *  prompt does not leak the host filesystem layout. */
-export type InstructionSource =
-    | "project-taco"
-    | "project"
-    | "user-taco"
-    | "user-claude"
-    | "override";
+type InstructionSource = "project-taco" | "project" | "user-taco" | "user-claude" | "override";
 
 export interface InstructionBlock {
     readonly name: InstructionFileName;

@@ -39,7 +39,6 @@ import { createTodoWriteTool } from "./todoWrite.ts";
 import { orderTools } from "./toolOrder.ts";
 
 export type TacoTool = ExtensionTool<TacoToolContext>;
-export type { TacoToolMetadata } from "@taco-ai/extension-api";
 
 declare module "@taco-ai/pi-harness" {
     // Augments `AgentTool` (an interface in pi-agent-core's barrel). Every

@@ -105,12 +105,12 @@ const jobsRunNowSchema = Type.Object({
     id: jobIdSchema,
 });
 
-export type JobsListInput = Static<typeof jobsListSchema>;
-export type JobsGetInput = Static<typeof jobsGetSchema>;
+type JobsListInput = Static<typeof jobsListSchema>;
+type JobsGetInput = Static<typeof jobsGetSchema>;
 export type JobsCreateInput = Static<typeof jobsCreateSchema>;
-export type JobsUpdateInput = Static<typeof jobsUpdateSchema>;
-export type JobsDeleteInput = Static<typeof jobsDeleteSchema>;
-export type JobsRunNowInput = Static<typeof jobsRunNowSchema>;
+type JobsUpdateInput = Static<typeof jobsUpdateSchema>;
+type JobsDeleteInput = Static<typeof jobsDeleteSchema>;
+type JobsRunNowInput = Static<typeof jobsRunNowSchema>;
 
 // ─── shared tool builder ─────────────────────────────────────────────────────
 
@@ -191,7 +191,7 @@ export function createJobsListTool(): AgentHarnessTool<TacoToolContext> {
     });
 }
 
-export function createJobsGetTool(): AgentHarnessTool<TacoToolContext> {
+function createJobsGetTool(): AgentHarnessTool<TacoToolContext> {
     return buildJobsTool<"jobs.get", JobsGetInput>({
         name: "jobsGet",
         label: "jobsGet",
@@ -258,7 +258,7 @@ export function createJobsUpdateTool(): AgentHarnessTool<TacoToolContext> {
     });
 }
 
-export function createJobsDeleteTool(): AgentHarnessTool<TacoToolContext> {
+function createJobsDeleteTool(): AgentHarnessTool<TacoToolContext> {
     return buildJobsTool<"jobs.delete", JobsDeleteInput>({
         name: "jobsDelete",
         label: "jobsDelete",

@@ -37,7 +37,7 @@ interface SessionWorkspace {
 }
 
 export const SESSION_CACHE_MAX_IDLE = 10;
-export const SESSION_CACHE_BYTE_BUDGET = 8 * 1024 * 1024;
+const SESSION_CACHE_BYTE_BUDGET = 8 * 1024 * 1024;
 export const SESSION_CACHE_ACTIVE_BYTE_BUDGET = 2 * 1024 * 1024;
 const transcriptMessageBytes = new WeakMap<UiMessage, number>();
 const transcriptEncoder = new TextEncoder();

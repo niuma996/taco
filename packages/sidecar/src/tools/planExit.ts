@@ -29,7 +29,7 @@ const planExitSchema = Type.Object({
     answers: askUserAnswersSchema,
 });
 
-export type PlanExitInput = Static<typeof planExitSchema>;
+type PlanExitInput = Static<typeof planExitSchema>;
 
 export interface PlanExitToolDetails {
     questions?: AskUserQuestion[];

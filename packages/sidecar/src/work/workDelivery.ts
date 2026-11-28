@@ -99,7 +99,7 @@ export function backoffDelay(attempt: number, random: number): number {
 }
 
 /** Whether a delivery is still waiting to send something. */
-export function isOpen(delivery: WorkDelivery | undefined): delivery is WorkDelivery {
+function isOpen(delivery: WorkDelivery | undefined): delivery is WorkDelivery {
     return delivery !== undefined && delivery.status === "pending";
 }
 

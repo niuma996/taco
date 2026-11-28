@@ -23,7 +23,6 @@ import type {
     sessionHistorySchema,
     sessionListModelsSchema,
     sessionListSchema,
-    sessionPlanStateGetSchema,
     sessionPromptSchema,
     sessionRenameSchema,
     sessionSetModelSchema,
@@ -156,9 +155,6 @@ export type SessionTasksGetParams = ParamsOf<typeof sessionTasksGetSchema>;
 
 /** `session.taskHistory.get` params — one history list, expanded to its items. */
 export type SessionTaskHistoryGetParams = ParamsOf<typeof sessionTaskHistoryGetSchema>;
-
-/** `session.planState.get` params — the current plan-mode state. */
-export type SessionPlanStateGetParams = ParamsOf<typeof sessionPlanStateGetSchema>;
 
 /** Current operation at the recovery watermark; null means the lane is idle. */
 export interface SessionRuntimeOperation {

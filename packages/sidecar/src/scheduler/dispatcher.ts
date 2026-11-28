@@ -102,7 +102,7 @@ export type BuiltinJobHandler = (job: Job) => Promise<InvokeResult>;
 /** Callback the dispatcher invokes after creating the pinned session on a
  *  `pin` strategy's first fire, so the scheduler can persist `pinnedSessionId`
  *  back to the job. */
-export type OnPinnedSessionCreated = (
+type OnPinnedSessionCreated = (
     jobId: string,
     sessionId: string,
     /** The generation the fire was scheduled under; a stale write is ignored. */
@@ -121,7 +121,7 @@ export interface DispatcherOptions {
 }
 
 /** What one agent fire reports back to the runner. */
-export interface AgentInvokeResult extends InvokeResult {
+interface AgentInvokeResult extends InvokeResult {
     workId?: string;
 }
 

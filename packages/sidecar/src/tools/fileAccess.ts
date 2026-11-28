@@ -20,7 +20,7 @@
 
 import type { FileAccess } from "@taco-ai/extension-api";
 
-export type { FileAccess, PathArg } from "@taco-ai/extension-api";
+export type { FileAccess } from "@taco-ai/extension-api";
 
 const BUILTIN_FILE_ACCESS: Readonly<Record<string, FileAccess>> = {
     read: { reads: [{ key: "path" }] },
