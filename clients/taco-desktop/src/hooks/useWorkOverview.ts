@@ -2,33 +2,26 @@
  * useWorkOverview: loads the daemon's Work ledger for the overview pane.
  *
  * The list is process-scoped, so it does not depend on the active session —
- * only on a workspace being started (the transport needs one). Every path that
- * can make the pane's copy stale ends in the same `refresh`:
- *
- *  - entering the pane,
- *  - `work.changed` pushing a Work that moved (coalesced),
- *  - the daemon answering `initialize` again, which covers both a replaced
- *    daemon and a reconnect to the same one.
- *
- * `ResponseGate` keeps those from landing out of order: a slower answer to an
- * older request is dropped, never merged.
+ * only on a workspace being started (the transport needs one). Push
+ * invalidations (`work.changed`) and reconnects (`useManagementQuerySync`)
+ * both flow through React Query, which cancels stale fetches automatically.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { WorkListResult } from "@taco-ai/protocol";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
-import { subscribeWorkChanged } from "../lib/workEvents.ts";
+import { refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import {
     appendPage,
     applyList,
-    createCoalescer,
     EMPTY_WORK_STATE,
-    ResponseGate,
+    WORK_OVERVIEW_COALESCE_MS,
     type WorkOverviewState,
 } from "../lib/workOverview.ts";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
-/** How long a burst of `work.changed` pushes waits before one fetch. */
-export const WORK_OVERVIEW_COALESCE_MS = 150;
+export { WORK_OVERVIEW_COALESCE_MS };
 
 export interface UseWorkOverviewResult {
     state: WorkOverviewState;
@@ -49,112 +42,57 @@ export function useWorkOverview(
     active: boolean,
     activeCwd: string | undefined,
 ): UseWorkOverviewResult {
-    const [state, setState] = useState<WorkOverviewState>(EMPTY_WORK_STATE);
-    const [loading, setLoading] = useState(false);
-    const [loadingMore, setLoadingMore] = useState(false);
+    const queryClient = useQueryClient();
     const [retryingId, setRetryingId] = useState<string | null>(null);
     const { error, fail, clearError } = useAutoClearError();
-
-    const stateRef = useRef(state);
-    stateRef.current = state;
-    const activeRef = useRef(active);
-    activeRef.current = active;
-    /** One gate for every request the pane issues; a newer one retires the rest. */
-    const gateRef = useRef(new ResponseGate());
-
-    const refresh = useCallback(() => {
-        if (!activeRef.current) return;
-        const isCurrent = gateRef.current.begin();
-        setLoading(true);
-        void client
-            .workList({})
-            .then((result) => {
-                if (!isCurrent()) return;
-                setState(applyList(result));
-            })
-            .catch((e: unknown) => {
-                if (isCurrent()) fail(e);
-            })
-            .finally(() => {
-                if (isCurrent()) setLoading(false);
-            });
-    }, [client, fail]);
-
-    const loadMore = useCallback(() => {
-        const cursor = stateRef.current.nextCursor;
-        if (!activeRef.current || cursor === undefined) return;
-        const isCurrent = gateRef.current.begin();
-        setLoadingMore(true);
-        void client
-            .workList({ before: cursor })
-            .then((result) => {
-                if (!isCurrent()) return;
-                setState((prev) => appendPage(prev, result));
-            })
-            .catch((e: unknown) => {
-                if (isCurrent()) fail(e);
-            })
-            .finally(() => {
-                if (isCurrent()) setLoadingMore(false);
-            });
-    }, [client, fail]);
-
-    // One coalescer for pushes, reading the latest `refresh` through a ref so it
-    // is created once and never re-subscribes downstream effects.
-    const refreshRef = useRef(refresh);
-    refreshRef.current = refresh;
-    const coalescerRef = useRef<ReturnType<typeof createCoalescer> | null>(null);
-    if (coalescerRef.current === null) {
-        coalescerRef.current = createCoalescer(
-            () => refreshRef.current(),
-            WORK_OVERVIEW_COALESCE_MS,
-        );
-    }
-    const coalescer = coalescerRef.current;
-
-    /** The header's refresh button: a new look also dismisses the last failure. */
-    const manualRefresh = useCallback(() => {
-        clearError();
-        refreshRef.current();
-    }, [clearError]);
-
-    useEffect(() => {
-        const unsubscribe = subscribeWorkChanged(() => {
-            // Any change means the whole overview may differ (a new Work, a
-            // status flip, a delivery attempt), so the push always re-pulls.
-            if (!activeRef.current) return;
-            coalescer.trigger();
-        });
-        return () => {
-            unsubscribe();
-            coalescer.cancel();
-        };
-    }, [coalescer]);
-
-    // Every successful handshake re-fetches: a replaced daemon has a different
-    // ledger, and a reconnect to the same one may have missed pushes entirely.
-    useEffect(() => {
-        return client.onConnectionReady(() => {
-            gateRef.current.invalidate();
-            if (activeRef.current) coalescer.trigger();
-        });
-    }, [client, coalescer]);
 
     // `work.list` is process-scoped; it needs *a* started workspace as transport,
     // not this particular one. Depending on the cwd would refetch on every
     // workspace switch for no reason, and with no workspace at all the pane
     // would sit on a spinner it can never finish.
     const hasWorkspace = activeCwd !== undefined && activeCwd !== "";
+    const enabled = active && hasWorkspace;
+
+    const query = useInfiniteQuery({
+        queryKey: resourceQueryKey(client, "work-overview"),
+        enabled,
+        retry: false,
+        initialPageParam: undefined as string | undefined,
+        queryFn: ({ pageParam, signal }) => {
+            signal.throwIfAborted();
+            return client.workList(pageParam === undefined ? {} : { before: pageParam });
+        },
+        getNextPageParam: (lastPage) => lastPage.nextCursor,
+    });
+
     useEffect(() => {
-        if (!active) return undefined;
-        if (!hasWorkspace) {
-            setState({ ...EMPTY_WORK_STATE, loaded: true });
-            return undefined;
+        if (enabled && query.error) fail(query.error);
+    }, [enabled, query.error, fail]);
+
+    const state = useMemo<WorkOverviewState>(() => {
+        if (!hasWorkspace) return { ...EMPTY_WORK_STATE, loaded: true };
+        const pages = query.data?.pages;
+        if (!pages || pages.length === 0) return EMPTY_WORK_STATE;
+        let acc = applyList(pages[0] as WorkListResult);
+        for (let i = 1; i < pages.length; i++) {
+            acc = appendPage(acc, pages[i] as WorkListResult);
         }
-        gateRef.current.invalidate();
-        refreshRef.current();
-        return () => gateRef.current.invalidate();
-    }, [active, hasWorkspace]);
+        return acc;
+    }, [hasWorkspace, query.data]);
+
+    /** The header's refresh button: a new look also dismisses the last failure. */
+    const refresh = useCallback(() => {
+        clearError();
+        if (!enabled) return;
+        void refreshQueries(queryClient, {
+            queryKey: resourceQueryKey(client, "work-overview"),
+        });
+    }, [client, clearError, enabled, queryClient]);
+
+    const loadMore = useCallback(() => {
+        if (!enabled || !query.hasNextPage || query.isFetchingNextPage) return;
+        void query.fetchNextPage();
+    }, [enabled, query]);
 
     const retryDelivery = useCallback(
         async (workId: string): Promise<void> => {
@@ -169,19 +107,21 @@ export function useWorkOverview(
                 fail(e);
             } finally {
                 setRetryingId(null);
-                refreshRef.current();
+                void refreshQueries(queryClient, {
+                    queryKey: resourceQueryKey(client, "work-overview"),
+                });
             }
         },
-        [client, clearError, fail],
+        [client, clearError, fail, queryClient],
     );
 
     return {
         state,
-        loading,
-        loadingMore,
+        loading: query.isFetching && !query.isFetchingNextPage,
+        loadingMore: query.isFetchingNextPage,
         error,
         retryingId,
-        refresh: manualRefresh,
+        refresh,
         loadMore,
         retryDelivery,
     };

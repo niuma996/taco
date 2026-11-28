@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import type { ImPolicyGetResult, ImWorkspacePolicyPatch } from "@taco-ai/protocol";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, it, vi } from "vitest";
 import { useImPolicy } from "../../src/hooks/useImPolicy";
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
+import { invalidateImPolicyQueries } from "../../src/lib/queries/queryClient";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 function makeClient(overrides: Partial<TacoClient> = {}): TacoClient {
     return {
@@ -59,21 +61,23 @@ function makeClient(overrides: Partial<TacoClient> = {}): TacoClient {
 }
 
 describe("useImPolicy", () => {
-    it("load() populates data and clears loading", async () => {
+    it("loads data for the given scope and clears loading", async () => {
         const client = makeClient();
-        const { result } = renderHook(() => useImPolicy(client, null));
+        const { result } = renderHook(
+            () => useImPolicy(client, { channelId: "wechat" }),
+            queryWrapper(),
+        );
 
-        await act(async () => {
-            await result.current.load("wechat");
+        await waitFor(() => {
+            assert.ok(result.current.data);
+            assert.equal(result.current.data?.channelId, "wechat");
+            assert.equal(result.current.loading, false);
         });
-
-        assert.ok(result.current.data);
-        assert.equal(result.current.data?.channelId, "wechat");
     });
 
     it("saveChannelDefault forwards the patch to imPolicySetChannelDefault", async () => {
         const client = makeClient();
-        const { result } = renderHook(() => useImPolicy(client, null));
+        const { result } = renderHook(() => useImPolicy(client, null), queryWrapper());
 
         const patch: ImWorkspacePolicyPatch = { tools: { shell: "allow" } };
         let ok = false;
@@ -90,7 +94,7 @@ describe("useImPolicy", () => {
 
     it("clearChatOverrideByKey forwards chatKey", async () => {
         const client = makeClient();
-        const { result } = renderHook(() => useImPolicy(client, null));
+        const { result } = renderHook(() => useImPolicy(client, null), queryWrapper());
 
         let ok = false;
         await act(async () => {
@@ -104,30 +108,37 @@ describe("useImPolicy", () => {
         );
     });
 
-    it("onImPolicyChanged is a no-op when the channel doesn't match", () => {
+    it("invalidation is a no-op when the channel doesn't match", async () => {
         const client = makeClient();
-        const { result } = renderHook(() =>
-            useImPolicy(client, { channelId: "wechat", peerId: "u1", chatId: "c1" }),
+        const q = queryWrapper();
+        renderHook(
+            () => useImPolicy(client, { channelId: "wechat", peerId: "u1", chatId: "c1" }),
+            q,
         );
-        result.current.onImPolicyChanged("feishu");
-        assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 0);
-    });
-
-    it("onImPolicyChanged reloads the channel in channel-scope mode after a prior load", async () => {
-        const client = makeClient();
-        const { result } = renderHook(() => useImPolicy(client, null));
-
+        await waitFor(() =>
+            assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 1),
+        );
         await act(async () => {
-            await result.current.load("wechat");
+            await invalidateImPolicyQueries(q.queryClient, client, "feishu");
         });
         assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 1);
+    });
+
+    it("invalidation reloads the channel in channel-scope mode", async () => {
+        const client = makeClient();
+        const q = queryWrapper();
+        renderHook(() => useImPolicy(client, { channelId: "wechat" }), q);
+
+        await waitFor(() =>
+            assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 1),
+        );
 
         await act(async () => {
-            result.current.onImPolicyChanged("wechat");
-            // Drain the load promise.
-            await Promise.resolve();
+            await invalidateImPolicyQueries(q.queryClient, client, "wechat");
         });
-        assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 2);
+        await waitFor(() =>
+            assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 2),
+        );
         assert.deepEqual((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls[1]?.[0], {
             channelId: "wechat",
             peerId: undefined,
@@ -135,29 +146,29 @@ describe("useImPolicy", () => {
         });
     });
 
-    it("onImPolicyChanged is a no-op in channel-scope mode before any load", () => {
+    it("invalidation is a no-op when disabled", async () => {
         const client = makeClient();
-        const { result } = renderHook(() => useImPolicy(client, null));
-        result.current.onImPolicyChanged("wechat");
+        const q = queryWrapper();
+        renderHook(() => useImPolicy(client, { channelId: "wechat" }, false), q);
+        await act(async () => {
+            await invalidateImPolicyQueries(q.queryClient, client, "wechat");
+        });
         assert.equal((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length, 0);
     });
 
     it("a failing RPC surfaces in error", async () => {
-        vi.useFakeTimers();
-        try {
-            const client = makeClient({
-                imPolicyGet: vi.fn(async () => {
-                    throw new Error("boom");
-                }),
-            });
-            const { result } = renderHook(() => useImPolicy(client, null));
+        const client = makeClient({
+            imPolicyGet: vi.fn(async () => {
+                throw new Error("boom");
+            }),
+        });
+        const { result } = renderHook(
+            () => useImPolicy(client, { channelId: "wechat" }),
+            queryWrapper(),
+        );
 
-            await act(async () => {
-                await result.current.load("wechat");
-            });
+        await waitFor(() => {
             assert.equal(result.current.error, "boom");
-        } finally {
-            vi.useRealTimers();
-        }
+        });
     });
 });

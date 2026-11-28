@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImPolicyDialog } from "../../src/components/ImPolicyDialog";
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
+import { invalidateImPolicyQueries } from "../../src/lib/queries/queryClient";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 vi.mock("react-i18next", () => ({
     useTranslation: vi.fn(() => ({
@@ -106,7 +108,11 @@ function renderDialog(
     client: TacoClient,
     scope: { channelId: string; peerId?: string; chatId?: string } = { channelId: "wechat" },
 ) {
-    return render(<ImPolicyDialog open scope={scope} client={client} onClose={vi.fn()} />);
+    const q = queryWrapper();
+    return {
+        ...render(<ImPolicyDialog open scope={scope} client={client} onClose={vi.fn()} />, q),
+        queryClient: q.queryClient,
+    };
 }
 
 describe("ImPolicyDialog — one dropdown per field", () => {
@@ -467,6 +473,7 @@ describe("ImPolicyDialog — local rule removal", () => {
 
         const input = (await screen.findAllByPlaceholderText("imPolicy.rulePlaceholder"))[0];
         if (!input) throw new Error("expected an allow-rule input");
+        await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false));
         await user.type(input, "ls");
         await user.click(screen.getAllByText("imPolicy.addRule")[0] as HTMLElement);
         await waitFor(() => {
@@ -481,7 +488,7 @@ describe("ImPolicyDialog — local rule removal", () => {
 
     it("a server reload mid-dialog does NOT clobber a freshly-edited allow list", async () => {
         const client = makeClient(makeResult({ channelDefault: { commands: { allow: ["Mmx"] } } }));
-        renderDialog(client);
+        const { queryClient } = renderDialog(client);
 
         await waitFor(() => {
             expect(screen.getByText("Mmx")).toBeDefined();
@@ -494,8 +501,7 @@ describe("ImPolicyDialog — local rule removal", () => {
             expect(screen.queryByText("Mmx")).toBeNull();
         });
 
-        const { onImPolicyChangedEvent } = await import("../../src/lib/imPolicyEvents");
-        onImPolicyChangedEvent("wechat");
+        await invalidateImPolicyQueries(queryClient, client, "wechat");
 
         await waitFor(() => {
             expect((client.imPolicyGet as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
@@ -508,6 +514,7 @@ describe("ImPolicyDialog — blacklist wrapper rules", () => {
     it("accepts a shell wrapper in the blacklist", async () => {
         renderDialog(makeClient(makeResult({ channelDefault: { commands: { deny: [] } } })));
         const inputs = await screen.findAllByPlaceholderText("imPolicy.rulePlaceholder");
+        await waitFor(() => expect((inputs[1] as HTMLInputElement).disabled).toBe(false));
         const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
         await user.type(inputs[1] as HTMLElement, "bash *");
         await user.click(screen.getAllByText("imPolicy.addRule")[1] as HTMLElement);

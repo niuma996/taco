@@ -1,8 +1,6 @@
-import { useEffect } from "react";
 import { useConfigurationScope } from "../../hooks/useConfigurationScope";
 import { useMemoryPane } from "../../hooks/useMemoryPane";
 import { useT } from "../../i18n/useI18n";
-import { subscribeMemoryChanged } from "../../lib/memoryEvents";
 import { MemoryPane } from "../../views/MemoryPane";
 import {
     type ConfigurationControllerProps,
@@ -18,14 +16,6 @@ export function ConfigurationMemoryController(props: ConfigurationMemoryControll
     const { t } = useT();
     const configuration = useConfigurationScope(props);
     const memory = useMemoryPane(client, active, configuration.targetCwd, t, notify);
-
-    useEffect(
-        () =>
-            subscribeMemoryChanged((cwd) => {
-                if (cwd === configuration.targetCwd) memory.loadMemory();
-            }),
-        [configuration.targetCwd, memory.loadMemory],
-    );
 
     if (!active) return null;
     return (

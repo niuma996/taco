@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useChannelsPane } from "../../src/hooks/useChannelsPane";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 afterEach(cleanup);
 
@@ -21,7 +22,10 @@ it("installs, restarts, then replaces stale startup failures with the fresh list
         calls.push("restart");
         recovered = true;
     });
-    const { result } = renderHook(() => useChannelsPane(client as never, true, "/ws", restart));
+    const { result } = renderHook(
+        () => useChannelsPane(client as never, true, "/ws", restart),
+        queryWrapper(),
+    );
     await waitFor(() => expect(result.current.channelsStatus?.failed).toHaveLength(1));
     await act(async () => result.current.installChannelSdk("wechat"));
     expect(calls).toEqual(["install", "restart"]);
@@ -41,7 +45,10 @@ it("keeps the failure visible and does not restart when installation fails", asy
         }),
     };
     const restart = vi.fn(async () => {});
-    const { result } = renderHook(() => useChannelsPane(client as never, true, "/ws", restart));
+    const { result } = renderHook(
+        () => useChannelsPane(client as never, true, "/ws", restart),
+        queryWrapper(),
+    );
     await waitFor(() => expect(result.current.channelsStatus?.failed).toHaveLength(1));
     await act(async () => result.current.installChannelSdk("wecom"));
     expect(restart).not.toHaveBeenCalled();
@@ -60,7 +67,10 @@ it("blocks competing channel actions while installation is pending", async () =>
         channelsCreate: vi.fn(),
     };
     const restart = vi.fn(async () => {});
-    const { result } = renderHook(() => useChannelsPane(client as never, true, "/ws", restart));
+    const { result } = renderHook(
+        () => useChannelsPane(client as never, true, "/ws", restart),
+        queryWrapper(),
+    );
     await waitFor(() => expect(client.channelsList).toHaveBeenCalled());
     let install!: Promise<void>;
     act(() => {

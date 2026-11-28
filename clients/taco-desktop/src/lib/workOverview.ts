@@ -83,26 +83,8 @@ export function appendPage(state: WorkOverviewState, page: WorkListResult): Work
     };
 }
 
-/**
- * Orders asynchronous responses. Every request takes a ticket; only the newest
- * ticket's response may be applied, and `invalidate` retires every ticket at
- * once so a response issued before a reconnect cannot land after it.
- */
-export class ResponseGate {
-    private latest = 0;
-    private floor = 0;
-
-    /** Start a request. The returned function says whether its response is still wanted. */
-    begin(): () => boolean {
-        const ticket = ++this.latest;
-        return () => ticket === this.latest && ticket > this.floor;
-    }
-
-    /** Retire everything in flight (connection changed, pane closed). */
-    invalidate(): void {
-        this.floor = this.latest;
-    }
-}
+/** How long a burst of `work.changed` pushes waits before one invalidation. */
+export const WORK_OVERVIEW_COALESCE_MS = 150;
 
 /**
  * Collapses a burst of triggers into one call after a quiet moment. Returns a

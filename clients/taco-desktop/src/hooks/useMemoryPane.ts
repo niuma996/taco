@@ -5,6 +5,7 @@ import { createJobsClient } from "../lib/clients/jobsClient.ts";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { MEMORY_ROOT_ID, memoryTopicRowId } from "../lib/memoryPaneTypes.js";
 import { jobQuery, publishJob, refreshJobs } from "../lib/queries/jobsQueries";
+import { invalidateMemoryQueries, queryError, resourceQueryKey } from "../lib/queries/queryClient";
 
 interface MemoryConflict {
     currentContent: string;
@@ -69,15 +70,25 @@ export function useMemoryPane(
     /** Failure sink (the notification bell). Success is visible in the pane itself. */
     notify: (msg: string) => void,
 ): UseMemoryPaneResult {
-    const [memoryData, setMemoryData] = useState<MemoryListResult | null>(null);
-    const [memoryLoading, setMemoryLoading] = useState(false);
-    const [memoryError, setMemoryError] = useState<string | null>(null);
     const [memorySelectedId, setMemorySelectedId] = useState<string>(MEMORY_ROOT_ID);
     const [memorySaving, setMemorySaving] = useState(false);
     const queryClient = useQueryClient();
+    const enabled = active && Boolean(activeCwd);
+    const memoryQuery = useQuery({
+        queryKey: resourceQueryKey(client, "memory", activeCwd),
+        enabled,
+        retry: false,
+        queryFn: ({ signal }) => {
+            signal.throwIfAborted();
+            return client.memoryList({ workspace: asWorkspaceId(activeCwd as string) });
+        },
+    });
+    const memoryData = activeCwd ? (memoryQuery.data ?? null) : null;
+    const memoryLoading = memoryQuery.isFetching;
+    const memoryError = activeCwd ? (queryError(memoryQuery.error)?.message ?? null) : null;
     const dreamJob = useQuery({
         ...jobQuery(client, MEMORY_DREAM_JOB_ID),
-        enabled: active && Boolean(activeCwd),
+        enabled,
     });
     const dreamConfig = useMemo<MemoryDreamConfig | null>(() => {
         if (!dreamJob.data) return null;
@@ -96,59 +107,28 @@ export function useMemoryPane(
     const [dreamBusyFor, setDreamBusyFor] = useState<{ cwd: string; busy: DreamBusy } | null>(null);
     const jobs = useMemo(() => createJobsClient(client), [client]);
 
-    // The workspace the pane shows now, read by async continuations.
-    const cwdRef = useRef(activeCwd);
-    cwdRef.current = activeCwd;
-    // Only the newest list request may write state; an older one that
-    // resolves later would overwrite fresher data.
-    const listSeq = useRef(0);
-
     // Selection belongs to a workspace: reset it when the workspace changes,
     // not on every refetch (a refresh, apply or undo keeps the user in place).
-    // Data from the previous workspace is dropped at the same time, so nothing
-    // can act on it while the new list loads.
     // biome-ignore lint/correctness/useExhaustiveDependencies: activeCwd is the trigger, not an input
     useEffect(() => {
         setMemorySelectedId(MEMORY_ROOT_ID);
-        setMemoryData(null);
-        setMemoryError(null);
     }, [activeCwd]);
 
+    const { refetch: refetchMemory } = memoryQuery;
     const loadMemory = useCallback(() => {
         if (!activeCwd) return;
-        const cwd = activeCwd;
-        const seq = ++listSeq.current;
-        setMemoryLoading(true);
-        setMemoryError(null);
-        void client
-            .memoryList({ workspace: asWorkspaceId(cwd) })
-            .then((r) => {
-                if (seq !== listSeq.current || cwdRef.current !== cwd) return;
-                setMemoryData(r);
-            })
-            .catch((e: unknown) => {
-                if (seq !== listSeq.current || cwdRef.current !== cwd) return;
-                console.error("[useMemoryPane] memoryList failed:", e);
-                setMemoryError(e instanceof Error ? e.message : String(e));
-            })
-            .finally(() => {
-                if (seq === listSeq.current) setMemoryLoading(false);
-            });
-    }, [activeCwd, client]);
-
-    useEffect(() => {
-        if (!active || !activeCwd) return;
-        loadMemory();
-    }, [active, activeCwd, loadMemory]);
+        const queryKey = resourceQueryKey(client, "memory", activeCwd);
+        void queryClient.cancelQueries({ queryKey }).then(() => refetchMemory());
+    }, [activeCwd, client, queryClient, refetchMemory]);
 
     const previousScheduled = useRef<boolean | undefined>(undefined);
     useEffect(() => {
-        const enabled = dreamJob.data?.enabled;
+        const scheduled = dreamJob.data?.enabled;
         const changed =
-            previousScheduled.current !== undefined && enabled !== previousScheduled.current;
-        previousScheduled.current = enabled;
+            previousScheduled.current !== undefined && scheduled !== previousScheduled.current;
+        previousScheduled.current = scheduled;
         // Keep memory.list authoritative; a changed job retires an older snapshot request.
-        if (changed && enabled !== undefined && active) loadMemory();
+        if (changed && scheduled !== undefined && active) loadMemory();
     }, [dreamJob.data?.enabled, active, loadMemory]);
 
     // A selection whose topic is gone after a refetch (deleted elsewhere,
@@ -164,12 +144,12 @@ export function useMemoryPane(
         if (!live && !archived) setMemorySelectedId(MEMORY_ROOT_ID);
     }, [memoryData, memorySelectedId]);
 
-    /** Refetch only while the user is still on the workspace the action ran in. */
-    const reloadIfCurrent = useCallback(
+    /** Invalidate the workspace the action ran in; inactive caches stay isolated. */
+    const reloadWorkspace = useCallback(
         (cwd: string) => {
-            if (cwdRef.current === cwd) loadMemory();
+            void invalidateMemoryQueries(queryClient, client, cwd);
         },
-        [loadMemory],
+        [client, queryClient],
     );
 
     const handleSaveMemory = useCallback(
@@ -181,7 +161,7 @@ export function useMemoryPane(
                 await client.memoryWrite({ workspace: asWorkspaceId(cwd), content, baseHash });
                 // No success toast: the editor closes on `ok` and the refreshed
                 // content renders in its place.
-                reloadIfCurrent(cwd);
+                reloadWorkspace(cwd);
                 return { ok: true };
             } catch (e: unknown) {
                 const err = e as { code?: string; data?: unknown };
@@ -196,7 +176,7 @@ export function useMemoryPane(
                 setMemorySaving(false);
             }
         },
-        [activeCwd, client, notify, reloadIfCurrent, t],
+        [activeCwd, client, notify, reloadWorkspace, t],
     );
 
     const handleDeleteTopic = useCallback(
@@ -217,18 +197,18 @@ export function useMemoryPane(
                     memoryLayer,
                 });
                 // No success toast: the topic drops out of the refreshed list.
-                reloadIfCurrent(cwd);
+                reloadWorkspace(cwd);
                 return true;
             } catch (e: unknown) {
                 console.error("[useMemoryPane] memoryDeleteTopic failed:", e);
                 notify(
                     `${t("memory.errorDelete")}${e instanceof Error && e.message ? `: ${e.message}` : ""}`,
                 );
-                reloadIfCurrent(cwd);
+                reloadWorkspace(cwd);
                 return false;
             }
         },
-        [activeCwd, client, memoryData, notify, reloadIfCurrent, t],
+        [activeCwd, client, memoryData, notify, reloadWorkspace, t],
     );
 
     /** Run one dream RPC: mark busy, refetch on success, notify on failure. */
@@ -242,7 +222,7 @@ export function useMemoryPane(
             setDreamBusyFor({ cwd, busy });
             try {
                 await action(asWorkspaceId(cwd));
-                reloadIfCurrent(cwd);
+                reloadWorkspace(cwd);
                 return true;
             } catch (e: unknown) {
                 console.error(`[useMemoryPane] dream ${busy} failed:`, e);
@@ -254,7 +234,7 @@ export function useMemoryPane(
                 setDreamBusyFor((current) => (current?.cwd === cwd ? null : current));
             }
         },
-        [activeCwd, notify, reloadIfCurrent, t],
+        [activeCwd, notify, reloadWorkspace, t],
     );
 
     const handleDreamRun = useCallback(

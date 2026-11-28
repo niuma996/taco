@@ -7,26 +7,24 @@
  * merge of another workspace's configuration — tool configuration, MCP
  * servers and subagent toolsets stay anchored to the workspace's own root.
  *
- * The store lives on the sidecar, so every client sees the same sets and a
- * change made in one reaches the others. The subscribing component listens
- * for `workspace.associations_changed` itself (see
- * `WorkspaceAssociationsDialog`), because only it knows which key is on
- * screen.
- *
- * Same gating/error pattern as `useImPolicy`: a local `error` string,
- * auto-cleared after 4s, and no callback ever throws.
+ * The store lives on the sidecar and `workspace.associations_changed` pushes
+ * invalidate the matching React Query cache entry directly.
  */
 import type { WorkspaceAssociationKey } from "@taco-ai/protocol";
-import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import {
+    invalidateWorkspaceAssociationsQueries,
+    resourceQueryKey,
+} from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
 export interface UseWorkspaceAssociationsResult {
+    roots: string[] | undefined;
     loading: boolean;
     saving: boolean;
     error: string | null;
-    /** Pull the set stored at a key. */
-    load: (key: WorkspaceAssociationKey) => Promise<string[]>;
     /**
      * Replace the set stored at a key. Pass the full list the user wants —
      * the store replaces rather than merges, so a partial update would need
@@ -35,33 +33,39 @@ export interface UseWorkspaceAssociationsResult {
     save: (key: WorkspaceAssociationKey, roots: string[]) => Promise<boolean>;
 }
 
-export function useWorkspaceAssociations(client: TacoClient): UseWorkspaceAssociationsResult {
-    const [loading, setLoading] = useState(false);
+export function useWorkspaceAssociations(
+    client: TacoClient,
+    key: WorkspaceAssociationKey | null,
+    enabled = true,
+): UseWorkspaceAssociationsResult {
+    const queryClient = useQueryClient();
     const [saving, setSaving] = useState(false);
-
     const { error, fail: failWith } = useAutoClearError();
 
-    const load = useCallback(
-        async (key: WorkspaceAssociationKey) => {
-            setLoading(true);
-            try {
-                const result = await client.workspaceAssociationsGet({ key });
-                return [...result.roots];
-            } catch (e) {
-                failWith(e);
-                return [];
-            } finally {
-                setLoading(false);
-            }
+    const queryEnabled = enabled && key !== null;
+    const associationsQuery = useQuery({
+        queryKey: resourceQueryKey(client, "workspace-associations", key?.scope, key?.id),
+        enabled: queryEnabled,
+        retry: false,
+        queryFn: async ({ signal }) => {
+            signal.throwIfAborted();
+            const result = await client.workspaceAssociationsGet({
+                key: key as WorkspaceAssociationKey,
+            });
+            return [...result.roots];
         },
-        [client, failWith],
-    );
+    });
+
+    useEffect(() => {
+        if (queryEnabled && associationsQuery.error) failWith(associationsQuery.error);
+    }, [queryEnabled, associationsQuery.error, failWith]);
 
     const save = useCallback(
-        async (key: WorkspaceAssociationKey, next: string[]) => {
+        async (targetKey: WorkspaceAssociationKey, next: string[]) => {
             setSaving(true);
             try {
-                await client.workspaceAssociationsSet({ key, roots: next });
+                await client.workspaceAssociationsSet({ key: targetKey, roots: next });
+                await invalidateWorkspaceAssociationsQueries(queryClient, client, targetKey);
                 return true;
             } catch (e) {
                 failWith(e);
@@ -70,14 +74,14 @@ export function useWorkspaceAssociations(client: TacoClient): UseWorkspaceAssoci
                 setSaving(false);
             }
         },
-        [client, failWith],
+        [client, failWith, queryClient],
     );
 
     return {
-        loading,
+        roots: queryEnabled ? associationsQuery.data : undefined,
+        loading: associationsQuery.isFetching,
         saving,
         error,
-        load,
         save,
     };
 }

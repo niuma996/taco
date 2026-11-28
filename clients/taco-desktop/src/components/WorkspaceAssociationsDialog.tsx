@@ -27,7 +27,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspaceAssociations } from "../hooks/useWorkspaceAssociations";
 import { useT } from "../i18n/useI18n";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
-import { subscribeWorkspaceAssociationsChanged } from "../lib/workspaceAssociationEvents.ts";
 import { lastSegment } from "../lib/workspaceStorage";
 import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
@@ -52,7 +51,6 @@ export function WorkspaceAssociationsDialog({
     workspace,
 }: WorkspaceAssociationsDialogProps) {
     const { t } = useT();
-    const { loading, saving, error, load, save } = useWorkspaceAssociations(client);
     // The list being edited. Seeded from the store on open, then owned by
     // the dialog until the user saves.
     const [draft, setDraft] = useState<string[]>([]);
@@ -63,8 +61,7 @@ export function WorkspaceAssociationsDialog({
     const [scope, setScope] = useState<WorkspaceAssociationScope>("workspace");
 
     // Memoized on the string: parseImCwd returns a fresh object each call, and
-    // `key` below feeds the load effect — an unstable route re-ran the load
-    // on every render, looping between "loading" and the loaded list.
+    // `key` below feeds the query key.
     const imRoute = useMemo(() => (workspace ? parseImCwd(workspace) : undefined), [workspace]);
     const canChooseScope = imRoute !== undefined;
     const channelId = imRoute?.channelId;
@@ -83,27 +80,27 @@ export function WorkspaceAssociationsDialog({
         [scope, channelId, peerId, workspace],
     );
 
+    const { roots, loading, saving, error, save } = useWorkspaceAssociations(
+        client,
+        open ? key : null,
+        open,
+    );
+
     useEffect(() => {
         if (open) setScope("workspace");
     }, [open]);
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: reset inline add form whenever the edited key changes.
     useEffect(() => {
         if (!open) return;
         setAdding(false);
         setNewRoot("");
-        void load(key).then((loaded) => setDraft(loaded));
-    }, [open, key, load]);
+    }, [open, key]);
 
-    // A change made elsewhere (another window, the CLI) invalidates what is
-    // on screen. Re-load, but only when it is the key being edited — a
-    // change to another workspace must not disturb this dialog.
     useEffect(() => {
         if (!open) return;
-        return subscribeWorkspaceAssociationsChanged((changed) => {
-            if (changed.scope !== key.scope || changed.id !== key.id) return;
-            void load(changed).then((loaded) => setDraft(loaded));
-        });
-    }, [open, key, load]);
+        setDraft(roots ?? []);
+    }, [open, roots]);
 
     const addRoot = useCallback(() => {
         const value = newRoot.trim();

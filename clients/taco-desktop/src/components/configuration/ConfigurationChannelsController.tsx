@@ -1,7 +1,6 @@
 import type { ImConversationEntry } from "@taco-ai/protocol";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CHANNEL_NAME_WECOM, useChannelsPane } from "../../hooks/useChannelsPane";
-import { subscribeChannelStatusChanged } from "../../lib/channelEvents";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import { ChannelsPane } from "../../views/ChannelsPane";
 import { ChannelBindDialog } from "../ChannelBindDialog";
@@ -34,11 +33,6 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
     } = props;
     const channels = useChannelsPane(client, active, activeCwd, restartSidecar);
     const [bindingChannelId, setBindingChannelId] = useState<string | null>(null);
-
-    useEffect(
-        () => subscribeChannelStatusChanged(channels.applyChannelStatus),
-        [channels.applyChannelStatus],
-    );
 
     const isWeComChannel = (channelId: string): boolean =>
         channels.channelsStatus?.configured.find((channel) => channel.channelId === channelId)

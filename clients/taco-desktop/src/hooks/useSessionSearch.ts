@@ -13,9 +13,11 @@
  */
 
 import { asSessionId, asWorkspaceId, type SessionListResult } from "@taco-ai/protocol";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionMeta } from "../lib/chat/workspaceReducer.ts";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import { refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 
 /** Keystrokes within this window collapse into one request. */
 export const SESSION_SEARCH_DEBOUNCE_MS = 200;
@@ -75,17 +77,9 @@ export function useSessionSearch(
     client: TacoClient,
     cwd: string | undefined,
 ): UseSessionSearchResult {
+    const queryClient = useQueryClient();
     const [query, setQuery] = useState("");
     const [debounced, setDebounced] = useState("");
-    const [results, setResults] = useState<SearchResults>(NO_RESULTS);
-    const [loading, setLoading] = useState(false);
-
-    // The workspace the results belong to, read by async continuations.
-    const cwdRef = useRef(cwd);
-    cwdRef.current = cwd;
-    // Only the newest request may write state; an older one resolving later
-    // would overwrite fresher results.
-    const seqRef = useRef(0);
 
     // The typed query has not reached the server yet.
     const pending = query.trim() !== debounced;
@@ -103,123 +97,81 @@ export function useSessionSearch(
         return () => clearTimeout(timer);
     }, [query]);
 
-    /** Fetch the first page of a query. Shared by the debounce effect and
-     *  refresh(), which re-runs the current query after a rename or delete. */
-    const fetchFirstPage = useCallback(
-        (target: string, q: string) => {
-            const seq = ++seqRef.current;
-            setLoading(true);
-            void client
-                .sessionList({ workspace: asWorkspaceId(target), query: q })
-                .then((r) => {
-                    if (seq !== seqRef.current || cwdRef.current !== target) return;
-                    setResults({
-                        cwd: target,
-                        query: q,
-                        sessions: (r.sessions ?? []).map(toSessionMeta),
-                        cursor: r.nextCursor
-                            ? { updatedAt: r.nextCursor.updatedAt, id: r.nextCursor.id }
-                            : undefined,
-                        total: r.total,
-                    });
-                })
-                .catch((err: unknown) => {
-                    if (seq !== seqRef.current || cwdRef.current !== target) return;
-                    console.error("[useSessionSearch] session.list failed:", err);
-                    setResults({ cwd: target, query: q, sessions: [], failed: true });
-                })
-                .finally(() => {
-                    if (seq === seqRef.current) setLoading(false);
+    const enabled = Boolean(cwd) && debounced !== "";
+    const searchQuery = useInfiniteQuery({
+        queryKey: resourceQueryKey(client, "session-search", cwd, debounced),
+        enabled,
+        retry: false,
+        initialPageParam: undefined as { updatedAt: string; id: string } | undefined,
+        queryFn: async ({ pageParam, signal }) => {
+            signal.throwIfAborted();
+            try {
+                return await client.sessionList({
+                    workspace: asWorkspaceId(cwd as string),
+                    query: debounced,
+                    ...(pageParam
+                        ? {
+                              cursor: {
+                                  updatedAt: pageParam.updatedAt,
+                                  id: asSessionId(pageParam.id),
+                              },
+                          }
+                        : {}),
                 });
+            } catch (err) {
+                console.error(
+                    pageParam
+                        ? "[useSessionSearch] session.list (load more) failed:"
+                        : "[useSessionSearch] session.list failed:",
+                    err,
+                );
+                throw err;
+            }
         },
-        [client],
-    );
-
-    // Fetch the first page of matches. Also the reset path: an empty query
-    // clears the results so the sidebar falls back to the normal list.
-    useEffect(() => {
-        if (!cwd || debounced === "") {
-            // Invalidate anything in flight — its response must not resurrect
-            // the query the user just cleared.
-            seqRef.current++;
-            setResults(NO_RESULTS);
-            setLoading(false);
-            return;
-        }
-        fetchFirstPage(cwd, debounced);
-    }, [cwd, debounced, fetchFirstPage]);
+        getNextPageParam: (lastPage) =>
+            lastPage.nextCursor
+                ? { updatedAt: lastPage.nextCursor.updatedAt, id: lastPage.nextCursor.id }
+                : undefined,
+    });
 
     /** Re-run the current query with the same text (the matches changed). */
     const refresh = useCallback(() => {
-        if (!cwd || debounced === "") return;
-        fetchFirstPage(cwd, debounced);
-    }, [cwd, debounced, fetchFirstPage]);
+        if (!enabled) return;
+        void refreshQueries(queryClient, {
+            queryKey: resourceQueryKey(client, "session-search", cwd, debounced),
+            exact: true,
+        });
+    }, [client, cwd, debounced, enabled, queryClient]);
 
     /** Continue the result set — the cursor belongs to the matches, so it
      *  pages within them rather than through the whole workspace. */
     const loadMore = useCallback(() => {
-        // The cursor is only valid for the query (and workspace) it was
-        // issued for. A query the user has already typed but not yet sent
-        // counts as newer: the results on screen are about to be replaced, so
-        // paging them now would ask the server for a page of a query the user
-        // moved on from.
-        if (
-            !cwd ||
-            results.cwd !== cwd ||
-            !results.cursor ||
-            results.query !== debounced ||
-            pending ||
-            loading
-        )
-            return;
-        const seq = ++seqRef.current;
-        const target = cwd;
-        setLoading(true);
-        void client
-            .sessionList({
-                workspace: asWorkspaceId(target),
-                query: results.query,
-                cursor: results.cursor
-                    ? {
-                          updatedAt: results.cursor.updatedAt,
-                          id: asSessionId(results.cursor.id),
-                      }
-                    : undefined,
-            })
-            .then((r) => {
-                if (seq !== seqRef.current || cwdRef.current !== target) return;
-                setResults((prev) => ({
-                    cwd: target,
-                    query: prev.query,
-                    sessions: [...prev.sessions, ...(r.sessions ?? []).map(toSessionMeta)],
-                    cursor: r.nextCursor
-                        ? { updatedAt: r.nextCursor.updatedAt, id: r.nextCursor.id }
-                        : undefined,
-                    total: r.total,
-                }));
-            })
-            .catch((err: unknown) => {
-                console.error("[useSessionSearch] session.list (load more) failed:", err);
-            })
-            .finally(() => {
-                if (seq === seqRef.current) setLoading(false);
-            });
-    }, [client, cwd, debounced, loading, pending, results.cursor, results.query, results.cwd]);
+        if (!enabled || pending || searchQuery.isFetching || !searchQuery.hasNextPage) return;
+        void searchQuery.fetchNextPage();
+    }, [enabled, pending, searchQuery]);
 
-    // Results tagged with another workspace were fetched for it, so they are
-    // withheld until this workspace's own request lands — a fresh mount reads
-    // them synchronously during the render that changes `cwd`.
-    const shown = results.cwd === cwd ? results : NO_RESULTS;
+    const failed =
+        enabled &&
+        (searchQuery.isRefetchError || (searchQuery.isError && !searchQuery.isFetchNextPageError));
+    const pages = enabled && !failed ? searchQuery.data?.pages : undefined;
+    const sessions = useMemo(
+        () => (pages ? pages.flatMap((page) => (page.sessions ?? []).map(toSessionMeta)) : []),
+        [pages],
+    );
+    const lastPage = pages?.[pages.length - 1];
+    const cursor = lastPage?.nextCursor
+        ? { updatedAt: lastPage.nextCursor.updatedAt, id: lastPage.nextCursor.id }
+        : undefined;
 
     return {
         query,
         setQuery,
         pending,
-        sessions: shown.sessions,
-        cursor: shown.cursor,
-        total: shown.total,
-        failed: shown.failed ?? false,
-        loading,
+        sessions,
+        cursor,
+        total: lastPage?.total,
+        failed,
+        loading: enabled && searchQuery.isFetching,
         loadMore,
         refresh,
     };

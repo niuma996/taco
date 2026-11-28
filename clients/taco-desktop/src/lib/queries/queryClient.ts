@@ -1,3 +1,8 @@
+import type {
+    ChannelStatusEntry,
+    ChannelsListResult,
+    WorkspaceAssociationKey,
+} from "@taco-ai/protocol";
 import { QueryClient, type QueryFilters } from "@tanstack/react-query";
 import type { TacoClient } from "../clients/tacoClient";
 
@@ -65,6 +70,79 @@ export async function invalidateCatalogQueries(
             (workspace === undefined || query.queryKey[3] === workspace),
     };
     await refreshQueries(queryClient, filters);
+}
+
+export function invalidateMemoryQueries(
+    queryClient: QueryClient,
+    client: TacoClient,
+    workspace: string,
+) {
+    return refreshQueries(queryClient, {
+        queryKey: resourceQueryKey(client, "memory", workspace),
+    });
+}
+
+export function applyChannelStatusToCache(
+    queryClient: QueryClient,
+    client: TacoClient,
+    channel: ChannelStatusEntry,
+) {
+    queryClient.setQueryData<ChannelsListResult>(resourceQueryKey(client, "channels"), (prev) => {
+        if (!prev) return prev;
+        const exists = prev.configured.some((c) => c.channelId === channel.channelId);
+        return {
+            ...prev,
+            configured: exists
+                ? prev.configured.map((c) => (c.channelId === channel.channelId ? channel : c))
+                : [...prev.configured, channel],
+        };
+    });
+}
+
+export function invalidateConversationsQueries(queryClient: QueryClient, client: TacoClient) {
+    return refreshQueries(queryClient, {
+        queryKey: resourceQueryKey(client, "conversations"),
+    });
+}
+
+export function invalidateImPolicyQueries(
+    queryClient: QueryClient,
+    client: TacoClient,
+    channelId: string,
+) {
+    return refreshQueries(queryClient, {
+        queryKey: resourceQueryKey(client, "im-policy", channelId),
+    });
+}
+
+export function invalidateWorkQueries(queryClient: QueryClient, client: TacoClient) {
+    return refreshQueries(queryClient, {
+        queryKey: clientQueryKey(client),
+        predicate: (query) =>
+            query.queryKey[2] === "work-overview" ||
+            (query.queryKey[2] === "jobs" &&
+                (query.queryKey[3] === "history" || query.queryKey[3] === "work")),
+    });
+}
+
+export function invalidateWorkspaceAssociationsQueries(
+    queryClient: QueryClient,
+    client: TacoClient,
+    key: WorkspaceAssociationKey,
+) {
+    return refreshQueries(queryClient, {
+        queryKey: resourceQueryKey(client, "workspace-associations", key.scope, key.id),
+    });
+}
+
+export function invalidateSessionContextInfoQueries(
+    queryClient: QueryClient,
+    client: TacoClient,
+    workspace: string,
+) {
+    return refreshQueries(queryClient, {
+        queryKey: resourceQueryKey(client, "session-context-info", workspace),
+    });
 }
 
 export const catalogQueryPolicy = {

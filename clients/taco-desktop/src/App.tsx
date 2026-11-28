@@ -80,7 +80,6 @@ import { useWorkspaceModels } from "./hooks/useWorkspaceModels";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOwningWorkspaceCwd } from "./hooks/useWorktrees";
 import { useT } from "./i18n/useI18n";
-import { onChannelStatusChangedEvent } from "./lib/channelEvents";
 import type { UiMessage } from "./lib/chat/chatUtils";
 import { getConversationActivity } from "./lib/chat/conversationActivity";
 import type { ConversationTarget } from "./lib/chat/conversationDrafts";
@@ -94,13 +93,9 @@ import { TacoClient } from "./lib/clients/tacoClient.ts";
 import { writeToClipboard } from "./lib/clipboard";
 import { isOnboardingRequired, type OnboardingStatus } from "./lib/desktopConfig.js";
 import { defaultModelForNewSession, loadGlobalConfig } from "./lib/globalConfig";
-import { onImPolicyChangedEvent } from "./lib/imPolicyEvents.ts";
 import { createLatestRequestGuard } from "./lib/latestRequest";
-import { onMemoryChangedEvent } from "./lib/memoryEvents";
 import { type AppNotification, toastsOnArrival } from "./lib/notifications";
-import { invalidateCatalogQueries, invalidateGitQueries } from "./lib/queries/queryClient";
-import { onWorkChangedEvent } from "./lib/workEvents.ts";
-import { onWorkspaceAssociationsChangedEvent } from "./lib/workspaceAssociationEvents.ts";
+import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { getDefaultCwd, persistExpandedWorkspaces } from "./lib/workspaceStorage.js";
 import { ChatPane } from "./views/ChatPane";
 import { CheckpointsPane } from "./views/CheckpointsPane";
@@ -488,13 +483,6 @@ export default function App() {
         filteredOptions[0] ??
         null;
 
-    // Same indirection for conversations — see comment on onConversationsChanged.
-    const onConversationsChangedRef = useRef<(() => void) | null>(null);
-    // `im.policy_changed` reaches every open ImPolicyDialog through a
-    // module-scoped emitter (src/lib/imPolicyEvents.ts) rather than a ref —
-    // dialogs are mounted deep in ChannelsPane and the ref indirection would
-    // still need lifecycle plumbing to wire/unwire the listener.
-
     const { clearCursors } = useSidecarStream(client, {
         onAction: dispatch,
         onSnapshotRequired: wsApi.restoreSessionSnapshot,
@@ -506,30 +494,7 @@ export default function App() {
         onLogLine: (line) => pushNotification(line, { source: "sidecar" }),
         onWarningLine: (line) => pushNotification(line, { source: "sidecar", level: "warn" }),
         onLlmDumpLine: llmDump.push,
-        onModelsChanged: (cwd) => {
-            void invalidateCatalogQueries(queryClient, client, cwd);
-            if (cwd === activeCwd) {
-                // A model-list edit can change the session model's declared
-                // context window — the usage ring reads that value, so the
-                // indicator must re-pull, not just the picker.
-                void contextInfo.refresh();
-            }
-        },
-        onMemoryChanged: onMemoryChangedEvent,
-        onChannelStatusChanged: onChannelStatusChangedEvent,
-        onConversationsChanged: () => onConversationsChangedRef.current?.(),
-        onImPolicyChanged: (channelId) => onImPolicyChangedEvent(channelId),
-        // Process-level invalidate: the Work pane may not be mounted yet, so
-        // the event goes through its module emitter (see lib/workEvents.ts).
-        onWorkChanged: () => onWorkChangedEvent(),
-        onWorktreeChanged: () => {
-            void invalidateGitQueries(queryClient, client);
-        },
         onWorktreeHandoff: (params) => void wsApi.acceptWorktreeHandoff(params),
-        // The ImPolicyDialog confirms before saving, so no active warning is
-        // needed here; reserved for a future desktop notice.
-        onImWorkspacesInvalidated: (_channelId) => {},
-        onWorkspaceAssociationsChanged: (key) => onWorkspaceAssociationsChangedEvent(key),
     });
 
     // Chat input + modal orchestration lives in its own hook (eight sibling
@@ -593,7 +558,6 @@ export default function App() {
         loading: conversationsLoading,
         error: conversationsError,
         unreadCount: conversationsUnread,
-        onConversationsChanged,
         markConversationsSeen,
         refreshConversations,
         hideConversation,
@@ -631,7 +595,6 @@ export default function App() {
         cwd: string;
         cleanup: boolean;
     } | null>(null);
-    onConversationsChangedRef.current = onConversationsChanged;
     const configurationPageProps = {
         client,
         mode: conversationMode,

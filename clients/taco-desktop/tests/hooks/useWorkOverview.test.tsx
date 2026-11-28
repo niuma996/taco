@@ -2,9 +2,11 @@ import { strict as assert } from "node:assert";
 import type { WorkListResult, WorkRetryDeliveryResult, WorkSummary } from "@taco-ai/protocol";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { useManagementQuerySync } from "../../src/hooks/useManagementQuerySync";
 import { useWorkOverview, WORK_OVERVIEW_COALESCE_MS } from "../../src/hooks/useWorkOverview";
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
-import { onWorkChangedEvent } from "../../src/lib/workEvents.ts";
+import { invalidateWorkQueries } from "../../src/lib/queries/queryClient";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 function summary(id: string, status: WorkSummary["status"] = "completed"): WorkSummary {
     return {
@@ -67,7 +69,7 @@ afterEach(() => {
 describe("useWorkOverview", () => {
     it("does not fetch while the pane is closed", () => {
         const { client, workList } = fakeClient();
-        renderHook(() => useWorkOverview(client, false, "/ws"));
+        renderHook(() => useWorkOverview(client, false, "/ws"), queryWrapper());
         assert.equal(workList.mock.calls.length, 0);
     });
 
@@ -75,7 +77,7 @@ describe("useWorkOverview", () => {
         const { client, workList } = fakeClient();
         const { result, rerender } = renderHook(
             ({ active }) => useWorkOverview(client, active, "/ws"),
-            { initialProps: { active: false } },
+            { ...queryWrapper(), initialProps: { active: false } },
         );
         act(() => rerender({ active: true }));
         await act(async () => {
@@ -85,28 +87,27 @@ describe("useWorkOverview", () => {
         assert.equal(result.current.state.loaded, true);
     });
 
-    it("refetches after the coalescing window when a work.changed push arrives", async () => {
+    it("refetches when work queries are invalidated", async () => {
         const { client, workList } = fakeClient();
-        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"));
+        const q = queryWrapper();
+        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"), q);
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(workList.mock.calls.length, 1);
 
-        act(() => {
-            onWorkChangedEvent();
-            onWorkChangedEvent();
-        });
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(WORK_OVERVIEW_COALESCE_MS + 10);
+            await invalidateWorkQueries(q.queryClient, client);
         });
-        assert.equal(workList.mock.calls.length, 2, "a burst produced one refetch");
+        assert.equal(workList.mock.calls.length, 2);
         assert.equal(result.current.state.loaded, true);
     });
 
     it("refetches when the daemon answers initialize again, even for the same instance", async () => {
         const { client, workList, fireReady } = fakeClient();
-        renderHook(() => useWorkOverview(client, true, "/ws"));
+        const q = queryWrapper();
+        renderHook(() => useManagementQuerySync(client), q);
+        renderHook(() => useWorkOverview(client, true, "/ws"), q);
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
@@ -114,7 +115,7 @@ describe("useWorkOverview", () => {
 
         act(() => fireReady());
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(WORK_OVERVIEW_COALESCE_MS + 10);
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(
             workList.mock.calls.length,
@@ -126,6 +127,7 @@ describe("useWorkOverview", () => {
     it("does not refetch when the same workspace set switches cwd", async () => {
         const { client, workList } = fakeClient();
         const { rerender } = renderHook(({ cwd }) => useWorkOverview(client, true, cwd), {
+            ...queryWrapper(),
             initialProps: { cwd: "/ws-a" },
         });
         await act(async () => {
@@ -141,7 +143,7 @@ describe("useWorkOverview", () => {
 
     it("shows an empty overview, not a spinner, when no workspace exists", async () => {
         const { client, workList } = fakeClient();
-        const { result } = renderHook(() => useWorkOverview(client, true, ""));
+        const { result } = renderHook(() => useWorkOverview(client, true, ""), queryWrapper());
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
@@ -156,9 +158,11 @@ describe("useWorkOverview", () => {
         workList.mockImplementationOnce(() => older.promise);
         workList.mockImplementationOnce(() => newer.promise);
 
+        const q = queryWrapper();
+        renderHook(() => useManagementQuerySync(client), q);
         const { result, rerender } = renderHook(
             ({ active }) => useWorkOverview(client, active, "/ws"),
-            { initialProps: { active: true } },
+            { ...q, initialProps: { active: true } },
         );
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
@@ -168,7 +172,7 @@ describe("useWorkOverview", () => {
         // The reconnect retires the in-flight request and starts a new one.
         act(() => fireReady());
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(WORK_OVERVIEW_COALESCE_MS + 10);
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(workList.mock.calls.length, 2);
 
@@ -191,7 +195,7 @@ describe("useWorkOverview", () => {
 
     it("re-sends a delivery on request and refreshes", async () => {
         const { client, workRetryDelivery, workList } = fakeClient();
-        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"));
+        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"), queryWrapper());
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });
@@ -205,7 +209,7 @@ describe("useWorkOverview", () => {
     it("shows a failure when the delivery cannot be re-sent", async () => {
         const { client, workRetryDelivery } = fakeClient();
         workRetryDelivery.mockResolvedValueOnce({ outcome: "not_retryable" });
-        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"));
+        const { result } = renderHook(() => useWorkOverview(client, true, "/ws"), queryWrapper());
         await act(async () => {
             await vi.advanceTimersByTimeAsync(0);
         });

@@ -1,10 +1,13 @@
 import { type ChannelsListConversationsResult, makeImCwd } from "@taco-ai/protocol";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConversationsPane } from "../../src/hooks/useConversationsPane";
+import { useManagementQuerySync } from "../../src/hooks/useManagementQuerySync";
 import { conversationActivityKey } from "../../src/lib/chat/conversationActivity";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { type DesktopConfig, writeDesktopConfig } from "../../src/lib/desktopConfig";
+import { invalidateConversationsQueries } from "../../src/lib/queries/queryClient";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -59,12 +62,21 @@ function setup(overrides: Partial<TacoClient> = {}, initialActive = true) {
         }),
         ...overrides,
     } as unknown as TacoClient;
+    const q = queryWrapper();
+    renderHook(() => useManagementQuerySync(client), q);
     const view = renderHook(
         ({ active, cwd = "/repo", transportCwd }: PaneProps) =>
             useConversationsPane(client, active, cwd, transportCwd),
-        { initialProps: { active: initialActive } as PaneProps },
+        { ...q, initialProps: { active: initialActive } as PaneProps },
     );
-    return { ...view, start, channelsListConversations, ready: () => ready() };
+    return {
+        ...view,
+        client,
+        queryClient: q.queryClient,
+        start,
+        channelsListConversations,
+        ready: () => ready(),
+    };
 }
 
 describe("IM conversation loading", () => {
@@ -100,12 +112,11 @@ describe("IM conversation loading", () => {
             .mockRejectedValueOnce(new Error("not started"))
             .mockResolvedValue(listed);
         const h = setup({ channelsListConversations: list });
-        await act(async () => {});
-        expect(h.result.current.error).toBe("not started");
+        await waitFor(() => expect(h.result.current.error).toBe("not started"));
         await act(async () => {
             h.ready();
         });
-        expect(h.result.current.conversations).toEqual(listed.conversations);
+        await waitFor(() => expect(h.result.current.conversations).toEqual(listed.conversations));
         expect(h.result.current.error).toBeNull();
     });
 
@@ -116,9 +127,8 @@ describe("IM conversation loading", () => {
         const pending = deferred<ChannelsListConversationsResult>();
         h.channelsListConversations.mockReturnValueOnce(pending.promise);
         h.rerender({ active: true });
-        await act(async () => {});
+        await waitFor(() => expect(h.result.current.loading).toBe(true));
         expect(h.result.current.conversations).toEqual(listed.conversations);
-        expect(h.result.current.loading).toBe(true);
         await act(async () => {
             pending.resolve({ conversations: [] });
         });
@@ -147,7 +157,7 @@ describe("IM conversation loading", () => {
         await act(async () => {});
         expect(h.result.current.unreadCount).toBe(0);
         await act(async () => {
-            h.result.current.onConversationsChanged();
+            await invalidateConversationsQueries(h.queryClient, h.client);
         });
         expect(h.result.current.unreadCount).toBe(1);
     });
@@ -265,7 +275,7 @@ describe("persistent IM hiding", () => {
         h.rerender({ active: false, cwd: "" });
         h.channelsListConversations.mockResolvedValue(traffic());
         await act(async () => {
-            h.result.current.onConversationsChanged();
+            await invalidateConversationsQueries(h.queryClient, h.client);
         });
         expect(h.result.current.conversations).toEqual(traffic().conversations);
         expect(h.start).toHaveBeenLastCalledWith("/repo");
@@ -283,7 +293,7 @@ describe("persistent IM hiding", () => {
         const h = renderHook(
             ({ transportCwd }: { transportCwd?: string }) =>
                 useConversationsPane(client, false, "", transportCwd),
-            { initialProps: {} },
+            { ...queryWrapper(), initialProps: {} },
         );
         await act(async () => {});
         expect(list).not.toHaveBeenCalled();
@@ -434,8 +444,7 @@ describe("persistent IM hiding", () => {
         disk = { hiddenConversations: { [cwd]: { sessionId: "s1", lastUsedAt: 1 } } };
         invoke.mockRejectedValueOnce(new Error("config unavailable"));
         const h = setup();
-        await act(async () => {});
-        expect(h.result.current.error).toBe("config unavailable");
+        await waitFor(() => expect(h.result.current.error).toBe("config unavailable"));
         expect(h.result.current.conversations).toBeNull();
         expect(h.channelsListConversations).not.toHaveBeenCalled();
         await refresh(h);

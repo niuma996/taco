@@ -1,33 +1,27 @@
 /**
  * useImPolicy — load + edit IM workspace policy for a single channel/chat.
  *
- * Same gating/error pattern as `useConversationsPane`:
- * - local `error` string, auto-cleared after 4s
- * - never throws out of callbacks; the dialog reads `error` from state
- *
- * The hook is per-dialog — when the dialog opens the parent calls `load`,
- * when the user saves it calls one of the write helpers, and on success
- * the dialog closes. The `onImPolicyChanged` push callback re-loads
- * silently so other desktop windows stay in sync.
+ * The query is keyed by `(channelId, peerId, chatId)` and invalidated by
+ * `im.policy_changed` pushes via React Query so open dialogs stay in sync.
  */
 import type { ImPolicyGetResult, ImRoute, ImWorkspacePolicyPatch } from "@taco-ai/protocol";
-import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import { invalidateImPolicyQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
+
+export interface ImPolicyScope {
+    channelId: string;
+    peerId?: string;
+    chatId?: string;
+}
 
 export interface UseImPolicyResult {
     data: ImPolicyGetResult | null;
     loading: boolean;
     saving: boolean;
     error: string | null;
-    /** Pull fresh state for a scope. `peerId`+`chatId` are optional — pass
-     *  them together to populate the chat-specific row, omit to render the
-     *  channel-default view. */
-    load: (
-        channelId: string,
-        peerId?: string,
-        chatId?: string,
-    ) => Promise<ImPolicyGetResult | null>;
     saveChannelDefault: (channelId: string, patch: ImWorkspacePolicyPatch) => Promise<boolean>;
     saveChatOverride: (route: ImRoute, patch: ImWorkspacePolicyPatch) => Promise<boolean>;
     clearChatOverride: (route: ImRoute) => Promise<boolean>;
@@ -35,123 +29,91 @@ export interface UseImPolicyResult {
      *  channel-level dialog to clear orphan overrides (the conversation
      *  is no longer routed, so the route cannot be reconstructed). */
     clearChatOverrideByKey: (channelId: string, key: string) => Promise<boolean>;
-    /** Called from the `im.policy_changed` push handler — reloads the
-     *  current scope if its channel matches. */
-    onImPolicyChanged: (channelId: string) => void;
 }
 
-export function useImPolicy(client: TacoClient, currentScope: ImRoute | null): UseImPolicyResult {
-    const [data, setData] = useState<ImPolicyGetResult | null>(null);
-    const [loading, setLoading] = useState(false);
+export function useImPolicy(
+    client: TacoClient,
+    scope: ImPolicyScope | null,
+    enabled = true,
+): UseImPolicyResult {
+    const queryClient = useQueryClient();
     const [saving, setSaving] = useState(false);
-    // Tracks the channelId the dialog last pulled. `currentScope` is null in
-    // channel-scope mode, so push reload needs its own anchor instead of
-    // reading scope.channelId (which would be undefined).
-    const [loadedChannelId, setLoadedChannelId] = useState<string | null>(null);
-
     const { error, fail: failWith } = useAutoClearError();
 
-    const load = useCallback(
-        async (channelId: string, peerId?: string, chatId?: string) => {
-            setLoading(true);
+    const queryEnabled = enabled && Boolean(scope?.channelId);
+    const policyQuery = useQuery({
+        queryKey: resourceQueryKey(
+            client,
+            "im-policy",
+            scope?.channelId,
+            scope?.peerId ?? "",
+            scope?.chatId ?? "",
+        ),
+        enabled: queryEnabled,
+        retry: false,
+        queryFn: ({ signal }) => {
+            signal.throwIfAborted();
+            return client.imPolicyGet({
+                channelId: scope?.channelId as string,
+                peerId: scope?.peerId,
+                chatId: scope?.chatId,
+            });
+        },
+    });
+
+    useEffect(() => {
+        if (queryEnabled && policyQuery.error) failWith(policyQuery.error);
+    }, [queryEnabled, policyQuery.error, failWith]);
+
+    const runSave = useCallback(
+        async (channelId: string, write: () => Promise<unknown>): Promise<boolean> => {
+            setSaving(true);
             try {
-                const result = await client.imPolicyGet({ channelId, peerId, chatId });
-                setData(result);
-                setLoadedChannelId(channelId);
-                return result;
+                await write();
+                await invalidateImPolicyQueries(queryClient, client, channelId);
+                return true;
             } catch (e) {
                 failWith(e);
-                return null;
+                return false;
             } finally {
-                setLoading(false);
+                setSaving(false);
             }
         },
-        [client, failWith],
+        [client, failWith, queryClient],
     );
 
     const saveChannelDefault = useCallback(
-        async (channelId: string, patch: ImWorkspacePolicyPatch) => {
-            setSaving(true);
-            try {
-                await client.imPolicySetChannelDefault({ channelId, patch });
-                // The server broadcasts `im.policy_changed`; we re-pull in onImPolicyChanged.
-                return true;
-            } catch (e) {
-                failWith(e);
-                return false;
-            } finally {
-                setSaving(false);
-            }
-        },
-        [client, failWith],
+        (channelId: string, patch: ImWorkspacePolicyPatch) =>
+            runSave(channelId, () => client.imPolicySetChannelDefault({ channelId, patch })),
+        [client, runSave],
     );
 
     const saveChatOverride = useCallback(
-        async (route: ImRoute, patch: ImWorkspacePolicyPatch) => {
-            setSaving(true);
-            try {
-                await client.imPolicySetChatOverride({ ...route, patch });
-                return true;
-            } catch (e) {
-                failWith(e);
-                return false;
-            } finally {
-                setSaving(false);
-            }
-        },
-        [client, failWith],
+        (route: ImRoute, patch: ImWorkspacePolicyPatch) =>
+            runSave(route.channelId, () => client.imPolicySetChatOverride({ ...route, patch })),
+        [client, runSave],
     );
 
     const clearChatOverride = useCallback(
-        async (route: ImRoute) => {
-            setSaving(true);
-            try {
-                await client.imPolicyClearChatOverride({ ...route });
-                return true;
-            } catch (e) {
-                failWith(e);
-                return false;
-            } finally {
-                setSaving(false);
-            }
-        },
-        [client, failWith],
+        (route: ImRoute) =>
+            runSave(route.channelId, () => client.imPolicyClearChatOverride({ ...route })),
+        [client, runSave],
     );
 
     const clearChatOverrideByKey = useCallback(
-        async (channelId: string, key: string) => {
-            setSaving(true);
-            try {
-                await client.imPolicyClearChatOverride({ channelId, chatKey: key });
-                return true;
-            } catch (e) {
-                failWith(e);
-                return false;
-            } finally {
-                setSaving(false);
-            }
-        },
-        [client, failWith],
-    );
-
-    const onImPolicyChanged = useCallback(
-        (channelId: string) => {
-            if (channelId !== loadedChannelId) return;
-            void load(channelId, currentScope?.peerId, currentScope?.chatId);
-        },
-        [loadedChannelId, currentScope, load],
+        (channelId: string, key: string) =>
+            runSave(channelId, () => client.imPolicyClearChatOverride({ channelId, chatKey: key })),
+        [client, runSave],
     );
 
     return {
-        data,
-        loading,
+        data: queryEnabled ? (policyQuery.data ?? null) : null,
+        loading: policyQuery.isFetching,
         saving,
         error,
-        load,
         saveChannelDefault,
         saveChatOverride,
         clearChatOverride,
         clearChatOverrideByKey,
-        onImPolicyChanged,
     };
 }

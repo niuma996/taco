@@ -21,10 +21,10 @@ import type {
     ToolCallStartParams,
     ToolCallUpdateParams,
     WorkspaceAssociationKey,
-    WorktreeChangedParams,
     WorktreeHandoffParams,
 } from "@taco-ai/protocol";
 import { asSessionId, asWorkspaceId, PushMethods } from "@taco-ai/protocol";
+import { useQueryClient } from "@tanstack/react-query";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef } from "react";
@@ -32,9 +32,21 @@ import type { SessionEventLike, SessionEventParams } from "../lib/chat/chatUtils
 import { getSessionState } from "../lib/chat/sessionState";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import {
+    applyChannelStatusToCache,
+    invalidateCatalogQueries,
+    invalidateConversationsQueries,
+    invalidateGitQueries,
+    invalidateImPolicyQueries,
+    invalidateMemoryQueries,
+    invalidateSessionContextInfoQueries,
+    invalidateWorkQueries,
+    invalidateWorkspaceAssociationsQueries,
+} from "../lib/queries/queryClient";
 import { SessionPushProcessor, type SnapshotRecovery } from "../lib/sessionPushProcessor";
 import { bindSessionSynchronization } from "../lib/sessionSynchronization";
 import { bannerSeverity, formatForBanner, parseLogLine } from "../lib/sidecarLogLine";
+import { createCoalescer, WORK_OVERVIEW_COALESCE_MS } from "../lib/workOverview";
 import { useStableCallback } from "./primitives/useStableCallback";
 
 export type SidecarAction =
@@ -151,38 +163,8 @@ export interface UseSidecarStreamOpts {
     onWarningLine?: (line: string) => void;
     /** Receives `[taco:llm]` stderr lines when debug dumping is enabled. */
     onLlmDumpLine?: (line: string) => void;
-    /**
-     * Called when sidecar broadcasts `models.changed` (apiKeys / customProviders
-     * were updated via settings.write). Desktop should re-pull
-     * `providers.list` / `session.listModels` for the given workspace.
-     */
-    onModelsChanged?: (cwd: string) => void;
-    /** Invalidate: a scheduled consolidation changed this workspace's memory. */
-    onMemoryChanged?: (cwd: string) => void;
-    /** Fired on every IM channel binding transition (QR shown, connected, ...). */
-    onChannelStatusChanged?: (channel: ChannelStatusEntry) => void;
-    /** Invalidate: a new IM conversation was routed by the sidecar. */
-    onConversationsChanged?: () => void;
-    /** Invalidate: an IM workspace policy was written. Carries `{channelId}`. */
-    onImPolicyChanged?: (channelId: string) => void;
-    /**
-     * Invalidate: background Works were created or changed. Process-level, so
-     * it arrives with no workspace and no session, and its params are empty —
-     * the pane re-pulls the whole overview.
-     */
-    onWorkChanged?: () => void;
-    /** Process-level invalidation of Git metadata and worktree inventory. */
-    onWorktreeChanged?: (params: WorktreeChangedParams) => void;
     /** Open a server-created target only while its source conversation is still selected. */
     onWorktreeHandoff?: (params: WorktreeHandoffParams) => void;
-    /**
-     * Pre-dispose notice: a policy change is about to interrupt live
-     * conversations on `channelId`. Reserved for a future desktop warning —
-     * the ImPolicyDialog already confirms before saving.
-     */
-    onImWorkspacesInvalidated?: (channelId: string) => void;
-    /** Invalidate: a workspace's associated-directory set was written. */
-    onWorkspaceAssociationsChanged?: (key: WorkspaceAssociationKey) => void;
 }
 
 /** Recovery candidates come from local runtime caches and selection, never disk history. */
@@ -463,32 +445,14 @@ export function useSidecarStream(
     client: TacoClient,
     opts: UseSidecarStreamOpts,
 ): { clearCursors: () => void } {
+    const queryClient = useQueryClient();
     const onActionRef = useStableCallback(opts.onAction);
     const onSnapshotRequiredRef = useStableCallback(opts.onSnapshotRequired);
     const onLogLineRef = useStableCallback(opts.onLogLine);
     const onWarningLineRef = useStableCallback((line: string) => opts.onWarningLine?.(line));
     const onLlmDumpLineRef = useStableCallback((line: string) => opts.onLlmDumpLine?.(line));
-    const onModelsChangedRef = useStableCallback((cwd: string) => opts.onModelsChanged?.(cwd));
-    const onMemoryChangedRef = useStableCallback((cwd: string) => opts.onMemoryChanged?.(cwd));
-    const onChannelStatusChangedRef = useStableCallback((channel: ChannelStatusEntry) =>
-        opts.onChannelStatusChanged?.(channel),
-    );
-    const onConversationsChangedRef = useStableCallback(() => opts.onConversationsChanged?.());
-    const onWorkChangedRef = useStableCallback(() => opts.onWorkChanged?.());
-    const onWorktreeChangedRef = useStableCallback((params: WorktreeChangedParams) =>
-        opts.onWorktreeChanged?.(params),
-    );
     const onWorktreeHandoffRef = useStableCallback((params: WorktreeHandoffParams) =>
         opts.onWorktreeHandoff?.(params),
-    );
-    const onImPolicyChangedRef = useStableCallback((channelId: string) =>
-        opts.onImPolicyChanged?.(channelId),
-    );
-    const onImWorkspacesInvalidatedRef = useStableCallback((channelId: string) =>
-        opts.onImWorkspacesInvalidated?.(channelId),
-    );
-    const onWorkspaceAssociationsChangedRef = useStableCallback((key: WorkspaceAssociationKey) =>
-        opts.onWorkspaceAssociationsChanged?.(key),
     );
 
     const clientRef = useRef(client);
@@ -580,39 +544,43 @@ export function useSidecarStream(
             processorRef.current?.resetWorkspace(workspace);
             onActionRef({ type: "SIDECAR_RESTARTED", cwd: workspace });
         });
+        const workCoalescer = createCoalescer(() => {
+            void invalidateWorkQueries(queryClient, client);
+        }, WORK_OVERVIEW_COALESCE_MS);
         unsubscribePushRef.current = client.onPush((push) => {
             // Workspace-level push (no session dimension) — bypass the
-            // per-session processor and deliver directly.
+            // per-session processor and invalidate or patch query cache directly.
             if (push.method === PushMethods.ModelsChanged) {
-                if (push.workspace) onModelsChangedRef(push.workspace);
+                if (push.workspace) {
+                    void invalidateCatalogQueries(queryClient, client, push.workspace);
+                    // A model-list edit can change the session model's declared context window.
+                    void invalidateSessionContextInfoQueries(queryClient, client, push.workspace);
+                }
                 return;
             }
             if (push.method === PushMethods.MemoryChanged) {
-                if (push.workspace) onMemoryChangedRef(push.workspace);
+                if (push.workspace)
+                    void invalidateMemoryQueries(queryClient, client, push.workspace);
                 return;
             }
             if (push.method === PushMethods.ChannelStatusChanged) {
                 // Fanned out per workspace but process-level in meaning; the
-                // handler is idempotent on channelId, so extra copies are safe.
+                // cache update is idempotent on channelId, so extra copies are safe.
                 const params = push.params as { channel?: ChannelStatusEntry } | undefined;
-                if (params?.channel) onChannelStatusChangedRef(params.channel);
+                if (params?.channel) applyChannelStatusToCache(queryClient, client, params.channel);
                 return;
             }
             if (push.method === PushMethods.ConversationsChanged) {
-                // Same workspace-fanned-out shape as the other invalidate
-                // pushes; the handler re-pulls channels.listConversations.
-                onConversationsChangedRef();
+                void invalidateConversationsQueries(queryClient, client);
                 return;
             }
             if (push.method === PushMethods.WorkChanged) {
-                // Process-level: no session dimension, so it must be handled
-                // before anything that routes by session. The payload is empty;
-                // the pane re-pulls everything.
-                onWorkChangedRef();
+                // Process-level: coalesce bursts of updates into a single invalidation.
+                workCoalescer.trigger();
                 return;
             }
             if (push.method === PushMethods.WorktreeChanged) {
-                onWorktreeChangedRef(push.params as WorktreeChangedParams);
+                void invalidateGitQueries(queryClient, client);
                 return;
             }
             if (push.method === PushMethods.WorktreeHandoff) {
@@ -621,23 +589,20 @@ export function useSidecarStream(
             }
             if (push.method === PushMethods.ImPolicyChanged) {
                 const params = push.params as { channelId?: string } | undefined;
-                if (params?.channelId) onImPolicyChangedRef(params.channelId);
+                if (params?.channelId) {
+                    void invalidateImPolicyQueries(queryClient, client, params.channelId);
+                }
                 return;
             }
             if (push.method === PushMethods.ImWorkspacesInvalidated) {
-                // Workspace-dimensioned pre-dispose notice (fanned out per live
-                // workspace on the channel). The dialog already confirms before
-                // saving, so this only feeds a future desktop warning.
-                const params = push.params as { channelId?: string } | undefined;
-                if (params?.channelId) onImWorkspacesInvalidatedRef(params.channelId);
+                // Pre-dispose notice; ImPolicyDialog already confirms before saving.
                 return;
             }
             if (push.method === PushMethods.WorkspaceAssociationsChanged) {
-                // The affected set moved. The payload names WHICH key changed
-                // — a channel-scoped change names the channel, a workspace-
-                // scoped one the workspace.
                 const params = push.params as { key?: WorkspaceAssociationKey } | undefined;
-                if (params?.key) onWorkspaceAssociationsChangedRef(params.key);
+                if (params?.key) {
+                    void invalidateWorkspaceAssociationsQueries(queryClient, client, params.key);
+                }
                 return;
             }
             void processor.process(push).catch(reportFailure);
@@ -688,6 +653,7 @@ export function useSidecarStream(
 
         return () => {
             cancelled = true;
+            workCoalescer.cancel();
             unbindSynchronization();
             invalidate();
             unsubscribeReady();
@@ -700,20 +666,12 @@ export function useSidecarStream(
         };
     }, [
         client,
+        queryClient,
         getRecoveryTargets,
         onActionRef,
-        onChannelStatusChangedRef,
-        onConversationsChangedRef,
-        onImPolicyChangedRef,
-        onWorkChangedRef,
-        onWorktreeChangedRef,
         onWorktreeHandoffRef,
-        onImWorkspacesInvalidatedRef,
-        onWorkspaceAssociationsChangedRef,
         onLlmDumpLineRef,
         onLogLineRef,
-        onModelsChangedRef,
-        onMemoryChangedRef,
         onWarningLineRef,
     ]);
 

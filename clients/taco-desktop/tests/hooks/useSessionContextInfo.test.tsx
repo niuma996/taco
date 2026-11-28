@@ -8,10 +8,11 @@
  */
 
 import type { SessionContextInfoResult } from "@taco-ai/protocol";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useSessionContextInfo } from "../../src/hooks/useSessionContextInfo.ts";
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 function snapshot(modelId: string, provider: string): SessionContextInfoResult {
     return {
@@ -45,7 +46,7 @@ describe("useSessionContextInfo", () => {
         const { result, rerender } = renderHook(
             ({ sessionId }: { sessionId: string }) =>
                 useSessionContextInfo(client, "/tmp/ws", sessionId),
-            { initialProps: { sessionId: "session-a" } },
+            { ...queryWrapper(), initialProps: { sessionId: "session-a" } },
         );
 
         // The user switches sessions while session-a's request is still in
@@ -55,9 +56,8 @@ describe("useSessionContextInfo", () => {
 
         await act(async () => {
             pending.get("session-b")?.(snapshot("model-b", "provider-b"));
-            await Promise.resolve();
         });
-        expect(result.current.info?.modelId).toBe("model-b");
+        await waitFor(() => expect(result.current.info?.modelId).toBe("model-b"));
 
         // The stale response arrives after the fact. It belongs to a session
         // the user already left — it must not displace the current snapshot.
@@ -66,5 +66,31 @@ describe("useSessionContextInfo", () => {
             await Promise.resolve();
         });
         expect(result.current.info?.modelId).toBe("model-b");
+    });
+
+    it("withholds stale cached context when revisiting a previously viewed session", async () => {
+        const { client, pending } = makeClient();
+        const { result, rerender } = renderHook(
+            ({ sessionId }: { sessionId: string }) =>
+                useSessionContextInfo(client, "/tmp/ws", sessionId),
+            { ...queryWrapper(), initialProps: { sessionId: "session-a" } },
+        );
+
+        await act(async () => {
+            pending.get("session-a")?.(snapshot("model-a-old", "provider-a"));
+        });
+        await waitFor(() => expect(result.current.info?.modelId).toBe("model-a-old"));
+
+        rerender({ sessionId: "session-b" });
+        expect(result.current.info).toBeNull();
+
+        // Switching back to session-a must not flash the old snapshot while the fresh fetch is in flight.
+        rerender({ sessionId: "session-a" });
+        expect(result.current.info).toBeNull();
+
+        await act(async () => {
+            pending.get("session-a")?.(snapshot("model-a-fresh", "provider-a"));
+        });
+        await waitFor(() => expect(result.current.info?.modelId).toBe("model-a-fresh"));
     });
 });

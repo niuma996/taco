@@ -5,7 +5,7 @@ import { ConfigurationMemoryController } from "../../src/components/configuratio
 import { ConfigurationPluginsController } from "../../src/components/configuration/ConfigurationPluginsController";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { applyGlobalConfig } from "../../src/lib/globalConfig";
-import { onMemoryChangedEvent } from "../../src/lib/memoryEvents";
+import { invalidateMemoryQueries } from "../../src/lib/queries/queryClient";
 import type { MemoryPaneProps } from "../../src/views/MemoryPane";
 import type { PluginsPaneProps } from "../../src/views/PluginsPane";
 import { queryWrapper } from "../helpers/queryWrapper";
@@ -60,23 +60,26 @@ function memoryProps(client: TacoClient, active: boolean) {
 }
 
 describe("memory and plugins controllers", () => {
-    it("refreshes a hidden memory target only for matching change events", async () => {
+    it("refreshes an active memory target only for matching change events", async () => {
         const memoryList = vi.fn(async () => memoryResult);
         const callProcess = vi.fn(async () => ({ job: null }));
         const client = { memoryList, callProcess } as unknown as TacoClient;
-        const view = render(<ConfigurationMemoryController {...memoryProps(client, false)} />, {
-            ...queryWrapper(),
-        });
+        const q = queryWrapper();
+        const view = render(<ConfigurationMemoryController {...memoryProps(client, false)} />, q);
 
         expect(screen.queryByTestId("memory-view")).toBeNull();
-        onMemoryChangedEvent("/repo-b");
+        await invalidateMemoryQueries(q.queryClient, client, "/repo-b");
         expect(memoryList).not.toHaveBeenCalled();
-        onMemoryChangedEvent("/repo-a");
-        await waitFor(() => expect(memoryList).toHaveBeenCalledTimes(1));
-        expect(memoryList).toHaveBeenLastCalledWith({ workspace: "/repo-a" });
 
         view.rerender(<ConfigurationMemoryController {...memoryProps(client, true)} />);
         await screen.findByTestId("memory-view");
+        await waitFor(() => expect(memoryList).toHaveBeenCalledTimes(1));
+        expect(memoryList).toHaveBeenLastCalledWith({ workspace: "/repo-a" });
+
+        await invalidateMemoryQueries(q.queryClient, client, "/repo-b");
+        expect(memoryList).toHaveBeenCalledTimes(1);
+
+        await invalidateMemoryQueries(q.queryClient, client, "/repo-a");
         await waitFor(() => expect(memoryList).toHaveBeenCalledTimes(2));
     });
 

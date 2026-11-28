@@ -8,7 +8,6 @@ import {
     createCoalescer,
     EMPTY_WORK_STATE,
     groupWork,
-    ResponseGate,
 } from "../../src/lib/workOverview.ts";
 
 let n = 0;
@@ -111,33 +110,6 @@ describe("workOverview.appendPage", () => {
         );
         const next = appendPage(state, list({ instanceId: "inst-2", terminal: [work()] }));
         assert.equal(next, state);
-    });
-});
-
-describe("workOverview.ResponseGate", () => {
-    it("only the newest request may apply its response", () => {
-        const gate = new ResponseGate();
-        const first = gate.begin();
-        const second = gate.begin();
-        assert.equal(first(), false, "a slower, older response is stale");
-        assert.equal(second(), true);
-    });
-
-    it("invalidate retires every request in flight", () => {
-        const gate = new ResponseGate();
-        const before = gate.begin();
-        gate.invalidate();
-        assert.equal(before(), false, "issued before the reconnect, must not land after it");
-        const after = gate.begin();
-        assert.equal(after(), true);
-    });
-
-    it("a response that arrives during a newer fetch is dropped, not merged", () => {
-        const gate = new ResponseGate();
-        const slow = gate.begin();
-        const push = gate.begin();
-        assert.equal(slow(), false);
-        assert.equal(push(), true);
     });
 });
 

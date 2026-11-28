@@ -30,7 +30,6 @@ import { useT } from "../i18n/useI18n.ts";
 import { isAbsolutePath } from "../lib/clients/fsClient";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { validatePermissionRuleClient } from "../lib/commandPermissionRuleClient.ts";
-import { subscribeImPolicyChanged } from "../lib/imPolicyEvents.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { PolicyExecutionDirPicker } from "./imPolicy/PolicyExecutionDirPicker.tsx";
 import { PolicyRuleLayers } from "./imPolicy/PolicyRuleLayers.tsx";
@@ -92,28 +91,9 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         scope?.peerId && scope?.chatId
             ? { channelId: scope.channelId, peerId: scope.peerId, chatId: scope.chatId }
             : null;
-    const policy = useImPolicy(client, routeScope);
-
-    // `useImPolicy` returns a fresh object literal every render, so this ref is
-    // the only stable handle to it — depending on `policy` itself would re-fire
-    // the load effect on every render and loop forever.
-    const policyRef = useRef(policy);
-    policyRef.current = policy;
+    const policy = useImPolicy(client, scope, open);
 
     const scopeKey = scope ? `${scope.channelId}|${scope.peerId ?? ""}|${scope.chatId ?? ""}` : "";
-
-    // biome-ignore lint/correctness/useExhaustiveDependencies: see comment above
-    useEffect(() => {
-        if (!open || !scope) return;
-        void policyRef.current.load(scope.channelId, scope.peerId, scope.chatId);
-    }, [open, scope?.channelId, scope?.peerId, scope?.chatId]);
-
-    useEffect(() => {
-        if (!open) return;
-        return subscribeImPolicyChanged((channelId) => {
-            policyRef.current.onImPolicyChanged(channelId);
-        });
-    }, [open]);
 
     const data = policy.data;
     const isChannelScope = !routeScope;
@@ -404,7 +384,6 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
             const ok = await policy.clearChatOverrideByKey(scope.channelId, entry.key);
             if (ok) {
                 setConfirmingKey(null);
-                await policy.load(scope.channelId);
             }
         },
         [scope, policy],

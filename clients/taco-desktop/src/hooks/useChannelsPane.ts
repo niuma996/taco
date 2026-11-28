@@ -1,6 +1,8 @@
-import type { ChannelStatusEntry, ChannelsBindCreds, ChannelsListResult } from "@taco-ai/protocol";
+import type { ChannelsBindCreds, ChannelsListResult } from "@taco-ai/protocol";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import { refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
 /** Manifest name for the WeCom channel. Mirror of the sidecar
@@ -31,8 +33,6 @@ export interface UseChannelsPaneResult {
     channelsRestarting: boolean;
     restartForChannels: () => Promise<void>;
     refreshChannels: () => Promise<void>;
-    /** Applied by the `channel.status_changed` push; keeps the pane live. */
-    applyChannelStatus: (channel: ChannelStatusEntry) => void;
 }
 
 /** Loads channel status and drives bind / unbind / verify-code for the pane. */
@@ -42,47 +42,32 @@ export function useChannelsPane(
     activeCwd: string | undefined,
     restartSidecar: () => Promise<void>,
 ): UseChannelsPaneResult {
-    const [channelsStatus, setChannelsStatus] = useState<ChannelsListResult | null>(null);
-    const [channelsLoading, setChannelsLoading] = useState(false);
+    const queryClient = useQueryClient();
+    const enabled = active && Boolean(activeCwd);
     const [channelsSavingId, setChannelsSavingId] = useState<string | null>(null);
     const [channelsInstallingId, setChannelsInstallingId] = useState<string | null>(null);
     const [channelsPendingRestart, setChannelsPendingRestart] = useState(false);
     const [channelsRestarting, setChannelsRestarting] = useState(false);
     const { error: channelsError, fail: failWith, clearError } = useAutoClearError();
 
-    const refreshChannels = useCallback(async (): Promise<void> => {
-        setChannelsLoading(true);
-        clearError();
-        try {
-            setChannelsStatus(await client.channelsList());
-        } catch (e) {
-            failWith(e);
-        } finally {
-            setChannelsLoading(false);
-        }
-    }, [client, clearError, failWith]);
+    const channelsQuery = useQuery({
+        queryKey: resourceQueryKey(client, "channels"),
+        enabled,
+        retry: false,
+        queryFn: ({ signal }) => {
+            signal.throwIfAborted();
+            return client.channelsList();
+        },
+    });
 
     useEffect(() => {
-        if (!active || !activeCwd) return;
-        void refreshChannels();
-    }, [active, activeCwd, refreshChannels]);
+        if (enabled && channelsQuery.error) failWith(channelsQuery.error);
+    }, [enabled, channelsQuery.error, failWith]);
 
-    /**
-     * Merges one channel's state in place. Binding progress arrives as pushes,
-     * so re-fetching the whole list on every transition would flicker the pane.
-     */
-    const applyChannelStatus = useCallback((channel: ChannelStatusEntry): void => {
-        setChannelsStatus((prev) => {
-            if (!prev) return prev;
-            const exists = prev.configured.some((c) => c.channelId === channel.channelId);
-            return {
-                ...prev,
-                configured: exists
-                    ? prev.configured.map((c) => (c.channelId === channel.channelId ? channel : c))
-                    : [...prev.configured, channel],
-            };
-        });
-    }, []);
+    const refreshChannels = useCallback(async (): Promise<void> => {
+        clearError();
+        await refreshQueries(queryClient, { queryKey: resourceQueryKey(client, "channels") });
+    }, [client, clearError, queryClient]);
 
     const bindChannel = useCallback(
         async (channelId: string, force?: boolean, creds?: ChannelsBindCreds): Promise<void> => {
@@ -214,8 +199,8 @@ export function useChannelsPane(
     );
 
     return {
-        channelsStatus,
-        channelsLoading,
+        channelsStatus: channelsQuery.data ?? null,
+        channelsLoading: channelsQuery.isFetching,
         channelsError,
         channelsSavingId,
         channelsInstallingId,
@@ -229,6 +214,5 @@ export function useChannelsPane(
         channelsRestarting,
         restartForChannels,
         refreshChannels,
-        applyChannelStatus,
     };
 }

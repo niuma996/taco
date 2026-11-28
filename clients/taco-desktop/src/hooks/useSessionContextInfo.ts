@@ -15,8 +15,10 @@ import {
     type SessionCompactionFinishedParams,
     type SessionContextInfoResult,
 } from "@taco-ai/protocol";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
+import { refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 
 /**
  * Generic `session.event` types that require a fresh indicator snapshot.
@@ -75,19 +77,34 @@ export function useSessionContextInfo(
     activeCwd: string | undefined,
     sessionId: string | undefined,
 ): UseSessionContextInfoApi {
-    const [info, setInfo] = useState<SessionContextInfoResult | null>(null);
-    // The session the snapshot belongs to. A snapshot fetched for another
-    // session is not this session's usage — the model and the token counts
-    // would both be wrong — so it is withheld until the current session's own
-    // snapshot lands.
-    const [infoSessionId, setInfoSessionId] = useState<string | undefined>(undefined);
-    // The session the newest in-flight refresh was issued for. A response
-    // that lands after the user switched sessions is dropped: writing it
-    // would overwrite the new session's snapshot, and the `infoSessionId`
-    // gate would then hide the fresh data as well — the indicator stays
-    // blank until the next push event re-pulls.
-    const pendingSessionRef = useRef<string | undefined>(undefined);
-    const [loading, setLoading] = useState<boolean>(false);
+    const queryClient = useQueryClient();
+    const enabled = Boolean(activeCwd && sessionId);
+    const contextQuery = useQuery({
+        queryKey: resourceQueryKey(client, "session-context-info", activeCwd, sessionId),
+        enabled,
+        retry: false,
+        gcTime: 0,
+        queryFn: async ({ signal }) => {
+            signal.throwIfAborted();
+            try {
+                return await client.sessionContextInfo({
+                    workspace: asWorkspaceId(activeCwd as string),
+                    sessionId: asSessionId(sessionId as string),
+                });
+            } catch (e) {
+                // Not-attached is an expected race, not a failure: refresh fires on
+                // mount and on turn_end pushes before session.attach lands, and
+                // after a sidecar restart or scheduler detach the session stays
+                // un-attached until something re-attaches it. The indicator is
+                // auxiliary — retain the last value and stay quiet.
+                if ((e as { code?: string } | null)?.code !== ErrorCodes.InvalidState) {
+                    console.error("[taco] sessionContextInfo failed:", e);
+                }
+                throw e;
+            }
+        },
+    });
+
     const [compacting, setCompacting] = useState<boolean>(false);
     const [lastCompactionFinished, setLastCompactionFinished] =
         useState<TaggedCompactionResult | null>(null);
@@ -114,57 +131,32 @@ export function useSessionContextInfo(
     }, [stopWatchdog]);
 
     const refresh = useCallback(async (): Promise<void> => {
-        if (!activeCwd || !sessionId) {
-            setInfo(null);
-            setInfoSessionId(undefined);
-            pendingSessionRef.current = undefined;
-            return;
-        }
-        pendingSessionRef.current = sessionId;
-        setLoading(true);
-        try {
-            const result = await client.sessionContextInfo({
-                workspace: asWorkspaceId(activeCwd),
-                sessionId: asSessionId(sessionId),
-            });
-            // A newer refresh for another session started while this one was
-            // in flight — its snapshot is the current one; this one is stale.
-            if (pendingSessionRef.current !== sessionId) return;
-            setInfo(result);
-            setInfoSessionId(sessionId);
-        } catch (e) {
-            // Not-attached is an expected race, not a failure: refresh fires on
-            // mount and on turn_end pushes before session.attach lands, and
-            // after a sidecar restart or scheduler detach the session stays
-            // un-attached until something re-attaches it. The indicator is
-            // auxiliary — retain the last value and stay quiet.
-            if ((e as { code?: string } | null)?.code !== ErrorCodes.InvalidState) {
-                console.error("[taco] sessionContextInfo failed:", e);
+        if (!activeCwd || !sessionId) return;
+        await refreshQueries(queryClient, {
+            queryKey: resourceQueryKey(client, "session-context-info", activeCwd, sessionId),
+            exact: true,
+        });
+    }, [activeCwd, sessionId, client, queryClient]);
+
+    // Drop compaction state and evict the previous session's cached snapshot when
+    // the target session changes, so revisiting a session never flashes stale
+    // model/token counts while its fresh snapshot is still in flight.
+    const prevTargetRef = useRef<{ cwd?: string; sid?: string } | null>(null);
+    useEffect(() => {
+        const prev = prevTargetRef.current;
+        if (prev && (prev.cwd !== activeCwd || prev.sid !== sessionId)) {
+            if (prev.cwd && prev.sid) {
+                queryClient.removeQueries({
+                    queryKey: resourceQueryKey(client, "session-context-info", prev.cwd, prev.sid),
+                    exact: true,
+                });
             }
-        } finally {
-            setLoading(false);
         }
-    }, [activeCwd, sessionId, client]);
-
-    // Initial fetch on mount and on session change.
-    useEffect(() => {
-        void refresh();
-    }, [refresh]);
-
-    // Drop compaction state when the target session changes.
-    //
-    // `compacting` is a single boolean for whichever session is active, and its
-    // only clear path is that session's own CompactionFinished frame — which the
-    // push listener discards for any other (workspace, session). Switching away
-    // mid-compaction and back therefore used to strand the composer disabled
-    // with no way to recover short of a reload. Resetting on identity change
-    // also drops a stale toast payload from the previously-viewed session.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: intentional — the identity pair IS the trigger; dropping it would reset only on mount and re-strand the composer
-    useEffect(() => {
+        prevTargetRef.current = { cwd: activeCwd, sid: sessionId };
         setCompacting(false);
         setLastCompactionFinished(null);
         stopWatchdog();
-    }, [activeCwd, sessionId, stopWatchdog]);
+    }, [activeCwd, sessionId, client, queryClient, stopWatchdog]);
 
     // Clear compaction state when the sidecar for this workspace restarts.
     // A restart mid-compaction means the CompactionFinished frame will never
@@ -233,8 +225,8 @@ export function useSessionContextInfo(
     }, [activeCwd, sessionId, client, refresh, startWatchdog, stopWatchdog]);
 
     return {
-        info: infoSessionId === sessionId ? info : null,
-        loading,
+        info: enabled ? (contextQuery.data ?? null) : null,
+        loading: enabled && contextQuery.isFetching,
         compacting,
         lastCompactionFinished,
         clearCompactionToast,

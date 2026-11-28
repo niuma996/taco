@@ -1,4 +1,5 @@
 import { asWorkspaceId, type ImConversationEntry, makeImCwd } from "@taco-ai/protocol";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { conversationActivityKey } from "../lib/chat/conversationActivity";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -8,7 +9,11 @@ import {
     persistHiddenConversation,
     persistRestoredConversation,
 } from "../lib/hiddenConversations";
-import { createLatestRequestGuard } from "../lib/latestRequest";
+import {
+    invalidateConversationsQueries,
+    queryError,
+    resourceQueryKey,
+} from "../lib/queries/queryClient";
 import { sidecarLogListenerReady } from "./useSidecarStream";
 
 export interface UseConversationsPaneResult {
@@ -22,7 +27,6 @@ export interface UseConversationsPaneResult {
     hideConversation: (cwd: string) => Promise<void>;
     markConversationRead: (cwd: string) => void;
     refreshConversations: () => Promise<void>;
-    onConversationsChanged: () => void;
     markConversationsSeen: () => void;
 }
 
@@ -44,15 +48,12 @@ export function useConversationsPane(
     activeCwd: string | undefined,
     transportCwd?: string,
 ): UseConversationsPaneResult {
+    const queryClient = useQueryClient();
     const [conversations, setConversations] = useState<ImConversationEntry[] | null>(null);
-    const [loading, setLoading] = useState(false);
-    // A failed load must remain distinguishable from a successful empty result until retry.
-    const [error, setError] = useState<string | null>(null);
     const [lastSeen, setLastSeen] = useState<Map<string, number>>(new Map());
     const [restoredUnread, setRestoredUnread] = useState<Record<string, true>>({});
     const readActivity = useRef(new Map<string, number>());
     const seeded = useRef(false);
-    const requestGuard = useRef(createLatestRequestGuard());
     const cwdRef = useRef(activeCwd || transportCwd);
     if (activeCwd || transportCwd) cwdRef.current = activeCwd || transportCwd;
     const entriesRef = useRef<ImConversationEntry[]>([]);
@@ -93,42 +94,58 @@ export function useConversationsPane(
         await Promise.all(saves);
     }, []);
 
-    const refreshConversations = useCallback(async (): Promise<void> => {
-        const cwd = cwdRef.current;
-        if (!cwd) return;
-        const isCurrent = requestGuard.current.begin();
-        setLoading(true);
-        setError(null);
-        try {
+    // A transport-only default allows IM discovery with an explicitly empty local workspace list,
+    // and keeps refreshing using the last known transport workspace after all workspaces are removed.
+    const hasWorkspace = Boolean(cwdRef.current);
+    const conversationsQuery = useQuery({
+        queryKey: resourceQueryKey(client, "conversations"),
+        enabled: hasWorkspace,
+        retry: false,
+        queryFn: async ({ signal }) => {
+            const cwd = cwdRef.current;
+            if (!cwd) return [];
             // Process RPCs require a fully initialized transport, including on pane entry and retry.
             await sidecarLogListenerReady;
-            if (!isCurrent()) return;
+            signal.throwIfAborted();
             await client.start(asWorkspaceId(cwd));
-            if (!isCurrent()) return;
+            signal.throwIfAborted();
             await loadHidden();
-            if (!isCurrent()) return;
+            signal.throwIfAborted();
             const next = await client.channelsListConversations({});
-            if (!isCurrent()) return;
+            signal.throwIfAborted();
             entriesRef.current = next.conversations;
             if (!seeded.current) {
                 seeded.current = true;
                 setLastSeen(new Map(next.conversations.map((c) => [c.sessionId, c.lastUsedAt])));
             }
             await publishConversations();
-        } catch (e) {
-            if (isCurrent()) setError(e instanceof Error ? e.message : String(e));
-        } finally {
-            if (isCurrent()) setLoading(false);
+            return next.conversations;
+        },
+    });
+
+    // Refresh when returning to IM browsing without clearing the cached list.
+    const wasActive = useRef(active);
+    useEffect(() => {
+        const becameActive = active && !wasActive.current;
+        wasActive.current = active;
+        if (becameActive && hasWorkspace) {
+            void invalidateConversationsQueries(queryClient, client);
         }
-    }, [client, loadHidden, publishConversations]);
+    }, [active, client, hasWorkspace, queryClient]);
+
+    const refreshConversations = useCallback(async (): Promise<void> => {
+        if (!cwdRef.current) return;
+        await invalidateConversationsQueries(queryClient, client);
+    }, [client, queryClient]);
 
     const hideConversation = useCallback(
         async (cwd: string): Promise<void> => {
             const entry = entriesRef.current.find((entry) => conversationCwd(entry) === cwd);
             if (!entry) return;
             const baseline = { sessionId: entry.sessionId, lastUsedAt: entry.lastUsedAt };
-            requestGuard.current.invalidate();
-            setLoading(false);
+            await queryClient.cancelQueries({
+                queryKey: resourceQueryKey(client, "conversations"),
+            });
             await persistHiddenConversation(cwd, baseline);
             hiddenRef.current[cwd] = baseline;
             setRestoredUnread((previous) => {
@@ -139,7 +156,7 @@ export function useConversationsPane(
             // Reconcile against current metadata, never the snapshot from before the save.
             await publishConversations();
         },
-        [publishConversations],
+        [client, publishConversations, queryClient],
     );
 
     const markConversationRead = useCallback((cwd: string): void => {
@@ -155,27 +172,6 @@ export function useConversationsPane(
         });
         setLastSeen((previous) => new Map(previous).set(entry.sessionId, entry.lastUsedAt));
     }, []);
-
-    useEffect(() => {
-        const off = client.onConnectionReady(() => {
-            requestGuard.current.invalidate();
-            void refreshConversations();
-        });
-        return () => {
-            off();
-            requestGuard.current.invalidate();
-        };
-    }, [client, refreshConversations]);
-
-    // A transport-only default allows IM discovery with an explicitly empty local workspace list.
-    const hasWorkspace = Boolean(activeCwd || transportCwd);
-    useEffect(() => {
-        if (hasWorkspace && (active || !seeded.current)) void refreshConversations();
-    }, [active, hasWorkspace, refreshConversations]);
-
-    const onConversationsChanged = useCallback((): void => {
-        void refreshConversations();
-    }, [refreshConversations]);
 
     const unreadCount = (() => {
         if (!conversations) return 0;
@@ -199,14 +195,13 @@ export function useConversationsPane(
 
     return {
         conversations,
-        loading,
-        error,
+        loading: conversationsQuery.isFetching,
+        error: queryError(conversationsQuery.error)?.message ?? null,
         unreadCount,
         restoredUnread,
         hideConversation,
         markConversationRead,
         refreshConversations,
-        onConversationsChanged,
         markConversationsSeen,
     };
 }

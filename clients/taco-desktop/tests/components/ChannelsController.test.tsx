@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelBindDialogProps } from "../../src/components/ChannelBindDialog";
 import { ConfigurationChannelsController } from "../../src/components/configuration/ConfigurationChannelsController";
-import { onChannelStatusChangedEvent } from "../../src/lib/channelEvents";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
+import { applyChannelStatusToCache } from "../../src/lib/queries/queryClient";
 import type { ChannelsPaneProps } from "../../src/views/ChannelsPane";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 vi.mock("../../src/views/ChannelsPane", () => ({
     ChannelsPane: (props: ChannelsPaneProps) => (
@@ -138,7 +139,8 @@ describe("ConfigurationChannelsController", () => {
             markConversationsSeen: vi.fn(),
             onOpenConversation: vi.fn(),
         };
-        const view = render(<ConfigurationChannelsController {...props} />);
+        const q = queryWrapper();
+        const view = render(<ConfigurationChannelsController {...props} />, q);
         await waitFor(() => expect(channelsList).toHaveBeenCalledTimes(1));
 
         fireEvent.click(screen.getByRole("button", { name: "bind-wechat" }));
@@ -166,7 +168,7 @@ describe("ConfigurationChannelsController", () => {
         view.rerender(<ConfigurationChannelsController {...props} active={false} />);
         expect(screen.queryByTestId("channels-view")).toBeNull();
         expect(screen.getByTestId("bind-dialog")).toBeTruthy();
-        onChannelStatusChangedEvent({
+        applyChannelStatusToCache(q.queryClient, client, {
             channelId: "wecom",
             name: "wecom",
             state: "awaiting_verify_code",

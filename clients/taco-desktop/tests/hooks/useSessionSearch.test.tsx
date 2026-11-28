@@ -8,6 +8,7 @@ import {
     useSessionSearches,
 } from "../../src/hooks/useSessionSearch";
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
+import { queryWrapper } from "../helpers/queryWrapper";
 
 interface SessionRow {
     id: string;
@@ -53,7 +54,7 @@ afterEach(() => {
 describe("useSessionSearch", () => {
     it("debounces the query before asking the server", async () => {
         const { client, sessionList } = fakeClient([[]]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("深"));
         assert.equal(sessionList.mock.calls.length, 0, "no request while typing");
@@ -61,13 +62,16 @@ describe("useSessionSearch", () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
         });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
         assert.equal(sessionList.mock.calls.length, 1, "one request after the debounce");
         assert.equal(sessionList.mock.calls[0]?.[0]?.query, "深");
     });
 
     it("collapses a burst of keystrokes into a single request", async () => {
         const { client, sessionList } = fakeClient([[]]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("d"));
         await act(async () => {
@@ -81,6 +85,9 @@ describe("useSessionSearch", () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
         });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
 
         assert.equal(sessionList.mock.calls.length, 1);
         assert.equal(sessionList.mock.calls[0]?.[0]?.query, "deep");
@@ -91,11 +98,14 @@ describe("useSessionSearch", () => {
             [{ id: "a", name: "Alpha" }],
             [{ id: "b", name: "Beta" }],
         ]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
 
         assert.deepEqual(
@@ -106,6 +116,7 @@ describe("useSessionSearch", () => {
 
         await act(async () => {
             result.current.loadMore();
+            await vi.advanceTimersByTimeAsync(0);
         });
 
         assert.equal(sessionList.mock.calls.length, 2);
@@ -121,17 +132,23 @@ describe("useSessionSearch", () => {
 
     it("clearing the query drops the matches without a request", async () => {
         const { client, sessionList } = fakeClient([[{ id: "a", name: "Alpha" }]]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(result.current.sessions.length, 1);
 
         act(() => result.current.setQuery(""));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
 
         assert.equal(result.current.sessions.length, 0);
@@ -143,22 +160,29 @@ describe("useSessionSearch", () => {
             [{ id: "a", name: "Alpha" }],
             [{ id: "b", name: "Beta" }],
         ]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         act(() => result.current.setQuery("b"));
         // The cursor still belongs to "a"; the results on screen are about to
         // be replaced, so paging them now would be a page of a stale query.
         await act(async () => {
             result.current.loadMore();
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(sessionList.mock.calls.length, 1, "the stale cursor was not used");
 
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(sessionList.mock.calls.length, 2);
         assert.equal(sessionList.mock.calls[1]?.[0]?.query, "b");
@@ -181,12 +205,15 @@ describe("useSessionSearch", () => {
         const client = { sessionList } as unknown as TacoClient;
         const { result, rerender } = renderHook(
             ({ cwd }: { cwd: string }) => useSessionSearch(client, cwd),
-            { initialProps: { cwd: "/ws" } },
+            { ...queryWrapper(), initialProps: { cwd: "/ws" } },
         );
 
         act(() => result.current.setQuery("x"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.deepEqual(
             result.current.sessions.map((s) => s.id),
@@ -199,7 +226,9 @@ describe("useSessionSearch", () => {
         act(() => rerender({ cwd: "/ws2" }));
         assert.equal(result.current.sessions.length, 0, "the old workspace's matches are hidden");
 
-        await act(async () => {});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
         assert.deepEqual(
             result.current.sessions.map((s) => s.id),
             ["b"],
@@ -208,11 +237,14 @@ describe("useSessionSearch", () => {
 
     it("re-runs the current query when refresh is called", async () => {
         const { client, sessionList } = fakeClient([[{ id: "a", name: "Alpha" }]]);
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(sessionList.mock.calls.length, 1);
 
@@ -232,11 +264,14 @@ describe("useSessionSearch", () => {
                 }),
         );
         const client = { sessionList } as unknown as TacoClient;
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
         assert.equal(sessionList.mock.calls.length, 1, "the request is in flight");
 
@@ -269,13 +304,60 @@ describe("useSessionSearch", () => {
             throw new Error("boom");
         });
         const client = { sessionList } as unknown as TacoClient;
-        const { result } = renderHook(() => useSessionSearch(client, "/ws"));
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
 
         act(() => result.current.setQuery("a"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
         });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
 
+        assert.equal(result.current.failed, true);
+        assert.equal(result.current.sessions.length, 0);
+        consoleError.mockRestore();
+    });
+
+    it("surfaces a failed refresh instead of silently keeping stale matches", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const sessionList = vi
+            .fn()
+            .mockResolvedValueOnce({
+                workspace: "/ws",
+                sessions: [
+                    {
+                        id: "a",
+                        cwd: "/ws",
+                        filePath: "/ws/a.jsonl",
+                        createdAt: "2026-01-01T00:00:00Z",
+                        updatedAt: "2026-01-01T00:00:00Z",
+                        name: "Alpha",
+                    },
+                ],
+                total: 1,
+            })
+            .mockRejectedValueOnce(new Error("refresh failed"));
+        const client = { sessionList } as unknown as TacoClient;
+        const { result } = renderHook(() => useSessionSearch(client, "/ws"), queryWrapper());
+
+        act(() => result.current.setQuery("a"));
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        assert.deepEqual(
+            result.current.sessions.map((s) => s.id),
+            ["a"],
+        );
+        assert.equal(result.current.failed, false);
+
+        act(() => result.current.refresh());
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
         assert.equal(result.current.failed, true);
         assert.equal(result.current.sessions.length, 0);
         consoleError.mockRestore();
@@ -304,9 +386,15 @@ describe("useSessionSearches", () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
         });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
         act(() => result.current.forWorkspace("/two").setQuery("beta"));
         await act(async () => {
             await vi.advanceTimersByTimeAsync(SESSION_SEARCH_DEBOUNCE_MS);
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
         });
 
         assert.equal(result.current.forWorkspace("/one").query, "alpha");

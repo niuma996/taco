@@ -6,7 +6,7 @@ import {
     type SessionEventsGetResult,
     WORKSPACE_ANY,
 } from "@taco-ai/protocol";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ import { useWorkspaces } from "../../src/hooks/useWorkspaces";
 import { createSessionState, getSessionState } from "../../src/lib/chat/sessionState";
 import { createEmptyWorkspace } from "../../src/lib/chat/workspaceReducer";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
-import { invalidateGitQueries, resourceQueryKey } from "../../src/lib/queries/queryClient";
+import { createDesktopQueryClient, resourceQueryKey } from "../../src/lib/queries/queryClient";
 import { queryWrapper } from "../helpers/queryWrapper";
 
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
@@ -68,6 +68,7 @@ function replay(events: ServerPush[]): SessionEventsGetResult {
 function setup(
     getEvents = vi.fn(async () => replay([])),
     overrides: Partial<UseSidecarStreamOpts> = {},
+    q = queryWrapper(),
 ) {
     let push!: (p: ServerPush) => void;
     let ready!: (instance?: string) => void;
@@ -112,9 +113,11 @@ function setup(
             { cwd: "/w", sid: "C" },
         ],
     };
-    renderHook(() => useSidecarStream(client, opts));
+    renderHook(() => useSidecarStream(client, opts), { wrapper: q.wrapper });
     return {
         client,
+        queryClient: q.queryClient,
+        wrapper: q.wrapper,
         push: (p: ServerPush) => push(p),
         ready: () => ready("same-instance"),
         onAction,
@@ -131,11 +134,9 @@ describe("useSidecarStream isolation", () => {
     it.each(["created", "removed"] as const)(
         "refreshes live Git and worktrees on a process-level %s push",
         async (kind) => {
-            const { queryClient, wrapper } = queryWrapper();
-            const onWorktreeChanged = vi.fn(() => {
-                void invalidateGitQueries(queryClient, h.client);
-            });
-            const h = setup(undefined, { onWorktreeChanged });
+            const q = queryWrapper();
+            const { queryClient, wrapper } = q;
+            const h = setup(undefined, {}, q);
             const gitInspect = vi.fn().mockResolvedValue({ status: "not_repository" });
             const worktreeList = vi.fn().mockResolvedValue({ worktrees: [] });
             Object.assign(h.client, { gitInspect, worktreeList });
@@ -172,7 +173,6 @@ describe("useSidecarStream isolation", () => {
             expect(queryClient.getQueryState(inactiveKey)?.isInvalidated).toBe(true);
             expect(queryClient.getQueryState(otherClientKey)?.isInvalidated).toBe(false);
             expect(queryClient.getQueryState(unrelatedKey)?.isInvalidated).toBe(false);
-            expect(onWorktreeChanged).toHaveBeenCalledExactlyOnceWith(params);
             expect(h.getEvents).not.toHaveBeenCalled();
             expect(h.onAction).not.toHaveBeenCalled();
         },
@@ -266,8 +266,11 @@ describe("useSidecarStream isolation", () => {
             sessionEventsGet,
             sessionPrompt,
         } as unknown as TacoClient;
+        const queryClient = createDesktopQueryClient();
         const wrapper = ({ children }: { children: ReactNode }) => (
-            <ToastProvider>{children}</ToastProvider>
+            <QueryClientProvider client={queryClient}>
+                <ToastProvider>{children}</ToastProvider>
+            </QueryClientProvider>
         );
         const { result } = renderHook(
             () => {

@@ -15,7 +15,7 @@ import { useJobHistory } from "../../src/hooks/useJobHistory";
 import { useManagementQuerySync } from "../../src/hooks/useManagementQuerySync";
 import { useWorkDetail } from "../../src/hooks/useWorkDetail";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
-import { onWorkChangedEvent } from "../../src/lib/workEvents";
+import { invalidateWorkQueries } from "../../src/lib/queries/queryClient";
 import { queryWrapper } from "../helpers/queryWrapper";
 
 vi.mock("react-i18next", () => ({
@@ -108,8 +108,9 @@ describe("shared job history", () => {
                 resolve = yes;
             }),
         );
+        const q = queryWrapper();
         const view = renderHook(({ id }) => useJobHistory(h.client, id), {
-            ...queryWrapper(),
+            ...q,
             initialProps: { id: "old" },
         });
         view.rerender({ id: "new" });
@@ -117,12 +118,15 @@ describe("shared job history", () => {
         await act(async () => resolve({ history: [{ started_at: "old", status: "err" }] }));
         expect(view.result.current.history).toEqual([]);
         h.history.mockResolvedValue({ history: [{ started_at: "fresh", status: "ok" }] });
-        act(() => onWorkChangedEvent());
+        await act(async () => {
+            await invalidateWorkQueries(q.queryClient, h.client);
+        });
         await waitFor(() => expect(view.result.current.history?.[0]?.started_at).toBe("fresh"));
         view.unmount();
         const count = h.history.mock.calls.length;
-        act(() => onWorkChangedEvent());
-        await act(async () => {});
+        await act(async () => {
+            await invalidateWorkQueries(q.queryClient, h.client);
+        });
         expect(h.history).toHaveBeenCalledTimes(count);
     });
 
@@ -199,7 +203,9 @@ describe("shared job history", () => {
             work: { ...work, revision: 2 },
             resultText: "New saved answer",
         });
-        act(() => onWorkChangedEvent());
+        await act(async () => {
+            await invalidateWorkQueries(options.queryClient, h.client);
+        });
         expect(await screen.findByText("New saved answer")).toBeTruthy();
         expect(workGet).toHaveBeenCalledTimes(2);
     });
