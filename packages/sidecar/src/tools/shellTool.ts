@@ -116,9 +116,30 @@ function withUtf8Output(command: string): string {
 
 function getShellDescription(): string {
     if (process.platform === "win32") {
-        return "Execute a PowerShell command on Windows. Output is truncated at 1MB, timeout defaults to 120s. Prefer read/write/edit/grep/glob when one fits; use shell for builds, tests, git, package managers, and other shell-only operations. Do not use multi-line here-strings (`@' ... '@`): the permission checker cannot read their body, so they always require approval — write the script to a file first and run it.";
+        return [
+            "Execute a PowerShell command on Windows (synchronous; output truncated at 1MB, default timeout 120s).",
+            "",
+            "Usage:",
+            "- Prefer dedicated tools (`read`, `write`, `edit`, `grep`, `glob`) when one fits; use `shell` for builds, tests, git, package managers, and shell-only tasks.",
+            "- Do NOT run interactive commands or processes that never exit on their own (dev servers, file watchers, `tail -f`, interactive REPLs) — `shell` has no background mode and will hang until timeout.",
+            "",
+            "Approval-friendly command shapes (the permission checker analyzes commands statically; constructs it cannot inspect always require approval):",
+            "- Avoid multi-line here-strings (`@' ... '@`) — write the script to a file first and run it.",
+            "- Prefer simple, direct invocations with literal arguments over dynamic expressions, subexpressions (`$(...)`), or wrapper loops.",
+        ].join("\n");
     }
-    return "Execute a shell command on the host (bash/sh). Output is truncated at 1MB, timeout defaults to 120s. Prefer read/write/edit/grep/glob when one fits; use shell for builds, tests, git, package managers, and other shell-only operations. For directory inspection prefer glob or simple ls with paths such as src/* or ./*. For line counts in local auto mode use standalone wc -l src/*.ts; loops, variable expansion, command substitution, and xargs require approval. Do not use here-documents (`<<`): the permission checker cannot read their body, so they always require approval — write the script to a file first and run it, or pass the program inline with `-c`.";
+    return [
+        "Execute a shell command on the host via bash/sh (synchronous; output truncated at 1MB, default timeout 120s).",
+        "",
+        "Usage:",
+        "- Prefer dedicated tools (`read`, `write`, `edit`, `grep`, `glob`) when one fits; use `shell` for builds, tests, git, package managers, and shell-only tasks.",
+        "- Do NOT run interactive commands or processes that never exit on their own (dev servers, file watchers, `tail -f`, interactive REPLs) — `shell` has no background mode and will hang until timeout.",
+        "",
+        "Approval-friendly command shapes (the permission checker analyzes commands statically; constructs it cannot inspect always require approval):",
+        "- Avoid here-documents (`<<`) — write the script to a file first and run it, or pass short code inline with `-c`.",
+        "- Avoid command substitution (`$(...)` / backticks), variable expansion (`$VAR`), shell loops, and wrapper utilities (`xargs`, `env`, `eval`) when a direct invocation works.",
+        "- Prefer standalone commands with explicit literal paths or simple globs (e.g. `ls src/*`, `wc -l src/*.ts`).",
+    ].join("\n");
 }
 
 /** Construct the unified shell tool. cwd comes from context.env.cwd. */
@@ -134,7 +155,7 @@ export function createShellTool(opts?: {
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Run a host shell command. Output is truncated at 1MB, timeout defaults to 120s. Commands are checked against the permission broker — destructive or external commands prompt for approval unless the workspace has an allow rule. Prefer read/write/edit/grep/glob when one fits.",
+                "Run a host shell command for builds, tests, git, and shell-only tasks — prefer dedicated file tools when one fits.",
             mutates: true,
         },
         async execute(

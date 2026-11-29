@@ -109,14 +109,24 @@ export function createAskUserTool(): AskUserTool {
     return {
         name: "askUser",
         label: "askUser",
-        description:
-            "Present structured questions in the desktop question picker and end the run until answers are submitted. This tool does not detect channel availability or fall back to a text question. In an IM session identified by <im_channel>, ask in your final assistant reply instead of calling this tool. Use for decisions the user must own: materially different approaches or preferences, destructive or hard-to-reverse actions requiring authorization, or genuine ambiguity about intent or scope that prevents useful progress. Reuse established preferences and authorization. Make routine reversible choices using the code, docs, and task context; uncertainty alone does not require a question. Each question must target a distinct topic.",
+        description: [
+            "Present structured questions in the desktop question picker and end the turn until answers are submitted.",
+            "",
+            "Channel rule:",
+            "- Does NOT detect channel availability or fall back to text. In an IM session (<im_channel>), ask in your final assistant reply instead of calling this tool.",
+            "",
+            "When to use:",
+            "- Decisions the user must own: materially different approaches or preferences, destructive or hard-to-reverse actions requiring authorization, or genuine ambiguity about intent/scope that blocks progress.",
+            "- Reuse established preferences and authorization. Make routine reversible choices from code, docs, and context; uncertainty alone does not justify a question.",
+            "- Each question must target a distinct topic.",
+        ].join("\n"),
         parameters: askUserSchema,
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Ask a user-owned decision through the desktop picker and wait for submitted answers. In IM (<im_channel>), ask in your final assistant reply instead; this tool has no channel-unavailable fallback.",
+                "Ask a user-owned decision via the desktop picker and end the turn until answers are submitted (in `<im_channel>`, ask in your final reply instead).",
             mutates: false,
+            awaitsUser: true,
         },
         async execute(
             _toolCallId: string,

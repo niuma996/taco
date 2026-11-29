@@ -20,22 +20,23 @@ export function createPlanEnterTool(
     return {
         name: "planEnter",
         label: "planEnter",
-        description:
-            "Enter plan mode. Use BEFORE you start writing code or making file changes when the task is " +
-            "non-trivial: multi-file refactors, new features with design decisions, anything with " +
-            "ambiguity about scope that requires user sign-off. In plan mode use available read-only tools, " +
-            "resolve required user decisions, and write to .taco/plans/<slug>.md. A write to any other " +
-            "path is offered to the user for approval, so save a copy elsewhere only when the user names " +
-            "the path. " +
-            "Delegate focused read-only exploration only when an explorer is available and it helps complete the plan. " +
-            "Do not implement project changes. When your plan is ready, call planExit to present it for user " +
-            "approval. Do NOT call planEnter for trivial tasks — one-line fixes, simple questions, or " +
-            "changes the user has already fully specified.",
+        description: [
+            "Enter plan mode BEFORE writing code or modifying project files.",
+            "",
+            "When to use:",
+            "- Non-trivial tasks needing user sign-off: multi-file refactors, new features with design choices, or ambiguous scope.",
+            "- Do NOT use for trivial tasks: one-line fixes, simple questions, or fully specified changes.",
+            "",
+            "While in plan mode:",
+            "- Use available read-only tools (and an explorer subagent only when available and helpful) to inspect code and resolve required user decisions.",
+            "- Write the plan to `.taco/plans/<slug>.md` without implementing project changes. Writes to any other path prompt the user for approval — only do so when the user named that path.",
+            "- Call `planExit` when the plan is ready for user approval.",
+        ].join("\n"),
         parameters: planEnterSchema,
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Enter plan mode when implementation needs user sign-off. Inspect relevant code with available read-only tools, resolve required decisions, and write `.taco/plans/<slug>.md`. A write elsewhere is offered to the user for approval. Exit with `planExit` when the plan is ready for approval.",
+                "Enter plan mode before non-trivial work that needs user sign-off; exit with `planExit` when ready.",
             mutates: false,
         },
         async execute(

@@ -41,7 +41,7 @@ export function createTaskUpdateTool(
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Update a persistent task's status or content. References the task by id returned from taskCreate / taskList.",
+                "Update a task's status or content by exact ID from `taskCreate` / `taskList`.",
             mutates: true,
         },
         async execute(

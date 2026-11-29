@@ -79,9 +79,9 @@ export function createPlanExitTool(
         parameters: planExitSchema,
         executionMode: "sequential",
         taco: {
-            promptSummary:
-                "Leave plan mode and present the saved plan for user approval. Reads back the `.taco/plans/<slug>.md` you wrote while in plan mode.",
+            promptSummary: "Present `.taco/plans/<slug>.md` for user approval and exit plan mode.",
             mutates: false,
+            awaitsUser: true,
         },
         async execute(
             _toolCallId: string,

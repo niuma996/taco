@@ -36,20 +36,24 @@ export function createChatToAgentTool(ctx: AgentConversationContext): TacoTool {
     return {
         name: "chatToAgent",
         label: "chatToAgent",
-        description:
-            "Message an existing agent: interject while it is running or resume its conversation after it has settled. " +
-            "Use `agent` to create a new agent and `listAgentSessions` to find communicable instances. " +
-            "A parent can address its children; a child can address only other child agents with the same parent, never yourself. " +
-            "Later parent conversation messages do not automatically sync to children; send needed context explicitly. " +
-            "Defaults to delivery steer and background true. Synchronous background: false works only from a parent to its own idle child. " +
-            "Claude Code delivers at nextTurn and does not interrupt an active tool. " +
-            "Codex queues messages in the runtime and applies them after the current turn, not mid-tool. " +
-            "A queued or started receipt confirms acceptance, not completion; consult status and effectiveDelivery.",
+        description: [
+            "Message an existing agent session: interject while it is running or resume it after it has settled.",
+            "",
+            "Routing & context:",
+            "- Use `agent` to create a new agent and `listAgentSessions` to discover communicable instances.",
+            "- A parent can address its children; a child can address only sibling agents with the same parent, never yourself.",
+            "- Later parent conversation messages do not automatically sync to children — include any needed context explicitly.",
+            "",
+            "Delivery & receipts:",
+            "- Defaults to `delivery: 'steer'` and `background: true`. Synchronous `background: false` works only from a parent to its own idle child.",
+            "- Claude Code delivers at `nextTurn` (does not interrupt an active tool); Codex queues in the runtime until the current turn settles.",
+            "- A queued or started receipt confirms acceptance, not completion; inspect `status` and `effectiveDelivery`.",
+        ].join("\n"),
         parameters: chatToAgentSchema,
         executionMode: "parallel",
         taco: {
             promptSummary:
-                "Message a running or settled agent by subSessionId; use agent to create one and listAgentSessions to discover targets. Send new parent context explicitly. Defaults to a background receipt, which confirms acceptance rather than completion.",
+                "Message a running or settled agent by `subSessionId` (discover targets with `listAgentSessions`).",
             mutates: true,
         },
         async execute(

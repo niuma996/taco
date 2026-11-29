@@ -102,7 +102,7 @@ export function createSessionReadTool(): TacoTool {
             "offset counts bounded text segments, not messages; huge messages span segments. " +
             "Pass nextOffset unchanged to continue; null means finished. Read only the pages needed to answer.",
         parameters: readSchema,
-        executionMode: "sequential",
+        executionMode: "parallel",
         taco: {
             mutates: false,
             promptSummary:

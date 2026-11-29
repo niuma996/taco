@@ -143,7 +143,7 @@ export async function prepareChildAttach(
             taco: {
                 ...shell.taco,
                 promptSummary:
-                    "Run recognized read-only host shell commands. Builds, tests, and writes are denied. Approval is never requested. Prefer read/grep/glob for files; use shell mainly for git history.",
+                    "Run recognized read-only host shell commands (mainly git history) — prefer `read`/`grep`/`glob` for files.",
                 mutates: false,
             },
         };

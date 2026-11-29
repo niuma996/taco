@@ -120,7 +120,7 @@ export function defaultTools(opts?: {
         description: `${readBase.description} PDF files are parsed: their text layer is returned, and a scanned document (no text layer) has its pages rendered as images. Other binary files (Office, archives, and files with NUL bytes) are not decoded as text, and the result names the format and what to use instead.`,
         taco: {
             promptSummary:
-                "Read a file — prefer it over `shell cat` for truncation-aware output and image support. Text is truncated at 2000 lines or 50 KiB, whichever comes first; use `offset` and `limit` to page. Images come back as attachments. A PDF returns its text; a scanned PDF returns page images. Other binary files are not decoded.",
+                "Read a file (text, image, or PDF; other binary files are not decoded) — prefer over `shell cat`.",
             mutates: false,
         },
         execute: readExecute,
@@ -129,7 +129,7 @@ export function defaultTools(opts?: {
         ...createWriteTool(),
         taco: {
             promptSummary:
-                "Create or fully replace a file — use it only for brand-new files or wholesale rewrites. Prefer `edit` when only part of the file should change; `write` rewrites the whole file and is harder to review.",
+                "Create a new file or wholesale-rewrite an existing one; prefer `edit` for partial changes.",
             mutates: true,
             destructive: true,
         },
@@ -138,7 +138,7 @@ export function defaultTools(opts?: {
         ...createEditTool(),
         taco: {
             promptSummary:
-                "Exact-string replacement — the tool for surgical changes to an existing file, where `write` would lose the parts you are not touching. Each `edits[].oldText` must match the file exactly and be unique in it (anchor with surrounding context if needed) — otherwise the call fails, so read the file first.",
+                "Exact-string replacement for surgical edits to an existing file — read the file first.",
             mutates: true,
         },
     };

@@ -93,38 +93,36 @@ export function createMemoryTool(): AgentHarnessTool<TacoToolContext> {
     return {
         name: "memory",
         label: "memory",
-        description:
-            "Save durable information to long-term memory that survives across sessions. " +
-            "Storage: one topic file per memory under $TACO_HOME/memory/projects/<workspace-key>/. " +
-            "Up to 100 topic summaries, subject to the context byte budget, are injected as <memory> notes; " +
-            "use action=read with the summary's memoryLayer, sourceId and id to fetch the full content. " +
-            "Inherited memory is read-only; writes always target the current conversation/workspace. " +
-            "Default to no write. Write only for an explicit request to remember, a stable user preference, " +
-            "a general correction, a confirmed decision, or a recurring reference useful across sessions. " +
-            "Types: user (stable preference), feedback (general correction), project (confirmed decision), " +
-            "reference (recurring external resource). Avoid one-off chatter, current-task details or progress, " +
-            "assistant guesses, code-derived facts, and information already in CLAUDE.md / <instructions>. " +
-            "One memory holds one coherent durable theme in Markdown, with a self-contained conclusion " +
-            "in the first paragraph. Headings, lists, scope, reasons and exceptions are welcome when useful. " +
-            `Typically 300-1000 characters; ${MEMORY_CONTENT_MAX_CHARS} is the hard maximum. ` +
-            "On a local main session, current-memory reads may include visible source-session references. " +
-            "To resolve ambiguity, load sessionRead with addTools if listed in <deferred_tools>, then use the returned sessionId. " +
-            "The memory sourceId selects a memory store; it is never a sessionId. History recall is unavailable in IM and subagent sessions. " +
-            "Never store architecture overviews, directory layouts, code snippets, or command output: " +
-            "write those to a doc in the repo and save a `reference` memory pointing at it. " +
-            "ACTIONS: read (read-only; requires memoryLayer, sourceId and id from the context reference), " +
-            "add (new entry; REQUIRES name, content and type; fails if id exists; optional description field for relevance matching, defaults to name), " +
-            "replace (update content and optional name/description; preserves createdAt, type and sources; " +
-            "refreshes updatedAt only when content or metadata changes), " +
-            "remove (delete by id; permanent). " +
-            "WRITE ID NAMING: kebab-case — lowercase letters, digits, and hyphens only, ≤64 chars. " +
-            "Examples: 'user-role', 'feedback-auth'. Writes reject underscores, uppercase, dots, and spaces. " +
-            "For reads, copy the reference id unchanged; legacy uppercase and underscore ids remain readable.",
+        description: [
+            "Read scoped long-term memory or save/update durable notes that survive across sessions.",
+            "Storage: one topic file per memory under $TACO_HOME/memory/projects/<workspace-key>/. Up to 100 topic summaries (within the context budget) are injected as <memory> notes; inherited memory is read-only, and writes always target the current conversation/workspace.",
+            "",
+            "When to write (default to no write):",
+            "- Write only for: an explicit request to remember, a stable user preference, a general correction, a confirmed decision, or a recurring reference useful across sessions.",
+            "- Types: `user` (stable preference), `feedback` (general correction), `project` (confirmed decision), `reference` (recurring external resource).",
+            "- Avoid: one-off chatter, current-task details/progress, assistant guesses, code-derived facts, and anything already in CLAUDE.md / <instructions>.",
+            "- Never store architecture overviews, directory layouts, code snippets, or command output: write those to a repo doc and save a `reference` memory pointing at it.",
+            "",
+            "Format & ID naming:",
+            `- One coherent durable theme in Markdown with a self-contained first-paragraph conclusion (headings, lists, scope, reasons, and exceptions welcome; typically 300-1000 chars, hard max ${MEMORY_CONTENT_MAX_CHARS}).`,
+            "- Write IDs: kebab-case (lowercase letters, digits, hyphens only, ≤64 chars, e.g. 'user-role', 'feedback-auth'). Writes reject underscores, uppercase, dots, and spaces.",
+            "- Read IDs: copy the reference id unchanged (legacy uppercase and underscore ids remain readable).",
+            "",
+            "Actions:",
+            "- `read`: read-only; requires `memoryLayer`, `sourceId`, and `id` from the <memory> context reference.",
+            "- `add`: create a new entry; requires `name`, `content`, and `type` (fails if `id` exists; optional `description` for relevance matching, defaults to `name`).",
+            "- `replace`: update `content` and optional `name`/`description` (preserves `createdAt`, `type`, and `sources`; refreshes `updatedAt` only on change).",
+            "- `remove`: permanently delete by `id`.",
+            "",
+            "Source recall (local main sessions only; unavailable in IM and subagents):",
+            "- Current-memory reads may return visible source-session references. Load `sessionRead` via `addTools` (if listed in <deferred_tools>) and pass the returned `sessionId`.",
+            "- Memory `sourceId` selects a memory store — never pass it as a `sessionId`.",
+        ].join("\n"),
         parameters: memoryToolSchema,
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Read scoped memory by its reference, or save/update a durable note on the current target. Inherited memory is read-only.",
+                "Read scoped memory by reference, or save/update a durable note on the current target (inherited memory is read-only).",
             mutates: true,
         },
         async execute(

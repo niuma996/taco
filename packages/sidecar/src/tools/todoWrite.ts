@@ -28,16 +28,12 @@ export function createTodoWriteTool(
         description:
             "Replace the current active task list with a fresh list. Use to break a multi-step task " +
             "into trackable steps the user sees live. The replacement is total — any task IDs from the " +
-            "previous list become invalid. Creates the list if none is active yet.\n" +
-            "\n" +
-            "Delegate a subtask only when the agent tool is available, the work is independent, and " +
-            "delegation helps complete the requested result. Tool-call count alone does not justify " +
-            "delegation. Keep coupled work and short investigations in the current session.",
+            "previous list become invalid. Creates the list if none is active yet.",
         parameters: todoWriteSchema,
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Replace this session's persisted active task list in full; previous task IDs become invalid. Use taskUpdate for individual status changes and taskCreate to start a new named list when none is active.",
+                "Replace the session's active task list in full (invalidates previous task IDs).",
             mutates: true,
         },
         async execute(

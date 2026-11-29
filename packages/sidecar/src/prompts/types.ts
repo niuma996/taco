@@ -17,5 +17,6 @@ export interface NamedTool {
         readonly promptSummary?: string;
         readonly mutates?: boolean;
         readonly destructive?: boolean;
+        readonly awaitsUser?: boolean;
     };
 }

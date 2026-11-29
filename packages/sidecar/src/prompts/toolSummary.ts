@@ -47,7 +47,7 @@ export function toolSummaryForPrompt(tools: ReadonlyArray<NamedTool>): string {
     if (tools.length === 0) return "";
 
     const lines: string[] = [
-        "Tool routing guide (one line per tool — see each tool's schema `description` for parameters):",
+        "Tool routing guide (one line per tool — see each tool's schema `description` for details and parameters):",
         "",
     ];
     for (const tool of tools) {
@@ -59,13 +59,20 @@ export function toolSummaryForPrompt(tools: ReadonlyArray<NamedTool>): string {
     }
     lines.push("");
     lines.push("Concurrency:");
-    // `askUser` is read-only in the "does not mutate files" sense but blocks
-    // the turn waiting for a human answer — the opposite of batchable.
-    const askUserException = tools.some((tool) => tool.name === "askUser")
-        ? " `askUser` is the exception: it waits for the user's reply, so call it on its own."
-        : "";
+    // Tools marked `awaitsUser` (e.g. `askUser`, `planExit`) are read-only in
+    // the "does not mutate files" sense but end the turn waiting for a user
+    // answer or approval — the opposite of batchable.
+    const blockingReadOnly = tools
+        .filter((tool) => tool.taco?.mutates === false && tool.taco?.awaitsUser === true)
+        .map((tool) => `\`${tool.name}\``);
+    const blockingException =
+        blockingReadOnly.length === 1
+            ? ` ${blockingReadOnly[0]} is the exception: it waits for the user's answer or approval, so call it on its own.`
+            : blockingReadOnly.length > 1
+              ? ` ${blockingReadOnly.slice(0, -1).join(", ")} and ${blockingReadOnly.at(-1)} are exceptions: they wait for the user's answer or approval, so call them on their own.`
+              : "";
     lines.push(
-        `- Tools marked [read-only] are concurrency-safe — batch them freely in one turn.${askUserException}`,
+        `- Tools marked [read-only] are concurrency-safe — batch them freely in one turn.${blockingException}`,
     );
     lines.push(
         "- Mutating calls to the SAME file are serialized, but their order is not guaranteed — " +

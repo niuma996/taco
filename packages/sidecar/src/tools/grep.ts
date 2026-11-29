@@ -315,7 +315,7 @@ export function createGrepTool(): GrepTool {
         executionMode: "parallel",
         taco: {
             promptSummary:
-                "Regex / literal search across files — the tool for finding *where* a symbol or string appears; use `glob` to find files by name instead. `path` may be a directory or a single file. Honours .gitignore and skips node_modules/.git/dist/build/.next and binary files. Without ripgrep, files over 2 MiB are skipped with a notice. Returns up to 300 `file:line: text` rows (50k chars total, long lines clipped) — if you hit the cap, narrow the pattern or `glob`. Safe to issue in parallel in the same turn.",
+                "Search inside files by regex or literal string — use `glob` to find files by name instead.",
             mutates: false,
         },
         async execute(

@@ -177,6 +177,12 @@ describe("shellTool description", () => {
         assert.match(description, /here-(documents|strings)/i);
         assert.match(description, /approval/i);
     });
+
+    it("warns against interactive or non-exiting processes", () => {
+        const description = createShellTool().description;
+        assert.match(description, /never exit on their own/i);
+        assert.match(description, /timeout/i);
+    });
 });
 
 describe("shellTool permission results", () => {

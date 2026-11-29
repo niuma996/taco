@@ -42,7 +42,7 @@ export function createGlobTool(): GlobTool {
         executionMode: "parallel",
         taco: {
             promptSummary:
-                "List files matching a glob (e.g. `src/**/*.ts`) — the tool for finding files by name or pattern; use `grep` to search *inside* files instead. Honours .gitignore. Returns up to 500 relative paths. Safe to parallelise with `grep` in the same turn.",
+                "Find files by name or glob pattern — use `grep` to search inside file contents instead.",
             mutates: false,
         },
         async execute(

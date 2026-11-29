@@ -31,16 +31,12 @@ export function createTaskCreateTool(
             "should follow. Only ONE list may be active at a time — if one is already active (has " +
             "unfinished tasks), finish it (taskUpdate each task to completed/failed) or replace it with " +
             "todoWrite first. Each created task gets a stable, list-scoped ID. Reuse the exact returned " +
-            "ID in taskUpdate; never infer it from a task's position.\n" +
-            "\n" +
-            "Delegate a subtask only when the agent tool is available, the work is independent, and " +
-            "delegation helps complete the requested result. Tool-call count alone does not justify " +
-            "delegation. Keep coupled work and short investigations in the current session.",
+            "ID in taskUpdate; never infer it from a task's position.",
         parameters: taskCreateSchema,
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Start a named task list persisted for this session when none is active. Use for work the user wants tracked. Reuse the returned task IDs with taskUpdate; use todoWrite to replace the active list in full.",
+                "Start a new named task list when none is active (returns stable IDs for `taskUpdate`).",
             mutates: true,
         },
         async execute(

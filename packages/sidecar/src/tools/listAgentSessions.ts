@@ -21,7 +21,7 @@ export function createListAgentSessionsTool(ctx: AgentConversationContext): Taco
         executionMode: "parallel",
         taco: {
             promptSummary:
-                "List other communicable agent instances and their status, resumability, and delivery capability before using chatToAgent. Read-only; use agent to create a new instance.",
+                "List communicable agent session instances and their status/delivery capability before `chatToAgent`.",
             mutates: false,
         },
         async execute(): Promise<{

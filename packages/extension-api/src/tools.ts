@@ -33,6 +33,11 @@ export interface TacoToolMetadata {
      *  delete, raw shell). Shown as an additional `[destructive]` tag in the
      *  routing guide and may feed the permission layer. Defaults to false. */
     readonly destructive?: boolean;
+    /** Whether this tool ends the turn to wait for a user answer or approval
+     *  (e.g. `askUser`, `planExit`). Read-only tools marked `awaitsUser` are
+     *  called out as exceptions to read-only batching in the routing guide.
+     *  Defaults to false. */
+    readonly awaitsUser?: boolean;
 }
 
 export interface PathArg {

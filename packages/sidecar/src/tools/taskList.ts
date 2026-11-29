@@ -14,9 +14,10 @@ export function createTaskListTool(store: TaskStore): AgentHarnessTool<Execution
             "taskUpdate) plus completed (history) lists as one-line summaries. Reuse the exact IDs " +
             "shown here; refresh them after restoring an older session or replacing tasks with todoWrite.",
         parameters: taskListSchema,
-        executionMode: "sequential",
+        executionMode: "parallel",
         taco: {
-            promptSummary: "List persistent tasks with their statuses. Read-only.",
+            promptSummary:
+                "List the active task list (with IDs/statuses) and completed list summaries.",
             mutates: false,
         },
         async execute(): Promise<{ content: TextContent[]; details: Record<string, never> }> {

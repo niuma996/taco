@@ -603,17 +603,37 @@ describe("toolSummaryForPrompt", () => {
         );
     });
 
-    it("calls out askUser as the exception to read-only batching", () => {
+    it("calls out read-only tools marked awaitsUser as exceptions to batching", () => {
         const withAskUser = toolSummaryForPrompt([
             { name: "read", taco: { mutates: false } },
-            { name: "askUser", taco: { mutates: false } },
+            { name: "askUser", taco: { mutates: false, awaitsUser: true } },
         ]);
         assert.match(withAskUser, /`askUser` is the exception/);
-        const withoutAskUser = toolSummaryForPrompt([{ name: "read", taco: { mutates: false } }]);
-        assert.ok(!withoutAskUser.includes("askUser"), "no dangling mention without the tool");
-        assert.match(withoutAskUser, /dependent calls sequentially rather than batching them/);
+        const withPlanExit = toolSummaryForPrompt([
+            { name: "read", taco: { mutates: false } },
+            { name: "planExit", taco: { mutates: false, awaitsUser: true } },
+        ]);
+        assert.match(withPlanExit, /`planExit` is the exception/);
+        const withBoth = toolSummaryForPrompt([
+            { name: "read", taco: { mutates: false } },
+            { name: "askUser", taco: { mutates: false, awaitsUser: true } },
+            { name: "planExit", taco: { mutates: false, awaitsUser: true } },
+        ]);
+        assert.match(
+            withBoth,
+            /`askUser` and `planExit` are exceptions: they wait for the user's answer or approval/,
+        );
+        const withCustom = toolSummaryForPrompt([
+            { name: "read", taco: { mutates: false } },
+            { name: "confirmAction", taco: { mutates: false, awaitsUser: true } },
+        ]);
+        assert.match(withCustom, /`confirmAction` is the exception/);
+        const withoutBlocking = toolSummaryForPrompt([{ name: "read", taco: { mutates: false } }]);
+        assert.ok(!withoutBlocking.includes("askUser"), "no dangling mention without the tool");
+        assert.ok(!withoutBlocking.includes("planExit"), "no dangling mention without the tool");
+        assert.match(withoutBlocking, /dependent calls sequentially rather than batching them/);
         assert.ok(
-            !withoutAskUser.includes("`&&`"),
+            !withoutBlocking.includes("`&&`"),
             "shell chaining must not be suggested without shell",
         );
 

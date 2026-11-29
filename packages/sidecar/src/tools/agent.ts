@@ -80,20 +80,13 @@ export function createAgentTool(
         ),
         background: Type.Optional(
             Type.Boolean({
-                description:
-                    "Run this subagent in the background instead of waiting for it. Default false " +
-                    "(wait for the result). Set true for long-running, independent work — you get back " +
-                    "a launch receipt immediately and can keep working. When it finishes you are " +
-                    "notified with the path its output was written to; read that file when you need " +
-                    "the detail. The launch receipt names that path up front, so you can also read " +
-                    "it yourself when asked for status. A missing file means the result is unavailable; " +
-                    "absence alone does not establish that the subagent is still running. " +
-                    "Use this only when the result does not affect your next few steps: " +
-                    "if you need the answer to decide what to do next, run it synchronously instead " +
-                    "rather than launching it and waiting. Do NOT call `agent` again for the same " +
-                    "task while it is running, and do not poll for it. Background subagents should " +
-                    "not write to the same files as work you or another subagent are doing " +
-                    "concurrently: there is no locking, so the last write wins silently.",
+                description: [
+                    "Run asynchronously instead of blocking for the result (default false).",
+                    "- Returns a launch receipt with the future output file path; a completion notice arrives later when done.",
+                    "- Read the file at that path when asked for status; a missing file means the result is unavailable (absence alone does not prove it is still running).",
+                    "- Use only for long-running work that does not affect your next few steps. If you need the answer next, run synchronously instead of launching and waiting.",
+                    "- Never spawn a duplicate for the same task, poll for it, or run a background subagent that writes files you or another running subagent are editing (no locking; last write wins silently).",
+                ].join("\n"),
             }),
         ),
     });
@@ -106,15 +99,14 @@ export function createAgentTool(
         description:
             "Delegate a task to a subagent that runs in its own session with a constrained toolset. " +
             "Pick `subagent_type` from the system prompt's <available_agents> section. " +
-            "The subagent returns a text result when done. Safe to issue multiple `agent` calls in the same turn — " +
-            "each runs in its own session and they execute concurrently. Pass `background: true` to launch a " +
-            "long-running subagent without waiting — its result arrives later as a message in this conversation " +
-            "instead of in this tool's result.",
+            "The subagent returns its final assistant text when done (intermediate tool calls do not bubble back). " +
+            "Safe to issue multiple `agent` calls in the same turn — each runs concurrently in its own session. " +
+            "Pass `background: true` for long-running work whose result arrives later as a completion notice.",
         parameters: agentSchema,
         executionMode: "parallel",
         taco: {
             promptSummary:
-                "Delegate to a subagent in its own session. Returns the subagent's last assistant text only — intermediate tool calls do not bubble back. Safe to issue multiple `agent` calls in the same turn: each spawns an independent sub-session and they run concurrently. Pick the subagent type by capability, not by tool overlap. `background: true` launches without waiting; the result arrives later as a message in this session, not in the tool result. Do not launch a background subagent whose task overlaps files another running background subagent is editing.",
+                "Delegate an independent task to a subagent in its own session (supports parallel calls and `background: true`).",
             mutates: true,
         },
         async execute(
