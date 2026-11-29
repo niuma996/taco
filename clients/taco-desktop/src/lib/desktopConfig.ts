@@ -4,6 +4,7 @@
  */
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import type { WorkspaceMode } from "./conversationMode.ts";
 
 export interface OnboardingStatus {
     status: "completed" | "skipped";
@@ -62,6 +63,14 @@ export interface DesktopConfig {
      * env is required — the sidecar keeps writing to stderr either way.
      */
     llmDumpToFile?: boolean;
+    /**
+     * Which conversation list the sidebar shows on startup. Absent means the
+     * default — workspaces. The stored value is honoured only when the mode
+     * is actually usable (a channel with stored credentials), so unbinding
+     * every channel falls back to the workspace list instead of opening an
+     * empty channel list.
+     */
+    startupMode?: WorkspaceMode;
 }
 
 async function readRaw(): Promise<string> {

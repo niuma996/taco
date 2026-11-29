@@ -3,10 +3,10 @@ import { type ReactElement, useId } from "react";
 import type { ConfigurationTargetOption } from "../hooks/useConfigurationScope";
 import { useT } from "../i18n/useI18n";
 import type { ConfigurationScope, ConfigurationScopeVariant } from "../lib/configurationScope";
+import type { WorkspaceMode } from "../lib/conversationMode";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/Select";
 import { TabList } from "./ui/TabList";
-import type { WorkspaceMode } from "./WorkspaceModeTabs";
 
 export interface ConfigurationScopeBarProps {
     variant: ConfigurationScopeVariant;

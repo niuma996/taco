@@ -108,6 +108,13 @@ pub(crate) struct SidecarResolution {
     /// test-time overrides (TACO_SIDECAR_CMD/TACO_SIDECAR_ARGS override the
     /// entire resolution above).
     pub(crate) extra_env: Vec<(String, String)>,
+    /// True when the spawned process is a short-lived CLI launcher (`taco start`)
+    /// that reaps any stale daemon, spawns the replacement, waits for it to bind
+    /// the socket, and exits 0. In that mode the host must wait for the launcher
+    /// to exit *before* probing the socket — racing `wait_for_daemon_socket`
+    /// against `taco start` connects to the old daemon 1ms after spawn, right
+    /// before `taco start` reaps it, triggering a reconnect/reap ping-pong loop.
+    pub(crate) launcher_exits_on_ready: bool,
 }
 
 fn daemon_environment(
@@ -170,6 +177,7 @@ pub(crate) fn resolve_sidecar(app: &AppHandle) -> Result<SidecarResolution, Stri
             use_repo_source: true,
             socket_path,
             extra_env: daemon_env,
+            launcher_exits_on_ready: false,
         });
     }
 
@@ -195,6 +203,7 @@ pub(crate) fn resolve_sidecar(app: &AppHandle) -> Result<SidecarResolution, Stri
             use_repo_source: true,
             socket_path,
             extra_env: daemon_env,
+            launcher_exits_on_ready: true,
         });
     }
 
@@ -245,6 +254,7 @@ pub(crate) fn resolve_sidecar(app: &AppHandle) -> Result<SidecarResolution, Stri
         use_repo_source: false,
         socket_path,
         extra_env: daemon_env,
+        launcher_exits_on_ready: false,
     })
 }
 

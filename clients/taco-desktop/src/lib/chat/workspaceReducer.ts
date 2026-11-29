@@ -79,6 +79,8 @@ export interface WorkspaceState {
     >;
     listCursor?: { updatedAt: string; id: string };
     listTotal?: number;
+    /** Error from the most recent failed initial session-list load. Cleared on success. */
+    listLoadError?: string;
     loadingSessionId?: string;
 }
 
@@ -123,6 +125,7 @@ export function createEmptyWorkspace(cwd: string, active = false): WorkspaceStat
         historyDetailsBySessionId: {},
         listCursor: undefined,
         listTotal: undefined,
+        listLoadError: undefined,
     };
 }
 
@@ -146,6 +149,7 @@ export type WorkspaceAction =
           /** Append to existing sessions (paged load-more) instead of replacing. */
           append?: boolean;
       }
+    | { type: "LOAD_SESSIONS_FAILED"; cwd: string; error: string }
     | { type: "ADD_SESSION"; cwd: string; session: SessionMeta; makeActive?: boolean }
     /** The user opened `sid`; its attach + history load is in flight. */
     | { type: "ATTACH_START"; cwd: string; sid: string }
@@ -785,6 +789,14 @@ export function workspacesReducer(
                 ),
                 listCursor: action.nextCursor,
                 listTotal: action.total,
+                listLoadError: undefined,
+            }));
+        }
+        case "LOAD_SESSIONS_FAILED": {
+            const ws = state[action.cwd];
+            if (!ws) return state;
+            return updateWs(state, action.cwd, () => ({
+                listLoadError: action.error,
             }));
         }
         case "ADD_SESSION":

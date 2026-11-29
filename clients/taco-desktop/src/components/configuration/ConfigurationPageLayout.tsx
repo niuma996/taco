@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import type { useConfigurationScope } from "../../hooks/useConfigurationScope";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import type { ConfigurationScopeVariant } from "../../lib/configurationScope";
+import type { WorkspaceMode } from "../../lib/conversationMode";
 import { ConfigurationScopeBar } from "../ConfigurationScopeBar";
-import type { WorkspaceMode } from "../WorkspaceModeTabs";
 
 export interface ConfigurationControllerProps {
     active: boolean;

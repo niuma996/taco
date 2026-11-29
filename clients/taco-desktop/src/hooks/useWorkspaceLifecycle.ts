@@ -626,9 +626,18 @@ export function useWorkspaceLifecycle({
                         const list = await bootPhase(`ui.percwd.sessionList[${cwd}]`, () =>
                             client.sessionList({ workspace: asWorkspaceId(cwd) }),
                         );
-                        if (isCurrent()) dispatchListResult(cwd, list, false);
-                        lastErr = undefined;
-                        break;
+                        if (isCurrent()) {
+                            dispatchListResult(cwd, list, false);
+                            lastErr = undefined;
+                            break;
+                        }
+                        // A connection-ready or epoch bump mid-flight invalidated this response.
+                        // Don't break while the workspace is still unfetched or it stays stuck in loading.
+                        if (workspacesRef.current[cwd]?.listTotal !== undefined) {
+                            lastErr = undefined;
+                            break;
+                        }
+                        lastErr = new Error("session list interrupted by reconnect");
                     } catch (err) {
                         lastErr = err;
                     }
@@ -640,6 +649,11 @@ export function useWorkspaceLifecycle({
                         lastErr,
                     );
                     bootMark(`ui.percwd.exhausted[${cwd}]`);
+                    dispatchWs({
+                        type: "LOAD_SESSIONS_FAILED",
+                        cwd,
+                        error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+                    });
                     anyExhausted = true;
                 }
             }
@@ -670,7 +684,15 @@ export function useWorkspaceLifecycle({
         // a prior session is the sidebar's job. Auto-attaching here would
         // surface stale history on every restart.
         bootMark("ui.initFromStorage.done");
-    }, [client, dispatchListResult, dispatchWs, setActiveCwd, beginList, beginNavigation]);
+    }, [
+        client,
+        dispatchListResult,
+        dispatchWs,
+        setActiveCwd,
+        beginList,
+        beginNavigation,
+        workspacesRef,
+    ]);
 
     /** Called after sidecar restart — the sidecar process is replaced, so all attached session
      * IDs become invalid in the new process. Refetch every workspace's session list so the
@@ -707,19 +729,26 @@ export function useWorkspaceLifecycle({
     }, [reloadAllWorkspaces]);
 
     // Recovery for a cold start that exhausted its retries (see initFromStorage).
-    // The epoch fires only after the replacement daemon answered `initialize`,
-    // which is the one moment we know an RPC will reach a serving process — a
-    // timer cannot know that. Latch-and-clear so the reload runs once per
-    // failed cold start, not on every subsequent daemon replacement.
+    // Fires when the replacement daemon answers `initialize` — both on daemon
+    // replacement (epoch change) and on first-ever connection ready (when cold
+    // start failed before observing an initial instanceId, so epochs classifies
+    // the new daemon as "new" rather than "replaced"). Latch-and-clear so the
+    // reload runs once per failed cold start.
     useEffect(() => {
-        return client.onWorkspaceEpochChanged(() => {
+        const triggerPendingReload = () => {
             if (!pendingSessionReloadRef.current) return;
             pendingSessionReloadRef.current = false;
             bootMark("ui.percwd.reload_after_epoch");
             void reloadAllWorkspacesRef.current().catch((e) => {
                 console.error("[taco] post-exhaustion session reload failed", e);
             });
-        });
+        };
+        const offEpoch = client.onWorkspaceEpochChanged(triggerPendingReload);
+        const offReady = client.onConnectionReady?.(triggerPendingReload);
+        return () => {
+            offEpoch();
+            offReady?.();
+        };
     }, [client]);
 
     const openWorkspace = useCallback(

@@ -46,7 +46,7 @@ import { TopbarQuickActions } from "./components/TopbarQuickActions";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { WindowControls } from "./components/WindowControls";
 import { WorkspaceAssociationsDialog } from "./components/WorkspaceAssociationsDialog";
-import { type WorkspaceMode, WorkspaceModeTabs } from "./components/WorkspaceModeTabs";
+import { WorkspaceModeTabs } from "./components/WorkspaceModeTabs";
 import { WorkspaceRemovalDialog } from "./components/WorkspaceRemovalDialog";
 import { WorkspaceWorktreePicker } from "./components/WorkspaceWorktreePicker";
 import { WorktreesDialog } from "./components/WorktreesDialog";
@@ -56,9 +56,11 @@ import { useTheme } from "./hooks/primitives/useTheme";
 import { useToast } from "./hooks/primitives/useToast";
 import { useAppLifecycle } from "./hooks/useAppLifecycle";
 import { AskUserProvider } from "./hooks/useAskUser";
+import { useChannelAvailability } from "./hooks/useChannelAvailability";
 import { useCheckpointsPane } from "./hooks/useCheckpointsPane";
 import { useConversationActivity } from "./hooks/useConversationActivity";
 import { useConversationDrafts } from "./hooks/useConversationDrafts";
+import { useConversationMode } from "./hooks/useConversationMode";
 import { useConversationsPane } from "./hooks/useConversationsPane";
 import { FilePreviewOpenerProvider } from "./hooks/useFilePreviewOpener";
 import { useLinkedWorktreePaths } from "./hooks/useGitWorkspace";
@@ -91,6 +93,7 @@ import {
 } from "./lib/clientSettings";
 import { TacoClient } from "./lib/clients/tacoClient.ts";
 import { writeToClipboard } from "./lib/clipboard";
+import type { WorkspaceMode } from "./lib/conversationMode";
 import { isOnboardingRequired, type OnboardingStatus } from "./lib/desktopConfig.js";
 import { defaultModelForNewSession, loadGlobalConfig } from "./lib/globalConfig";
 import { createLatestRequestGuard } from "./lib/latestRequest";
@@ -456,9 +459,17 @@ export default function App() {
         [wsApi.onSessionRemoved, conversationActivity.release],
     );
 
-    const [conversationMode, setConversationMode] = useState<WorkspaceMode>(() =>
-        activeCwd.startsWith(IM_CWD_PREFIX) ? "im" : "workspace",
-    );
+    // The channel list is shared with the channels pane — same query key, so
+    // this costs no extra RPC and the status push keeps both in sync.
+    const transportCwd = defaultCwdSettled ? getDefaultCwd() : undefined;
+    const channelAvailability = useChannelAvailability(client, activeCwd || transportCwd);
+    const { mode: conversationMode, selectMode: setConversationMode } = useConversationMode({
+        activeCwd,
+        startupMode: lifecycle.desktopConfig?.startupMode,
+        startupReady: lifecycle.desktopConfig !== null,
+        channelsSettled: channelAvailability.settled,
+        canUseChannels: channelAvailability.canUseChannels,
+    });
 
     // Fallback chain mirrors activeLevel:
     //   1. per-session override (already shown)
@@ -567,7 +578,7 @@ export default function App() {
         client,
         conversationMode === "im" || mainView === "channels",
         activeCwd,
-        defaultCwdSettled ? getDefaultCwd() : undefined,
+        transportCwd,
     );
     useEffect(() => {
         if (mainView !== "chat" || !activeSid || ws?.loadingSessionId === activeSid) return;
@@ -607,13 +618,13 @@ export default function App() {
     };
     const workOverview = useWorkOverview(client, mainView === "work", activeCwd);
     const sessionOpenRequestGuardRef = useRef(createLatestRequestGuard());
-    const selectConversationMode = useCallback((mode: WorkspaceMode) => {
-        sessionOpenRequestGuardRef.current.invalidate();
-        setConversationMode(mode);
-    }, []);
-    useEffect(() => {
-        setConversationMode(activeCwd.startsWith(IM_CWD_PREFIX) ? "im" : "workspace");
-    }, [activeCwd]);
+    const selectConversationMode = useCallback(
+        (mode: WorkspaceMode) => {
+            sessionOpenRequestGuardRef.current.invalidate();
+            setConversationMode(mode);
+        },
+        [setConversationMode],
+    );
     const openImConversationFromUi = useCallback(
         (cwd: string, sid: string): void => {
             const isCurrent = sessionOpenRequestGuardRef.current.begin();
@@ -647,7 +658,13 @@ export default function App() {
             }
             setMainView("chat");
         },
-        [attachSession, openImConversationFromUi, pushNotification, switchWorkspace],
+        [
+            attachSession,
+            openImConversationFromUi,
+            pushNotification,
+            setConversationMode,
+            switchWorkspace,
+        ],
     );
     const openWorkSession = useCallback(
         (workspace: string, sessionId: string) => openSessionTarget({ workspace, sessionId }),
@@ -750,6 +767,10 @@ export default function App() {
                         <WorkspaceModeTabs
                             mode={conversationMode}
                             onModeChange={selectConversationMode}
+                            imDisabled={
+                                channelAvailability.settled && !channelAvailability.canUseChannels
+                            }
+                            imDisabledReason={t("workspaceMode.imDisabled")}
                         />
                     </div>
                     {import.meta.env.DEV && <span className="topbar-dev-badge">Dev</span>}
@@ -859,6 +880,11 @@ export default function App() {
                                 popping and keeps its scroll position. */}
                             <ConversationSidebar
                                 mode={conversationMode}
+                                channelsConnected={
+                                    channelAvailability.settled
+                                        ? channelAvailability.hasConnected
+                                        : undefined
+                                }
                                 workspaces={workspaces}
                                 unread={{ ...conversationActivity.unread, ...restoredUnread }}
                                 expandedWorkspaces={expandedWorkspaces}

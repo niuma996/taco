@@ -1,7 +1,7 @@
 import { type ImConversationEntry, makeImCwd, parseImCwd } from "@taco-ai/protocol";
 import { useMemo, useState } from "react";
-import type { WorkspaceMode } from "../components/WorkspaceModeTabs";
 import type { ConfigurationScope } from "../lib/configurationScope";
+import type { WorkspaceMode } from "../lib/conversationMode";
 import { lastSegment } from "../lib/workspaceStorage";
 
 export interface ConfigurationTargetOption {

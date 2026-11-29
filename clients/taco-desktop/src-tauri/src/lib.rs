@@ -798,40 +798,74 @@ async fn workspace_ensure(
     // exits 0 — can otherwise lose the race and produce a misleading
     // "launcher exited" error on slow machines).
     let _wait_phase = boot_trace::Phase::new("ensure.wait_for_daemon_socket");
-    let wait_result = tokio::select! {
-        r = wait_for_daemon_socket(&socket_path, Duration::from_secs(15)) => r,
-        exit = launcher.wait() => {
-            match exit {
-                Err(e) => Err(format!("failed to wait on launcher: {e}")),
-                Ok(status) if !status.success() => {
-                    // Real failure: capture stderr and surface immediately.
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    let mut captured = stderr_buf.lock().unwrap().clone();
-                    while captured
-                        .last()
-                        .is_some_and(|b| b.is_ascii_whitespace() || *b == 0)
-                    {
-                        captured.pop();
-                    }
-                    let stderr_tail = String::from_utf8_lossy(&captured).into_owned();
-                    Err(format!(
-                        "sidecar launcher exited before binding socket (status: {}{})",
-                        status,
-                        if stderr_tail.is_empty() {
-                            String::new()
-                        } else {
-                            format!("; stderr: {}", stderr_tail)
-                        },
-                    ))
+    let wait_result = if resolution.launcher_exits_on_ready {
+        // Short-lived CLI launcher (`taco start` in dev): it reaps any existing
+        // dev daemon, spawns a fresh one, waits for the new socket, and exits 0.
+        // Wait for the launcher to finish BEFORE probing the socket; racing
+        // `wait_for_daemon_socket` against it connects to the old daemon 1ms
+        // after spawn right before `taco start` kills it, causing a ping-pong
+        // reconnect/reap loop.
+        match tokio::time::timeout(Duration::from_secs(20), launcher.wait()).await {
+            Err(_) => Err("sidecar launcher timed out after 20s".to_string()),
+            Ok(Err(e)) => Err(format!("failed to wait on launcher: {e}")),
+            Ok(Ok(status)) if !status.success() => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let mut captured = stderr_buf.lock().unwrap().clone();
+                while captured
+                    .last()
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == 0)
+                {
+                    captured.pop();
                 }
-                Ok(_) => {
-                    // Exit 0 — daemon should be up; one more short socket poll
-                    // before we call it a failure. Window widened from 500ms to 2s:
-                    // on slow machines the daemon can take 1-2s to bind NDJSON
-                    // after the CLI exits 0, so the old window produced
-                    // misleading "sidecar exited" errors on first cold-start.
-                    // The next ensure() would self-heal via probeNdjsonSocket.
-                    wait_for_daemon_socket(&socket_path, Duration::from_millis(2_000)).await
+                let stderr_tail = String::from_utf8_lossy(&captured).into_owned();
+                Err(format!(
+                    "sidecar launcher exited before binding socket (status: {}{})",
+                    status,
+                    if stderr_tail.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; stderr: {}", stderr_tail)
+                    },
+                ))
+            }
+            Ok(Ok(_)) => wait_for_daemon_socket(&socket_path, Duration::from_millis(2_000)).await,
+        }
+    } else {
+        tokio::select! {
+            r = wait_for_daemon_socket(&socket_path, Duration::from_secs(15)) => r,
+            exit = launcher.wait() => {
+                match exit {
+                    Err(e) => Err(format!("failed to wait on launcher: {e}")),
+                    Ok(status) if !status.success() => {
+                        // Real failure: capture stderr and surface immediately.
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        let mut captured = stderr_buf.lock().unwrap().clone();
+                        while captured
+                            .last()
+                            .is_some_and(|b| b.is_ascii_whitespace() || *b == 0)
+                        {
+                            captured.pop();
+                        }
+                        let stderr_tail = String::from_utf8_lossy(&captured).into_owned();
+                        Err(format!(
+                            "sidecar launcher exited before binding socket (status: {}{})",
+                            status,
+                            if stderr_tail.is_empty() {
+                                String::new()
+                            } else {
+                                format!("; stderr: {}", stderr_tail)
+                            },
+                        ))
+                    }
+                    Ok(_) => {
+                        // Exit 0 — daemon should be up; one more short socket poll
+                        // before we call it a failure. Window widened from 500ms to 2s:
+                        // on slow machines the daemon can take 1-2s to bind NDJSON
+                        // after the CLI exits 0, so the old window produced
+                        // misleading "sidecar exited" errors on first cold-start.
+                        // The next ensure() would self-heal via probeNdjsonSocket.
+                        wait_for_daemon_socket(&socket_path, Duration::from_millis(2_000)).await
+                    }
                 }
             }
         }

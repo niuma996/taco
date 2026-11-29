@@ -92,7 +92,9 @@ export function SettingsPane(props: SettingsPaneProps) {
                     animation replays on every switch instead of only the
                     first time the pane renders. */}
                 <div className="settings-pane-content-inner" key={section}>
-                    {section === "appearance" && <AppearanceTab client={props.client} />}
+                    {section === "appearance" && (
+                        <AppearanceTab client={props.client} workspace={props.workspace} />
+                    )}
                     {section === "model" && (
                         <ModelTab
                             options={props.modelOptions}

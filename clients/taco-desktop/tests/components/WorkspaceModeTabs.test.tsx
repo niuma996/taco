@@ -107,4 +107,59 @@ describe("WorkspaceModeTabs", () => {
             /var\(--accent\)/,
         );
     });
+
+    it("keeps the channel segment inert when no channel is configured", async () => {
+        const onModeChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(
+            <WorkspaceModeTabs
+                mode="workspace"
+                onModeChange={onModeChange}
+                imDisabled
+                imDisabledReason="workspaceMode.imDisabled"
+            />,
+        );
+
+        const imTab = screen.getByRole("radio", { name: /workspaceMode\.im/ });
+        // The segment stays reachable so the reason can be read out; it just
+        // does not switch.
+        assert.equal(imTab.getAttribute("aria-disabled"), "true");
+        assert.equal(
+            imTab.getAttribute("aria-label"),
+            "workspaceMode.im — workspaceMode.imDisabled",
+        );
+
+        await user.click(imTab);
+
+        assert.deepEqual(onModeChange.mock.calls, []);
+    });
+
+    it("skips the disabled channel segment when the arrow keys move", async () => {
+        const onModeChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(
+            <WorkspaceModeTabs
+                mode="workspace"
+                onModeChange={onModeChange}
+                imDisabled
+                imDisabledReason="workspaceMode.imDisabled"
+            />,
+        );
+
+        screen.getByRole("radio", { name: "workspaceMode.workspace" }).focus();
+        await user.keyboard("{ArrowRight}");
+
+        assert.deepEqual(onModeChange.mock.calls, []);
+    });
+
+    it("moves to the channel segment with the arrow keys when it is available", async () => {
+        const onModeChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(<WorkspaceModeTabs mode="workspace" onModeChange={onModeChange} />);
+
+        screen.getByRole("radio", { name: "workspaceMode.workspace" }).focus();
+        await user.keyboard("{ArrowRight}");
+
+        assert.deepEqual(onModeChange.mock.calls, [["im"]]);
+    });
 });

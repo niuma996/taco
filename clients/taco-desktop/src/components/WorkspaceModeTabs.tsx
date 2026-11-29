@@ -10,17 +10,26 @@
  * the same length and the control never resizes when the selection moves.
  */
 
-import type { KeyboardEvent } from "react";
+import { Fragment, type KeyboardEvent } from "react";
 import { useT } from "../i18n/useI18n";
-
-export type WorkspaceMode = "workspace" | "im";
+import type { WorkspaceMode } from "../lib/conversationMode";
+import { Tooltip } from "./ui/Tooltip";
 
 export interface WorkspaceModeTabsProps {
     mode: WorkspaceMode;
     onModeChange: (mode: WorkspaceMode) => void;
+    /** No channel has credentials stored, so the channel list would be empty. */
+    imDisabled?: boolean;
+    /** Why the channel segment is unusable; shown as a tooltip. */
+    imDisabledReason?: string;
 }
 
-export function WorkspaceModeTabs({ mode, onModeChange }: WorkspaceModeTabsProps) {
+export function WorkspaceModeTabs({
+    mode,
+    onModeChange,
+    imDisabled = false,
+    imDisabledReason,
+}: WorkspaceModeTabsProps) {
     const { t } = useT();
     const tabs: { value: WorkspaceMode; label: string }[] = [
         { value: "workspace", label: t("workspaceMode.workspace") },
@@ -30,7 +39,9 @@ export function WorkspaceModeTabs({ mode, onModeChange }: WorkspaceModeTabsProps
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
-        onModeChange(mode === "workspace" ? "im" : "workspace");
+        const next = mode === "workspace" ? "im" : "workspace";
+        if (next === "im" && imDisabled) return;
+        onModeChange(next);
     };
 
     return (
@@ -42,18 +53,28 @@ export function WorkspaceModeTabs({ mode, onModeChange }: WorkspaceModeTabsProps
         >
             {tabs.map(({ value, label }) => {
                 const active = value === mode;
-                return (
+                // A disabled segment stays focusable and hoverable so the
+                // reason can be announced and shown; the native `disabled`
+                // attribute would swallow both.
+                const disabled = value === "im" && imDisabled;
+                const tab = (
                     // biome-ignore lint/a11y/useSemanticElements: a two-segment switch styled as a pill; native radio inputs cannot carry the segment styling
                     <button
-                        key={value}
                         type="button"
                         role="radio"
                         aria-checked={active}
-                        aria-label={label}
-                        title={label}
+                        aria-disabled={disabled || undefined}
+                        aria-label={
+                            disabled && imDisabledReason ? `${label} — ${imDisabledReason}` : label
+                        }
+                        title={disabled ? undefined : label}
                         tabIndex={active ? 0 : -1}
+                        data-disabled={disabled ? "true" : undefined}
                         className={`workspace-mode-tab workspace-mode-tab--${value}${active ? " workspace-mode-tab--active" : ""}`}
-                        onClick={() => onModeChange(value)}
+                        onClick={() => {
+                            if (disabled) return;
+                            onModeChange(value);
+                        }}
                     >
                         {/* The dot slot is in the layout even when the segment
                             is not selected — an empty placeholder of the same
@@ -61,6 +82,17 @@ export function WorkspaceModeTabs({ mode, onModeChange }: WorkspaceModeTabsProps
                         <span className="workspace-mode-tab__dot" aria-hidden="true" />
                         <span className="workspace-mode-tab__label">{label}</span>
                     </button>
+                );
+                return (
+                    <Fragment key={value}>
+                        {disabled && imDisabledReason ? (
+                            <Tooltip label={imDisabledReason} side="bottom">
+                                {tab}
+                            </Tooltip>
+                        ) : (
+                            tab
+                        )}
+                    </Fragment>
                 );
             })}
         </div>

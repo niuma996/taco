@@ -180,7 +180,9 @@
     "label": "工作区类型",
     "workspace": "工作区",
     "im": "渠道聊天",
-    "imNone": "还没有 IM 渠道聊天，渠道收到消息后会出现在这里。"
+    "imNone": "还没有 IM 渠道聊天，渠道收到消息后会出现在这里。",
+    "imDisabled": "还没配置可用的渠道 —— 先到渠道面板添加并绑定一个。",
+    "imNotConnected": "渠道还没连上 —— 到渠道面板重试。"
   },
   "workspaceRemoval": {
     "moreActions": "工作区操作",
@@ -508,7 +510,12 @@
     "requestIdentityDesc": "自定义发往模型服务的 User-Agent。留空则使用默认标识 taco/<版本号>。",
     "userAgentPlaceholder": "my-gateway/1.0",
     "userAgentHint": "设置后模型服务将看到该 User-Agent，且不再收到 taco 版本标识头。用于适配自建网关或中转站,请自行确认符合服务商条款。新聊天立即生效,已打开的聊天在下次重新连接后生效。",
-    "userAgentInvalid": "只能包含可见 ASCII 字符,且不超过 256 个字符"
+    "userAgentInvalid": "只能包含可见 ASCII 字符,且不超过 256 个字符",
+    "startupModeTitle": "启动时默认打开",
+    "startupModeDesc": "应用启动时默认打开哪一栏会话。",
+    "startupOptionWorkspace": "工作区",
+    "startupOptionChannels": "渠道",
+    "startupChannelsUnavailable": "需要先在渠道面板添加并绑定一个渠道。"
   },
   "context": {
     "indicatorLabel": "上下文用量",

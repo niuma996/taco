@@ -228,6 +228,20 @@ header.topbar .topbar-picker-group {
     color: var(--fg);
 }
 
+/* A disabled segment keeps its place but takes no hover highlight: the
+   grayed label and the resting cursor say "not now", and the tooltip on
+   hover carries the reason. */
+.workspace-mode-tab[data-disabled] {
+    color: var(--fg-dim);
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.workspace-mode-tab[data-disabled]:hover,
+.workspace-mode-tab[data-disabled]:focus-visible {
+    color: var(--fg-dim);
+}
+
 /* Selected segment: a flat raised pill. The surface and the shadow are
    theme tokens, so the dark theme reads as a deeper shadow and the light
    theme as a softer one. */

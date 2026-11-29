@@ -300,6 +300,35 @@ describe("Sidebar conversation groups", () => {
         expect(input.onManageChannels).toHaveBeenCalledOnce();
     });
 
+    it("says the channel is not connected when the bound channel is down", () => {
+        const input = props({ mode: "im", conversations: [], channelsConnected: false });
+        render(<Sidebar {...input} />);
+
+        expect(screen.getByText("workspaceMode.imNotConnected")).toBeTruthy();
+        expect(screen.queryByText("workspaceMode.imNone")).toBeNull();
+    });
+
+    it("shows loadFailed with retry when the active workspace failed during cold start", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onLoadWorkspace = vi.fn(async () => {});
+        const input = props({
+            activeCwd: "/repo/a",
+            workspaces: {
+                "/repo/a": {
+                    ...createEmptyWorkspace("/repo/a", true),
+                    listLoadError: "RPC timeout after 15000ms: session.list",
+                },
+            },
+            onLoadWorkspace,
+        });
+        render(<Sidebar {...input} />);
+
+        const failedLabel = screen.getByText("conversationNav.loadFailed");
+        expect(failedLabel.getAttribute("title")).toBe("RPC timeout after 15000ms: session.list");
+        await user.click(screen.getByRole("button", { name: "conversationNav.retry" }));
+        expect(onLoadWorkspace).toHaveBeenCalledWith("/repo/a");
+    });
+
     it("keeps search matches scoped to the active workspace", async () => {
         const oneSearch = searchResult({
             query: "match",

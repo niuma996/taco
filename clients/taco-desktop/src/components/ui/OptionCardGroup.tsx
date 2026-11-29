@@ -6,6 +6,8 @@ interface OptionCardItem<T extends string> {
     label: string;
     icon: ReactNode;
     description?: string;
+    /** The card cannot be chosen; the description explains why. */
+    disabled?: boolean;
 }
 
 export interface OptionCardGroupProps<T extends string> {
@@ -30,31 +32,41 @@ export function OptionCardGroup<T extends string>({
         if (disabled || event.altKey || event.ctrlKey || event.metaKey) return;
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        const cards = Array.from(
+        // Disabled cards are not focusable, so the roving focus skips them.
+        const entries = Array.from(
             event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+        )
+            .map((card, index) => ({ card, item: items[index] }))
+            .filter((entry) => entry.item && !entry.card.disabled);
+        if (entries.length === 0) return;
+        const focused = entries.findIndex(
+            (entry) => entry.card === event.currentTarget.ownerDocument.activeElement,
         );
-        const focused = cards.indexOf(
-            event.currentTarget.ownerDocument.activeElement as HTMLButtonElement,
-        );
-        const current =
-            focused >= 0
-                ? focused
-                : Math.max(
-                      0,
-                      items.findIndex((item) => item.value === value),
-                  );
+        const selected = entries.findIndex((entry) => entry.item.value === value);
+        const current = focused >= 0 ? focused : Math.max(0, selected);
         const next =
             event.key === "Home"
                 ? 0
                 : event.key === "End"
-                  ? items.length - 1
-                  : (current + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
-        const item = items[next];
-        if (item) {
-            cards[next]?.focus();
-            onValueChange(item.value);
+                  ? entries.length - 1
+                  : (current + (event.key === "ArrowRight" ? 1 : -1) + entries.length) %
+                    entries.length;
+        const target = entries[next];
+        if (target) {
+            target.card.focus();
+            onValueChange(target.item.value);
         }
     };
+
+    // When the stored value belongs to a disabled card (e.g. a saved channel
+    // startup preference after unbinding every channel), keep roving focus
+    // reachable on the first enabled card instead of stranding tabIndex=0 on
+    // a disabled button.
+    const selectedItem = items.find((item) => item.value === value);
+    const focusableValue =
+        selectedItem && !selectedItem.disabled
+            ? selectedItem.value
+            : items.find((item) => !item.disabled)?.value;
 
     return (
         <div
@@ -65,6 +77,7 @@ export function OptionCardGroup<T extends string>({
         >
             {items.map((item) => {
                 const selected = item.value === value;
+                const itemDisabled = disabled || Boolean(item.disabled);
                 return (
                     // biome-ignore lint/a11y/useSemanticElements: card radios need a composite layout; remove if this primitive adopts native input+label markup
                     <button
@@ -72,8 +85,8 @@ export function OptionCardGroup<T extends string>({
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        tabIndex={selected ? 0 : -1}
-                        disabled={disabled}
+                        tabIndex={!itemDisabled && item.value === focusableValue ? 0 : -1}
+                        disabled={itemDisabled}
                         className="ui-option-card"
                         onClick={() => onValueChange(item.value)}
                     >

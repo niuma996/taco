@@ -19,7 +19,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SessionList } from "../components/SessionList";
 import { IconButton } from "../components/ui/IconButton";
-import type { WorkspaceMode } from "../components/WorkspaceModeTabs";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
 import { useT } from "../i18n/useI18n";
 import { summarizeConversationActivity } from "../lib/chat/conversationActivity";
@@ -29,6 +28,7 @@ import {
     type WorkspaceConversationGroup,
 } from "../lib/chat/conversationGroups";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
+import type { WorkspaceMode } from "../lib/conversationMode";
 import { Sidebar } from "./Sidebar";
 
 export interface ConversationSidebarProps {
@@ -42,6 +42,8 @@ export interface ConversationSidebarProps {
     conversations: readonly ImConversationEntry[] | null;
     conversationsLoading: boolean;
     conversationsError: string | null;
+    /** A bound channel is connected; false means the list is empty for another reason. */
+    channelsConnected?: boolean;
     searches: UseSessionSearchesResult;
     onOpenSession: (target: { workspace: string; sessionId: string }) => void;
     onSelectWorkspace?: (cwd: string) => void;
@@ -88,7 +90,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
     const initializedModeRef = useRef<WorkspaceMode | null>(null);
     const previousActiveCwdRef = useRef(props.activeCwd);
     const [loadingGroups, setLoadingGroups] = useState<Set<string>>(new Set());
-    const [failedGroups, setFailedGroups] = useState<Set<string>>(new Set());
+    const [failedGroups, setFailedGroups] = useState<Map<string, string>>(new Map());
     const [loadingMoreGroups, setLoadingMoreGroups] = useState<Set<string>>(new Set());
     const [failedMoreGroups, setFailedMoreGroups] = useState<Set<string>>(new Set());
     const attemptedLoadsRef = useRef(new Set<string>());
@@ -181,13 +183,17 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
             pendingLoadsRef.current.add(group.key);
             setFailedGroups((current) => {
                 if (!current.has(group.key)) return current;
-                const next = new Set(current);
+                const next = new Map(current);
                 next.delete(group.key);
                 return next;
             });
             setLoadingGroups((current) => new Set(current).add(group.key));
             void onLoadWorkspace(group.cwd)
-                .catch(() => setFailedGroups((current) => new Set(current).add(group.key)))
+                .catch((err: unknown) => {
+                    const message = err instanceof Error ? err.message : String(err);
+                    console.error("[taco] workspace session load failed", group.cwd, err);
+                    setFailedGroups((current) => new Map(current).set(group.key, message));
+                })
                 .finally(() => {
                     pendingLoadsRef.current.delete(group.key);
                     setLoadingGroups((current) => {
@@ -271,10 +277,13 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                     {t("conversationNav.loading")}
                 </div>
             );
-        if (failedGroups.has(group.key))
+        const loadError =
+            failedGroups.get(group.key) ??
+            (workspace?.listTotal === undefined ? workspace?.listLoadError : undefined);
+        if (loadError !== undefined)
             return (
                 <div className="conversation-group-empty conversation-group-error">
-                    <span>{t("conversationNav.loadFailed")}</span>
+                    <span title={loadError || undefined}>{t("conversationNav.loadFailed")}</span>
                     <button type="button" onClick={() => loadWorkspaceGroup(group)}>
                         {t("conversationNav.retry")}
                     </button>
@@ -347,7 +356,11 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         if (!props.conversationsLoading && props.conversations?.length === 0)
             return (
                 <div className="conversation-group-empty conversation-group-error">
-                    <span>{t("workspaceMode.imNone")}</span>
+                    <span>
+                        {props.channelsConnected === false
+                            ? t("workspaceMode.imNotConnected")
+                            : t("workspaceMode.imNone")}
+                    </span>
                 </div>
             );
         if (visibleChannelItems.length === 0)

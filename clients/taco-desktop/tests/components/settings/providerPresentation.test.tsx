@@ -12,6 +12,16 @@ import { ProviderIcon } from "../../../src/components/settings/ProviderIcon.tsx"
 import * as useI18n from "../../../src/i18n/useI18n";
 import type { TacoClient } from "../../../src/lib/clients/tacoClient";
 import { getGlobalConfig, writeClientSettings } from "../../../src/lib/globalConfig";
+import { queryWrapper } from "../../helpers/queryWrapper";
+
+vi.mock("../../../src/hooks/useSidecarStream", () => ({
+    sidecarLogListenerReady: Promise.resolve(),
+}));
+
+vi.mock("../../../src/lib/desktopConfig.ts", () => ({
+    readDesktopConfig: vi.fn(async () => ({})),
+    writeDesktopConfig: vi.fn(async () => {}),
+}));
 
 vi.spyOn(useI18n, "useT").mockReturnValue({
     t: (key: string) => key,
@@ -28,7 +38,7 @@ afterEach(cleanup);
 describe("AppearanceTab option cards", () => {
     it("saves a theme picked from the card group", async () => {
         const user = userEvent.setup({ delay: null });
-        render(<AppearanceTab client={{} as TacoClient} />);
+        render(<AppearanceTab client={{} as TacoClient} />, queryWrapper());
         expect(screen.queryByRole("combobox")).toBeNull();
 
         await user.click(screen.getByRole("radio", { name: "settings.themeOptionDark" }));
@@ -38,7 +48,7 @@ describe("AppearanceTab option cards", () => {
 
     it("saves a language picked from the card group", async () => {
         const user = userEvent.setup({ delay: null });
-        render(<AppearanceTab client={{} as TacoClient} />);
+        render(<AppearanceTab client={{} as TacoClient} />, queryWrapper());
 
         await user.click(screen.getByRole("radio", { name: "settings.languageOptionZh" }));
 
