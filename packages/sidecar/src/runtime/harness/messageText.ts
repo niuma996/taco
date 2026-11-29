@@ -5,6 +5,8 @@
  * composer instead of being lost.
  */
 
+import type { MessageQuoteInput } from "@taco-ai/protocol";
+import { projectQuotedText } from "../../attachments/quotedMessageView.ts";
 import { applyTuiVisibility } from "../../tags/index.ts";
 import type { AgentMessage } from "../pi/types.ts";
 
@@ -39,4 +41,25 @@ function rawTextFromAgentMessage(message: AgentMessage): string {
  */
 export function textsFromAgentMessages(messages: AgentMessage[]): string[] {
     return messages.map(textFromAgentMessage).filter((text) => text !== "");
+}
+
+/**
+ * Extract structured text quotes from drained queue messages so an abort can
+ * restore pending quotes back into the composer alongside author text.
+ */
+export function quotesFromAgentMessages(messages: AgentMessage[]): MessageQuoteInput[] {
+    const out: MessageQuoteInput[] = [];
+    for (const message of messages) {
+        const projected = projectQuotedText(rawTextFromAgentMessage(message), []);
+        if (!projected) continue;
+        for (const segment of projected.userSegments) {
+            if (segment.type !== "quote" || !segment.text?.trim()) continue;
+            out.push({
+                ...(segment.role ? { role: segment.role } : {}),
+                ...(segment.messageId ? { messageId: segment.messageId } : {}),
+                text: segment.text,
+            });
+        }
+    }
+    return out;
 }

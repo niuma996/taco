@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asSessionId, type UserMessageSegment } from "@taco-ai/protocol";
 import { applyEventToMessages } from "../../../src/lib/chat/applyEventToMessages";
-import { historyToUiMessages, type UiMessage } from "../../../src/lib/chat/chatUtils";
+import {
+    findQuotedMessageIndex,
+    historyToUiMessages,
+    queuedItemsFromEvent,
+    type UiMessage,
+} from "../../../src/lib/chat/chatUtils";
 import { snapshotToUiMessages } from "../../../src/lib/chat/sessionSnapshot";
 
 const opts = { now: 123, suppressedThinking: false };
@@ -97,4 +102,56 @@ test("replaces an optimistic desktop message in place when its quotes match the 
     assert.equal(rows[0]?.id, "live-user-123");
     assert.ok(rows[0]?.kind === "user");
     assert.deepEqual(rows[0].userSegments, quoteSegments);
+});
+
+test("findQuotedMessageIndex falls back from live message ids to reloaded history timestamps", () => {
+    const reloaded: UiMessage[] = [
+        { id: "entry-uuid-1", kind: "user", text: "hi", ts: 1000 },
+        {
+            id: "entry-uuid-2",
+            kind: "assistant",
+            text: "hello",
+            ts: 2000,
+            tools: [],
+            thinking: [],
+        },
+    ];
+    assert.equal(findQuotedMessageIndex(reloaded, "entry-uuid-2"), 1);
+    assert.equal(findQuotedMessageIndex(reloaded, "live-asst-2000"), 1);
+    assert.equal(findQuotedMessageIndex(reloaded, "live-user-1000"), 0);
+    assert.equal(findQuotedMessageIndex(reloaded, "live-asst-9999"), -1);
+});
+
+test("queuedItemsFromEvent falls back to quote preview text for quote-only queued messages", () => {
+    const items = queuedItemsFromEvent({
+        queues: [
+            {
+                entryId: "q-1",
+                kind: "steer",
+                message: {
+                    role: "user",
+                    content: "",
+                    userSegments: [
+                        { type: "quote", kind: "text", role: "assistant", text: "line 1\nline 2" },
+                    ],
+                },
+            },
+            {
+                entryId: "q-2",
+                kind: "steer",
+                message: {
+                    role: "user",
+                    content: "author follow-up",
+                    userSegments: [
+                        { type: "quote", kind: "text", role: "assistant", text: "ignored" },
+                        { type: "text", text: "author follow-up" },
+                    ],
+                },
+            },
+        ],
+    });
+    assert.deepEqual(items, [
+        { id: "q-1", kind: "steer", text: "> line 1 line 2" },
+        { id: "q-2", kind: "steer", text: "author follow-up" },
+    ]);
 });

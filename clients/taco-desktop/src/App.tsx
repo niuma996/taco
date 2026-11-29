@@ -1025,7 +1025,9 @@ export default function App() {
                                             onAbort={() => {
                                                 const target = wsApi.composerTarget;
                                                 if (target.kind !== "session") return;
-                                                void abortPrompt(target).then((texts) =>
+                                                void abortPrompt(target, (discardedQuotes) =>
+                                                    drafts.restoreQuotes(target, discardedQuotes),
+                                                ).then((texts) =>
                                                     drafts.restoreTexts(target, texts),
                                                 );
                                             }}

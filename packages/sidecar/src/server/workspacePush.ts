@@ -147,7 +147,44 @@ export class WorkspacePush {
             const evt = e.event as {
                 type?: string;
                 message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
+                queues?: Array<{
+                    message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
+                    [key: string]: unknown;
+                }>;
             };
+            if (evt?.type === "queue_update" && Array.isArray(evt.queues)) {
+                this.emit(PushMethods.Event, workspaceKey, e.sessionId, {
+                    event: {
+                        ...evt,
+                        queues: evt.queues.map((entry) => {
+                            if (
+                                entry?.message?.role !== "user" ||
+                                entry.message.content === undefined
+                            ) {
+                                return entry;
+                            }
+                            const view = viewUserContent(entry.message.content);
+                            return {
+                                ...entry,
+                                message: {
+                                    ...entry.message,
+                                    content: view.content,
+                                    ...(view.userSegments
+                                        ? { userSegments: view.userSegments }
+                                        : {}),
+                                    ...(view.agentProvenance
+                                        ? { agentProvenance: view.agentProvenance }
+                                        : {}),
+                                    ...(view.attachments.length > 0
+                                        ? { attachments: view.attachments }
+                                        : {}),
+                                },
+                            };
+                        }),
+                    },
+                });
+                return;
+            }
             if (
                 (evt?.type === "message_end" || evt?.type === "message_start") &&
                 evt.message?.role === "user" &&

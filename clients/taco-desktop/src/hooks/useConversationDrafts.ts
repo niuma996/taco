@@ -27,6 +27,7 @@ export interface UseConversationDraftsResult extends ConversationDraftState {
     beginSubmission(): DraftSubmission | null;
     completeSubmission(snapshot: DraftSubmission, success: boolean | "unknown"): void;
     restoreTexts(target: ConversationTarget, texts: readonly string[]): void;
+    restoreQuotes(target: ConversationTarget, quotes: readonly MessageQuoteInput[]): void;
     migrateDraft(workspace: string, draftId: string, sessionId: string): void;
     release(target: ConversationTarget): void;
     recoverSubmission(id: number): void;
@@ -88,6 +89,7 @@ export function useConversationDrafts(
         beginSubmission: handle?.beginSubmission ?? (() => null),
         completeSubmission: manager.completeSubmission,
         restoreTexts: manager.restoreTexts,
+        restoreQuotes: manager.restoreQuotes,
         migrateDraft: manager.migrateDraft,
         release: manager.release,
         recoverSubmission: handle?.recoverSubmission ?? (() => {}),

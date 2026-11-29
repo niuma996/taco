@@ -36,6 +36,7 @@ interface Entry {
     target: ConversationTarget;
     state: ConversationDraftState;
     textRevision: number;
+    quotesRevision: number;
     redirect?: Entry;
     released: boolean;
 }
@@ -45,6 +46,8 @@ interface Pending {
     snapshot: DraftSubmission;
     textRevision: number;
     clearedRevision?: number;
+    quotesRevision: number;
+    quotesClearedRevision?: number;
 }
 
 export interface ConversationDraftHandle {
@@ -114,6 +117,7 @@ export class ConversationDrafts {
     private version = 0;
     private nextId = 0;
     private textRevision = 0;
+    private quotesRevision = 0;
     private disposed = false;
 
     constructor(private readonly revokeObjectURL = (url: string) => URL.revokeObjectURL(url)) {}
@@ -154,6 +158,7 @@ export class ConversationDrafts {
                     target: { ...target },
                     state: initialState,
                     textRevision: ++this.textRevision,
+                    quotesRevision: ++this.quotesRevision,
                     released: this.disposed,
                 };
                 if (!this.disposed) this.entries.set(key, origin);
@@ -204,6 +209,7 @@ export class ConversationDrafts {
                         entry,
                         snapshot,
                         textRevision: entry.textRevision,
+                        quotesRevision: entry.quotesRevision,
                     });
                 }
                 return snapshot;
@@ -240,14 +246,21 @@ export class ConversationDrafts {
                     (item) =>
                         !snapshot.attachments.some((submitted) => sameAttachment(item, submitted)),
                 ),
-                quotes: state.quotes.filter(
-                    (item) => !snapshot.quotes.some((submitted) => sameQuote(item, submitted)),
-                ),
+                quotes:
+                    entry.quotesRevision === pending.quotesRevision
+                        ? state.quotes.filter(
+                              (item) =>
+                                  !snapshot.quotes.some((submitted) => sameQuote(item, submitted)),
+                          )
+                        : state.quotes,
             });
         } else if (
             success === false &&
             ((entry.textRevision === pending.textRevision && state.input === snapshot.input) ||
-                (entry.textRevision === pending.clearedRevision && state.input === ""))
+                (entry.textRevision === pending.clearedRevision && state.input === "")) &&
+            (entry.quotesRevision === pending.quotesRevision ||
+                (entry.quotesRevision === pending.quotesClearedRevision &&
+                    state.quotes.length === 0))
         ) {
             this.update(entry, {
                 input: snapshot.input,
@@ -277,6 +290,12 @@ export class ConversationDrafts {
         if (texts.length === 0 || this.disposed) return;
         const handle = this.bind(target);
         handle.setInput((current) => prepend(texts.join("\n"), current));
+    };
+
+    restoreQuotes = (target: ConversationTarget, quotes: readonly MessageQuoteInput[]): void => {
+        if (quotes.length === 0 || this.disposed) return;
+        const handle = this.bind(target);
+        handle.setQuotes((current) => mergeQuotes([...quotes], current));
     };
 
     migrateDraft = (workspace: string, draftId: string, sessionId: string): void => {
@@ -360,6 +379,19 @@ export class ConversationDrafts {
                     pending.textRevision === previousRevision
                 ) {
                     pending.clearedRevision = entry.textRevision;
+                }
+            }
+        }
+        if (patch.quotes !== undefined && patch.quotes !== entry.state.quotes) {
+            const previousRevision = entry.quotesRevision;
+            entry.quotesRevision = ++this.quotesRevision;
+            for (const pending of this.pending.values()) {
+                if (
+                    patch.quotes.length === 0 &&
+                    resolve(pending.entry) === entry &&
+                    pending.quotesRevision === previousRevision
+                ) {
+                    pending.quotesClearedRevision = entry.quotesRevision;
                 }
             }
         }

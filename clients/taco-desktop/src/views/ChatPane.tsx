@@ -38,7 +38,12 @@ import type { WorkspaceState } from "../hooks/useWorkspaces";
 import { useT } from "../i18n/useI18n";
 import { ATTACHMENT_MAX_COUNT, type StagedAttachment, type StageFn } from "../lib/attachments";
 import type { QueuedUiItem, UiMessage } from "../lib/chat/chatUtils";
-import { checkpointForMessage, isLastInTurn, isTurnInProgress } from "../lib/chat/chatUtils";
+import {
+    checkpointForMessage,
+    findQuotedMessageIndex,
+    isLastInTurn,
+    isTurnInProgress,
+} from "../lib/chat/chatUtils";
 import { getSessionState } from "../lib/chat/sessionState";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { defaultThinkingLevelForNewSession, getGlobalConfig } from "../lib/globalConfig";
@@ -419,13 +424,19 @@ export function ChatPane(props: ChatPaneProps) {
         [onQuotesChange, textareaRef],
     );
 
+    const messagesRef = useRef(messages);
+    messagesRef.current = messages;
+
     const handleJumpToMessage = useCallback(
         (messageId: string) => {
-            const messageIndex = messages.findIndex((item) => item.id === messageId);
+            const current = messagesRef.current;
+            const messageIndex = findQuotedMessageIndex(current, messageId);
             if (messageIndex < 0) return;
-            navigate({ id: messageId, messageIndex });
+            const target = current[messageIndex];
+            if (!target) return;
+            navigate({ id: target.id, messageIndex });
         },
-        [messages, navigate],
+        [navigate],
     );
 
     return (

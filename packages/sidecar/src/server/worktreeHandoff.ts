@@ -67,6 +67,12 @@ export function createWorktreeHandoff(options: HandoffOptions) {
                         model: (await sourceSession.getModel()) ?? undefined,
                         thinkingLevel: sourceSession.getThinkingLevel(),
                     });
+                    // Source-session messageIds do not exist in the new worktree session;
+                    // preserve role and text so the model and UI still see the quoted context.
+                    const handoffQuotes = request.quotes?.map(({ role, text }) => ({
+                        ...(role ? { role } : {}),
+                        text,
+                    }));
                     const turn = await composeForSession(
                         target,
                         attached,
@@ -77,6 +83,7 @@ export function createWorktreeHandoff(options: HandoffOptions) {
                         )}\n\n${request.task}`,
                         request.images,
                         staged,
+                        handoffQuotes,
                     );
                     request.signal?.throwIfAborted();
                     options.emit(handoff);

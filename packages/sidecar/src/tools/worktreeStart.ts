@@ -48,7 +48,12 @@ export function createWorktreeStartTool(): TacoTool {
             const turn = getWorktreeTurn();
             const ownsTurn = turn?.sourceSessionId === context.sessionId ? turn : undefined;
             const task = params.task ?? ownsTurn?.text;
-            if (!task?.trim() && !ownsTurn?.images?.length && !ownsTurn?.attachments?.length)
+            if (
+                !task?.trim() &&
+                !ownsTurn?.images?.length &&
+                !ownsTurn?.attachments?.length &&
+                !ownsTurn?.quotes?.length
+            )
                 throw new Error(
                     "worktreeStart requires a self-contained task outside an active user prompt",
                 );
@@ -60,6 +65,7 @@ export function createWorktreeStartTool(): TacoTool {
                 task: task ?? "",
                 ...(ownsTurn?.images ? { images: ownsTurn.images } : {}),
                 ...(ownsTurn?.attachments ? { attachments: ownsTurn.attachments } : {}),
+                ...(ownsTurn?.quotes?.length ? { quotes: ownsTurn.quotes } : {}),
                 ...(piContext.abortSignal ? { signal: piContext.abortSignal } : {}),
             });
             return {

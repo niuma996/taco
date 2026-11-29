@@ -27,6 +27,7 @@ import type { StagedAttachment, StageInput } from "../lib/attachments";
 import { toMessageAttachments } from "../lib/attachments";
 import {
     buildOptimisticUserSegments,
+    formatQueuedText,
     historyToUiMessages,
     type QueuedUiItem,
     type UiMessage,
@@ -837,7 +838,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         const queuedItem: QueuedUiItem = {
             id: `optimistic-queued-${Date.now()}`,
             kind: "steer",
-            text: trimmed,
+            text: formatQueuedText(trimmed, quotes),
             optimistic: true,
         };
         dispatchWs({ type: "APPEND_QUEUED", cwd, sid: steerSid, item: queuedItem });
@@ -923,7 +924,10 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         }
     }
 
-    async function abortPrompt(target?: SessionTarget): Promise<string[]> {
+    async function abortPrompt(
+        target?: SessionTarget,
+        onDiscardedQuotes?: (quotes: MessageQuoteInput[]) => void,
+    ): Promise<string[]> {
         const cwd = target?.workspace ?? activeCwdRef.current;
         const ws = workspacesRef.current[cwd];
         const sid = target?.sessionId ?? ws?.activeSession;
@@ -941,6 +945,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             });
             if (runEpochs.current.get(key) === runEpoch)
                 dispatchWs({ type: "SET_PENDING", cwd, sid, pending: false });
+            if (result.discardedQuotes?.length) {
+                onDiscardedQuotes?.(result.discardedQuotes);
+            }
             // Discard order isn't preserved across the two queues server-side;
             // steer went in first and reads more naturally restored first.
             return [...(result.discardedSteer ?? []), ...(result.discardedFollowUp ?? [])];

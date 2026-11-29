@@ -7,7 +7,7 @@
 
 import type { CommandPermissionRequest } from "./config.js";
 import type { CompactionFailureReason, ServerPush, SessionId, WorkspaceId } from "./frames.js";
-import type { AgentMessage } from "./messages.js";
+import type { AgentMessage, MessageQuoteInput } from "./messages.js";
 import type { PlanStateUpdatedParams, TasksUpdatedParams } from "./push.js";
 import type { ParamsOf } from "./rpcContract/types.js";
 import type {
@@ -307,6 +307,8 @@ export interface AbortResult {
     discardedSteer?: string[];
     /** Same contract as discardedSteer, for pi's separate follow-up queue. */
     discardedFollowUp?: string[];
+    /** Quoted messages attached to drained steer/follow-up entries so clients can restore them. */
+    discardedQuotes?: MessageQuoteInput[];
 }
 
 /** Admission receipt for `session.interruptAndSendQueued`. */

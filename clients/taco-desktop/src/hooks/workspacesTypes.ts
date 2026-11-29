@@ -154,7 +154,10 @@ export interface UseWorkspacesApi {
      * interrupted steer is user input, not garbage. Empty array when nothing
      * was queued or the abort did not apply.
      */
-    abortPrompt: (target?: SessionTarget) => Promise<string[]>;
+    abortPrompt: (
+        target?: SessionTarget,
+        onDiscardedQuotes?: (quotes: MessageQuoteInput[]) => void,
+    ) => Promise<string[]>;
 
     // ── thinking level ──
     setSessionLevel: (next: ThinkingLevel) => Promise<void>;

@@ -17,7 +17,10 @@ import { composeForSession } from "../../attachments/composePrompt.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { exitPlanMode } from "../../plan/planModeState.ts";
 import { isBusyError } from "../../runtime/harness/harnessErrors.ts";
-import { textsFromAgentMessages } from "../../runtime/harness/messageText.ts";
+import {
+    quotesFromAgentMessages,
+    textsFromAgentMessages,
+} from "../../runtime/harness/messageText.ts";
 import { AnswerReceiptConflict, withAnswerReceipt } from "../../runtime/session/answerReceipt.ts";
 import type { AttachOptions } from "../../runtime/workspace.ts";
 import { promptTitle } from "../../tags/policy/visibility.ts";
@@ -150,6 +153,7 @@ export function registerSessionTurnHandlers(): void {
                     text: params.text,
                     images: params.images,
                     attachments: turn.attachments,
+                    ...(params.quotes?.length ? { quotes: params.quotes } : {}),
                 },
                 () =>
                     attached
@@ -342,10 +346,15 @@ export function registerSessionTurnHandlers(): void {
             const cleared = await attached.abort();
             // Hand the drained steering texts back so clients can restore them
             // into the composer — an interrupted steer is user input, not garbage.
+            const discardedQuotes = quotesFromAgentMessages([
+                ...cleared.clearedSteer,
+                ...cleared.clearedFollowUp,
+            ]);
             const result: AbortResult = {
                 status: "aborted",
                 discardedSteer: textsFromAgentMessages(cleared.clearedSteer),
                 discardedFollowUp: textsFromAgentMessages(cleared.clearedFollowUp),
+                ...(discardedQuotes.length > 0 ? { discardedQuotes } : {}),
             };
             return result;
         },

@@ -1,5 +1,6 @@
 import type {
     MessageAttachment,
+    MessageQuoteInput,
     SessionId,
     WorkspaceId,
     WorktreeBase,
@@ -15,6 +16,7 @@ export interface WorktreeStartRequest {
     readonly task: string;
     readonly images?: ImageContent[];
     readonly attachments?: readonly MessageAttachment[];
+    readonly quotes?: readonly MessageQuoteInput[];
     readonly signal?: AbortSignal;
 }
 

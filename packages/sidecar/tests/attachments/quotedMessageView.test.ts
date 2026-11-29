@@ -3,6 +3,10 @@ import { it } from "node:test";
 import { buildAttachmentsTag } from "../../src/attachments/attachmentsTag.ts";
 import { composePrompt } from "../../src/attachments/composePrompt.ts";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
+import {
+    quotesFromAgentMessages,
+    textsFromAgentMessages,
+} from "../../src/runtime/harness/messageText.ts";
 import { serializeMessagesForFacts } from "../../src/tags/factExtractor.ts";
 import { buildImQuotesTag } from "../../src/tags/imQuotes.ts";
 import { buildMessageQuotesTag } from "../../src/tags/messageQuotes.ts";
@@ -108,4 +112,11 @@ it("projects Taco session message_quotes with role and messageId before author t
     assert.equal(view.content, "Please explain this part");
     assert.equal(promptTitle(composed.text), "Please explain this part");
     assert.equal(buildMessageQuotesTag([{ text: "   " }]), "");
+
+    const drained = [{ role: "user" as const, content: composed.text, timestamp: 1 }];
+    assert.deepEqual(textsFromAgentMessages(drained), ["Please explain this part"]);
+    assert.deepEqual(quotesFromAgentMessages(drained), [
+        { role: "assistant", messageId: "msg-42", text: "use <foo> & bar" },
+        { role: "user", messageId: "msg-10", text: "earlier question" },
+    ]);
 });

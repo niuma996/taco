@@ -351,6 +351,35 @@ export interface QueuedUiItem {
 
 const QUEUED_UI_KINDS = new Set(["steer", "followUp", "nextRun"]);
 
+/** Preview text for a queued steer/followUp row when author text is empty (quote-only). */
+export function formatQueuedText(
+    text: string,
+    quotes?: readonly { text?: string; name?: string }[],
+): string {
+    const trimmed = text.trim();
+    if (trimmed) return trimmed;
+    const first = quotes?.find((q) => (q.text || q.name)?.trim());
+    const preview = (first?.text || first?.name || "").replace(/\s+/g, " ").trim();
+    return preview ? `> ${preview}` : "";
+}
+
+/**
+ * Resolve a quoted message's index in `messages`.
+ * Live pushes assign `live-user-<ts>` / `live-asst-<ts>` ids, whereas reloading
+ * history from JSONL assigns entry UUIDs; fall back to kind + timestamp when an
+ * exact id match is no longer present.
+ */
+export function findQuotedMessageIndex(messages: readonly UiMessage[], messageId: string): number {
+    const exact = messages.findIndex((item) => item.id === messageId);
+    if (exact >= 0) return exact;
+    const liveMatch = /^live-(user|asst)-(\d+)$/.exec(messageId);
+    if (!liveMatch) return -1;
+    const kind = liveMatch[1] === "user" ? "user" : "assistant";
+    const ts = Number(liveMatch[2]);
+    if (!Number.isFinite(ts)) return -1;
+    return messages.findIndex((item) => item.kind === kind && item.ts === ts);
+}
+
 /**
  * Convert a queue_update payload's `queues` list into renderable rows.
  *
@@ -365,10 +394,12 @@ export function queuedItemsFromEvent(ev: { queues?: QueuedMessageLike[] }): Queu
         if (!item || typeof item !== "object") continue;
         if (!item.kind || !QUEUED_UI_KINDS.has(item.kind)) continue;
         if (!item.message || !item.entryId) continue;
+        const segments = extractUserSegments(item.message.userSegments);
+        const quotes = segments?.filter((s) => s.type === "quote");
         out.push({
             id: item.entryId,
             kind: item.kind as QueuedUiItem["kind"],
-            text: textFromMessage(item.message),
+            text: formatQueuedText(textFromMessage(item.message), quotes),
         });
     }
     return out;

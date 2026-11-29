@@ -220,6 +220,25 @@ describe("ConversationDrafts", () => {
         assert.deepEqual(revoked, ["blob:uncertain"]);
     });
 
+    it("keeps a re-selected identical quote when the prior submission completes and restores aborted quotes", () => {
+        const manager = new ConversationDrafts();
+        const handle = manager.bind(a);
+        const quote = { role: "assistant" as const, messageId: "m-1", text: "answer" };
+        handle.setInput("first");
+        handle.setQuotes([quote]);
+        const submission = handle.beginSubmission();
+        // Composer clears immediately on submit, then the user quotes the same message for the next draft.
+        handle.setInput("");
+        handle.setQuotes([]);
+        handle.setQuotes([quote]);
+        manager.completeSubmission(submission, true);
+        assert.deepEqual(handle.getSnapshot().quotes, [quote]);
+
+        const abortedQuote = { role: "user" as const, messageId: "m-2", text: "prior" };
+        manager.restoreQuotes(a, [abortedQuote, quote]);
+        assert.deepEqual(handle.getSnapshot().quotes, [abortedQuote, quote]);
+    });
+
     it("retains an uncertain recovery even when the composer was never cleared", () => {
         const manager = new ConversationDrafts();
         const handle = manager.bind(a);
