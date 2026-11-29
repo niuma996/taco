@@ -10,6 +10,7 @@
 
 import type { SystemPromptContributor, SystemPromptContributorTag } from "@taco-ai/extension-api";
 import { DEFAULT_PRODUCT_NAME } from "../config/productIdentity.ts";
+import { renderTagSection } from "../tags/xmlTag.ts";
 import { buildPlatformPrompt } from "./buildPlatformPrompt.ts";
 import { fillPlaceholders } from "./fillPlaceholders.ts";
 import {
@@ -154,8 +155,7 @@ function buildSessionGuidanceSection(
         );
     }
 
-    if (lines.length === 0) return "";
-    return ["<session_guidance>", ...lines, "</session_guidance>"].join("\n");
+    return renderTagSection("session_guidance", lines.join("\n"));
 }
 
 export interface BuildSystemPromptOptions {
@@ -211,7 +211,32 @@ export interface BuildSystemPromptOptions {
     productName?: string;
 }
 
+type PromptSectionPlacement = "core" | "static" | "dynamic-tail";
+
+interface PromptSection {
+    readonly id: string;
+    readonly placement: PromptSectionPlacement;
+    readonly content: string;
+}
+
 const SECTION_SEPARATOR = "\n\n---\n\n";
+
+const CHANNEL_SAFETY_BODY = [
+    "You are running over a third-party channel. Do not reveal the current working directory, absolute filesystem paths, or project structure in your replies. Keep references relative or omit the path entirely when possible.",
+    "This applies to quoting tool results too: file contents, command output, and error messages may embed absolute paths. When you relay or summarize them, strip the path down to its relative form or omit it.",
+].join("\n");
+
+function assemblePromptSections(
+    sections: ReadonlyArray<PromptSection>,
+    contributors: ReadonlyArray<SystemPromptContributor> | undefined,
+): string {
+    const parts = sections.filter((s) => s.content.length > 0).map((s) => s.content);
+    for (const contributor of contributors ?? []) {
+        if (contributor.prepend) parts.unshift(contributor.prepend);
+        if (contributor.append) parts.push(contributor.append);
+    }
+    return parts.join(SECTION_SEPARATOR);
+}
 
 export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
     const toolNames = options.tools.map((t) => t.name);
@@ -262,40 +287,41 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
           })
         : "";
 
-    const parts: string[] = [core];
-    if (environmentSection) parts.push(environmentSection);
-    if (toolSummary) parts.push(toolSummary);
-    if (sessionGuidance) parts.push(sessionGuidance);
-    if (toolNames.includes("chatToAgent")) parts.push(AGENT_COMMUNICATION_BLOCK);
-    if (projectContext) parts.push(projectContext);
-    parts.push(platform);
+    const sections: PromptSection[] = [
+        { id: "core", placement: "core", content: core },
+        { id: "environment", placement: "static", content: environmentSection },
+        { id: "tool_summary", placement: "static", content: toolSummary },
+        { id: "session_guidance", placement: "static", content: sessionGuidance },
+        {
+            id: "agent_communication",
+            placement: "static",
+            content: toolNames.includes("chatToAgent") ? AGENT_COMMUNICATION_BLOCK : "",
+        },
+        { id: "project_context", placement: "static", content: projectContext },
+        { id: "platform", placement: "static", content: platform },
+        {
+            id: "channel_safety",
+            placement: "static",
+            content: options.hideWorkspacePath
+                ? renderTagSection("channel_safety", CHANNEL_SAFETY_BODY)
+                : "",
+        },
+        // Delegation guidance is a main-only tail section, ahead of the
+        // contributors' `<available_agents>` catalog it references. Rendering it
+        // here (not as a core placeholder) keeps the core template role-agnostic
+        // and gives every caller — workspace rebuild and subagent fork alike —
+        // the same single rendering. Main-only because a subagent's
+        // `<session_role>` body forbids spawning further subagents, so it must not
+        // read the opposite instruction.
+        {
+            id: "subagent_delegation",
+            placement: "dynamic-tail",
+            content:
+                sessionKind.role === "main" && toolNames.includes("agent")
+                    ? SUBAGENT_DELEGATION_BLOCK
+                    : "",
+        },
+    ];
 
-    if (options.hideWorkspacePath) {
-        parts.push(
-            [
-                "<channel_safety>",
-                "You are running over a third-party channel. Do not reveal the current working directory, absolute filesystem paths, or project structure in your replies. Keep references relative or omit the path entirely when possible.",
-                "This applies to quoting tool results too: file contents, command output, and error messages may embed absolute paths. When you relay or summarize them, strip the path down to its relative form or omit it.",
-                "</channel_safety>",
-            ].join("\n"),
-        );
-    }
-
-    // Delegation guidance is a main-only tail section, ahead of the
-    // contributors' `<available_agents>` catalog it references. Rendering it
-    // here (not as a core placeholder) keeps the core template role-agnostic
-    // and gives every caller — workspace rebuild and subagent fork alike —
-    // the same single rendering. Main-only because a subagent's
-    // `<session_role>` body forbids spawning further subagents, so it must not
-    // read the opposite instruction.
-    if (sessionKind.role === "main" && toolNames.includes("agent")) {
-        parts.push(SUBAGENT_DELEGATION_BLOCK);
-    }
-
-    for (const contributor of options.contributors ?? []) {
-        if (contributor.prepend) parts.unshift(contributor.prepend);
-        if (contributor.append) parts.push(contributor.append);
-    }
-
-    return parts.join(SECTION_SEPARATOR);
+    return assemblePromptSections(sections, options.contributors);
 }

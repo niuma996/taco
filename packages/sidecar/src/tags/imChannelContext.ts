@@ -18,7 +18,8 @@
 
 import type { AgentMessage } from "../runtime/pi/types.ts";
 
-import { createUserMessage, tagWrap } from "./builder.ts";
+import { appendUserTag } from "./appendUserTag.ts";
+import { tagWrap } from "./builder.ts";
 
 /** Safe projection of IM channel identity — the only fields allowed into the
  *  prompt. `type` = manifest name (wechat / feishu / …), `channelId` = the
@@ -41,10 +42,9 @@ export function buildImChannelContextHook(
         const ctx = getContext();
         if (!ctx) return undefined;
         const body = `type: ${ctx.type}\nchannel_id: ${ctx.channelId}\n\nThis IM channel delivers assistant reply text, not desktop question pickers. Ask required user questions in your final assistant reply and end the turn; do not call askUser and wait for an unavailable-channel error.`;
-        event.messages.push(
-            createUserMessage(
-                tagWrap("im_channel", body, { type: ctx.type, channel_id: ctx.channelId }),
-            ),
+        appendUserTag(
+            event.messages,
+            tagWrap("im_channel", body, { type: ctx.type, channel_id: ctx.channelId }),
         );
         return { messages: event.messages };
     };

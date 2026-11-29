@@ -6,6 +6,8 @@ import type { AgentMessage } from "../runtime/pi/types.ts";
 
 import type { TagSpec } from "./types.ts";
 
+export { escapeAttr, escapeTagText, tagWrap } from "./xmlTag.ts";
+
 /** Source identity for a synthetic user tag. */
 export type TagSource = "user" | "system-event" | "external-data" | "third-party";
 
@@ -40,33 +42,4 @@ export function createUserMessage(text: string): AgentMessage {
         content: [{ type: "text", text }],
         timestamp: Date.now(),
     };
-}
-
-/** XML attribute value escaping. */
-export function escapeAttr(value: string): string {
-    return escapeTagText(value).replace(/"/g, "&quot;");
-}
-
-/** Keep untrusted text from creating or closing context tags. */
-export function escapeTagText(value: string): string {
-    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-/**
- * Wrap `content` in an XML tag pair.
- * @example tagWrap("request", "How do I reverse a linked list?")
- * // => `<request>\nHow do I reverse a linked list?\n</request>`
- */
-export function tagWrap<N extends string>(
-    name: N,
-    content: string,
-    attrs?: Readonly<Record<string, string>>,
-): string {
-    const attrStr =
-        attrs && Object.keys(attrs).length > 0
-            ? ` ${Object.entries(attrs)
-                  .map(([k, v]) => `${k}="${escapeAttr(v)}"`)
-                  .join(" ")}`
-            : "";
-    return `<${name}${attrStr}>\n${content}\n</${name}>`;
 }

@@ -8,6 +8,7 @@
  * can use them without re-importing the policy files.
  */
 
+export { buildCoalesceTailTagsContextHook } from "./appendUserTag.ts";
 export { rehydrateAskUserDetails } from "./askUserRehydrate.ts";
 export { buildAssociatedWorkspacesContextHook } from "./associatedWorkspacesContext.ts";
 

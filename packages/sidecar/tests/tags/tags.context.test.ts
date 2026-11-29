@@ -13,6 +13,8 @@ import type {
     Models,
 } from "../../src/runtime/pi/types.ts";
 import { Result } from "../../src/runtime/pi/values.ts";
+import { appendUserTag, buildCoalesceTailTagsContextHook } from "../../src/tags/appendUserTag.ts";
+import { tagWrap } from "../../src/tags/builder.ts";
 import {
     buildDropPolicyContextHook,
     buildStripThinkingContextHook,
@@ -818,5 +820,71 @@ describe("buildReplyLanguageContextHook", () => {
         assert.equal(result.messages, original, "result.messages must be the same reference");
         assert.equal(original.length, 2, "input array must be mutated to length 2");
         assert.equal(original[0], userMsg);
+    });
+});
+
+describe("buildCoalesceTailTagsContextHook", () => {
+    it("merges stable trailing synthetic tags by TagSource with a single framing header and keeps volatile tags last", () => {
+        const userMsg = makeReplyUserMessage("fix the bug");
+        const messages: AgentMessage[] = [userMsg];
+
+        appendUserTag(messages, tagWrap("instructions", "rule A"));
+        appendUserTag(messages, tagWrap("associated_workspaces", "/extra"), "external-data");
+        appendUserTag(messages, tagWrap("reply_language", "Chinese"));
+        appendUserTag(messages, tagWrap("active_tasks", "task 1"), "system-event");
+        appendUserTag(messages, tagWrap("recent_git_commits", "abc123"), "external-data");
+        appendUserTag(messages, tagWrap("todo_reminder", "update todos"), "system-event");
+        appendUserTag(messages, tagWrap("env", "", { as_of: "2026-11-29 12:00" }), undefined, {
+            volatile: true,
+        });
+
+        assert.equal(messages.length, 8);
+
+        const coalesce = buildCoalesceTailTagsContextHook();
+        const result = coalesce({ messages });
+        assert.ok(result);
+        assert.equal(result.messages, messages, "mutates in place");
+        // 1 original user + 3 stable groups (user, external-data, system-event) + 1 volatile (<env>)
+        assert.equal(messages.length, 5);
+        assert.equal(messages[0], userMsg, "original user message untouched");
+
+        const unframed = instrTextOf(messages[1] as AgentMessage);
+        assert.ok(unframed.includes("<instructions>"));
+        assert.ok(unframed.includes("<reply_language>"));
+        assert.ok(!unframed.includes("<env"), "volatile <env> must not merge into stable group");
+
+        const external = instrTextOf(messages[2] as AgentMessage);
+        assert.equal(
+            external.split("[external-data]").length,
+            2,
+            "external-data framing header must appear exactly once",
+        );
+        assert.ok(external.includes("<associated_workspaces>"));
+        assert.ok(external.includes("<recent_git_commits>"));
+
+        const systemEvent = instrTextOf(messages[3] as AgentMessage);
+        assert.equal(
+            systemEvent.split("[system-event]").length,
+            2,
+            "system-event framing header must appear exactly once",
+        );
+        assert.ok(systemEvent.includes("<active_tasks>"));
+        assert.ok(systemEvent.includes("<todo_reminder>"));
+
+        const volatile = instrTextOf(messages[4] as AgentMessage);
+        assert.ok(volatile.includes('<env as_of="2026-11-29 12:00">'));
+    });
+
+    it("returns undefined and leaves messages untouched when 0 or 1 synthetic tail tags exist", () => {
+        const userMsg = makeReplyUserMessage("hello");
+        const messages: AgentMessage[] = [userMsg];
+        const coalesce = buildCoalesceTailTagsContextHook();
+        assert.equal(coalesce({ messages }), undefined);
+
+        appendUserTag(messages, tagWrap("env", "", { as_of: "now" }), undefined, {
+            volatile: true,
+        });
+        assert.equal(coalesce({ messages }), undefined);
+        assert.equal(messages.length, 2);
     });
 });

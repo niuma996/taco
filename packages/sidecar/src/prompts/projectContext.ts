@@ -21,6 +21,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { escapeTagText, tagWrap } from "../tags/xmlTag.ts";
 
 export interface ProjectContextOptions {
     /** Absolute path to the workspace root. */
@@ -59,9 +60,9 @@ export function projectContextForPrompt(options: ProjectContextOptions): string 
     const truncated = truncateByLines(raw, maxChars);
     if (truncated.length === 0) return "";
 
-    const lines = ["<project_context>"];
+    const lines: string[] = [];
     if (!hideCwd) {
-        lines.push(`Working directory: ${cwd}`);
+        lines.push(`Working directory: ${escapeTagText(cwd)}`);
         lines.push("");
     }
     lines.push(
@@ -71,11 +72,10 @@ export function projectContextForPrompt(options: ProjectContextOptions): string 
         "",
         `.gitignore (truncated by lines to ${String(maxChars)} chars):`,
         "```",
-        truncated,
+        escapeTagText(truncated),
         "```",
-        "</project_context>",
     );
-    return lines.join("\n");
+    return tagWrap("project_context", lines.join("\n"));
 }
 
 /**

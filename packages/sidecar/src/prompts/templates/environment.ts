@@ -8,7 +8,7 @@
  * the builtin git-context extension.
  */
 
-import { escapeTagText } from "../../tags/builder.ts";
+import { escapeTagText, tagWrap } from "../../tags/xmlTag.ts";
 
 export interface EnvironmentContext {
     /** Absolute working directory. */
@@ -36,7 +36,7 @@ export interface BuildEnvironmentPromptOptions {
 
 export function buildEnvironmentPrompt(options: BuildEnvironmentPromptOptions): string {
     const { env, hideWorkspacePath } = options;
-    const lines = ["<environment>"];
+    const lines: string[] = [];
 
     if (hideWorkspacePath) {
         lines.push(
@@ -66,8 +66,7 @@ export function buildEnvironmentPrompt(options: BuildEnvironmentPromptOptions): 
     if (!hideWorkspacePath) {
         lines.push("Relative paths in tool arguments resolve against the working directory above.");
     }
-    lines.push("</environment>");
-    return lines.join("\n");
+    return tagWrap("environment", lines.join("\n"));
 }
 
 function platformLabel(platform: string): string {

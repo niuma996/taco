@@ -8,6 +8,7 @@ import {
     resolveWorkspaceConfigSources,
     type WorkspaceConfigSources,
 } from "../config/workspaceConfigSources.ts";
+import { escapeTagText, tagWrap } from "../tags/xmlTag.ts";
 
 /**
  * Render the "where do I put a new skill" + "what frontmatter does taco read"
@@ -48,9 +49,8 @@ export function formatSkillAuthoringGuidance(
     }
 
     const lines = [
-        "<skill_authoring>",
         "Skill search locations (checked in order, first match by name wins):",
-        ...userLocations.map((p, i) => `  ${i + 1}. ${p}`),
+        ...userLocations.map((p, i) => `  ${i + 1}. ${escapeTagText(p)}`),
         "Search locations are not write grants. Prefer a project skill under .taco/skills/<name>/SKILL.md. " +
             "A local main session may also write under the runtime's $TACO_HOME/skills outside plan mode. " +
             "Other user search locations are writable only when already within the workspace or its associated directories. " +
@@ -58,7 +58,7 @@ export function formatSkillAuthoringGuidance(
     ];
     if (builtin) {
         lines.push(
-            `Do not write to ${builtin} — it ships with the runtime and is read-only (upgrades overwrite it).`,
+            `Do not write to ${escapeTagText(builtin)} — it ships with the runtime and is read-only (upgrades overwrite it).`,
         );
     }
     lines.push(
@@ -77,7 +77,6 @@ export function formatSkillAuthoringGuidance(
         "Changes to SKILL.md in these user skill directories take effect automatically shortly after " +
             "saving. An already-open session can invoke a new or changed skill by name, but start a new " +
             "session before expecting <available_skills> to list a newly-created skill.",
-        "</skill_authoring>",
     );
-    return lines.join("\n");
+    return tagWrap("skill_authoring", lines.join("\n"));
 }

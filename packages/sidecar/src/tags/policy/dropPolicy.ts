@@ -13,6 +13,7 @@ import { tagRegistry } from "../registry.ts";
 import type { CompressionPolicy, TagName } from "../types.ts";
 import { mapMessageText } from "./messageContent.ts";
 import { stripRanges } from "./textRanges.ts";
+import { isContentEmptyAfterVisibility } from "./visibility.ts";
 
 /** Collect all tag names with `drop` compression policy. */
 function getDropTagNames(): TagName[] {
@@ -54,24 +55,36 @@ export function stripDropTagsInText(
 
 /**
  * Strip all `drop` tags from every message. Messages without a string-or-block
- * `content` field pass through unchanged.
+ * `content` field pass through unchanged. Messages that become completely empty
+ * solely because a `drop` tag was stripped from them are removed so empty
+ * synthetic shells do not linger in the context window.
  *
  * The signature is intentionally `ReadonlyArray<M>` so callers can hand us
  * an `AgentMessage[]` (whose union may include custom variants without a
  * `content` field, e.g. `BashExecutionMessage`) without an unsafe cast.
- * Output preserves input length and order.
+ * Output preserves input order.
  */
 export function stripDropTagsFromMessages<M>(
     messages: ReadonlyArray<M>,
     names: ReadonlyArray<TagName> = getDropTagNames(),
 ): M[] {
-    return messages.map((m) => {
+    const out: M[] = [];
+    for (const m of messages) {
         const obj = m as unknown as { content?: unknown };
         if (typeof obj?.content !== "string" && !Array.isArray(obj?.content)) {
-            return m;
+            out.push(m);
+            continue;
         }
-        return mapMessageText(obj as { content: unknown }, (txt) =>
+        const stripped = mapMessageText(obj as { content: unknown }, (txt) =>
             stripDropTagsInText(txt, names),
         ) as unknown as M;
-    });
+        const strippedContent = (stripped as unknown as { content?: unknown }).content;
+        // Only drop a message when stripping actually changed it and left no
+        // non-empty text or image blocks behind.
+        if (stripped !== m && isContentEmptyAfterVisibility(strippedContent)) {
+            continue;
+        }
+        out.push(stripped);
+    }
+    return out;
 }

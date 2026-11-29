@@ -37,6 +37,7 @@ import {
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
     buildAssociatedWorkspacesContextHook,
+    buildCoalesceTailTagsContextHook,
     buildCompactionReminderHook,
     buildDropPolicyContextHook,
     buildEnvContextHook,
@@ -544,9 +545,14 @@ export async function wireHarnessHooks(
     disposers.push(onContext(buildEnvContextHook()));
 
     // ── compaction_reminder context hook — fires once after each compaction.
-    //    Registered LAST so it sees the fully transformed message list, then
-    //    appends at the tail (does not rewrite messages[0]).
+    //    Registered after all content hooks so it sees the fully transformed
+    //    message list, then appends at the tail (does not rewrite messages[0]).
     disposers.push(onContext(compactionReminder.hook));
+
+    // ── coalesce trailing synthetic tail tags by TagSource ──
+    //    Registered LAST so all protocol, task, and extension tail tags share
+    //    one framing header per source instead of emitting 6-10 user messages.
+    disposers.push(onContext(buildCoalesceTailTagsContextHook()));
 
     // ── extension tool_call / tool_result hooks (wrapped) ──
     // before_tool fails CLOSED: `undefined` means "allow", so a gatekeeper hook

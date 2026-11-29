@@ -46,7 +46,9 @@ export function buildEnvContextHook(): (event: { messages: AgentMessage[] }) => 
 } {
     return (event: { messages: AgentMessage[] }): { messages: AgentMessage[] } => {
         const stamp = formatNow();
-        appendUserTag(event.messages, tagWrap("env", "", { as_of: stamp }));
+        appendUserTag(event.messages, tagWrap("env", "", { as_of: stamp }), undefined, {
+            volatile: true,
+        });
         return { messages: event.messages };
     };
 }

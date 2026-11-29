@@ -42,7 +42,7 @@ export function buildCompactionReminderHook(): CompactionReminderHandle {
         hook: (event: ContextEvent): ContextResult | undefined => {
             if (!compactionJustHappened) return undefined;
             compactionJustHappened = false;
-            appendUserTag(event.messages, wrapped, "system-event");
+            appendUserTag(event.messages, wrapped, "system-event", { volatile: true });
             return { messages: event.messages };
         },
         notify: () => {

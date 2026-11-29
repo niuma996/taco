@@ -213,6 +213,22 @@ describe("drop policy", () => {
         assert.equal(out[1], msgs[1]);
         assert.equal(out[2]?.content, "untouched");
     });
+
+    it("removes synthetic messages that become completely empty after stripping drop tags", () => {
+        const msgs = [
+            { content: "real user message", role: "user" },
+            { content: `${docsOpen}ephemeral overlay${docsClose}`, role: "user" },
+            {
+                content: [{ type: "text", text: `  ${docsOpen}only tag${docsClose}  ` }],
+                role: "user",
+            },
+            { content: "later message", role: "assistant" },
+        ];
+        const out = stripDropTagsFromMessages(msgs, dropNames);
+        assert.equal(out.length, 2);
+        assert.equal(out[0]?.content, "real user message");
+        assert.equal(out[1]?.content, "later message");
+    });
 });
 
 describe("visibility policy", () => {
