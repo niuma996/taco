@@ -213,7 +213,8 @@ export async function stageMedia(
         // A URL or platform file id is not bytes: staging would have to fetch
         // what the channel only referenced, which this layer cannot do.
         if (m.source.kind !== "base64" || ids.length >= ATTACHMENT_MAX_COUNT) {
-            refused++;
+            // Quoted files degrade locally on their quote descriptor without polluting author text.
+            if (!m.quoteKey) refused++;
             continue;
         }
         try {
@@ -229,7 +230,7 @@ export async function stageMedia(
             ids.push(staged.id);
             if (m.quoteKey) quoteFiles.set(m.quoteKey, { name: staged.name, index: ids.length });
         } catch {
-            refused++;
+            if (!m.quoteKey) refused++;
         }
     }
     return { ids: ids.length > 0 ? ids : undefined, refused, quoteFiles };

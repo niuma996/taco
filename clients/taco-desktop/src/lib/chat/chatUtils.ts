@@ -15,6 +15,7 @@ import type {
     CheckpointEntry,
     ImageInput,
     MessageAttachment,
+    MessageQuoteInput,
     UserMessageSegment,
 } from "@taco-ai/protocol";
 
@@ -845,22 +846,49 @@ export function extractAttachments(message: unknown): MessageAttachment[] {
     return Array.isArray(raw) ? raw.flatMap((item) => readAttachment(item) ?? []) : [];
 }
 
+/** Build ordered display segments matching the sidecar's `<message_quotes>` layout. */
+export function buildOptimisticUserSegments(
+    quotes: readonly MessageQuoteInput[] | undefined,
+    text: string,
+): UserMessageSegment[] | undefined {
+    const valid = (quotes ?? []).filter((q) => q.text.trim().length > 0);
+    if (valid.length === 0) return undefined;
+    const segments: UserMessageSegment[] = valid.map((q) => ({
+        type: "quote",
+        kind: "text",
+        text: q.text,
+        ...(q.role ? { role: q.role } : {}),
+        ...(q.messageId ? { messageId: q.messageId } : {}),
+    }));
+    if (text.trim()) segments.push({ type: "text", text });
+    return segments;
+}
+
 function extractUserSegments(raw: unknown): UserMessageSegment[] | undefined {
     if (!Array.isArray(raw)) return undefined;
     const segments: UserMessageSegment[] = [];
     for (const item of raw) {
         if (!item || typeof item !== "object") continue;
-        const { type, kind, text, name, attachment } = item;
+        const { type, kind, text, name, attachment, role, messageId } = item as Record<
+            string,
+            unknown
+        >;
         if (type === "text" && typeof text === "string") segments.push({ type, text });
-        if (type !== "quote" || !["text", "image", "file", "voice", "video"].includes(kind))
+        if (
+            type !== "quote" ||
+            typeof kind !== "string" ||
+            !["text", "image", "file", "voice", "video"].includes(kind)
+        )
             continue;
         const file = readAttachment(attachment);
         segments.push({
             type,
-            kind,
+            kind: kind as Extract<UserMessageSegment, { type: "quote" }>["kind"],
             ...(typeof text === "string" ? { text } : {}),
             ...(typeof name === "string" ? { name } : {}),
             ...(file ? { attachment: file } : {}),
+            ...(role === "user" || role === "assistant" ? { role } : {}),
+            ...(typeof messageId === "string" ? { messageId } : {}),
         });
     }
     return segments;

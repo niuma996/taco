@@ -1,4 +1,4 @@
-import type { SessionTarget } from "@taco-ai/protocol";
+import type { MessageQuoteInput, SessionTarget } from "@taco-ai/protocol";
 import type { ModelSelection } from "../../components/settings/ModelPicker";
 import type { StagedAttachment } from "../attachments";
 
@@ -13,6 +13,7 @@ interface DraftRecovery {
     readonly target: ConversationTarget;
     readonly input: string;
     readonly attachments: StagedAttachment[];
+    readonly quotes: MessageQuoteInput[];
     /** The transport could not determine whether the submission was accepted. */
     readonly uncertain?: boolean;
 }
@@ -25,6 +26,7 @@ export interface DraftSubmission extends DraftRecovery {
 export interface ConversationDraftState {
     readonly input: string;
     readonly attachments: StagedAttachment[];
+    readonly quotes: MessageQuoteInput[];
     readonly revision: number;
     readonly selectedModel: ModelSelection | null;
     readonly recoveries: readonly DraftRecovery[];
@@ -49,6 +51,7 @@ export interface ConversationDraftHandle {
     getSnapshot(): ConversationDraftState;
     setInput(next: Update<string>): void;
     setAttachments(next: Update<StagedAttachment[]>): void;
+    setQuotes(next: Update<MessageQuoteInput[]>): void;
     setSelectedModel(next: Update<ModelSelection | null>): void;
     beginSubmission(): DraftSubmission;
     recoverSubmission(id: number): void;
@@ -57,6 +60,7 @@ export interface ConversationDraftHandle {
 const emptyState = (): ConversationDraftState => ({
     input: "",
     attachments: [],
+    quotes: [],
     revision: 0,
     selectedModel: null,
     recoveries: [],
@@ -77,6 +81,14 @@ function apply<T>(next: Update<T>, previous: T): T {
 
 function sameAttachment(a: StagedAttachment, b: StagedAttachment): boolean {
     return a.id === b.id && a.previewUrl === b.previewUrl;
+}
+
+function sameQuote(a: MessageQuoteInput, b: MessageQuoteInput): boolean {
+    return a.messageId === b.messageId && a.role === b.role && a.text === b.text;
+}
+
+function mergeQuotes(first: MessageQuoteInput[], second: MessageQuoteInput[]): MessageQuoteInput[] {
+    return [...first, ...second.filter((item) => !first.some((other) => sameQuote(item, other)))];
 }
 
 function mergeAttachments(
@@ -161,6 +173,13 @@ export class ConversationDrafts {
                 if (!entry.released) this.update(entry, { attachments: [...attachments] });
                 else this.sweepUrls();
             },
+            setQuotes: (next) => {
+                const entry = activate();
+                if (!entry.released) {
+                    const quotes = apply(next, entry.state.quotes);
+                    this.update(entry, { quotes: [...quotes] });
+                }
+            },
             setSelectedModel: (next) => {
                 const entry = activate();
                 if (!entry.released) {
@@ -174,6 +193,7 @@ export class ConversationDrafts {
                     target: { ...entry.target },
                     input: entry.state.input,
                     attachments: entry.state.attachments.map((attachment) => ({ ...attachment })),
+                    quotes: entry.state.quotes.map((quote) => ({ ...quote })),
                     revision: entry.state.revision,
                     selectedModel: entry.state.selectedModel
                         ? { ...entry.state.selectedModel }
@@ -195,6 +215,7 @@ export class ConversationDrafts {
                 this.update(entry, {
                     input: prepend(recovery.input, entry.state.input),
                     attachments: mergeAttachments(recovery.attachments, entry.state.attachments),
+                    quotes: mergeQuotes(recovery.quotes, entry.state.quotes),
                     recoveries: entry.state.recoveries.filter((item) => item.id !== id),
                 });
             },
@@ -219,6 +240,9 @@ export class ConversationDrafts {
                     (item) =>
                         !snapshot.attachments.some((submitted) => sameAttachment(item, submitted)),
                 ),
+                quotes: state.quotes.filter(
+                    (item) => !snapshot.quotes.some((submitted) => sameQuote(item, submitted)),
+                ),
             });
         } else if (
             success === false &&
@@ -228,6 +252,7 @@ export class ConversationDrafts {
             this.update(entry, {
                 input: snapshot.input,
                 attachments: mergeAttachments(snapshot.attachments, state.attachments),
+                quotes: mergeQuotes(snapshot.quotes, state.quotes),
             });
         } else {
             // Unknown acceptance always needs explicit recovery, even after an
@@ -240,6 +265,7 @@ export class ConversationDrafts {
                         target: { ...entry.target },
                         input: snapshot.input,
                         attachments: snapshot.attachments,
+                        quotes: snapshot.quotes,
                         ...(success === "unknown" ? { uncertain: true } : {}),
                     },
                 ],
@@ -273,6 +299,7 @@ export class ConversationDrafts {
                     source.state.attachments,
                     destination.state.attachments,
                 ),
+                quotes: mergeQuotes(source.state.quotes, destination.state.quotes),
                 selectedModel: source.state.selectedModel ?? destination.state.selectedModel,
                 revision: Math.max(source.state.revision, destination.state.revision),
                 recoveries: [...source.state.recoveries, ...destination.state.recoveries],

@@ -1,5 +1,6 @@
 import type { MessageAttachment, UserMessageSegment } from "@taco-ai/protocol";
 import { IM_QUOTES_TAG } from "../tags/imQuotes.ts";
+import { MESSAGE_QUOTES_TAG } from "../tags/messageQuotes.ts";
 import { parseAttrs } from "../tags/parser.ts";
 import {
     findQuoteBlocks,
@@ -10,9 +11,13 @@ import { unescapeTagValue } from "../tags/xmlTag.ts";
 
 type Quote = Extract<UserMessageSegment, { type: "quote" }>;
 
-// The IM builder escapes every child value. Decode once, after finding boundaries;
+// The quote builders escape every child value. Decode once, after finding boundaries;
 // quoted XML/HTML is always data, never another control tag.
-function readImQuotes(inner: string, files: MessageAttachment[], used: Set<number>): Quote[] {
+function readStructuredQuotes(
+    inner: string,
+    files: MessageAttachment[],
+    used: Set<number>,
+): Quote[] {
     const result: Quote[] = [];
     for (const m of inner.matchAll(/<quote\s+([^<>]*?)(?:\/>|>([^<]*)<\/quote>)/g)) {
         const attrs = parseAttrs(m[1]);
@@ -26,6 +31,8 @@ function readImQuotes(inner: string, files: MessageAttachment[], used: Set<numbe
         )
             continue;
         const name = attrs.name && unescapeTagValue(attrs.name);
+        const role = attrs.role === "user" || attrs.role === "assistant" ? attrs.role : undefined;
+        const messageId = attrs.message_id ? unescapeTagValue(attrs.message_id) : undefined;
         const index = Number(attrs.attachment_index) - 1;
         const candidate =
             attrs.attached === "1" &&
@@ -41,6 +48,8 @@ function readImQuotes(inner: string, files: MessageAttachment[], used: Set<numbe
             ...(m[2] ? { text: unescapeTagValue(m[2]) } : {}),
             ...(name ? { name } : {}),
             ...(attachment ? { attachment } : {}),
+            ...(role ? { role } : {}),
+            ...(messageId ? { messageId } : {}),
         });
     }
     return result;
@@ -54,14 +63,13 @@ export function projectQuotedText(raw: string, files: MessageAttachment[]) {
     const userSegments: UserMessageSegment[] = [];
     const used = new Set<number>();
     const appendText = (body: string) => {
-        if (body.trim())
-            userSegments.push({ type: "text", text: body.replace(/^\n\n|\n\n$/g, "") });
+        if (body.trim()) userSegments.push({ type: "text", text: body.replace(/^\n+|\n+$/g, "") });
     };
     let cursor = 0;
     for (const block of blocks) {
         appendText(text.slice(cursor, block.range[0]));
-        if (block.name === IM_QUOTES_TAG)
-            userSegments.push(...readImQuotes(block.inner, files, used));
+        if (block.name === IM_QUOTES_TAG || block.name === MESSAGE_QUOTES_TAG)
+            userSegments.push(...readStructuredQuotes(block.inner, files, used));
         else if (block.inner.trim())
             userSegments.push({
                 type: "quote",

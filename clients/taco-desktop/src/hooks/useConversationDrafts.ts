@@ -1,3 +1,4 @@
+import type { MessageQuoteInput } from "@taco-ai/protocol";
 import {
     type Dispatch,
     type SetStateAction,
@@ -21,6 +22,7 @@ export type { ConversationTarget } from "../lib/chat/conversationDrafts";
 export interface UseConversationDraftsResult extends ConversationDraftState {
     setInput: Dispatch<SetStateAction<string>>;
     setAttachments: Dispatch<SetStateAction<StagedAttachment[]>>;
+    setQuotes: Dispatch<SetStateAction<MessageQuoteInput[]>>;
     setSelectedModel: Dispatch<SetStateAction<ModelSelection | null>>;
     beginSubmission(): DraftSubmission | null;
     completeSubmission(snapshot: DraftSubmission, success: boolean | "unknown"): void;
@@ -33,6 +35,7 @@ export interface UseConversationDraftsResult extends ConversationDraftState {
 const emptyState: ConversationDraftState = {
     input: "",
     attachments: [],
+    quotes: [],
     revision: 0,
     selectedModel: null,
     recoveries: [],
@@ -80,6 +83,7 @@ export function useConversationDrafts(
         ...(handle?.getSnapshot() ?? emptyState),
         setInput: handle?.setInput ?? (() => {}),
         setAttachments: handle?.setAttachments ?? (() => {}),
+        setQuotes: handle?.setQuotes ?? (() => {}),
         setSelectedModel: handle?.setSelectedModel ?? (() => {}),
         beginSubmission: handle?.beginSubmission ?? (() => null),
         completeSubmission: manager.completeSubmission,

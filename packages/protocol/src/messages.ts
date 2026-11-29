@@ -45,6 +45,16 @@ export interface Usage {
     cost?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
 }
 
+/** Structured quote supplied by a client when referencing an earlier message in the session. */
+export interface MessageQuoteInput {
+    /** Role of the quoted message in this conversation. */
+    role?: "user" | "assistant";
+    /** Client/history message id of the quoted message (for jump-to-source). */
+    messageId?: string;
+    /** Quoted text (full message or selected excerpt). */
+    text: string;
+}
+
 /** Display-only; text in a quote is reference material, not newly authored input. */
 export type UserMessageSegment =
     | { type: "text"; text: string }
@@ -54,6 +64,10 @@ export type UserMessageSegment =
           text?: string;
           name?: string;
           attachment?: MessageAttachment;
+          /** Source role when quoting a message within the conversation. */
+          role?: "user" | "assistant";
+          /** Source message id for jump-to-source navigation. */
+          messageId?: string;
       };
 
 export interface UserMessage {

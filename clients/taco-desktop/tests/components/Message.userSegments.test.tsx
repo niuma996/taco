@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Message } from "../../src/components/Message";
 import type { UiMessage } from "../../src/lib/chat/chatUtils";
@@ -7,7 +7,10 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
     ...(await original<typeof import("@tauri-apps/api/core")>()),
     convertFileSrc: (path: string) => `asset://localhost${path}`,
 }));
-vi.mock("../../src/i18n/useI18n", () => ({ useT: () => ({ t: (key: string) => key }) }));
+vi.mock("../../src/i18n/useI18n", () => ({
+    useT: () => ({ t: (key: string) => key }),
+    useUiLanguage: () => "en",
+}));
 afterEach(cleanup);
 const base = { kind: "user", id: "u", ts: 1, text: "" } as const;
 
@@ -75,4 +78,56 @@ it("shows one thumbnail for a quoted image in an otherwise empty bubble", () => 
         "asset://localhost/files/photo.png",
     );
     expect(screen.queryByText("message.quote.unavailable")).toBeNull();
+});
+
+it("does not show unavailable for a quoted voice message that has transcription text", () => {
+    render(
+        <Message
+            m={{
+                ...base,
+                userSegments: [{ type: "quote", kind: "voice", text: "hello from voice" }],
+            }}
+        />,
+    );
+    const quote = within(screen.getByRole("blockquote"));
+    expect(quote.getByText("message.quote.voice")).toBeTruthy();
+    expect(quote.getByText("hello from voice")).toBeTruthy();
+    expect(quote.queryByText("message.quote.unavailable")).toBeNull();
+});
+
+it("renders role label and jump action for in-session quotes and triggers onQuote from meta", () => {
+    const onJump = vi.fn();
+    const onQuote = vi.fn();
+    render(
+        <Message
+            isLastInTurn
+            onJumpToMessage={onJump}
+            onQuote={onQuote}
+            m={{
+                ...base,
+                text: "follow-up question",
+                userSegments: [
+                    {
+                        type: "quote",
+                        kind: "text",
+                        role: "assistant",
+                        messageId: "asst-1",
+                        text: "prior assistant answer",
+                    },
+                    { type: "text", text: "follow-up question" },
+                ],
+            }}
+        />,
+    );
+    const jumpButton = screen.getByRole("button", { name: "message.quote.assistant" });
+    fireEvent.click(jumpButton);
+    expect(onJump).toHaveBeenCalledWith("asst-1");
+
+    const quoteButton = screen.getByRole("button", { name: "message.quoteAction" });
+    fireEvent.click(quoteButton);
+    expect(onQuote).toHaveBeenCalledWith({
+        role: "user",
+        messageId: "u",
+        text: "follow-up question",
+    });
 });

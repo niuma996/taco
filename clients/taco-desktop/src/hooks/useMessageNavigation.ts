@@ -20,7 +20,6 @@
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { UserMessageGuideEntry } from "../lib/chat/userMessageGuide";
 import { isScrollbarPress, scrollbarEventTarget } from "../lib/overlayScrollbars";
 
 /** How long a revealed target keeps re-centering while its content grows. */
@@ -59,13 +58,18 @@ export interface MessageNavigationOptions {
     unpin: () => void;
 }
 
+export interface NavigationTarget {
+    id: string;
+    messageIndex: number;
+}
+
 export interface MessageNavigation {
     /** Id of the user message the chat is showing. */
     activeId?: string;
-    /** Id of the user message the last jump landed on. */
+    /** Id of the message the last jump landed on. */
     highlightedId?: string;
-    /** Jump to the entry the user picked. */
-    navigate: (entry: UserMessageGuideEntry) => void;
+    /** Jump to the message the user picked. */
+    navigate: (entry: NavigationTarget) => void;
 }
 
 /** A jump in flight: it holds the current item and may correct the position. */
@@ -80,10 +84,12 @@ interface Jump {
     observers: Set<{ disconnect: () => void }>;
 }
 
-/** The mounted user row carrying this id, if the window covers it. */
+/** The mounted message row carrying this id, if the window covers it. */
 function findTarget(el: HTMLElement, id: string): HTMLElement | null {
-    for (const node of el.querySelectorAll<HTMLElement>("[data-message-id]")) {
-        if (node.dataset.messageId === id) return node;
+    for (const node of el.querySelectorAll<HTMLElement>(
+        "[data-message-id], [data-quote-target-id]",
+    )) {
+        if (node.dataset.messageId === id || node.dataset.quoteTargetId === id) return node;
     }
     return null;
 }
@@ -130,11 +136,11 @@ export function useMessageNavigation({
 }: MessageNavigationOptions): MessageNavigation {
     const [activeId, setActiveId] = useState<string | undefined>(undefined);
     const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
-    const [pending, setPending] = useState<UserMessageGuideEntry | null>(null);
+    const [pending, setPending] = useState<NavigationTarget | null>(null);
     /** Session the pending jump belongs to — a switch must not fulfil it. */
     const pendingSessionRef = useRef<string | undefined>(undefined);
     /** Mirror of `pending` for the callbacks that cannot read state. */
-    const pendingRef = useRef<UserMessageGuideEntry | null>(null);
+    const pendingRef = useRef<NavigationTarget | null>(null);
     /** Monotonic jump counter: only the newest jump may act. */
     const tokenRef = useRef(0);
     /** The jump in flight, if any. */
@@ -319,7 +325,7 @@ export function useMessageNavigation({
     );
 
     const navigate = useCallback(
-        (entry: UserMessageGuideEntry) => {
+        (entry: NavigationTarget) => {
             const token = ++tokenRef.current;
             unpin();
             setActiveId(entry.id);

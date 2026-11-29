@@ -9,6 +9,7 @@
 
 import type {
     ImageInput,
+    MessageQuoteInput,
     SessionTarget,
     SupportedLocale,
     WorktreeHandoffParams,
@@ -24,7 +25,12 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { useT } from "../i18n/useI18n";
 import type { StagedAttachment, StageInput } from "../lib/attachments";
 import { toMessageAttachments } from "../lib/attachments";
-import { historyToUiMessages, type QueuedUiItem, type UiMessage } from "../lib/chat/chatUtils";
+import {
+    buildOptimisticUserSegments,
+    historyToUiMessages,
+    type QueuedUiItem,
+    type UiMessage,
+} from "../lib/chat/chatUtils";
 import type { ConversationTarget } from "../lib/chat/conversationDrafts";
 import { getSessionState } from "../lib/chat/sessionState";
 import {
@@ -546,9 +552,10 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         attachments: StagedAttachment[] | undefined,
         handoff: SteerHandoff,
         submission?: SubmissionState,
+        quotes?: MessageQuoteInput[],
     ): Promise<boolean> {
         const trimmed = text.trim();
-        if (!trimmed && !images?.length && !attachments?.length) return false;
+        if (!trimmed && !images?.length && !attachments?.length && !quotes?.length) return false;
         const cwd = target.workspace;
         const uiLocale = getGlobalConfig().client.uiLanguage;
         if (target.kind === "session")
@@ -563,6 +570,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                 handoff,
                 undefined,
                 submission,
+                quotes,
             );
         const key = JSON.stringify([cwd, target.draftId]);
         const existing = createdDraftsRef.current.get(key);
@@ -578,6 +586,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                 handoff,
                 undefined,
                 submission,
+                quotes,
             );
         if (pendingCreatesRef.current.has(key)) return false;
         const token = Symbol("create");
@@ -612,6 +621,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             });
             for (const listener of draftCreatedListeners.current)
                 listener({ workspace: cwd, draftId: target.draftId, sessionId: sid });
+            const userSegments = buildOptimisticUserSegments(quotes, trimmed);
             dispatchWs({
                 type: "APPEND_USER",
                 cwd,
@@ -625,6 +635,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     ...(attachments?.length
                         ? { attachments: toMessageAttachments(attachments) }
                         : {}),
+                    ...(userSegments ? { userSegments } : {}),
                 },
             });
         } catch (error) {
@@ -645,6 +656,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             handoff,
             defaults.initialModel ?? undefined,
             submission,
+            quotes,
         );
     }
 
@@ -667,6 +679,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         handoff: SteerHandoff,
         model?: { provider: string; id: string },
         submission?: SubmissionState,
+        quotes?: MessageQuoteInput[],
     ): Promise<boolean> {
         const requestKey = JSON.stringify([cwd, promptSid]);
         const requestToken = Symbol("prompt");
@@ -699,6 +712,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     uiLocale,
                     model,
                     attachments: attachments?.map((a) => a.id),
+                    ...(quotes?.length ? { quotes } : {}),
                 })
             ).assistantMessage;
             // Auto-title is persisted inside server-side session.prompt and invalidateListCache'd,
@@ -761,6 +775,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                         attachments,
                         "exhausted",
                         submission,
+                        quotes,
                     );
                 }
                 pushNotification("Prompt failed: the session is busy; try again");
@@ -803,9 +818,10 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         attachments: StagedAttachment[] | undefined,
         handoff: SteerHandoff,
         submission?: SubmissionState,
+        quotes?: MessageQuoteInput[],
     ): Promise<boolean> {
         const trimmed = text.trim();
-        if (!trimmed && !images?.length && !attachments?.length) return false;
+        if (!trimmed && !images?.length && !attachments?.length && !quotes?.length) return false;
         const cwd = target.workspace;
         const steerSid = target.sessionId;
         const runKey = JSON.stringify([cwd, steerSid]);
@@ -833,6 +849,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                 images,
                 uiLocale,
                 attachments: attachments?.map((a) => a.id),
+                ...(quotes?.length ? { quotes } : {}),
             });
             if (result.mode !== "idle") return true;
             // The run ended between the composer's steer and the server's check,
@@ -853,6 +870,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                 "exhausted",
                 undefined,
                 submission,
+                quotes,
             );
         } catch (err) {
             console.error("[taco] sessionSteer failed", err);
@@ -1010,12 +1028,28 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         activeCwd,
         activeWs,
         composerTarget,
-        submitPrompt: async (target, text, images, attachments, steering = false) => {
+        submitPrompt: async (target, text, images, attachments, steering = false, quotes) => {
             const submission = { unknown: false };
             const accepted =
                 steering && target.kind === "session"
-                    ? await steerToTarget(target, text, images, attachments, "allowed", submission)
-                    : await sendToTarget(target, text, images, attachments, "allowed", submission);
+                    ? await steerToTarget(
+                          target,
+                          text,
+                          images,
+                          attachments,
+                          "allowed",
+                          submission,
+                          quotes,
+                      )
+                    : await sendToTarget(
+                          target,
+                          text,
+                          images,
+                          attachments,
+                          "allowed",
+                          submission,
+                          quotes,
+                      );
             return accepted ? "accepted" : submission.unknown ? "unknown" : "rejected";
         },
         getComposerTarget: captureComposerTarget,

@@ -190,27 +190,31 @@ function handleMessageEnd(
         // Files are matched by name list for the same reason: two sends with the
         // same text but different attachments must not swap chips.
         const serverFilesSig = attachments.map((a) => a.name).join("\u0000");
-        // Desktop optimistic sends have no quotes, even if their author text matches.
-        const hasQuote = fields.userSegments?.some((segment) => segment.type === "quote");
-        const optimisticIdx = hasQuote
-            ? -1
-            : messages.findIndex((x) => {
-                  if (agentProvenance || (x.kind === "user" && x.agentProvenance)) return false;
-                  if (
-                      x.kind !== "user" ||
-                      !x.id.startsWith("optimistic-user-") ||
-                      x.text !== text
-                  ) {
-                      return false;
-                  }
-                  if ((x.attachments ?? []).map((a) => a.name).join("\u0000") !== serverFilesSig) {
-                      return false;
-                  }
-                  const xImages = x.images ?? [];
-                  if (xImages.length === 0) return serverImageSig === "";
-                  const xSig = `${xImages.length}:${xImages[0]?.data?.slice(0, 16) ?? ""}`;
-                  return xSig === serverImageSig;
-              });
+        const quoteSig = (segments: typeof fields.userSegments) =>
+            (segments ?? [])
+                .filter((s) => s.type === "quote")
+                .map(
+                    (s) =>
+                        `${s.kind}:${s.role ?? ""}:${s.messageId ?? ""}:${s.text ?? ""}:${s.name ?? ""}`,
+                )
+                .join("\u0000");
+        const serverQuoteSig = quoteSig(fields.userSegments);
+        const optimisticIdx = messages.findIndex((x) => {
+            if (agentProvenance || (x.kind === "user" && x.agentProvenance)) return false;
+            if (x.kind !== "user" || !x.id.startsWith("optimistic-user-") || x.text !== text) {
+                return false;
+            }
+            if ((x.attachments ?? []).map((a) => a.name).join("\u0000") !== serverFilesSig) {
+                return false;
+            }
+            if (quoteSig(x.userSegments) !== serverQuoteSig) {
+                return false;
+            }
+            const xImages = x.images ?? [];
+            if (xImages.length === 0) return serverImageSig === "";
+            const xSig = `${xImages.length}:${xImages[0]?.data?.slice(0, 16) ?? ""}`;
+            return xSig === serverImageSig;
+        });
         const row: UiMessage = {
             id,
             kind: "user",

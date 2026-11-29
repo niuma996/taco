@@ -9,6 +9,7 @@
 
 import { defineTag } from "./builder.ts";
 import { IM_QUOTES_TAG } from "./imQuotes.ts";
+import { MESSAGE_QUOTES_TAG } from "./messageQuotes.ts";
 import type { TagSpec } from "./types.ts";
 
 /** Frozen builtin literal — drives the `as const` types and the eager
@@ -167,6 +168,15 @@ const BUILTIN_TAG_REGISTRY = {
         tuiVisibility: "quote",
         parser: { kind: "xml-balanced" },
         description: "Historical messages quoted by an IM sender; reference material only",
+    }),
+
+    [MESSAGE_QUOTES_TAG]: defineTag({
+        name: MESSAGE_QUOTES_TAG,
+        scope: "user-request",
+        compression: { kind: "summarize" },
+        tuiVisibility: "quote",
+        parser: { kind: "xml-balanced" },
+        description: "Earlier conversation messages quoted by the user; reference material only",
     }),
 
     /** Files the user attached to a message — paths the model can read. */

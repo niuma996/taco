@@ -117,11 +117,20 @@ export const sessionPlanStateGetSchema = Type.Object({
 
 const sessionTarget = { workspace: workspaceIdSchema, sessionId: sessionIdSchema };
 
+export const messageQuoteInputSchema = Type.Object({
+    role: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("assistant")])),
+    messageId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    text: Type.String({ minLength: 1 }),
+});
+
+const messageQuotes = Type.Optional(Type.Array(messageQuoteInputSchema, { maxItems: 10 }));
+
 export const sessionPromptSchema = Type.Object({
     ...sessionTarget,
     text: Type.String(),
     images: Type.Optional(imageInputsSchema),
     attachments: attachmentIds,
+    quotes: messageQuotes,
     // Transient per-turn language hook; also updates the live locale for later turns.
     uiLocale: Type.Optional(locale),
     // Only honored when this prompt attaches a new session. For an attached
@@ -134,6 +143,7 @@ export const sessionSteerSchema = Type.Object({
     text: Type.String(),
     images: Type.Optional(imageInputsSchema),
     attachments: attachmentIds,
+    quotes: messageQuotes,
     uiLocale: Type.Optional(locale),
 });
 

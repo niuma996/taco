@@ -117,8 +117,9 @@ export type CompactionFailureReason =
  *  2.25 adds metadata-only removal for verified missing checkouts.
  *  2.26 adds the `productName` global config field; a 2.25 daemon silently
  *  drops it on `settings.write`.
- *  2.27 projects ordered quote segments for user messages. */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 27 } as const;
+ *  2.27 projects ordered quote segments for user messages.
+ *  2.28 accepts structured `quotes` on `session.prompt` / `steer` / `followUp` and projects `role`/`messageId` on quote segments. */
+export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 28 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but

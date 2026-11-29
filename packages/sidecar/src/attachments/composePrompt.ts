@@ -9,8 +9,14 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { ATTACHMENT_MAX_COUNT, type ImageInput, type MessageAttachment } from "@taco-ai/protocol";
+import {
+    ATTACHMENT_MAX_COUNT,
+    type ImageInput,
+    type MessageAttachment,
+    type MessageQuoteInput,
+} from "@taco-ai/protocol";
 
+import { buildMessageQuotesTag } from "../tags/messageQuotes.ts";
 import { AttachmentError, commitAttachments } from "./attachmentStore.ts";
 import { buildAttachmentsTag } from "./attachmentsTag.ts";
 
@@ -25,6 +31,7 @@ export interface ComposeOptions {
     ids: readonly string[] | undefined;
     text: string;
     images: ImageInput[] | undefined;
+    quotes?: readonly MessageQuoteInput[];
     /** Namespaces staging, so only the workspace that staged an id can commit it. */
     workspaceId: string;
     sessionsRoot: string;
@@ -33,15 +40,26 @@ export interface ComposeOptions {
     modelSeesImages: boolean;
 }
 
+function prependMessageQuotes(
+    text: string,
+    quotes: readonly MessageQuoteInput[] | undefined,
+): string {
+    if (!quotes || quotes.length === 0) return text;
+    const tag = buildMessageQuotesTag(quotes);
+    if (!tag) return text;
+    return text === "" ? tag : `${tag}\n\n${text}`;
+}
+
 /**
- * Returns the prompt unchanged when there are no ids, so every caller can use
- * it unconditionally.
+ * Returns the prompt unchanged when there are no ids or quotes, so every caller
+ * can use it unconditionally.
  *
- * An empty `text` stays empty-plus-tag: a message that is only attachments is
- * valid, and the tag is then the whole text block.
+ * An empty `text` stays empty-plus-tag: a message that is only attachments or
+ * quotes is valid, and the tag is then the whole text block.
  */
 export async function composePrompt(opts: ComposeOptions): Promise<ComposedPrompt> {
-    const { ids, text, images } = opts;
+    const { ids, images, quotes } = opts;
+    const text = prependMessageQuotes(opts.text, quotes);
     if (!ids || ids.length === 0) return { text, images };
     if (ids.length > ATTACHMENT_MAX_COUNT) {
         throw new AttachmentError(
@@ -104,12 +122,16 @@ export async function composeForSession(
     text: string,
     images: ImageInput[] | undefined,
     ids: readonly string[] | undefined,
+    quotes?: readonly MessageQuoteInput[],
 ): Promise<ComposedPrompt> {
-    if (!ids || ids.length === 0) return { text, images };
+    if (!ids || ids.length === 0) {
+        return { text: prependMessageQuotes(text, quotes), images };
+    }
     return composePrompt({
         ids,
         text,
         images,
+        quotes,
         workspaceId: workspace.workspaceKey,
         sessionsRoot: workspace.sessionsRoot,
         sessionId,

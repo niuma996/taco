@@ -134,6 +134,7 @@ export function registerSessionTurnHandlers(): void {
                 params.text,
                 params.images,
                 params.attachments,
+                params.quotes,
             );
             const title = promptTitle(params.text);
             if (title) {
@@ -180,6 +181,7 @@ export function registerSessionTurnHandlers(): void {
                 params.text,
                 params.images,
                 params.attachments,
+                params.quotes,
             );
             const result: SteerResult = await attached.enqueue(
                 "steer",
@@ -207,6 +209,7 @@ export function registerSessionTurnHandlers(): void {
                 params.text,
                 params.images,
                 params.attachments,
+                params.quotes,
             );
             const result: FollowUpResult = await attached.enqueue(
                 "followUp",

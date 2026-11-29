@@ -126,7 +126,7 @@ export default function App() {
     const wsApi = useWorkspaces(client);
     const hiddenWorkspaceCwds = useLinkedWorktreePaths(client, wsApi.workspaces);
     const drafts = useConversationDrafts(wsApi.composerTarget);
-    const { input, setInput, attachments, setAttachments } = drafts;
+    const { input, setInput, attachments, setAttachments, quotes, setQuotes } = drafts;
     const pendingNewDraft = useRef<ConversationTarget | null>(null);
     useEffect(
         () =>
@@ -717,7 +717,7 @@ export default function App() {
     }
 
     function requestNewSession(cwd: string): void {
-        if (input.trim() !== "" || attachments.length > 0) {
+        if (input.trim() !== "" || attachments.length > 0 || quotes.length > 0) {
             pendingNewDraft.current = wsApi.composerTarget;
             setPendingNewSessionCwd(cwd);
             setConfirmNewSession(true);
@@ -728,12 +728,18 @@ export default function App() {
 
     async function submitComposer(): Promise<void> {
         const snapshot = drafts.beginSubmission();
-        if (!snapshot || (!snapshot.input.trim() && snapshot.attachments.length === 0)) {
+        if (
+            !snapshot ||
+            (!snapshot.input.trim() &&
+                snapshot.attachments.length === 0 &&
+                snapshot.quotes.length === 0)
+        ) {
             if (snapshot) drafts.completeSubmission(snapshot, false);
             return;
         }
         setInput("");
         setAttachments([]);
+        setQuotes([]);
         if (textareaRef.current) textareaRef.current.style.height = "auto";
         const outcome = await wsApi.submitPrompt(
             snapshot.target,
@@ -741,6 +747,7 @@ export default function App() {
             undefined,
             snapshot.attachments,
             runInFlight,
+            snapshot.quotes,
         );
         drafts.completeSubmission(
             snapshot,
@@ -971,6 +978,8 @@ export default function App() {
                                             }
                                             input={input}
                                             attachments={attachments}
+                                            quotes={quotes}
+                                            onQuotesChange={setQuotes}
                                             onStageAttachment={(source) =>
                                                 wsApi.stageAttachment(source, wsApi.composerTarget)
                                             }

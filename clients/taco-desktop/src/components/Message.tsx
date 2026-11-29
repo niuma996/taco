@@ -12,6 +12,7 @@ import type {
     CheckpointEntry,
     CommandPermissionRequest,
     CommandPermissionScope,
+    MessageQuoteInput,
     UserMessageSegment,
 } from "@taco-ai/protocol";
 import { ChevronRight } from "lucide-react";
@@ -44,14 +45,42 @@ function UserText({ text, clampLines }: { text: string; clampLines?: number }) {
     );
 }
 
-function UserQuote({ quote }: { quote: Extract<UserMessageSegment, { type: "quote" }> }) {
+function UserQuote({
+    quote,
+    clampLines,
+    onJumpToMessage,
+}: {
+    quote: Extract<UserMessageSegment, { type: "quote" }>;
+    clampLines?: number;
+    onJumpToMessage?: (messageId: string) => void;
+}) {
     const { t } = useT();
     const file = quote.attachment?.path ? quote.attachment : undefined;
     const name = quote.name || quote.attachment?.name;
+    const isMedia = quote.kind === "file" || quote.kind === "image";
+    const unavailable = isMedia ? !file : !quote.text;
+    const label = quote.role ? t(`message.quote.${quote.role}`) : t(`message.quote.${quote.kind}`);
+    const canJump = Boolean(quote.messageId && onJumpToMessage);
+    const quoteClamp = clampLines ?? 6;
     return (
         <blockquote className="message-quote">
-            <div className="message-quote-label">{t(`message.quote.${quote.kind}`)}</div>
-            {quote.text && <div className="message-text">{quote.text}</div>}
+            {canJump && quote.messageId && onJumpToMessage ? (
+                <button
+                    type="button"
+                    className="message-quote-label message-quote-jump"
+                    onClick={() => onJumpToMessage(quote.messageId as string)}
+                    title={t("message.quote.jumpToSource")}
+                >
+                    {label}
+                </button>
+            ) : (
+                <div className="message-quote-label">{label}</div>
+            )}
+            {quote.text && (
+                <Clamp lines={quoteClamp} className="message-text">
+                    {quote.text}
+                </Clamp>
+            )}
             {name && name !== file?.name && <div className="message-text">{name}</div>}
             {file && (
                 <AttachmentChip
@@ -61,7 +90,7 @@ function UserQuote({ quote }: { quote: Extract<UserMessageSegment, { type: "quot
                     path={file.path}
                 />
             )}
-            {!file && (quote.kind !== "text" || !quote.text) && (
+            {unavailable && (
                 <div className="message-quote-label">{t("message.quote.unavailable")}</div>
             )}
         </blockquote>
@@ -85,6 +114,8 @@ export const Message = memo(function Message({
     pendingPermissionRequests,
     checkpoint,
     onRestoreCheckpoint,
+    onQuote,
+    onJumpToMessage,
 }: {
     m: UiMessage;
     /**
@@ -106,8 +137,7 @@ export const Message = memo(function Message({
      */
     clampLines?: number;
     /**
-     * Mark the row as the landing spot of a guide jump. Only the user rows
-     * carry the navigation target, so the pulse belongs to them alone.
+     * Mark the row as the landing spot of a guide or quote jump.
      */
     highlighted?: boolean;
     onCommandPermission?: (
@@ -122,10 +152,20 @@ export const Message = memo(function Message({
     onRestoreCheckpoint?: (
         checkpointId: string,
     ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
+    onQuote?: (quote: MessageQuoteInput) => void;
+    onJumpToMessage?: (messageId: string) => void;
 }) {
     const { t } = useT();
     const showMeta = isLastInTurn && !isTurnInProgress;
     if (m.kind === "user") {
+        const copyText =
+            m.text ||
+            (m.userSegments
+                ?.filter((s) => s.type === "quote")
+                .map((s) => s.text || s.name || "")
+                .filter(Boolean)
+                .join("\n") ??
+                "");
         return (
             <div className="message-row message-row--user">
                 <div
@@ -176,7 +216,12 @@ export const Message = memo(function Message({
                     {m.userSegments?.length ? (
                         m.userSegments.map((segment, index) =>
                             segment.type === "quote" ? (
-                                <UserQuote key={index} quote={segment} />
+                                <UserQuote
+                                    key={index}
+                                    quote={segment}
+                                    clampLines={clampLines}
+                                    onJumpToMessage={onJumpToMessage}
+                                />
                             ) : (
                                 <UserText key={index} text={segment.text} clampLines={clampLines} />
                             ),
@@ -185,7 +230,17 @@ export const Message = memo(function Message({
                         <UserText text={m.text} clampLines={clampLines} />
                     )}
                 </div>
-                {showMeta && <MessageMeta ts={m.ts} text={m.text} />}
+                {showMeta && (
+                    <MessageMeta
+                        ts={m.ts}
+                        text={copyText}
+                        onQuote={
+                            onQuote && copyText.trim()
+                                ? () => onQuote({ role: "user", messageId: m.id, text: copyText })
+                                : undefined
+                        }
+                    />
+                )}
             </div>
         );
     }
@@ -212,7 +267,10 @@ export const Message = memo(function Message({
                 isLastInTurn ? " message-row--final" : ""
             }`}
         >
-            <div className="message assistant">
+            <div
+                className={`message assistant${highlighted ? " message--navigation-target" : ""}`}
+                data-quote-target-id={m.id}
+            >
                 {m.thinking.map((b, i) => (
                     <ThinkingBlock key={`${m.id}-think-${i}`} block={b} />
                 ))}
@@ -231,6 +289,11 @@ export const Message = memo(function Message({
                 <MessageMeta
                     ts={m.ts}
                     text={m.text}
+                    onQuote={
+                        onQuote && m.text.trim()
+                            ? () => onQuote({ role: "assistant", messageId: m.id, text: m.text })
+                            : undefined
+                    }
                     checkpoint={checkpoint}
                     onRestoreCheckpoint={onRestoreCheckpoint}
                 />

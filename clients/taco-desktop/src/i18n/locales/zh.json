@@ -1032,8 +1032,13 @@
       "file": "引用的文件",
       "voice": "引用的语音",
       "video": "引用的视频",
+      "user": "引用自你",
+      "assistant": "引用自助手",
+      "jumpToSource": "跳转到原消息",
       "unavailable": "内容不可用"
     },
+    "quoteAction": "引用消息",
+    "removeQuote": "移除引用",
     "guideQuoteOnly": "引用消息",
     "guideEmpty": "空消息",
     "guideImageCount": "{{count}} 张图片",

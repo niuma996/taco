@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { buildAttachmentsTag } from "../../src/attachments/attachmentsTag.ts";
+import { composePrompt } from "../../src/attachments/composePrompt.ts";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import { serializeMessagesForFacts } from "../../src/tags/factExtractor.ts";
 import { buildImQuotesTag } from "../../src/tags/imQuotes.ts";
+import { buildMessageQuotesTag } from "../../src/tags/messageQuotes.ts";
 import { promptTitle } from "../../src/tags/policy/visibility.ts";
 import {
     registerExtensionTag,
@@ -69,4 +71,41 @@ it("supports quoted plain text registered by an extension without interpreting i
     } finally {
         unregisterExtensionTag(name);
     }
+});
+it("projects Taco session message_quotes with role and messageId before author text", async () => {
+    const composed = await composePrompt({
+        ids: undefined,
+        text: "Please explain this part",
+        images: undefined,
+        quotes: [
+            { role: "assistant", messageId: "msg-42", text: "use <foo> & bar" },
+            { role: "user", messageId: "msg-10", text: "earlier question" },
+        ],
+        workspaceId: "ws",
+        sessionsRoot: "/tmp",
+        sessionId: "s1",
+        modelSeesImages: false,
+    });
+    const view = viewUserContent(composed.text);
+    assert.equal(tagRegistry.message_quotes.tuiVisibility, "quote");
+    assert.deepEqual(view.userSegments, [
+        {
+            type: "quote",
+            kind: "text",
+            role: "assistant",
+            messageId: "msg-42",
+            text: "use <foo> & bar",
+        },
+        {
+            type: "quote",
+            kind: "text",
+            role: "user",
+            messageId: "msg-10",
+            text: "earlier question",
+        },
+        { type: "text", text: "Please explain this part" },
+    ]);
+    assert.equal(view.content, "Please explain this part");
+    assert.equal(promptTitle(composed.text), "Please explain this part");
+    assert.equal(buildMessageQuotesTag([{ text: "   " }]), "");
 });

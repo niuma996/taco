@@ -1033,8 +1033,13 @@
       "file": "Quoted file",
       "voice": "Quoted voice message",
       "video": "Quoted video",
+      "user": "Quoted you",
+      "assistant": "Quoted assistant",
+      "jumpToSource": "Jump to quoted message",
       "unavailable": "Content unavailable"
     },
+    "quoteAction": "Quote message",
+    "removeQuote": "Remove quote",
     "guideQuoteOnly": "Quoted message",
     "guideEmpty": "Empty message",
     "guideImageCount": "{{count}} images",

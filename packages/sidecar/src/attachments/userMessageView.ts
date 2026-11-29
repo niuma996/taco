@@ -112,6 +112,13 @@ function dropInlinedAttachmentImages(
     return content.filter((_, i) => !drop.has(i));
 }
 
+function trimBoundaryNewlines(content: Content): Content {
+    if (typeof content === "string") return content.replace(/^\n+|\n+$/g, "");
+    return content.map((b) =>
+        b.type === "text" ? { ...b, text: b.text.replace(/^\n+|\n+$/g, "") } : b,
+    );
+}
+
 /**
  * Split stored user content into display text, attachments and agent provenance.
  *
@@ -130,10 +137,11 @@ export function viewUserContent(content: Content): UserMessageView {
           : content.map((b) => (b.type === "text" ? { ...b, text: unwrapAgentText(b.text) } : b));
     const projection = projectQuotedText(rawText(displayContent), attachments);
     const stripped = applyTuiVisibilityToContent(displayContent);
-    const visible =
+    const withoutInlined =
         attachments.length > 0
             ? dropInlinedAttachmentImages(trimTrailing(stripped), attachments)
             : stripped;
+    const visible = projection ? trimBoundaryNewlines(withoutInlined) : withoutInlined;
     return {
         attachments: projection?.attachments ?? attachments,
         ...(projection ? { userSegments: projection.userSegments } : {}),

@@ -73,3 +73,28 @@ test("an inbound quote cannot replace unrelated same-text optimistic input", () 
     assert.equal(rows.length, 2);
     assert.equal(rows[0], local);
 });
+
+test("replaces an optimistic desktop message in place when its quotes match the server echo", () => {
+    const quoteSegments: UserMessageSegment[] = [
+        { type: "quote", kind: "text", role: "assistant", messageId: "a1", text: "original" },
+        { type: "text", text: "explain" },
+    ];
+    const local: UiMessage = {
+        id: "optimistic-user-2",
+        kind: "user",
+        text: "explain",
+        ts: 122,
+        userSegments: quoteSegments,
+    };
+    const message = {
+        role: "user",
+        content: "explain",
+        timestamp: 123,
+        userSegments: quoteSegments,
+    };
+    const rows = applyEventToMessages([local], { type: "message_end", message }, opts).messages;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.id, "live-user-123");
+    assert.ok(rows[0]?.kind === "user");
+    assert.deepEqual(rows[0].userSegments, quoteSegments);
+});

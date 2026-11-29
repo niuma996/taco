@@ -205,6 +205,7 @@ describe("ConversationDrafts", () => {
                 target: a,
                 input: "possibly sent",
                 attachments: [file("uncertain")],
+                quotes: [],
                 uncertain: true,
             },
         ]);

@@ -243,6 +243,7 @@ export type {
     AssistantMessage,
     ImageBlock,
     LiteThinkingLevel,
+    MessageQuoteInput,
     ProtocolContentBlock,
     TextBlock,
     ThinkingBlock,

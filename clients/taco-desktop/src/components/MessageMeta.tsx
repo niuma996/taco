@@ -14,7 +14,7 @@
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
-import { RotateCcw } from "lucide-react";
+import { Quote, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -27,13 +27,21 @@ export interface MessageMetaProps {
     ts: number;
     /** Text shipped to the clipboard on copy. */
     text: string;
+    /** Quote this message into the composer. */
+    onQuote?: () => void;
     checkpoint?: CheckpointEntry;
     onRestoreCheckpoint?: (
         checkpointId: string,
     ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
 }
 
-export function MessageMeta({ ts, text, checkpoint, onRestoreCheckpoint }: MessageMetaProps) {
+export function MessageMeta({
+    ts,
+    text,
+    onQuote,
+    checkpoint,
+    onRestoreCheckpoint,
+}: MessageMetaProps) {
     const { t } = useT();
     const lng = useUiLanguage();
     const nowMs = useNow();
@@ -55,6 +63,17 @@ export function MessageMeta({ ts, text, checkpoint, onRestoreCheckpoint }: Messa
                         failed: t("message.copyFailed"),
                     }}
                 />
+                {onQuote && (
+                    <button
+                        type="button"
+                        className="message-meta__quote"
+                        onClick={onQuote}
+                        aria-label={t("message.quoteAction")}
+                        title={t("message.quoteAction")}
+                    >
+                        <Quote size={12} aria-hidden="true" />
+                    </button>
+                )}
                 {canRestore && checkpoint && onRestoreCheckpoint && (
                     <button
                         type="button"

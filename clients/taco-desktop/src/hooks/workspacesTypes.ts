@@ -1,6 +1,7 @@
 import type {
     AttachmentStageResult,
     ImageInput,
+    MessageQuoteInput,
     SessionTarget,
     ThinkingLevel,
     WorktreeHandoffParams,
@@ -25,6 +26,7 @@ export interface UseWorkspacesApi {
         images: ImageInput[] | undefined,
         attachments: StagedAttachment[] | undefined,
         steering?: boolean,
+        quotes?: MessageQuoteInput[],
     ) => Promise<"accepted" | "rejected" | "unknown">;
     getComposerTarget: (workspace?: string) => ConversationTarget;
     onDraftCreated: (

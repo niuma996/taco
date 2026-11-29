@@ -9,12 +9,13 @@
 import type {
     CheckpointEntry,
     CommandPermissionScope,
+    MessageQuoteInput,
     SessionContextInfoResult,
     ThinkingLevel,
 } from "@taco-ai/protocol";
-import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AttachmentChip } from "../components/AttachmentChip";
 import { CommandPermissionModeSelector } from "../components/CommandPermissionModeSelector";
 import { ContextIndicator } from "../components/ContextIndicator";
@@ -52,6 +53,7 @@ export interface ChatPaneProps {
     ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
     input: string;
     attachments: StagedAttachment[];
+    quotes?: MessageQuoteInput[];
     /** Stage a file against the active workspace; resolves with the id a prompt sends back. */
     onStageAttachment: StageFn;
     /**
@@ -88,6 +90,7 @@ export interface ChatPaneProps {
     };
     onInputChange: (next: string) => void;
     onAttachmentsChange: Dispatch<SetStateAction<StagedAttachment[]>>;
+    onQuotesChange?: Dispatch<SetStateAction<MessageQuoteInput[]>>;
     recoveries?: readonly {
         readonly id: number;
         readonly input: string;
@@ -212,6 +215,7 @@ export function ChatPane(props: ChatPaneProps) {
         onToggleSidebar,
         input,
         attachments,
+        quotes = [],
         onStageAttachment,
         busy,
         runInFlight,
@@ -222,6 +226,7 @@ export function ChatPane(props: ChatPaneProps) {
         contextIndicator,
         onInputChange,
         onAttachmentsChange,
+        onQuotesChange,
         onSend,
         onAbort,
         onEnter,
@@ -283,7 +288,8 @@ export function ChatPane(props: ChatPaneProps) {
     const loadingMeta = loadingSession
         ? ws?.sessions.find((s) => s.id === ws.loadingSessionId)
         : undefined;
-    const canSend = !composerLocked && (input.trim().length > 0 || attachments.length > 0);
+    const canSend =
+        !composerLocked && (input.trim().length > 0 || attachments.length > 0 || quotes.length > 0);
     const showRunning = runInFlight && !loadingSession;
     const showInterrupt = showRunning && !composerLocked;
     const steerItems = queuedItems.filter((item) => item.kind === "steer");
@@ -391,6 +397,37 @@ export function ChatPane(props: ChatPaneProps) {
         el.style.overflowY = overflowing ? "auto" : "hidden";
     }, [input]);
 
+    const handleQuoteMessage = useCallback(
+        (quote: MessageQuoteInput) => {
+            if (!onQuotesChange) return;
+            onQuotesChange((prev) => {
+                if (
+                    prev.length >= 10 ||
+                    prev.some(
+                        (q) =>
+                            q.messageId === quote.messageId &&
+                            q.role === quote.role &&
+                            q.text === quote.text,
+                    )
+                ) {
+                    return prev;
+                }
+                return [...prev, quote];
+            });
+            textareaRef.current?.focus();
+        },
+        [onQuotesChange, textareaRef],
+    );
+
+    const handleJumpToMessage = useCallback(
+        (messageId: string) => {
+            const messageIndex = messages.findIndex((item) => item.id === messageId);
+            if (messageIndex < 0) return;
+            navigate({ id: messageId, messageIndex });
+        },
+        [messages, navigate],
+    );
+
     return (
         <div className="main-col">
             <SessionInfo
@@ -455,6 +492,12 @@ export function ChatPane(props: ChatPaneProps) {
                                                 : undefined
                                         }
                                         onRestoreCheckpoint={onRestoreCheckpoint}
+                                        onQuote={
+                                            onQuotesChange && !composerLocked
+                                                ? handleQuoteMessage
+                                                : undefined
+                                        }
+                                        onJumpToMessage={handleJumpToMessage}
                                     />
                                 );
                             })}
@@ -551,6 +594,45 @@ export function ChatPane(props: ChatPaneProps) {
                                     {dragging && (
                                         <div className="attachment-drop-hint" aria-hidden="true">
                                             {t("input.dropFiles")}
+                                        </div>
+                                    )}
+                                    {quotes.length > 0 && (
+                                        <div className="quote-bar">
+                                            {quotes.map((q, i) => (
+                                                <div
+                                                    key={`${q.messageId ?? "quote"}-${i}`}
+                                                    className="quote-bar__item"
+                                                >
+                                                    <div className="quote-bar__body">
+                                                        <div className="quote-bar__label">
+                                                            {q.role
+                                                                ? t(`message.quote.${q.role}`)
+                                                                : t("message.quote.text")}
+                                                        </div>
+                                                        <div className="quote-bar__text">
+                                                            {q.text.replace(/\s+/g, " ").trim()}
+                                                        </div>
+                                                    </div>
+                                                    {onQuotesChange && (
+                                                        <button
+                                                            type="button"
+                                                            className="quote-bar__remove"
+                                                            aria-label={t("message.removeQuote")}
+                                                            title={t("message.removeQuote")}
+                                                            disabled={composerLocked}
+                                                            onClick={() =>
+                                                                onQuotesChange((prev) =>
+                                                                    prev.filter(
+                                                                        (_, idx) => idx !== i,
+                                                                    ),
+                                                                )
+                                                            }
+                                                        >
+                                                            <X size={12} aria-hidden="true" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
                                         </div>
                                     )}
                                     {attachments.length > 0 && (

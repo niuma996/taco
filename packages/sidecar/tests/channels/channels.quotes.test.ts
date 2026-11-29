@@ -43,12 +43,13 @@ it("binds same-name quotes to their own staging results and keeps direct files f
     const staged = await stageMedia(combined.media, "batch");
     const text = withUndeliveredNote(combined.text, staged);
     const blocks = findBalancedTags(text, "im_quotes");
-    assert.equal(staged.refused, 1);
+    assert.equal(staged.refused, 0);
     assert.equal(staged.ids?.length, ATTACHMENT_MAX_COUNT);
     assert.equal(blocks.length, 2);
     assert.match(blocks[0].inner, /name="quoted-a&amp;b.txt" attached="1"/);
     assert.match(blocks[1].inner, /name="a&amp;b.txt"\/>/);
     assert.doesNotMatch(text, /pending=/);
+    assert.doesNotMatch(text, /could not be delivered/);
     assert.doesNotMatch(String(viewUserContent(text).content), /im_quotes|a&amp;b/);
 });
 
