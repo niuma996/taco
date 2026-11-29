@@ -24,16 +24,22 @@ function getPinNames(): TagName[] {
         .map((s) => s.name);
 }
 
+/** Return the configured per-instance dedup attribute for a `pin` tag, if any. */
+function getPinDedupAttr(name: TagName): string | undefined {
+    const policy = tagRegistry[name]?.compression;
+    return policy?.kind === "pin" ? policy.dedupAttr : undefined;
+}
+
 /** Generate a stable instanceId for a pinned segment. */
 function makeInstanceId(
     name: TagName,
     content: string,
     attrs: Readonly<Record<string, string>>,
 ): string {
-    // skill_body: use the skill name from attrs as instanceId for per-skill dedup
-    if (name === "skill_body") {
-        const skillName = attrs.name;
-        if (skillName) return `skill_body:${skillName}`;
+    const dedupAttr = getPinDedupAttr(name);
+    if (dedupAttr) {
+        const attrVal = attrs[dedupAttr];
+        if (attrVal) return `${name}:${attrVal}`;
     }
     // Otherwise: hash of name + content (deterministic, stable across re-extractions)
     const hash = createHash("sha256").update(`${name}:${content}`).digest("hex").slice(0, 16);
@@ -42,11 +48,12 @@ function makeInstanceId(
 
 /**
  * Dedup key for pinned segments. Most tags are singleton (first-seen wins per
- * name). `skill_body` is not — each `name` attr is a distinct skill, and collapsing
- * them to one pin would drop every skill after the first on compact.
+ * name). Tags declaring `compression: { kind: "pin", dedupAttr }` (such as
+ * `skill_body` with `dedupAttr: "name"`) deduplicate per attribute value so
+ * distinct instances each survive compaction.
  */
 function pinDedupKey(name: TagName, instanceId: string): string {
-    return name === "skill_body" ? instanceId : name;
+    return getPinDedupAttr(name) ? instanceId : name;
 }
 
 /**

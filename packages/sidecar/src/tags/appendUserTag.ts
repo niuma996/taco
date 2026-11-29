@@ -9,9 +9,12 @@
  * outside the cacheable region, same as `<env>`.
  */
 
+import { createLogger } from "../lib/logger.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 
 import { createUserMessage, prefixTagSource, type TagSource } from "./builder.ts";
+
+const log = createLogger("taco:tags");
 
 interface SyntheticTagMeta {
     readonly body: string;
@@ -98,16 +101,23 @@ function coalesceSyntheticTailTags(messages: AgentMessage[]): AgentMessage[] {
     }
 
     const merged: AgentMessage[] = [];
+    const groupSummary: string[] = [];
     for (const [source, bodies] of stableGroups) {
         const combinedBody = bodies.join("\n\n");
         const text = source === "user" ? combinedBody : prefixTagSource(combinedBody, source);
         const msg = createUserMessage(text);
         syntheticTagMeta.set(msg, { body: combinedBody, source, volatile: false });
         merged.push(msg);
+        groupSummary.push(`${source}:${bodies.length}tags/${text.length}ch`);
     }
     merged.push(...volatileMessages);
 
     messages.splice(tailStart, tailCount, ...merged);
+    if (merged.length < tailCount) {
+        log.debug(
+            `coalesced tail tags ${tailCount}->${merged.length} (${groupSummary.join(", ")}, volatile:${volatileMessages.length})`,
+        );
+    }
     return messages;
 }
 

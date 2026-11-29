@@ -34,7 +34,22 @@ function extractText(content: unknown): string {
 function findInjectedSkillNames(messages: readonly AgentMessage[]): Set<string> {
     const names = new Set<string>();
     for (const msg of messages) {
-        const text = extractText((msg as { content?: unknown }).content);
+        const content = (msg as { content?: unknown }).content;
+        if (typeof content === "string") {
+            if (!content.includes("<skill_body")) continue;
+        } else if (Array.isArray(content)) {
+            let hasTag = false;
+            for (const block of content) {
+                if (block?.type === "text" && block.text?.includes("<skill_body")) {
+                    hasTag = true;
+                    break;
+                }
+            }
+            if (!hasTag) continue;
+        } else {
+            continue;
+        }
+        const text = extractText(content);
         if (!text) continue;
         for (const match of findBalancedTagsSkippingFences(text, "skill_body")) {
             const name = match.attrs.name;

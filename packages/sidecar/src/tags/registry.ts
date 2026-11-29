@@ -69,7 +69,7 @@ const BUILTIN_TAG_REGISTRY = {
     skill_body: defineTag({
         name: "skill_body",
         scope: "system",
-        compression: { kind: "pin" },
+        compression: { kind: "pin", dedupAttr: "name" },
         tuiVisibility: "hidden",
         parser: { kind: "xml-balanced" },
         description:
@@ -255,6 +255,13 @@ export function registerExtensionTag(spec: TagSpec): boolean {
     if (Object.hasOwn(tagRegistry, name)) return false;
     if (!TAG_SCOPES.has(spec.scope as string)) return false;
     if (!COMPRESSION_KINDS.has(spec.compression.kind as string)) return false;
+    if (
+        spec.compression.kind === "pin" &&
+        spec.compression.dedupAttr !== undefined &&
+        (typeof spec.compression.dedupAttr !== "string" || spec.compression.dedupAttr.length === 0)
+    ) {
+        return false;
+    }
     if (!TUI_VISIBILITIES.has(spec.tuiVisibility as string)) return false;
     if (!PARSER_KINDS.has(spec.parser.kind as string)) return false;
     if (typeof spec.description !== "string") return false;

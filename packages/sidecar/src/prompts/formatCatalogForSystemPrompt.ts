@@ -9,6 +9,8 @@
  * cheaper miss.
  */
 
+import { escapeXml } from "../tags/xmlTag.ts";
+
 export interface DeferredToolCatalogEntry {
     readonly name: string;
     readonly summary: string;
@@ -25,15 +27,6 @@ export interface AgentTypeCatalogEntry {
      * budget preparing to write a file it has no tool to write.
      */
     readonly readOnly?: boolean;
-}
-
-function escapeXml(value: string): string {
-    return value
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
 }
 
 function oneLine(text: string): string {

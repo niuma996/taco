@@ -6,7 +6,13 @@ export type TagScope = "system" | "user-context" | "user-request" | "assistant-o
 
 /** How a tag's body is handled during context compression. */
 export type CompressionPolicy =
-    | { readonly kind: "pin" }
+    | {
+          readonly kind: "pin";
+          /** Optional attribute name for per-instance deduplication during
+           *  compaction (e.g. `"name"` on `skill_body` so multiple distinct
+           *  skills each survive compaction). Omitted = singleton per tag name. */
+          readonly dedupAttr?: string;
+      }
     | { readonly kind: "pinOnce" }
     | { readonly kind: "summarize" }
     | { readonly kind: "drop" };

@@ -15,6 +15,11 @@ export function escapeAttr(value: string): string {
     return escapeTagText(value).replace(/"/g, "&quot;");
 }
 
+/** Full XML entity escaping (attributes and text nodes including single quotes). */
+export function escapeXml(value: string): string {
+    return escapeAttr(value).replace(/'/g, "&apos;");
+}
+
 /**
  * Wrap `content` in an XML tag pair.
  * @example tagWrap("request", "How do I reverse a linked list?")

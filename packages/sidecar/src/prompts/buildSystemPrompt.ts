@@ -211,6 +211,35 @@ export interface BuildSystemPromptOptions {
     productName?: string;
 }
 
+/**
+ * Canonical top-level XML tag names rendered inside the system prompt.
+ * Kept alongside `buildSystemPrompt` so namespace-collision tests can verify
+ * static system-prompt tags never collide with dynamic context `tagRegistry` names.
+ */
+export const SYSTEM_PROMPT_SECTION_TAGS = [
+    "instruction_priority",
+    "citation_discipline",
+    "model_identity",
+    "tone_and_style",
+    "workflow",
+    "session_role",
+    "available_tools",
+    "critical_rules",
+    "data_protection",
+    "error_handling",
+    "git_safety",
+    "environment",
+    "session_guidance",
+    "agent_communication",
+    "project_context",
+    "channel_safety",
+    "subagent_delegation",
+    "available_skills",
+    "skill_authoring",
+    "available_agents",
+    "deferred_tools",
+] as const;
+
 type PromptSectionPlacement = "core" | "static" | "dynamic-tail";
 
 interface PromptSection {

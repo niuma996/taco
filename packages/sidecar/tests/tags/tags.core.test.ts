@@ -3,9 +3,11 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { SYSTEM_PROMPT_SECTION_TAGS } from "../../src/prompts/buildSystemPrompt.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import { parseAskUserContext, rehydrateAskUserDetails } from "../../src/tags/askUserRehydrate.ts";
 import { tagWrap } from "../../src/tags/builder.ts";
+import { extractPinnedSegments } from "../../src/tags/extractors.ts";
 import { serializeMessagesForFacts } from "../../src/tags/factExtractor.ts";
 import { detectFences, findBalancedTagsSkippingFences } from "../../src/tags/fenceAware.ts";
 import { findBalancedTags } from "../../src/tags/parser.ts";
@@ -21,7 +23,11 @@ import {
     stripEphemeralTagWrappers,
     stripHiddenTagsInMarkdown,
 } from "../../src/tags/policy/visibility.ts";
-import { tagRegistry } from "../../src/tags/registry.ts";
+import {
+    registerExtensionTag,
+    tagRegistry,
+    unregisterExtensionTag,
+} from "../../src/tags/registry.ts";
 import { buildActiveTasksContextHook } from "../../src/tasks/activeTasksTag.ts";
 import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
@@ -178,6 +184,41 @@ describe("tagRegistry integrity", () => {
             assert.equal(spec.compression.kind, "drop");
             assert.equal(spec.tuiVisibility, "hidden");
             assert.equal(spec.parser.kind, "xml-balanced");
+        }
+    });
+
+    it("does not collide with static system-prompt section tag names", () => {
+        const dynamicNames = new Set(Object.keys(tagRegistry));
+        const collisions = SYSTEM_PROMPT_SECTION_TAGS.filter((name) => dynamicNames.has(name));
+        assert.deepEqual(collisions, [], "static and dynamic tag namespaces must stay disjoint");
+    });
+
+    it("supports declarative pin dedupAttr on extension tags", () => {
+        const tagName = "__test_multi_pin__";
+        assert.equal(
+            registerExtensionTag({
+                name: tagName,
+                scope: "user-context",
+                compression: { kind: "pin", dedupAttr: "id" },
+                tuiVisibility: "hidden",
+                parser: { kind: "xml-balanced" },
+                description: "test multi-instance pin tag",
+            }),
+            true,
+        );
+        try {
+            const segments = extractPinnedSegments([
+                { content: tagWrap(tagName, "first-a", { id: "a" }) },
+                { content: tagWrap(tagName, "first-b", { id: "b" }) },
+                { content: tagWrap(tagName, "dup-a", { id: "a" }) },
+            ]);
+            assert.equal(segments.length, 2);
+            assert.equal(segments[0]?.instanceId, `${tagName}:a`);
+            assert.equal(segments[0]?.content.trim(), "first-a");
+            assert.equal(segments[1]?.instanceId, `${tagName}:b`);
+            assert.equal(segments[1]?.content.trim(), "first-b");
+        } finally {
+            unregisterExtensionTag(tagName);
         }
     });
 });

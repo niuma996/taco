@@ -10,15 +10,7 @@
  */
 
 import type { TacoSkill } from "../skills/tacoSkill.ts";
-
-function escapeXml(value: string): string {
-    return value
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
-}
+import { escapeXml } from "../tags/xmlTag.ts";
 
 export interface FormatSkillsOptions {
     /**

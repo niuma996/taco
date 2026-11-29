@@ -21,6 +21,7 @@ import type { ContextEvent, ContextResult } from "../extensions/types.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { findBalancedTagsSkippingFences } from "./fenceAware.ts";
+import { escapeTagText, tagWrap } from "./xmlTag.ts";
 
 export interface BuildAssociatedWorkspacesContextHookOptions {
     /**
@@ -43,7 +44,7 @@ export function buildAssociatedWorkspacesContextHook(
 }
 
 function renderTag(roots: readonly string[]): string {
-    return `<associated_workspaces>\n${roots.join("\n")}\n</associated_workspaces>`;
+    return tagWrap("associated_workspaces", roots.map(escapeTagText).join("\n"));
 }
 
 /**
@@ -54,21 +55,35 @@ function renderTag(roots: readonly string[]): string {
  * context tail for no change in meaning.
  */
 function hasSameRoots(messages: ReadonlyArray<AgentMessage>, roots: readonly string[]): boolean {
+    const escapedRoots = roots.map(escapeTagText);
     for (const msg of messages) {
         const content = (msg as { content?: unknown }).content;
-        const text =
-            typeof content === "string"
-                ? content
-                : Array.isArray(content)
-                  ? (content as { text?: string }[]).map((b) => b.text ?? "").join("")
-                  : "";
-        if (!text.includes("<associated_workspaces")) continue;
+        let text: string;
+        if (typeof content === "string") {
+            if (!content.includes("<associated_workspaces")) continue;
+            text = content;
+        } else if (Array.isArray(content)) {
+            let hasTag = false;
+            for (const block of content as { text?: string }[]) {
+                if (block.text?.includes("<associated_workspaces")) {
+                    hasTag = true;
+                    break;
+                }
+            }
+            if (!hasTag) continue;
+            text = (content as { text?: string }[]).map((b) => b.text ?? "").join("");
+        } else {
+            continue;
+        }
         for (const match of findBalancedTagsSkippingFences(text, "associated_workspaces")) {
             const existing = match.inner
                 .split("\n")
                 .map((line) => line.trim())
                 .filter((line) => line.length > 0);
-            if (existing.length === roots.length && existing.every((r) => roots.includes(r))) {
+            if (
+                existing.length === escapedRoots.length &&
+                existing.every((r) => escapedRoots.includes(r))
+            ) {
                 return true;
             }
         }
