@@ -8,14 +8,82 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.4.5] — 2026-11-30
+
+This release adds quoting inside a chat, lets you pick what the app opens on
+startup, and opens the extension API to the public.
+
+### Added
+
+- You can quote a message inside a chat: pick "Quote message" on any message
+  and the quoted text — or a quoted image, file, voice, or video — travels
+  with your next message as an ordered segment; you can jump back to the
+  original from the quote, and the quote survives an abort, a queued message, a
+  reload, a saved draft, and a worktree handover. — `desktop` + `sidecar`
+- The startup view is yours to choose: a new "On startup" preference in
+  Appearance opens the app on either the workspace list or the channel list;
+  when no channel is bound yet, the workspace list opens instead of an empty
+  one. — `desktop`
+- Extensions have a public API: the built-in extensions move into their own
+  package and `@taco-ai/extension-api` is published to npm, so a third-party
+  extension can be written, packaged, installed, and activated inside a
+  published sidecar. — `sidecar` + `all`
+- Plugins explain what is pending: a plugin that fails to load now says why,
+  and the Plugins page counts the saved changes that need a restart and lists
+  them next to the restart action; a plugin's switch can also be flipped for
+  the next task without restarting the service, while a running task keeps the
+  setting it started with. — `desktop` + `sidecar`
+- Files the desktop cannot preview open in the default app: PDFs and other
+  unsupported files hand over to your system's default application. —
+  `desktop`
+
 ### Changed
 
-- Plugin switches reflect saved intent immediately and can be undone before
-  restarting. The Plugins page keeps its cards in place during background
-  refresh and shows pending changes beside the restart action. — `desktop`
-- The output redaction plugin can be switched on or off for the next task
-  without restarting the background service. Running tasks retain their
-  original setting. — `sidecar` + `desktop`
+- Quotes from IM channels arrive intact: an empty WeChat reference falls back
+  to the most recent message instead of dropping the quote, and quoted
+  attachments are correlated with the message they belong to. — `sidecar`
+- The desktop refreshes from one place: module-level event emitters are
+  replaced by react-query invalidation, so panes update from a single source
+  of truth. — `desktop`
+- Prompts carry fewer tokens: tool descriptions are tightened, the XML tag
+  primitives are unified, overlay compression policies are aligned, and
+  trailing messages are coalesced. — `sidecar`
+
+### Fixed
+
+- An extension only reaches the workspace that owns it: file access from an
+  extension is scoped to the workspace it was activated for. — `sidecar`
+- A failed cold start offers a retry: when the initial session list cannot be
+  loaded, the workspace shows a retry instead of spinning forever. — `desktop`
+- A workspace that fails to open rolls back cleanly: the factory no longer
+  leaves half-built state behind when a workspace cannot be created. —
+  `sidecar`
+- Extension diagnostics stay with their extension: activation diagnostics are
+  attributed to the extension that produced them. — `sidecar`
+
+### Breaking changes
+
+- The sidecar protocol is now 2.28. 2.27 projects ordered quote segments for
+  user messages, and 2.28 accepts structured `quotes` on `session.prompt`,
+  `session.steer`, and `session.followUp` and reports the role and message id
+  of a quoted message; the desktop and the sidecar have to be upgraded
+  together. — `protocol`
+- The typed RPC facade in `@taco-ai/shared` takes params objects: every client
+  method is generated from the protocol contract and takes a single params
+  object instead of positional arguments, so
+  `sessionCancelQueued(workspace, sessionId, entryId)` becomes
+  `sessionCancelQueued({ workspace, sessionId, entryId })`; `sessionPrompt`,
+  `sessionSteer`, and `sessionFollowUp` use the same object shape. This landed
+  in 0.4.2 and is called out here for anyone moving from 0.4.1 or earlier. —
+  `shared`
+
+### Upgrade notes
+
+- Upgrade the desktop and the sidecar together (protocol 2.28). The desktop
+  replaces an outdated daemon on its own; if you registered the daemon as a
+  system service with `taco install` and run the npm packages separately,
+  upgrade it with `taco upgrade` or restart it — otherwise the desktop refuses
+  the connection.
 
 ## [0.4.4] — 2026-11-26
 
