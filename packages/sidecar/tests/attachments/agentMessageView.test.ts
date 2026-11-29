@@ -9,37 +9,46 @@ import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { tagWrap } from "../../src/tags/builder.ts";
+import { buildImQuotesTag } from "../../src/tags/imQuotes.ts";
 import { callMethod } from "../_helpers/handlerCall.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
 registerBuiltinMethods();
 
-describe("agent message display", () => {
+describe("structured user message display", () => {
     const home = useTempTacoHome("agent-message-display");
-    for (const relation of ["parent", "peer"] as const) {
+    const quote = buildImQuotesTag([{ kind: "text", text: "historical note" }]);
+    for (const relation of ["parent", "peer", "quote-only"] as const) {
         const provenance = { messageId: "delivery-1", senderSessionId: "sender", relation };
-        const envelope = tagWrap("agent_message", "x".repeat(438), {
-            id: provenance.messageId,
-            from: provenance.senderSessionId,
-            relation,
-        });
+        const envelope =
+            relation === "quote-only"
+                ? quote
+                : tagWrap("agent_message", "x".repeat(438), {
+                      id: provenance.messageId,
+                      from: provenance.senderSessionId,
+                      relation,
+                  });
         const message = { role: "user" as const, content: envelope, timestamp: 1000 };
-
-        it(`shows ${relation} content with structured provenance without changing the stored envelope`, () => {
-            const view = viewUserContent(message.content);
-            assert.equal(view.content, "x".repeat(438));
-            assert.equal(view.empty, false);
-            assert.deepEqual(view, {
-                content: "x".repeat(438),
+        const expected = {
+            ...message,
+            ...(relation === "quote-only"
+                ? {
+                      content: "",
+                      userSegments: [{ type: "quote", kind: "text", text: "historical note" }],
+                  }
+                : { content: "x".repeat(438), agentProvenance: provenance }),
+        };
+        it(`shows ${relation} content without changing the stored message`, () => {
+            const { role: _role, timestamp: _timestamp, ...display } = expected;
+            assert.deepEqual(viewUserContent(message.content), {
+                ...display,
                 attachments: [],
                 empty: false,
-                agentProvenance: provenance,
             });
             assert.equal(message.content, envelope);
         });
-
-        it(`keeps ${relation} provenance consistent in history, live pushes and snapshot queues`, async () => {
+        it(`keeps ${relation} display consistent in history, live pushes and snapshot queues`, async () => {
             const transport = new InMemoryTransport();
             const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
             const cwd = asWorkspaceId(mkdtempSync(join(home, "workspace-")));
@@ -87,11 +96,6 @@ describe("agent message display", () => {
                         settledBackgroundSubSessionIds: [],
                     },
                 );
-                const expected = {
-                    ...message,
-                    content: "x".repeat(438),
-                    agentProvenance: provenance,
-                };
                 assert.deepEqual(history.entries[0]?.payload, expected);
                 assert.deepEqual(event.message, expected);
                 assert.deepEqual(runtime.queues[0]?.message, expected);

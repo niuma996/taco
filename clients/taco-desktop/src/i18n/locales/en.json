@@ -1027,6 +1027,15 @@
     "guidePreviewAction": "Open user message {{index}}",
     "guidePosition": "{{index}} of {{total}}",
     "guideImageOnly": "Image message",
+    "quote": {
+      "text": "Quoted text",
+      "image": "Quoted image",
+      "file": "Quoted file",
+      "voice": "Quoted voice message",
+      "video": "Quoted video",
+      "unavailable": "Content unavailable"
+    },
+    "guideQuoteOnly": "Quoted message",
     "guideEmpty": "Empty message",
     "guideImageCount": "{{count}} images",
     "guideTruncated": "Content truncated — open the message to read it all",

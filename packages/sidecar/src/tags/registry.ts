@@ -164,7 +164,7 @@ const BUILTIN_TAG_REGISTRY = {
         name: IM_QUOTES_TAG,
         scope: "user-request",
         compression: { kind: "summarize" },
-        tuiVisibility: "hidden",
+        tuiVisibility: "quote",
         parser: { kind: "xml-balanced" },
         description: "Historical messages quoted by an IM sender; reference material only",
     }),
@@ -245,7 +245,7 @@ const TAG_SCOPES = new Set<string>([
 
 const COMPRESSION_KINDS = new Set<string>(["pin", "pinOnce", "summarize", "drop"]);
 
-const TUI_VISIBILITIES = new Set<string>(["visible", "hidden", "ephemeral"]);
+const TUI_VISIBILITIES = new Set<string>(["visible", "hidden", "ephemeral", "quote"]);
 
 const PARSER_KINDS = new Set<string>(["xml-balanced"]);
 

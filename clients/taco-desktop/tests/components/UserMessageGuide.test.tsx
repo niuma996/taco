@@ -11,7 +11,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserMessageGuide } from "../../src/components/UserMessageGuide";
 import * as useI18n from "../../src/i18n/useI18n";
-import type { UserMessageGuideEntry } from "../../src/lib/chat/userMessageGuide";
+import {
+    buildUserMessageGuide,
+    type UserMessageGuideEntry,
+} from "../../src/lib/chat/userMessageGuide";
 
 vi.spyOn(useI18n, "useT").mockReturnValue({
     t: (key: string, opts?: Record<string, unknown>) =>
@@ -158,6 +161,23 @@ describe("UserMessageGuide — 悬停预览", () => {
         expect(within(preview).getByTestId("user-message-preview-image-count").textContent).toBe(
             "message.guideImageCount 1",
         );
+    });
+
+    it("引用消息不显示为空消息", async () => {
+        const user = userEvent.setup({ delay: null });
+        const entries = buildUserMessageGuide([
+            {
+                kind: "user",
+                id: "u1",
+                ts: 1,
+                text: "",
+                userSegments: [{ type: "quote", kind: "text", text: "prior message" }],
+            },
+        ]);
+        render(<UserMessageGuide entries={entries} onNavigate={vi.fn()} />);
+        await user.hover(marker(1));
+        const preview = await screen.findByTestId("user-message-preview-u1");
+        expect(within(preview).getByText("message.guideQuoteOnly")).toBeTruthy();
     });
 
     it("空消息显示空占位", async () => {

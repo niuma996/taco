@@ -149,7 +149,7 @@ export class WorkspacePush {
                 message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
             };
             if (
-                evt?.type === "message_end" &&
+                (evt?.type === "message_end" || evt?.type === "message_start") &&
                 evt.message?.role === "user" &&
                 evt.message.content !== undefined
             ) {
@@ -161,6 +161,7 @@ export class WorkspacePush {
                         message: {
                             ...evt.message,
                             content: view.content,
+                            ...(view.userSegments ? { userSegments: view.userSegments } : {}),
                             ...(view.agentProvenance
                                 ? { agentProvenance: view.agentProvenance }
                                 : {}),

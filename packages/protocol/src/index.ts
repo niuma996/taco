@@ -251,6 +251,7 @@ export type {
     ToolResultMessage,
     Usage,
     UserMessage,
+    UserMessageSegment,
 } from "./messages.js";
 export { LITE_THINKING_LEVELS, THINKING_LEVELS } from "./messages.js";
 // Push methods + payload types.

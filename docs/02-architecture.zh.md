@@ -9,7 +9,7 @@ Taco 在 Pi 的 harness 之上补了什么，从代码里能看到的：
 - **子代理会话。** `agent` 创建子 session，按类型配工具白名单、深度受限的递归；`chatToAgent` 发消息或续聊；`listAgentSessions` 发现可通信实例及其状态、可续聊性与投递能力。父会话看得见自己的子会话，子会话只看得见同父兄弟（不含自己）。
 - **`skill` 工具 —— inline 或 subagent 两种形态。** 按名字加载；inline 形态入队一条由 `skillReinjector` 保护的 `<skill_body name="NAME">` 消息，subagent 形态则经 `spawnSkillSubagent` 开一个新 session。
 - **带硬闸门的 Plan 模式。** `planEnter` 打开 `.taco/plans/<slug>.md`；期间可读取和写计划；工作区或关联目录内的其他文件写入需单独审批，shell 写入仍被阻止。`planExit` 把计划交回审批。
-- **Prompt tag 体系。** 每个 `<tag>` 块带 `compression` 策略（`pin` / `pinOnce` / `summarize` / `drop`）与 `tuiVisibility`（`visible` / `hidden` / `ephemeral`）；感知 pin 的 compact hook 直接读这张注册表。
+- **Prompt tag 体系。** 每个 `<tag>` 块带 `compression` 策略（`pin` / `pinOnce` / `summarize` / `drop`）与 `tuiVisibility`（`visible` / `hidden` / `ephemeral` / `quote`）；感知 pin 的 compact hook 直接读这张注册表。
 - **扩展系统。** 新能力以扩展的形式接入，而不是写死进运行时；workspace 激活时把进程级与 workspace 级贡献合并为一个冻结的 `WorkspaceExtensionSet`，扩展可自带 tag。
 - **JSONL 存储。** session / history / event log 全部走 `JsonlSessionStorage` + `JsonlSessionRepo` —— 只追加、可回放、无 schema 迁移。
 - **Pi 作为依赖。** `@taco-ai/pi-harness` `0.2.0` 与 `pi-ai` `1.5.2`；直接消费上游 API。`pi-harness` 承载了 Pi 1.0 从 `pi-agent-core` 移除的 `AgentHarness` API，接口面冻结在 `0.99.2`，运行在当前 `pi-ai` 版本线上。

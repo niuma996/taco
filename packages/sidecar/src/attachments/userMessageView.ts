@@ -10,21 +10,28 @@
  * replay and snapshots all call it, so they cannot disagree.
  */
 
-import type { AgentMessageProvenance, MessageAttachment } from "@taco-ai/protocol";
+import type {
+    AgentMessageProvenance,
+    MessageAttachment,
+    UserMessageSegment,
+} from "@taco-ai/protocol";
 
 import type { ImageContent, TextContent } from "../runtime/pi/types.ts";
 import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
 import { applyTuiVisibilityToContent, isContentEmptyAfterVisibility } from "../tags/index.ts";
 import { stripHiddenTagsInMarkdown } from "../tags/policy/visibility.ts";
 import { parseAttachmentsTags } from "./attachmentsTag.ts";
+import { projectQuotedText } from "./quotedMessageView.ts";
 
 type Content = string | (TextContent | ImageContent)[];
 
 export interface UserMessageView {
-    /** Content with hidden tags removed — what the bubble renders. */
+    /** Author text and client images, excluding hidden and quoted blocks. */
     content: Content;
-    /** Attachments the message carried, parsed from the hidden tag. */
+    /** Attachments not already represented in a quote segment. */
     attachments: MessageAttachment[];
+    /** Ordered text and quote segments when the message contains a quote. */
+    userSegments?: UserMessageSegment[];
     /** Source metadata for an agent collaboration envelope, when present. */
     agentProvenance?: AgentMessageProvenance;
     /**
@@ -121,15 +128,17 @@ export function viewUserContent(content: Content): UserMessageView {
         : typeof content === "string"
           ? unwrapAgentText(content)
           : content.map((b) => (b.type === "text" ? { ...b, text: unwrapAgentText(b.text) } : b));
+    const projection = projectQuotedText(rawText(displayContent), attachments);
     const stripped = applyTuiVisibilityToContent(displayContent);
     const visible =
         attachments.length > 0
             ? dropInlinedAttachmentImages(trimTrailing(stripped), attachments)
             : stripped;
     return {
-        attachments,
+        attachments: projection?.attachments ?? attachments,
+        ...(projection ? { userSegments: projection.userSegments } : {}),
         content: visible,
-        empty: attachments.length === 0 && isContentEmptyAfterVisibility(visible),
+        empty: !projection && attachments.length === 0 && isContentEmptyAfterVisibility(visible),
         ...(provenance ? { agentProvenance: provenance } : {}),
     };
 }

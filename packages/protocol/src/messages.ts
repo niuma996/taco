@@ -2,6 +2,8 @@
  * Session message DTOs — protocol-native, zero external type/runtime dependency.
  */
 
+import type { MessageAttachment } from "./attachment.js";
+
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
@@ -43,7 +45,22 @@ export interface Usage {
     cost?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
 }
 
+/** Display-only; text in a quote is reference material, not newly authored input. */
+export type UserMessageSegment =
+    | { type: "text"; text: string }
+    | {
+          type: "quote";
+          kind: "text" | "image" | "file" | "voice" | "video";
+          text?: string;
+          name?: string;
+          attachment?: MessageAttachment;
+      };
+
 export interface UserMessage {
+    /** Ordered rendering when a user message includes one or more quotes. */
+    userSegments?: UserMessageSegment[];
+    /** Direct attachments only; quoted files belong to their respective segment. */
+    attachments?: MessageAttachment[];
     role: "user";
     content: string | ProtocolContentBlock[];
     /** Structured source metadata for collaboration messages shown in a child session. */

@@ -13,7 +13,7 @@ import type {
 
 import { stripDropTagsFromMessages } from "./policy/dropPolicy.ts";
 import { stripThinkingFromAssistantMessages } from "./policy/stripThinking.ts";
-import { stripEphemeralTagWrappers, stripHiddenTagsInMarkdown } from "./policy/visibility.ts";
+import { stripEphemeralTagWrappers, stripNonAuthorTags } from "./policy/visibility.ts";
 
 export { buildInstructionsContextHook } from "./instructionsContext.ts";
 
@@ -59,10 +59,10 @@ export function buildStripThinkingContextHook(
 
 /**
  * Apply TUI visibility policies to a string (hidden tag stripping + ephemeral wrapper removal).
- * Use this for the text shown to the user in the TUI.
+ * Plain author text excludes quotes; viewUserContent projects them as separate segments.
  */
 export function applyTuiVisibility(text: string): string {
-    return stripEphemeralTagWrappers(stripHiddenTagsInMarkdown(text));
+    return stripEphemeralTagWrappers(stripNonAuthorTags(text));
 }
 
 /**

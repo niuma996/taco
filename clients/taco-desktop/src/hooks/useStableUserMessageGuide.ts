@@ -31,7 +31,7 @@ function sameEntries(
         if (!b) return false;
         if (a.id !== b.id) return false;
         if (a.messageIndex !== b.messageIndex) return false;
-        if (a.text !== b.text) return false;
+        if (a.text !== b.text || a.hasQuote !== b.hasQuote) return false;
         if (a.images.length !== b.images.length) return false;
         for (const [imageIndex, image] of a.images.entries()) {
             const bImage = b.images[imageIndex];

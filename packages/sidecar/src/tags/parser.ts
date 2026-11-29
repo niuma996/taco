@@ -15,7 +15,7 @@ export type { BalancedTag } from "./types.ts";
 
 const ATTR_RE = /([a-zA-Z_][\w-]*)(?:\s*=\s*"([^"]*)")?/g;
 
-function parseAttrs(s: string): Record<string, string> {
+export function parseAttrs(s: string): Record<string, string> {
     const out: Record<string, string> = {};
     ATTR_RE.lastIndex = 0;
     let m: RegExpExecArray | null;

@@ -32,10 +32,7 @@ import type {
 import {
     appendAssistantError,
     assistantFailureText,
-    extractAgentProvenance,
     extractAssistantTextAndThinking,
-    extractAttachments,
-    extractImageParts,
     findLastAssistant,
     isEmptyAssistant,
     parseEntryTimestamp,
@@ -43,6 +40,7 @@ import {
     textFromMessage,
     toolResultIsError,
     toolResultLine,
+    userMessageFields,
 } from "./chatUtils.ts";
 
 type AssistantMessage = Extract<UiMessage, { kind: "assistant" }>;
@@ -166,7 +164,8 @@ function handleMessageEnd(
     const m = ev.message;
     if (!m) return { messages };
     if (m.role === "user") {
-        const agentProvenance = extractAgentProvenance(m);
+        const fields = userMessageFields(m);
+        const { agentProvenance, text, attachments = [], images = [] } = fields;
         if (
             agentProvenance?.messageId &&
             messages.some(
@@ -180,14 +179,6 @@ function handleMessageEnd(
             ? `agent-message-${agentProvenance.messageId ?? `${agentProvenance.senderSessionId ?? ""}:${agentProvenance.relation}:${m.timestamp ?? opts.now}`}`
             : `live-user-${m.timestamp ?? opts.now}`;
         if (messages.some((existing) => existing.id === id)) return { messages };
-        // Server-pushed user message snapshots can also carry image parts —
-        // extract them onto UiMessage.images so history shows them in the UI.
-        // Note: optimistic-pushed user bubbles already have attachments written;
-        // dedup-by-id prevents a late server push from stacking on top, and the
-        // `images` field keeps the optimistic copy.
-        const images = extractImageParts(m.content);
-        const attachments = extractAttachments(m);
-        const text = textFromMessage(m);
         // Optimistic user message already on screen (from sendPrompt's lazy
         // branch): swap it for the server entry in place — match by text
         // AND images (length + first image's data prefix) so two optimistic
@@ -199,45 +190,39 @@ function handleMessageEnd(
         // Files are matched by name list for the same reason: two sends with the
         // same text but different attachments must not swap chips.
         const serverFilesSig = attachments.map((a) => a.name).join("\u0000");
-        const optimisticIdx = messages.findIndex((x) => {
-            if (agentProvenance || (x.kind === "user" && x.agentProvenance)) return false;
-            if (x.kind !== "user" || !x.id.startsWith("optimistic-user-") || x.text !== text) {
-                return false;
-            }
-            if ((x.attachments ?? []).map((a) => a.name).join("\u0000") !== serverFilesSig) {
-                return false;
-            }
-            const xImages = x.images ?? [];
-            if (xImages.length === 0) return serverImageSig === "";
-            const xSig = `${xImages.length}:${xImages[0]?.data?.slice(0, 16) ?? ""}`;
-            return xSig === serverImageSig;
-        });
+        // Desktop optimistic sends have no quotes, even if their author text matches.
+        const hasQuote = fields.userSegments?.some((segment) => segment.type === "quote");
+        const optimisticIdx = hasQuote
+            ? -1
+            : messages.findIndex((x) => {
+                  if (agentProvenance || (x.kind === "user" && x.agentProvenance)) return false;
+                  if (
+                      x.kind !== "user" ||
+                      !x.id.startsWith("optimistic-user-") ||
+                      x.text !== text
+                  ) {
+                      return false;
+                  }
+                  if ((x.attachments ?? []).map((a) => a.name).join("\u0000") !== serverFilesSig) {
+                      return false;
+                  }
+                  const xImages = x.images ?? [];
+                  if (xImages.length === 0) return serverImageSig === "";
+                  const xSig = `${xImages.length}:${xImages[0]?.data?.slice(0, 16) ?? ""}`;
+                  return xSig === serverImageSig;
+              });
+        const row: UiMessage = {
+            id,
+            kind: "user",
+            ts: parseEntryTimestamp(m.timestamp, opts.now),
+            ...fields,
+        };
         if (optimisticIdx >= 0) {
             const next = messages.slice();
-            next[optimisticIdx] = {
-                id,
-                kind: "user",
-                text,
-                ts: parseEntryTimestamp(m.timestamp, opts.now),
-                ...(images.length > 0 ? { images } : {}),
-                ...(attachments.length > 0 ? { attachments } : {}),
-            };
+            next[optimisticIdx] = row;
             return { messages: next };
         }
-        return {
-            messages: [
-                ...messages,
-                {
-                    id,
-                    kind: "user",
-                    text,
-                    ts: parseEntryTimestamp(m.timestamp, opts.now),
-                    ...(images.length > 0 ? { images } : {}),
-                    ...(attachments.length > 0 ? { attachments } : {}),
-                    ...(agentProvenance ? { agentProvenance } : {}),
-                },
-            ],
-        };
+        return { messages: [...messages, row] };
     }
     if (m.role === "assistant") {
         const ts = String(m.timestamp ?? "no-ts");

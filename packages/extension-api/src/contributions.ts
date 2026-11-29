@@ -25,8 +25,8 @@ export interface TagSpec {
     readonly name: TagName;
     readonly scope: TagScope;
     readonly compression: CompressionPolicy;
-    /** Whether the tag is visible to the user in the TUI. */
-    readonly tuiVisibility: "visible" | "hidden" | "ephemeral";
+    /** Client presentation only. `quote` renders the body as cited text, not author text. */
+    readonly tuiVisibility: "visible" | "hidden" | "ephemeral" | "quote";
     readonly parser: ParserKind;
     /** Human-readable description for tooling / debug output. */
     readonly description: string;

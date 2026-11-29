@@ -15,17 +15,9 @@ import type { MessageAttachment } from "@taco-ai/protocol";
 
 import { escapeAttr, tagWrap } from "../tags/builder.ts";
 import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
+import { unescapeTagValue } from "../tags/xmlTag.ts";
 
 const ATTACHMENTS_TAG = "attachments";
-
-/** `&amp;` etc. back to characters; the inverse of `escapeAttr`. */
-function unescapeAttr(value: string): string {
-    return value
-        .replace(/&quot;/g, '"')
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&amp;/g, "&");
-}
 
 function fileElement(a: MessageAttachment): string {
     return (
@@ -49,7 +41,7 @@ function parseFileAttrs(source: string): Record<string, string> {
     for (const m of source.matchAll(ATTR)) {
         const key = m[1];
         const value = m[2];
-        if (key !== undefined && value !== undefined) attrs[key] = unescapeAttr(value);
+        if (key !== undefined && value !== undefined) attrs[key] = unescapeTagValue(value);
     }
     return attrs;
 }

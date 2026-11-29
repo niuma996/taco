@@ -52,3 +52,13 @@ export function renderTagSection<N extends string>(
     if (content.trim().length === 0 && !hasAttrs) return "";
     return tagWrap(name, content, attrs);
 }
+
+/** `&amp;` etc. back to characters; the inverse of `escapeAttr`. */
+export function unescapeTagValue(value: string): string {
+    return value
+        .replace(/&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+}

@@ -23,6 +23,7 @@ import {
     promptTitle,
     stripEphemeralTagWrappers,
     stripHiddenTagsInMarkdown,
+    stripNonAuthorTags,
 } from "../../src/tags/policy/visibility.ts";
 import {
     registerExtensionTag,
@@ -718,12 +719,12 @@ describe("extractExtendedFileOps — glob/grep", () => {
 });
 
 describe("IM quote policy", () => {
-    it("preserves references for the model but omits siblings from display and user facts", () => {
+    it("preserves references for the model but omits quoted siblings from author text and user facts", () => {
         const q = '<im_quotes count="1"><quote kind="text">third-party</quote></im_quotes>';
         const text = `first${q} second${q}`;
         assert.equal(tagRegistry.im_quotes?.compression.kind, "summarize");
         assert.equal(stripDropTagsInText(text), text);
-        assert.equal(stripHiddenTagsInMarkdown(text), "first second");
+        assert.equal(stripNonAuthorTags(text), "first second");
         assert.equal(promptTitle(q + "inspect this"), "inspect this");
         assert.equal(promptTitle(q), "");
         assert.equal(
@@ -733,6 +734,6 @@ describe("IM quote policy", () => {
             "[user]\nfirst second\n",
         );
         const sample = "```xml\n" + q + "\n```";
-        assert.equal(stripHiddenTagsInMarkdown(sample), sample);
+        assert.equal(stripNonAuthorTags(sample), sample);
     });
 });

@@ -89,7 +89,7 @@ function GuidePreview({ entry, index, total, onNavigate }: GuidePreviewProps) {
                             ? t("message.guideImageOnly")
                             : entry.attachments.length > 0
                               ? t("message.guideFilesOnly", { count: entry.attachments.length })
-                              : t("message.guideEmpty")}
+                              : t(entry.hasQuote ? "message.guideQuoteOnly" : "message.guideEmpty")}
                     </div>
                 )}
                 {entry.attachments.length > 0 && entry.text !== "" && (

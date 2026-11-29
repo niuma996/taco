@@ -145,7 +145,7 @@ describe("initialize", () => {
             assert.equal(result.serverCapabilities.pushes.includes("sidecar.hello"), false);
             assert.deepEqual(result.protocolVersion, SIDECAR_PROTOCOL_VERSION);
             // Pinned separately: a bump must be a deliberate edit here too.
-            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 26 });
+            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 27 });
             assert.equal(typeof result.instanceId, "string");
             assert.equal(typeof result.pid, "number");
         });
@@ -194,11 +194,11 @@ describe("initialize", () => {
             if (!resp.ok) assert.equal(resp.error.code, "incompatible_protocol");
         });
 
-        it("refuses sidecars that cannot persist a product name", () => {
-            for (let minor = 0; minor <= 25; minor++) {
+        it("refuses sidecars that cannot project user quote segments", () => {
+            for (let minor = 0; minor <= 26; minor++) {
                 assert.equal(isCompatibleSidecarProtocol({ major: 2, minor }), false);
             }
-            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 26 }), true);
+            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 28 }), true);
             assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 27 }), true);
         });
 

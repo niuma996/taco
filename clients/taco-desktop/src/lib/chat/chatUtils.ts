@@ -15,6 +15,7 @@ import type {
     CheckpointEntry,
     ImageInput,
     MessageAttachment,
+    UserMessageSegment,
 } from "@taco-ai/protocol";
 
 interface ContentPart {
@@ -34,6 +35,7 @@ export interface MessageLike {
     args?: unknown;
     stopReason?: string;
     errorMessage?: string;
+    userSegments?: UserMessageSegment[];
     agentProvenance?: AgentMessageProvenance;
 }
 
@@ -312,6 +314,7 @@ export type UiMessage =
           images?: ImageInput[];
           /** Files sent with the message; rendered as chips under the text. */
           attachments?: MessageAttachment[];
+          userSegments?: UserMessageSegment[];
           agentProvenance?: AgentMessageProvenance;
       }
     | {
@@ -543,17 +546,11 @@ export function historyToUiMessages(
         const content = (m as { content?: unknown }).content;
 
         if (role === "user") {
-            const images = extractImageParts(content);
-            const attachments = extractAttachments(m);
-            const agentProvenance = extractAgentProvenance(m);
             out.push({
                 id: entryId || `user-${ts}`,
                 kind: "user",
-                text: foldTextParts(content) ?? "",
                 ts,
-                ...(images.length > 0 ? { images } : {}),
-                ...(attachments.length > 0 ? { attachments } : {}),
-                ...(agentProvenance ? { agentProvenance } : {}),
+                ...userMessageFields(m as MessageLike),
             });
         } else if (role === "assistant") {
             const { text, tools, thinking } = splitAssistantContent(content);
@@ -814,33 +811,59 @@ export function appendAssistantError(messages: UiMessage[], text: string, ts: nu
     return [...messages, row];
 }
 
-/** Extract image parts from user message.content — no base64 validation;
- *  trust the format the server writes. Returns an empty array when there are
- *  no images (callers omit the `images` field when undefined).
- *  Exported for applyEventToMessages to reuse — single source of truth for
- *  the extraction lives here in chatUtils. */
-/**
- * Attachments the sidecar attached to a pushed or replayed user message.
- * Read defensively: the field is optional on the wire and its shape is data
- * from another process.
- */
+/** Keep live events and history/snapshot replay on the same display contract. */
+export function userMessageFields(message: MessageLike) {
+    const images = extractImageParts(message.content);
+    const attachments = extractAttachments(message);
+    const userSegments = extractUserSegments(message.userSegments);
+    const agentProvenance = extractAgentProvenance(message);
+    return {
+        text: foldTextParts(message.content) ?? "",
+        ...(images.length ? { images } : {}),
+        ...(attachments.length ? { attachments } : {}),
+        ...(userSegments ? { userSegments } : {}),
+        ...(agentProvenance ? { agentProvenance } : {}),
+    };
+}
+
+function readAttachment(raw: unknown): MessageAttachment | undefined {
+    if (!raw || typeof raw !== "object") return undefined;
+    const x = raw as Partial<MessageAttachment>;
+    if (typeof x.name !== "string" || typeof x.mimeType !== "string") return undefined;
+    return {
+        name: x.name,
+        mimeType: x.mimeType,
+        size: typeof x.size === "number" ? x.size : 0,
+        path: typeof x.path === "string" ? x.path : "",
+        kind: x.kind === "image" ? "image" : "file",
+        ...(typeof x.inlined === "boolean" ? { inlined: x.inlined } : {}),
+    };
+}
+
 export function extractAttachments(message: unknown): MessageAttachment[] {
-    const raw = (message as { attachments?: unknown } | null | undefined)?.attachments;
-    if (!Array.isArray(raw)) return [];
-    const out: MessageAttachment[] = [];
-    for (const a of raw) {
-        if (!a || typeof a !== "object") continue;
-        const x = a as Partial<MessageAttachment>;
-        if (typeof x.name !== "string" || typeof x.mimeType !== "string") continue;
-        out.push({
-            name: x.name,
-            mimeType: x.mimeType,
-            size: typeof x.size === "number" ? x.size : 0,
-            path: typeof x.path === "string" ? x.path : "",
-            kind: x.kind === "image" ? "image" : "file",
+    const raw = (message as { attachments?: unknown } | null)?.attachments;
+    return Array.isArray(raw) ? raw.flatMap((item) => readAttachment(item) ?? []) : [];
+}
+
+function extractUserSegments(raw: unknown): UserMessageSegment[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const segments: UserMessageSegment[] = [];
+    for (const item of raw) {
+        if (!item || typeof item !== "object") continue;
+        const { type, kind, text, name, attachment } = item;
+        if (type === "text" && typeof text === "string") segments.push({ type, text });
+        if (type !== "quote" || !["text", "image", "file", "voice", "video"].includes(kind))
+            continue;
+        const file = readAttachment(attachment);
+        segments.push({
+            type,
+            kind,
+            ...(typeof text === "string" ? { text } : {}),
+            ...(typeof name === "string" ? { name } : {}),
+            ...(file ? { attachment: file } : {}),
         });
     }
-    return out;
+    return segments;
 }
 
 /** Read optional display provenance defensively across the sidecar boundary. */

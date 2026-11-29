@@ -25,6 +25,7 @@ export interface UserMessageGuideEntry {
     images: readonly ImageInput[];
     /** Files sent with the message. Empty when the prompt carries none. */
     attachments: readonly MessageAttachment[];
+    hasQuote?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ export function buildUserMessageGuide(messages: readonly UiMessage[]): UserMessa
             text: message.text,
             images: message.images ?? [],
             attachments: message.attachments ?? [],
+            ...(message.userSegments?.some((s) => s.type === "quote") ? { hasQuote: true } : {}),
         });
     }
     return entries;

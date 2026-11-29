@@ -12,6 +12,7 @@ import type {
     CheckpointEntry,
     CommandPermissionRequest,
     CommandPermissionScope,
+    UserMessageSegment,
 } from "@taco-ai/protocol";
 import { ChevronRight } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -32,6 +33,40 @@ import {
 import { MessageMeta } from "./MessageMeta";
 import { ToolCardShell } from "./ToolCardShell";
 import { Clamp } from "./ui/Clamp";
+
+function UserText({ text, clampLines }: { text: string; clampLines?: number }) {
+    return clampLines === undefined ? (
+        <div className="message-text">{text}</div>
+    ) : (
+        <Clamp lines={clampLines} className="message-text">
+            {text}
+        </Clamp>
+    );
+}
+
+function UserQuote({ quote }: { quote: Extract<UserMessageSegment, { type: "quote" }> }) {
+    const { t } = useT();
+    const file = quote.attachment?.path ? quote.attachment : undefined;
+    const name = quote.name || quote.attachment?.name;
+    return (
+        <blockquote className="message-quote">
+            <div className="message-quote-label">{t(`message.quote.${quote.kind}`)}</div>
+            {quote.text && <div className="message-text">{quote.text}</div>}
+            {name && name !== file?.name && <div className="message-text">{name}</div>}
+            {file && (
+                <AttachmentChip
+                    name={file.name}
+                    size={file.size}
+                    kind={file.kind}
+                    path={file.path}
+                />
+            )}
+            {!file && (quote.kind !== "text" || !quote.text) && (
+                <div className="message-quote-label">{t("message.quote.unavailable")}</div>
+            )}
+        </blockquote>
+    );
+}
 
 /**
  * memo: applyEventToMessages emits a new reference only for the affected
@@ -138,12 +173,16 @@ export const Message = memo(function Message({
                             ))}
                         </div>
                     )}
-                    {clampLines === undefined ? (
-                        <div className="message-text">{m.text}</div>
+                    {m.userSegments?.length ? (
+                        m.userSegments.map((segment, index) =>
+                            segment.type === "quote" ? (
+                                <UserQuote key={index} quote={segment} />
+                            ) : (
+                                <UserText key={index} text={segment.text} clampLines={clampLines} />
+                            ),
+                        )
                     ) : (
-                        <Clamp lines={clampLines} className="message-text">
-                            {m.text}
-                        </Clamp>
+                        <UserText text={m.text} clampLines={clampLines} />
                     )}
                 </div>
                 {showMeta && <MessageMeta ts={m.ts} text={m.text} />}

@@ -1158,8 +1158,10 @@ describe("wecomChannel", () => {
             assert.doesNotMatch(composed.text, /pending=/);
             const view = viewUserContent(composed.text);
             assert.equal(view.content, "summarize");
-            assert.equal(view.attachments.length, 1);
-            assert.equal(await readFile(view.attachments[0].path, "utf8"), "contents");
+            assert.equal(view.attachments.length, 0);
+            const quote = view.userSegments?.at(-1);
+            assert.ok(quote?.type === "quote" && quote.attachment);
+            assert.equal(await readFile(quote.attachment.path, "utf8"), "contents");
             await handle.close();
         });
 

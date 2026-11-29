@@ -48,6 +48,7 @@ function toSessionHistory(
                     payload: {
                         ...msg,
                         content: view.content,
+                        ...(view.userSegments ? { userSegments: view.userSegments } : {}),
                         ...(view.agentProvenance ? { agentProvenance: view.agentProvenance } : {}),
                         ...(view.attachments.length > 0 ? { attachments: view.attachments } : {}),
                     } as Payload,

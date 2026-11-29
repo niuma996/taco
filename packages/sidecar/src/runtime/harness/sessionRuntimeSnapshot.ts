@@ -66,6 +66,7 @@ export function toSessionRuntimeSnapshot(
                     message: {
                         ...message,
                         content: visible.content,
+                        ...(visible.userSegments ? { userSegments: visible.userSegments } : {}),
                         ...(visible.attachments.length > 0
                             ? { attachments: visible.attachments }
                             : {}),

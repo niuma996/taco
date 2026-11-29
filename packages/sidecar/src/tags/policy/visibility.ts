@@ -4,6 +4,7 @@
  * Governs how tags appear in the TUI vs. what the model sees:
  *  - `hidden`: stripped entirely from TUI (model still receives them)
  *  - `ephemeral`: outer XML stripped, inner content shown (e.g. /plan directives)
+ *  - `quote`: shown as structured quotations, omitted from author-only text
  *  - `visible`: shown with outer tags
  *
  * Functions accept optional `hiddenNames` / `ephemeralNames` overrides so
@@ -50,33 +51,54 @@ export function isContentEmptyAfterVisibility(content: unknown): boolean {
     });
 }
 
-/** Strip all hidden tags from a string. */
+/** Remove hidden content, but leave quote wrappers for the structured view. */
 export function stripHiddenTagsInMarkdown(
     text: string,
     hiddenNames: ReadonlyArray<TagName> = getHiddenTagNames(),
 ): string {
-    const hidden = new Set(hiddenNames);
-    if (hidden.size === 0 || !text.includes("<")) return text;
-    const ranges: Array<[number, number]> = [];
-    let fences: Array<[number, number]> | undefined;
-    for (const name of hidden) {
-        if (!text.includes(`<${name}`)) continue;
+    if (!text.includes("<")) return text;
+    let fences: ReturnType<typeof detectFences> | undefined;
+    const ranges = hiddenNames.flatMap((name) => {
+        if (!text.includes(`<${name}`)) return [];
         fences ??= detectFences(text);
-        const codeFences = fences;
-        // Two IM batch members can open/close one Markdown fence around an injected quote.
-        // Only channel-marked blocks override fence protection; ordinary XML examples stay literal.
-        const matches =
-            name === IM_QUOTES_TAG && codeFences.length
-                ? findBalancedTags(text, name).filter(
-                      (m) =>
-                          m.attrs.source === "channel" ||
-                          !codeFences.some(([a, b]) => a <= m.range[0] && m.range[0] < b),
-                  )
-                : findBalancedTagsSkippingFences(text, name, codeFences);
-        for (const m of matches) ranges.push([...m.range] as [number, number]);
-    }
-    if (ranges.length === 0) return text;
+        return findBalancedTagsSkippingFences(text, name, fences).map((m) => m.range);
+    });
     return stripRanges(text, ranges);
+}
+
+/** Ordered, non-overlapping quote blocks. Only channel-marked IM quotes override code fences. */
+export function findQuoteBlocks(text: string) {
+    if (!text.includes("<")) return [];
+    let fences: ReturnType<typeof detectFences> | undefined;
+    const blocks = Object.values(tagRegistry)
+        .flatMap(({ name, tuiVisibility }) => {
+            if (tuiVisibility !== "quote" || !text.includes(`<${name}`)) return [];
+            fences ??= detectFences(text);
+            const codeFences = fences;
+            return findBalancedTags(text, name)
+                .filter(
+                    (m) =>
+                        (name === IM_QUOTES_TAG && m.attrs.source === "channel") ||
+                        !codeFences.some(([a, b]) => a <= m.range[0] && m.range[0] < b),
+                )
+                .map((m) => ({ ...m, name }));
+        })
+        .sort((a, b) => a.range[0] - b.range[0]);
+    let end = 0;
+    return blocks.filter((m) => {
+        if (m.range[0] < end) return false;
+        end = m.range[1];
+        return true;
+    });
+}
+
+/** Plain user text, for clients without structured rendering, titles and memory extraction. */
+export function stripNonAuthorTags(text: string): string {
+    const visible = stripHiddenTagsInMarkdown(text);
+    return stripRanges(
+        visible,
+        findQuoteBlocks(visible).map((m) => m.range),
+    );
 }
 
 /**
@@ -128,5 +150,5 @@ export function stripEphemeralTagWrappers(
 
 /** User-authored portion of the initial prompt, before any title truncation. */
 export function promptTitle(text: string): string {
-    return stripHiddenTagsInMarkdown(text).trim().replace(/\n+/g, " ").slice(0, 60).trimEnd();
+    return stripNonAuthorTags(text).trim().replace(/\n+/g, " ").slice(0, 60).trimEnd();
 }
