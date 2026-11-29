@@ -388,6 +388,75 @@ describe("wechatChannel", () => {
             await handle.close();
         });
 
+        it("recovers empty type=0 ref_msg from recent cache by msg_id or preserves unavailable placeholder", async () => {
+            const h = harness();
+            const handle = await h.channel.start(h.ctx);
+            // Simulate an earlier message whose 64-bit message_id was rounded in JS Number.
+            await h.bot.deliver({
+                userId: "u1",
+                text: "翻译一下这句话",
+                raw: { message_id: 7532836994416316000, create_time_ms: 1795968292723 },
+            });
+            // Now quote it with a type=0 shell carrying string msg_id and no text_item/title.
+            await h.bot.deliver({
+                userId: "u1",
+                text: "这句话你能看到吗",
+                quotedMessage: { type: "text" },
+                raw: {
+                    message_id: 7532838222181422000,
+                    create_time_ms: 1795968585411,
+                    item_list: [
+                        {
+                            type: 1,
+                            ref_msg: {
+                                message_item: {
+                                    type: 0,
+                                    msg_id: "7532836994416316296",
+                                    create_time_ms: 1795968291000,
+                                } as unknown as NonNullable<
+                                    NonNullable<IncomingLike["raw"]["item_list"]>[number]["ref_msg"]
+                                >["message_item"],
+                            },
+                        },
+                    ],
+                },
+            });
+            // And quote an uncached historical message (msg_id="0", old timestamp): keep placeholder.
+            await h.bot.deliver({
+                userId: "u1",
+                text: "再看一条旧的",
+                quotedMessage: { type: "text" },
+                raw: {
+                    message_id: 7532838222181423000,
+                    create_time_ms: 1795968600000,
+                    item_list: [
+                        {
+                            type: 1,
+                            ref_msg: {
+                                message_item: {
+                                    type: 0,
+                                    msg_id: "0",
+                                    create_time_ms: 1793682558000,
+                                } as unknown as NonNullable<
+                                    NonNullable<IncomingLike["raw"]["item_list"]>[number]["ref_msg"]
+                                >["message_item"],
+                            },
+                        },
+                    ],
+                },
+            });
+            assert.equal(h.submitted.length, 3);
+            assert.match(
+                h.submitted[1].text,
+                /^这句话你能看到吗\n\n<im_quotes count="1" source="channel">\n<quote kind="text">翻译一下这句话<\/quote>\n<\/im_quotes>$/,
+            );
+            assert.match(
+                h.submitted[2].text,
+                /^再看一条旧的\n\n<im_quotes count="1" source="channel">\n<quote kind="text"\/>\n<\/im_quotes>$/,
+            );
+            await handle.close();
+        });
+
         it("downloads an inbound image and submits it as media", async () => {
             const h = harness();
             await h.channel.start(h.ctx);

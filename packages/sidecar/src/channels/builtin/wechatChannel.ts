@@ -152,15 +152,82 @@ const WIRE_KINDS = {
     5: "video",
 } as const satisfies Record<MessageItemType, MessageContentType>;
 
-function wechatQuotes(msg: IncomingLike, bot: WeChatBotLike): InboundQuote[] {
+const RECENT_MESSAGES_PER_CHAT = 200;
+const QUOTE_FALLBACK_WINDOW_MS = 10_000;
+
+interface RecentWeChatEntry {
+    msgId?: string;
+    createTimeMs: number;
+    text: string;
+}
+
+/**
+ * In-memory per-chat ring buffer used only as a fallback when WeChat iLink
+ * delivers a `ref_msg` shell (`type: 0`, no `text_item`/`title`) for a quoted
+ * message.
+ */
+class RecentWeChatMessages {
+    private readonly byChat = new Map<string, RecentWeChatEntry[]>();
+
+    remember(chatId: string, entry: RecentWeChatEntry): void {
+        const text = entry.text.trim();
+        if (!text) return;
+        let list = this.byChat.get(chatId);
+        if (!list) {
+            list = [];
+            this.byChat.set(chatId, list);
+        }
+        list.push({ ...entry, text });
+        if (list.length > RECENT_MESSAGES_PER_CHAT) list.shift();
+    }
+
+    lookup(chatId: string, msgId?: string, createTimeMs?: number): string | undefined {
+        const list = this.byChat.get(chatId);
+        if (!list?.length) return undefined;
+        if (msgId && msgId !== "0") {
+            const rounded = String(Number(msgId));
+            for (let i = list.length - 1; i >= 0; i--) {
+                const candidate = list[i];
+                if (
+                    candidate?.msgId === msgId ||
+                    (rounded !== "NaN" && candidate?.msgId === rounded)
+                ) {
+                    return candidate.text;
+                }
+            }
+        }
+        if (typeof createTimeMs === "number" && Number.isFinite(createTimeMs) && createTimeMs > 0) {
+            let best: RecentWeChatEntry | undefined;
+            let bestDelta = QUOTE_FALLBACK_WINDOW_MS + 1;
+            for (let i = list.length - 1; i >= 0; i--) {
+                const candidate = list[i];
+                if (!candidate) continue;
+                const delta = Math.abs(candidate.createTimeMs - createTimeMs);
+                if (delta < bestDelta) {
+                    bestDelta = delta;
+                    best = candidate;
+                }
+            }
+            if (best) return best.text;
+        }
+        return undefined;
+    }
+}
+
+function wechatQuotes(
+    msg: IncomingLike,
+    bot: WeChatBotLike,
+    log: Logger,
+    recent?: RecentWeChatMessages,
+    chatId?: string,
+): InboundQuote[] {
     // The SDK's projection overwrites quotedMessage for every ref_msg.
     const refs = (msg.raw.item_list ?? []).flatMap((item) => (item.ref_msg ? [item.ref_msg] : []));
     if (!refs.length) {
         const q = msg.quotedMessage;
-        const text = q?.text || q?.title;
-        return q && (text || (q.type && q.type !== "text"))
-            ? [{ kind: q.type ?? "text", text }]
-            : [];
+        if (!q) return [];
+        const text = q.text || q.title;
+        return [{ kind: q.type ?? "text", ...(text ? { text } : {}) }];
     }
     const downloadRaw = bot.downloadRaw?.bind(bot);
     return refs.flatMap((ref): InboundQuote[] => {
@@ -188,8 +255,26 @@ function wechatQuotes(msg: IncomingLike, bot: WeChatBotLike): InboundQuote[] {
                 },
             ];
         }
-        const text = item?.text_item?.text || item?.voice_item?.text || ref.title;
-        return text || kind === "video" || kind === "voice" ? [{ kind: kind ?? "text", text }] : [];
+        let text = item?.text_item?.text || item?.voice_item?.text || ref.title;
+        if (!text && (kind === undefined || kind === "text")) {
+            const refItem = item as
+                | { type?: number; msg_id?: string; create_time_ms?: number }
+                | undefined;
+            const recovered = chatId
+                ? recent?.lookup(chatId, refItem?.msg_id, refItem?.create_time_ms)
+                : undefined;
+            if (recovered) {
+                text = recovered;
+                log.info(
+                    `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refItem?.msg_id ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); recovered from recent cache`,
+                );
+            } else {
+                log.info(
+                    `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refItem?.msg_id ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); keeping unavailable quote placeholder`,
+                );
+            }
+        }
+        return [{ kind: kind ?? "text", ...(text ? { text } : {}) }];
     });
 }
 
@@ -206,6 +291,7 @@ async function prepareInbound(
     msg: IncomingLike,
     peerId: string,
     chatId: string,
+    recent?: RecentWeChatMessages,
 ): Promise<PreparedInbound | undefined> {
     // platformMessageId must be stable across redeliveries (long-poll cursor
     // rewinds, iLink retries) so session.prompt's commandId dedup
@@ -224,6 +310,15 @@ async function prepareInbound(
         log.warn(`media download failed, message dropped: ${platformMessageId}`);
         return undefined;
     }
+    const text = media ? captionFor(msg.text, [media[0]?.name, ...sdkFileNames(msg)]) : msg.text;
+    const quotes = wechatQuotes(msg, bot, log, recent, chatId);
+    if (text.trim()) {
+        recent?.remember(chatId, {
+            msgId: platformMessageId,
+            createTimeMs: raw.create_time_ms ?? Date.now(),
+            text,
+        });
+    }
     return appendInboundQuotes(
         {
             platformMessageId,
@@ -234,10 +329,10 @@ async function prepareInbound(
             // placeholder, the media's url, its file name. A real caption is the
             // sender's words and stays; the rest would only be noise the model
             // reads past.
-            text: media ? captionFor(msg.text, [media[0]?.name, ...sdkFileNames(msg)]) : msg.text,
+            text,
             media,
         },
-        wechatQuotes(msg, bot),
+        quotes,
     );
 }
 
@@ -374,6 +469,7 @@ export class WeChatChannel implements Channel {
     async start(ctx: ChannelContext): Promise<ChannelHandle> {
         const { broker, resolveRoute, listPeers } = this.options;
         const log = ctx.logger;
+        const recent = new RecentWeChatMessages();
         const createClient = async (): Promise<WeChatClient> => {
             // The SDK cannot abort QR auth. Each client gets storage and callbacks
             // that become inert on cancellation; a replacement uses a fresh bot.
@@ -483,6 +579,7 @@ export class WeChatChannel implements Channel {
                                 msg,
                                 msg.userId,
                                 msg.raw.group_id?.trim() || msg.userId,
+                                recent,
                             );
                         },
                         (message) => {
@@ -525,7 +622,7 @@ export class WeChatChannel implements Channel {
                     text: msg.text,
                     bindingId: binding.value,
                 };
-                const prepare = () => prepareInbound(ctx, log, bot, msg, peerId, chatId);
+                const prepare = () => prepareInbound(ctx, log, bot, msg, peerId, chatId, recent);
                 const prepared = ctx.ingress.prepare
                     ? ctx.ingress.prepare(source, { format: "wechat", data: msg }, prepare)
                     : prepare();
@@ -556,6 +653,7 @@ export class WeChatChannel implements Channel {
             resolveRoute,
             broker,
             createClient,
+            recent,
             listPeers ? () => listPeers(ctx.channelId) : undefined,
         );
 
@@ -591,6 +689,7 @@ class WeChatChannelHandle implements ChannelHandle {
         private readonly resolveRoute: ChannelRouteResolver,
         private readonly broker: ChannelBindBroker,
         private readonly createClient: () => Promise<WeChatClient>,
+        private readonly recent: RecentWeChatMessages,
         readonly listPeers?: () => string[],
     ) {}
 
@@ -626,6 +725,7 @@ class WeChatChannelHandle implements ChannelHandle {
         const userId = route.peerId;
         for (const chunk of chunkText(text, WECHAT_MAX_MESSAGE_LENGTH)) {
             await this.bot.send(userId, chunk);
+            this.recent.remember(route.chatId, { createTimeMs: Date.now(), text: chunk });
         }
     }
 
@@ -635,6 +735,7 @@ class WeChatChannelHandle implements ChannelHandle {
         if (!this.bot.isRunning) return { kind: "unavailable", code: "not_connected" };
         try {
             await this.bot.send(route.peerId, text);
+            this.recent.remember(route.chatId, { createTimeMs: Date.now(), text });
             return { kind: "confirmed" };
         } catch (e) {
             return classifySendError(e);
