@@ -897,21 +897,21 @@ describe("gitContext", () => {
     }
 
     describe("builtin git-context extension — tag specs", () => {
-        it("registers recent_git_commits as a hidden, pin-compressed, xml-balanced tag", () => {
+        it("registers recent_git_commits as a hidden, drop-compressed, xml-balanced tag", () => {
             const spec = getRecentGitCommitsTagSpec();
             assert.equal(spec.name, "recent_git_commits");
             assert.equal(spec.scope, "user-context");
-            assert.equal(spec.compression.kind, "pin");
+            assert.equal(spec.compression.kind, "drop");
             assert.equal(spec.tuiVisibility, "hidden");
             assert.equal(spec.parser.kind, "xml-balanced");
             assert.ok(spec.description.length > 0);
         });
 
-        it("registers working_tree_changes as a hidden, pin-compressed, xml-balanced tag", () => {
+        it("registers working_tree_changes as a hidden, drop-compressed, xml-balanced tag", () => {
             const spec = getWorkingTreeChangesTagSpec();
             assert.equal(spec.name, "working_tree_changes");
             assert.equal(spec.scope, "user-context");
-            assert.equal(spec.compression.kind, "pin");
+            assert.equal(spec.compression.kind, "drop");
             assert.equal(spec.tuiVisibility, "hidden");
             assert.equal(spec.parser.kind, "xml-balanced");
             assert.ok(spec.description.length > 0);
@@ -1309,11 +1309,11 @@ describe("projectManifests", () => {
     }
 
     describe("builtin project-manifest extension — tag spec", () => {
-        it("registers project_manifests as a hidden, pin-compressed, xml-balanced tag", () => {
+        it("registers project_manifests as a hidden, drop-compressed, xml-balanced tag", () => {
             const spec = getProjectManifestsTagSpec();
             assert.equal(spec.name, "project_manifests");
             assert.equal(spec.scope, "user-context");
-            assert.equal(spec.compression.kind, "pin");
+            assert.equal(spec.compression.kind, "drop");
             assert.equal(spec.tuiVisibility, "hidden");
             assert.equal(spec.parser.kind, "xml-balanced");
             assert.ok(spec.description.length > 0);

@@ -139,6 +139,26 @@ const BUILTIN_TAG_REGISTRY = {
         description: "Reminder to update the task list via TodoWrite when it goes stale",
     }),
 
+    /** Injected while plan mode is active to constrain the model to read-only planning. */
+    plan_mode: defineTag({
+        name: "plan_mode",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description: "Read-only planning mode directive injected while plan mode is active",
+    }),
+
+    /** Injected into a subagent session when nearing its turn or wall-clock budget. */
+    subagent_budget: defineTag({
+        name: "subagent_budget",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description: "Subagent run-budget warning injected near turn or wall-clock limits",
+    }),
+
     /** Files the user attached to a message — paths the model can read. */
     attachments: defineTag({
         name: "attachments",

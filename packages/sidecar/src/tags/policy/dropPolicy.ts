@@ -8,7 +8,7 @@
  * the function derives the set from the live registry.
  */
 
-import { findBalancedTagsSkippingFences } from "../fenceAware.ts";
+import { detectFences, findBalancedTagsSkippingFences } from "../fenceAware.ts";
 import { tagRegistry } from "../registry.ts";
 import type { CompressionPolicy, TagName } from "../types.ts";
 import { mapMessageText } from "./messageContent.ts";
@@ -30,10 +30,13 @@ export function collectDropRanges(
     text: string,
     names: ReadonlyArray<TagName> = getDropTagNames(),
 ): Array<[number, number]> {
-    if (names.length === 0) return [];
+    if (names.length === 0 || !text.includes("<")) return [];
     const ranges: Array<[number, number]> = [];
+    let fences: Array<[number, number]> | undefined;
     for (const name of names) {
-        const matches = findBalancedTagsSkippingFences(text, name);
+        if (!text.includes(`<${name}`)) continue;
+        if (fences === undefined) fences = detectFences(text);
+        const matches = findBalancedTagsSkippingFences(text, name, fences);
         for (const m of matches) ranges.push([m.range[0], m.range[1]] as [number, number]);
     }
     return ranges;

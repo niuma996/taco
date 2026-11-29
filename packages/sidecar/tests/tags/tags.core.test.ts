@@ -158,18 +158,27 @@ describe("tagWrap / escapeAttr", () => {
 
 describe("tagRegistry integrity", () => {
     it("contains expected well-known tags", () => {
-        for (const name of ["instructions", "skill_body", "memory", "im_channel"]) {
+        for (const name of [
+            "instructions",
+            "skill_body",
+            "memory",
+            "im_channel",
+            "plan_mode",
+            "subagent_budget",
+        ]) {
             assert.ok(Object.hasOwn(tagRegistry, name), `missing ${name}`);
         }
     });
 
-    it("im_channel is a drop + hidden system tag", () => {
-        const spec = tagRegistry.im_channel;
-        assert.ok(spec);
-        assert.equal(spec.scope, "system");
-        assert.equal(spec.compression.kind, "drop");
-        assert.equal(spec.tuiVisibility, "hidden");
-        assert.equal(spec.parser.kind, "xml-balanced");
+    it("im_channel, plan_mode, and subagent_budget are drop + hidden system tags", () => {
+        for (const name of ["im_channel", "plan_mode", "subagent_budget"] as const) {
+            const spec = tagRegistry[name];
+            assert.ok(spec, `missing ${name}`);
+            assert.equal(spec.scope, "system");
+            assert.equal(spec.compression.kind, "drop");
+            assert.equal(spec.tuiVisibility, "hidden");
+            assert.equal(spec.parser.kind, "xml-balanced");
+        }
     });
 });
 

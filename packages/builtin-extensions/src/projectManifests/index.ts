@@ -7,9 +7,10 @@
  * with multiple conventions — `build.gradle` and `build.gradle.kts` for the JVM
  * Gradle family, `*.csproj` / `*.sln` for .NET, etc.
  *
- * The tag is `pin`-compressed: it survives compaction so the model doesn't lose
- * the stack signal after context truncation. Filenames only — never the files'
- * contents (a manifest may embed secrets).
+ * The tag is `drop`-compressed (resident per-request overlay): re-injected on
+ * every context build so it stays present across compactions without pinning
+ * stale copies in history. Filenames only — never the files' contents (a
+ * manifest may embed secrets).
  *
  * Silently no-ops when no manifest matches, when the workspace lacks read access,
  * or on IM/third-party channels (the activator is short-circuited in
@@ -38,7 +39,7 @@ const BUILTIN_NAME = "@taco/builtin-project-manifest";
 const TAG_SPEC: TagSpec = {
     name: TAG_NAME,
     scope: "user-context",
-    compression: { kind: "pin" },
+    compression: { kind: "drop" },
     tuiVisibility: "hidden",
     parser: { kind: "xml-balanced" },
     description: "Detected root-level manifest filenames for the project's language stack",

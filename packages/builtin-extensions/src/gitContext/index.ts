@@ -1,7 +1,8 @@
 /**
  * Builtin git-context extension. Injects two hidden tags per LLM call when cwd
  * is a git repo: `<recent_git_commits>` and `<working_tree_changes>`, both
- * compression="pin". Returns `undefined` when not a git repo or `git` not on PATH.
+ * compression="drop" (resident per-request overlays re-injected every call).
+ * Returns `undefined` when not a git repo or `git` not on PATH.
  */
 
 import type {
@@ -28,7 +29,7 @@ const BUILTIN_NAME = "@taco/builtin-git-context";
 const TAG_SPEC: TagSpec = {
     name: TAG_NAME,
     scope: "user-context",
-    compression: { kind: "pin" },
+    compression: { kind: "drop" },
     tuiVisibility: "hidden",
     parser: { kind: "xml-balanced" },
     description: "Last N commits in cwd (hash, subject, author, date, --stat summary)",
@@ -37,7 +38,7 @@ const TAG_SPEC: TagSpec = {
 const WORKING_TREE_TAG_SPEC: TagSpec = {
     name: WORKING_TREE_TAG_NAME,
     scope: "user-context",
-    compression: { kind: "pin" },
+    compression: { kind: "drop" },
     tuiVisibility: "hidden",
     parser: { kind: "xml-balanced" },
     description: "Uncommitted files: staged changes, unstaged modifications, and untracked files",

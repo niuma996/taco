@@ -428,8 +428,6 @@ export async function wireHarnessHooks(
             }),
         ),
     );
-    // 3. append `<env>` (current local time) to every LLM context.
-    disposers.push(onContext(buildEnvContextHook()));
     // 3a. append `<associated_workspaces>` — the directories the workspace is
     //     associated with. The model needs to know they exist to use them;
     //     the hook injects nothing when the set is empty.
@@ -538,6 +536,12 @@ export async function wireHarnessHooks(
     for (const wrapped of allExtCtxHooks) {
         disposers.push(onContext(wrapped));
     }
+
+    // ── env context hook — appends `<env as_of="…">` (current local time).
+    //    Placed after stable tail tags (instructions, memory, extensions, …)
+    //    so minute-by-minute timestamp changes sit at the very end of the
+    //    context window instead of invalidating stable tail blocks before it.
+    disposers.push(onContext(buildEnvContextHook()));
 
     // ── compaction_reminder context hook — fires once after each compaction.
     //    Registered LAST so it sees the fully transformed message list, then

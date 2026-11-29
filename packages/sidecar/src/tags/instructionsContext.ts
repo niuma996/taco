@@ -88,13 +88,25 @@ function collectExistingInstructionKeys(messages: ReadonlyArray<AgentMessage>): 
     const found = new Set<string>();
     for (const msg of messages) {
         const content = (msg as { content?: unknown }).content;
-        const text =
-            typeof content === "string"
-                ? content
-                : Array.isArray(content)
-                  ? (content as Array<{ text?: string }>).map((b) => b.text ?? "").join("")
-                  : "";
-        if (!text.includes("<instructions")) continue;
+        if (typeof content === "string") {
+            if (!content.includes("<instructions")) continue;
+            for (const match of findBalancedTagsSkippingFences(content, "instructions")) {
+                found.add(instructionKey(match.attrs.source ?? "", match.inner));
+            }
+            continue;
+        }
+        if (!Array.isArray(content)) continue;
+        // Scan block-by-block without allocating a joined string when no block
+        // contains `<instructions` (the common case right after `dropPolicy`).
+        let hasTag = false;
+        for (const block of content as Array<{ text?: string }>) {
+            if (block.text?.includes("<instructions")) {
+                hasTag = true;
+                break;
+            }
+        }
+        if (!hasTag) continue;
+        const text = (content as Array<{ text?: string }>).map((b) => b.text ?? "").join("");
         for (const match of findBalancedTagsSkippingFences(text, "instructions")) {
             found.add(instructionKey(match.attrs.source ?? "", match.inner));
         }

@@ -42,6 +42,7 @@ function lineText(text: string, lineStart: number, lineEndExclusive: number): st
 
 /** Returns the start/end positions of every fenced code block in the text. */
 export function detectFences(text: string): Array<[number, number]> {
+    if (!text.includes("```") && !text.includes("~~~")) return [];
     const out: Array<[number, number]> = [];
     let i = 0;
     while (i < text.length) {
@@ -76,16 +77,27 @@ export function detectFences(text: string): Array<[number, number]> {
     return out;
 }
 
-function isInsideAnyFence(pos: number, fences: ReadonlyArray<[number, number]>): boolean {
+function isInsideAnyFence(pos: number, fences: ReadonlyArray<readonly [number, number]>): boolean {
     for (const [a, b] of fences) {
         if (pos >= a && pos < b) return true;
     }
     return false;
 }
 
-/** Like findBalancedTags but skips tags inside fenced code blocks. */
-export function findBalancedTagsSkippingFences(text: string, tagName: string): BalancedTag[] {
-    const fences = detectFences(text);
+/**
+ * Like findBalancedTags but skips tags inside fenced code blocks.
+ * Callers scanning multiple tag names over the same text may pass
+ * `prefetchedFences` from `detectFences(text)` to avoid re-scanning fences.
+ */
+export function findBalancedTagsSkippingFences(
+    text: string,
+    tagName: string,
+    prefetchedFences?: ReadonlyArray<readonly [number, number]>,
+): BalancedTag[] {
+    if (!text.includes(`<${tagName}`)) return [];
     const all = findBalancedTags(text, tagName);
+    if (all.length === 0) return [];
+    const fences = prefetchedFences ?? detectFences(text);
+    if (fences.length === 0) return all;
     return all.filter((t) => !isInsideAnyFence(t.range[0], fences));
 }

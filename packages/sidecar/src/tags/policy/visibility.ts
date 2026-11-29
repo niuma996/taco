@@ -12,7 +12,7 @@
  * and the function derives the set from the live registry.
  */
 
-import { findBalancedTagsSkippingFences } from "../fenceAware.ts";
+import { detectFences, findBalancedTagsSkippingFences } from "../fenceAware.ts";
 import { tagRegistry } from "../registry.ts";
 import type { TagName } from "../types.ts";
 import { mergeRanges, stripRanges } from "./textRanges.ts";
@@ -54,10 +54,13 @@ export function stripHiddenTagsInMarkdown(
     hiddenNames: ReadonlyArray<TagName> = getHiddenTagNames(),
 ): string {
     const hidden = new Set(hiddenNames);
-    if (hidden.size === 0) return text;
+    if (hidden.size === 0 || !text.includes("<")) return text;
     const ranges: Array<[number, number]> = [];
+    let fences: Array<[number, number]> | undefined;
     for (const name of hidden) {
-        const matches = findBalancedTagsSkippingFences(text, name);
+        if (!text.includes(`<${name}`)) continue;
+        if (fences === undefined) fences = detectFences(text);
+        const matches = findBalancedTagsSkippingFences(text, name, fences);
         for (const m of matches) ranges.push([...m.range] as [number, number]);
     }
     if (ranges.length === 0) return text;
@@ -73,13 +76,16 @@ export function stripEphemeralTagWrappers(
     ephemeralNames: ReadonlyArray<TagName> = getEphemeralTagNames(),
 ): string {
     const ephemeral = new Set(ephemeralNames);
-    if (ephemeral.size === 0) return text;
+    if (ephemeral.size === 0 || !text.includes("<")) return text;
 
     const ranges: Array<[number, number]> = [];
     const innerFragments: Array<{ start: number; text: string }> = [];
+    let fences: Array<[number, number]> | undefined;
 
     for (const name of ephemeral) {
-        const matches = findBalancedTagsSkippingFences(text, name);
+        if (!text.includes(`<${name}`)) continue;
+        if (fences === undefined) fences = detectFences(text);
+        const matches = findBalancedTagsSkippingFences(text, name, fences);
         for (const m of matches) {
             ranges.push([...m.range] as [number, number]);
             innerFragments.push({ start: m.range[0], text: m.inner });

@@ -8,7 +8,7 @@
 
 import { createHash } from "node:crypto";
 
-import { findBalancedTagsSkippingFences } from "./fenceAware.ts";
+import { detectFences, findBalancedTagsSkippingFences } from "./fenceAware.ts";
 import { mapMessageText } from "./policy/messageContent.ts";
 import { stripRanges } from "./policy/textRanges.ts";
 import { tagRegistry } from "./registry.ts";
@@ -64,9 +64,12 @@ export function extractPinnedSegments(
     const pinNames = getPinNames();
     const seen = new Map<string, PinnedSegment>();
     for (const msg of messages) {
-        if (typeof msg.content !== "string") continue;
+        if (typeof msg.content !== "string" || !msg.content.includes("<")) continue;
+        let fences: Array<[number, number]> | undefined;
         for (const name of pinNames) {
-            const matches = findBalancedTagsSkippingFences(msg.content, name);
+            if (!msg.content.includes(`<${name}`)) continue;
+            if (fences === undefined) fences = detectFences(msg.content);
+            const matches = findBalancedTagsSkippingFences(msg.content, name, fences);
             for (const m of matches) {
                 const instanceId = makeInstanceId(name, m.inner, m.attrs);
                 const key = pinDedupKey(name, instanceId);
@@ -99,9 +102,13 @@ export function extractAndStripPinned<M extends { content: unknown }>(
     const seen = new Map<string, PinnedSegment>();
     const strippedMessages = messages.map((msg) => {
         return mapMessageText(msg, (text) => {
+            if (!text.includes("<")) return text;
             const ranges: Array<readonly [number, number]> = [];
+            let fences: Array<[number, number]> | undefined;
             for (const name of pinNames) {
-                const matches = findBalancedTagsSkippingFences(text, name);
+                if (!text.includes(`<${name}`)) continue;
+                if (fences === undefined) fences = detectFences(text);
+                const matches = findBalancedTagsSkippingFences(text, name, fences);
                 for (const m of matches) {
                     ranges.push(m.range);
                     const instanceId = makeInstanceId(name, m.inner, m.attrs);

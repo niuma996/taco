@@ -13,7 +13,8 @@
 
 import type { AgentMessage } from "../runtime/pi/types.ts";
 
-import { createUserMessage, tagWrap } from "./builder.ts";
+import { appendUserTag } from "./appendUserTag.ts";
+import { tagWrap } from "./builder.ts";
 
 /** Format current local date/time (with weekday) as a readable string. Minute
  *  precision — stable enough that consecutive turns within the same minute
@@ -45,7 +46,7 @@ export function buildEnvContextHook(): (event: { messages: AgentMessage[] }) => 
 } {
     return (event: { messages: AgentMessage[] }): { messages: AgentMessage[] } => {
         const stamp = formatNow();
-        event.messages.push(createUserMessage(tagWrap("env", "", { as_of: stamp })));
+        appendUserTag(event.messages, tagWrap("env", "", { as_of: stamp }));
         return { messages: event.messages };
     };
 }
