@@ -35,7 +35,7 @@ function setup(
     seed: Record<string, WorkspaceState> = { "/w": createEmptyWorkspace("/w") },
     getNavigationVersion?: () => number,
 ) {
-    let ready!: () => void;
+    const readyHandlers: Array<() => void> = [];
     const client = {
         start: vi.fn(async () => {}),
         sessionList: vi.fn(async () => ({ sessions: [], total: 0 })),
@@ -44,9 +44,13 @@ function setup(
         sessionTasksGet: vi.fn(async () => ({ active: null, history: [] })),
         sessionPlanStateGet: vi.fn(async () => ({ active: false, currentSlug: null })),
         onWorkspaceEpochChanged: vi.fn(() => () => {}),
-        onConnectionReady: vi.fn((cb) => {
-            ready = cb;
-            return () => {};
+        // The real client fans the event out to every subscriber.
+        onConnectionReady: vi.fn((cb: () => void) => {
+            readyHandlers.push(cb);
+            return () => {
+                const at = readyHandlers.indexOf(cb);
+                if (at >= 0) readyHandlers.splice(at, 1);
+            };
         }),
         ...overrides,
     };
@@ -67,7 +71,16 @@ function setup(
             pushNotification: vi.fn(),
         }),
     );
-    return { result, client, actions, workspacesRef, setActiveCwd, ready: () => ready() };
+    return {
+        result,
+        client,
+        actions,
+        workspacesRef,
+        setActiveCwd,
+        ready: () => {
+            for (const cb of readyHandlers) cb();
+        },
+    };
 }
 const flush = async () => {
     await act(async () => {});
