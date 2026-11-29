@@ -13,6 +13,8 @@
  */
 
 import { detectFences, findBalancedTagsSkippingFences } from "../fenceAware.ts";
+import { IM_QUOTES_TAG } from "../imQuotes.ts";
+import { findBalancedTags } from "../parser.ts";
 import { tagRegistry } from "../registry.ts";
 import type { TagName } from "../types.ts";
 import { mergeRanges, stripRanges } from "./textRanges.ts";
@@ -59,8 +61,18 @@ export function stripHiddenTagsInMarkdown(
     let fences: Array<[number, number]> | undefined;
     for (const name of hidden) {
         if (!text.includes(`<${name}`)) continue;
-        if (fences === undefined) fences = detectFences(text);
-        const matches = findBalancedTagsSkippingFences(text, name, fences);
+        fences ??= detectFences(text);
+        const codeFences = fences;
+        // Two IM batch members can open/close one Markdown fence around an injected quote.
+        // Only channel-marked blocks override fence protection; ordinary XML examples stay literal.
+        const matches =
+            name === IM_QUOTES_TAG && codeFences.length
+                ? findBalancedTags(text, name).filter(
+                      (m) =>
+                          m.attrs.source === "channel" ||
+                          !codeFences.some(([a, b]) => a <= m.range[0] && m.range[0] < b),
+                  )
+                : findBalancedTagsSkippingFences(text, name, codeFences);
         for (const m of matches) ranges.push([...m.range] as [number, number]);
     }
     if (ranges.length === 0) return text;
@@ -112,4 +124,9 @@ export function stripEphemeralTagWrappers(
     }
     out += text.slice(cursor);
     return out;
+}
+
+/** User-authored portion of the initial prompt, before any title truncation. */
+export function promptTitle(text: string): string {
+    return stripHiddenTagsInMarkdown(text).trim().replace(/\n+/g, " ").slice(0, 60).trimEnd();
 }

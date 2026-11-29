@@ -15,6 +15,7 @@ import { extensionForMime, isModelImageMime, sniffImageMime } from "../attachmen
 import type { InboxStore } from "../inbox/inboxStore.ts";
 import type { InboxBatch } from "../inbox/inboxTypes.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
+import { resolveQuoteMedia, type StagedQuoteFile } from "../tags/imQuotes.ts";
 import type { ConversationRouter } from "./conversationRouter.ts";
 import { combineInbound, InboxIngress } from "./inboxIngress.ts";
 import type {
@@ -183,6 +184,7 @@ interface StagedMedia {
     readonly ids: string[] | undefined;
     /** Files the sidecar would not take, so the caller can say so. */
     readonly refused: number;
+    readonly quoteFiles: ReadonlyMap<string, StagedQuoteFile | undefined>;
 }
 
 /**
@@ -201,10 +203,13 @@ export async function stageMedia(
     media: readonly ChannelMediaRef[] | undefined,
     workspaceId: string,
 ): Promise<StagedMedia> {
-    if (!media || media.length === 0) return { ids: undefined, refused: 0 };
+    const quoteFiles = new Map<string, StagedQuoteFile | undefined>();
+    if (!media || media.length === 0) return { ids: undefined, refused: 0, quoteFiles };
     const ids: string[] = [];
     let refused = 0;
-    for (const m of media) {
+    // Preserve the sender’s own attachments first when a merged batch exceeds the limit.
+    for (const m of [...media.filter((m) => !m.quoteKey), ...media.filter((m) => m.quoteKey)]) {
+        if (m.quoteKey) quoteFiles.set(m.quoteKey, undefined);
         // A URL or platform file id is not bytes: staging would have to fetch
         // what the channel only referenced, which this layer cannot do.
         if (m.source.kind !== "base64" || ids.length >= ATTACHMENT_MAX_COUNT) {
@@ -222,11 +227,12 @@ export async function stageMedia(
                 ATTACHMENT_MAX_BYTES,
             );
             ids.push(staged.id);
+            if (m.quoteKey) quoteFiles.set(m.quoteKey, { name: staged.name, index: ids.length });
         } catch {
             refused++;
         }
     }
-    return { ids: ids.length > 0 ? ids : undefined, refused };
+    return { ids: ids.length > 0 ? ids : undefined, refused, quoteFiles };
 }
 
 /**
@@ -239,6 +245,7 @@ export async function stageMedia(
  * list names what arrived, never what did not.
  */
 export function withUndeliveredNote(text: string, staged: StagedMedia): string {
+    text = resolveQuoteMedia(text, staged.quoteFiles);
     if (staged.refused === 0) return text;
     const note = `[${staged.refused} attachment(s) could not be delivered — too large, an unsupported format, or too many.]`;
     return text.trim() === "" ? note : `${text}\n\n${note}`;

@@ -148,6 +148,8 @@ interface ChannelOutboundMessage {
 }
 
 export interface ChannelMediaRef {
+    /** Correlates a quoted file across durable batching and attachment staging. */
+    readonly quoteKey?: string;
     readonly kind: "image" | "file" | "voice";
     readonly source:
         | { kind: "url"; value: string }

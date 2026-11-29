@@ -10,6 +10,13 @@
 
 import type { ImRoute, ServerPush } from "@taco-ai/protocol";
 import { PushMethods } from "@taco-ai/protocol";
+import type {
+    CDNMedia,
+    MessageContentType,
+    MessageItemType,
+    QuotedMessage,
+    WireMessageItem,
+} from "@wechatbot/wechatbot";
 import { mimeTypeFromName } from "../../attachments/mimeType.ts";
 import { sidecarVersion } from "../../runtime/runtimeResources.ts";
 import type { ChannelBindBroker } from "../channelBindBroker.ts";
@@ -32,6 +39,7 @@ import type {
     SendOutboundResult,
 } from "../types.ts";
 import { chunkText, extractReplyText, interruptNoticeText } from "./channelReply.ts";
+import { appendInboundQuotes, type InboundQuote } from "./inboundQuotes.ts";
 import { classifySendError } from "./sendErrors.ts";
 import { wechatChannelManifest } from "./wechatManifest.ts";
 
@@ -135,6 +143,56 @@ async function downloadMessageMedia(
     ];
 }
 
+// Type-only SDK imports keep the optional channel out of sidecar startup.
+const WIRE_KINDS = {
+    1: "text",
+    2: "image",
+    3: "voice",
+    4: "file",
+    5: "video",
+} as const satisfies Record<MessageItemType, MessageContentType>;
+
+function wechatQuotes(msg: IncomingLike, bot: WeChatBotLike): InboundQuote[] {
+    // The SDK's projection overwrites quotedMessage for every ref_msg.
+    const refs = (msg.raw.item_list ?? []).flatMap((item) => (item.ref_msg ? [item.ref_msg] : []));
+    if (!refs.length) {
+        const q = msg.quotedMessage;
+        const text = q?.text || q?.title;
+        return q && (text || (q.type && q.type !== "text"))
+            ? [{ kind: q.type ?? "text", text }]
+            : [];
+    }
+    const downloadRaw = bot.downloadRaw?.bind(bot);
+    return refs.flatMap((ref): InboundQuote[] => {
+        const item = ref.message_item;
+        const kind = item ? WIRE_KINDS[item.type] : "text";
+        if (kind === "file" || kind === "image") {
+            const cdn = kind === "file" ? item?.file_item?.media : item?.image_item?.media;
+            const length = item?.file_item?.len;
+            const size = length ? Number(length) : undefined;
+            return [
+                {
+                    kind,
+                    name: item?.file_item?.file_name,
+                    text: ref.title,
+                    size:
+                        size !== undefined && Number.isSafeInteger(size) && size >= 0
+                            ? size
+                            : undefined,
+                    download:
+                        cdn && downloadRaw
+                            ? async () => ({
+                                  buffer: await downloadRaw(cdn, item?.image_item?.aeskey),
+                              })
+                            : undefined,
+                },
+            ];
+        }
+        const text = item?.text_item?.text || item?.voice_item?.text || ref.title;
+        return text || kind === "video" || kind === "voice" ? [{ kind: kind ?? "text", text }] : [];
+    });
+}
+
 /**
  * Download whatever the message carried and take the SDK's media lines out of
  * its text. Returns undefined for a message that is dropped: it carried media
@@ -166,18 +224,21 @@ async function prepareInbound(
         log.warn(`media download failed, message dropped: ${platformMessageId}`);
         return undefined;
     }
-    return {
-        platformMessageId,
-        channelId: ctx.channelId,
-        peerId,
-        chatId,
-        // The SDK's text for a media message is derived from the media — a
-        // placeholder, the media's url, its file name. A real caption is the
-        // sender's words and stays; the rest would only be noise the model
-        // reads past.
-        text: media ? captionFor(msg.text, [media[0]?.name, ...sdkFileNames(msg)]) : msg.text,
-        media,
-    };
+    return appendInboundQuotes(
+        {
+            platformMessageId,
+            channelId: ctx.channelId,
+            peerId,
+            chatId,
+            // The SDK's text for a media message is derived from the media — a
+            // placeholder, the media's url, its file name. A real caption is the
+            // sender's words and stays; the rest would only be noise the model
+            // reads past.
+            text: media ? captionFor(msg.text, [media[0]?.name, ...sdkFileNames(msg)]) : msg.text,
+            media,
+        },
+        wechatQuotes(msg, bot),
+    );
 }
 
 /** The slice of the SDK surface this channel uses. */
@@ -190,6 +251,7 @@ export interface WeChatBotLike {
     on(event: string, handler: (...args: unknown[]) => void): unknown;
     /** Fetch and decrypt a media file the platform offered. */
     download(message: IncomingLike): Promise<DownloadedMediaLike | null>;
+    downloadRaw?(media: CDNMedia, aeskeyOverride?: string): Promise<Buffer>;
     readonly isRunning: boolean;
 }
 
@@ -221,11 +283,13 @@ export interface IncomingBaseLike {
      * channel that does not look at them can still hand the message back to
      * the downloader unchanged.
      */
+    quotedMessage?: QuotedMessage;
     images?: unknown[];
     files?: unknown[];
     voices?: unknown[];
     videos?: unknown[];
     raw: {
+        item_list?: WireMessageItem[];
         message_id: number;
         create_time_ms: number;
     };

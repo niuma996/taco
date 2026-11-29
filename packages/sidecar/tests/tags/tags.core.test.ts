@@ -20,6 +20,7 @@ import { extractExtendedFileOps } from "../../src/tags/policy/extendedFileOps.ts
 import { stripRanges } from "../../src/tags/policy/textRanges.ts";
 import {
     isContentEmptyAfterVisibility,
+    promptTitle,
     stripEphemeralTagWrappers,
     stripHiddenTagsInMarkdown,
 } from "../../src/tags/policy/visibility.ts";
@@ -713,5 +714,25 @@ describe("extractExtendedFileOps — glob/grep", () => {
         ];
         const out = extractExtendedFileOps(messages);
         assert.ok(out.extraReadFiles.includes("/workspace"));
+    });
+});
+
+describe("IM quote policy", () => {
+    it("preserves references for the model but omits siblings from display and user facts", () => {
+        const q = '<im_quotes count="1"><quote kind="text">third-party</quote></im_quotes>';
+        const text = `first${q} second${q}`;
+        assert.equal(tagRegistry.im_quotes?.compression.kind, "summarize");
+        assert.equal(stripDropTagsInText(text), text);
+        assert.equal(stripHiddenTagsInMarkdown(text), "first second");
+        assert.equal(promptTitle(q + "inspect this"), "inspect this");
+        assert.equal(promptTitle(q), "");
+        assert.equal(
+            serializeMessagesForFacts([
+                { role: "user", content: [{ type: "text", text }], timestamp: 0 },
+            ]),
+            "[user]\nfirst second\n",
+        );
+        const sample = "```xml\n" + q + "\n```";
+        assert.equal(stripHiddenTagsInMarkdown(sample), sample);
     });
 });

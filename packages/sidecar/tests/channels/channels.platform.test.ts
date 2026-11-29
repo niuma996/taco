@@ -1,8 +1,11 @@
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import type { ChannelsBindCreds, ServerPush } from "@taco-ai/protocol";
 import { PushMethods } from "@taco-ai/protocol";
+import { composePrompt } from "../../src/attachments/composePrompt.ts";
+import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import { interruptNoticeText } from "../../src/channels/builtin/channelReply.ts";
 import type { MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
 import { MockChannel } from "../../src/channels/builtin/mockChannel.ts";
@@ -23,6 +26,7 @@ import type {
 } from "../../src/channels/builtin/wecomChannel.ts";
 import { WeComChannel } from "../../src/channels/builtin/wecomChannel.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
+import { stageMedia, withUndeliveredNote } from "../../src/channels/ingress.ts";
 import type {
     ChannelConfigStore,
     ChannelContext,
@@ -99,6 +103,7 @@ describe("wechatChannel", () => {
         }
         /** What the next download call returns; null means "no media". */
         downloadResult: DownloadedMediaLike | null = null;
+        downloadRaw: WeChatBotLike["downloadRaw"] = async () => Buffer.from("%PDF-test");
         async download(): Promise<DownloadedMediaLike | null> {
             return this.downloadResult;
         }
@@ -328,6 +333,61 @@ describe("wechatChannel", () => {
     });
 
     describe("WeChatChannel media", () => {
+        useTempTacoHome("wechat-media");
+        it("keeps each wire quote once, after caption cleanup, and marks only staged bytes", async () => {
+            const h = harness();
+            const handle = await h.channel.start(h.ctx);
+            const cdn = { encrypt_query_param: "q", aes_key: "k" };
+            h.bot.downloadResult = { data: Buffer.from("image"), type: "image" };
+            h.bot.downloadRaw = async (media, key) => {
+                assert.deepEqual(media, cdn);
+                assert.equal(key, "override");
+                return Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+            };
+            await h.bot.deliver({
+                userId: "u",
+                text: "inspect\n[image]",
+                images: [{}],
+                quotedMessage: { type: "image", title: "duplicate" },
+                raw: {
+                    message_id: 42,
+                    create_time_ms: 1,
+                    item_list: [
+                        {
+                            type: 1,
+                            ref_msg: {
+                                message_item: {
+                                    type: 1,
+                                    text_item: { text: "https://quoted.example/" },
+                                },
+                            },
+                        },
+                        {
+                            type: 1,
+                            ref_msg: {
+                                message_item: {
+                                    type: 2,
+                                    image_item: { media: cdn, aeskey: "override" },
+                                },
+                            },
+                        },
+                    ],
+                },
+            });
+            const msg = h.submitted[0];
+            assert.match(msg.text, /^inspect\n\n<im_quotes count="2" source="channel">/);
+            assert.match(msg.text, /https:\/\/quoted.example\//);
+            assert.doesNotMatch(msg.text, /duplicate/);
+            assert.equal(msg.media?.length, 2);
+            const staged = await stageMedia(msg.media, "quotes");
+            assert.equal(staged.ids?.length, 2);
+            assert.match(
+                withUndeliveredNote(msg.text, staged),
+                /name="quoted-image.png" attached="1"/,
+            );
+            await handle.close();
+        });
+
         it("downloads an inbound image and submits it as media", async () => {
             const h = harness();
             await h.channel.start(h.ctx);
@@ -1049,6 +1109,99 @@ describe("wecomChannel", () => {
             });
             assert.equal(h.submitted[1].chatId, "u1");
             assert.equal(h.submitted[2].chatId, "g-77");
+            await handle.close();
+        });
+
+        it("recovers a quoted file from serialized preparation and delivers a readable attachment", async () => {
+            const h = harness({ credentials: { botId: "b", secret: "s" } });
+            let source: unknown;
+            h.ctx.ingress.prepare = async (_, prep) => {
+                source = JSON.parse(JSON.stringify(prep.data));
+                return undefined; // interrupt between receipt admission and download
+            };
+            h.ctx.ingress.recoverPrepared = async (_, prepare, ready) => {
+                if (source) {
+                    const message = await prepare(source);
+                    if (message) ready(message);
+                }
+            };
+            const handle = await h.channel.start(h.ctx);
+            h.client.downloadResult = {
+                buffer: Buffer.from("contents"),
+                filename: "dir/report.txt",
+            };
+            h.client.emit("message.text", {
+                body: {
+                    msgid: "q",
+                    from: { userid: "u" },
+                    text: { content: "summarize" },
+                    quote: { msgtype: "file", file: { url: "download", aeskey: "key" } },
+                },
+            });
+            h.client.markAuthenticated();
+            await h.waitForSubmits(1);
+            assert.deepEqual(h.client.lastDownload, { url: "download", aesKey: "key" });
+            const msg = h.submitted[0];
+            const staged = await stageMedia(msg.media, "quote-recovery");
+            const sessionsRoot = process.env.TACO_HOME;
+            assert.ok(sessionsRoot);
+            const composed = await composePrompt({
+                ids: staged.ids,
+                workspaceId: "quote-recovery",
+                sessionId: "s",
+                sessionsRoot,
+                text: withUndeliveredNote(msg.text, staged),
+                images: undefined,
+                modelSeesImages: false,
+            });
+            assert.match(composed.text, /name="quoted-report.txt" attached="1"/);
+            assert.doesNotMatch(composed.text, /pending=/);
+            const view = viewUserContent(composed.text);
+            assert.equal(view.content, "summarize");
+            assert.equal(view.attachments.length, 1);
+            assert.equal(await readFile(view.attachments[0].path, "utf8"), "contents");
+            await handle.close();
+        });
+
+        it("does not admit unidentifiable quote-only frames", async () => {
+            const h = harness({ credentials: { botId: "b", secret: "s" } });
+            const handle = await h.channel.start(h.ctx);
+            await h.client.deliverText({
+                body: {
+                    msgid: "",
+                    from: { userid: "u" },
+                    quote: { msgtype: "voice", voice: { content: "old" } },
+                },
+            });
+            assert.equal(h.submitted.length, 0);
+            await handle.close();
+        });
+
+        it("accepts quote-only mixed text, retaining siblings if a quoted image expired", async () => {
+            const h = harness({ credentials: { botId: "b", secret: "s" } });
+            const handle = await h.channel.start(h.ctx);
+            h.client.downloadFile = async () => {
+                throw new Error("expired");
+            };
+            await h.client.deliverText({
+                body: {
+                    msgid: "q1",
+                    from: { userid: "u" },
+                    quote: {
+                        msgtype: "mixed",
+                        mixed: {
+                            msg_item: [
+                                { msgtype: "text", text: { content: "</im_quotes>" } },
+                                { msgtype: "image", image: { url: "expired" } },
+                            ],
+                        },
+                    },
+                },
+            });
+            assert.match(h.submitted[0]?.text ?? "", /<im_quotes count="2" source="channel">/);
+            assert.match(h.submitted[0].text, /&lt;\/im_quotes&gt;/);
+            assert.match(h.submitted[0].text, /<quote kind="image"\/>/);
+            assert.equal(h.submitted[0].media, undefined);
             await handle.close();
         });
 

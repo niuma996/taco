@@ -31,6 +31,7 @@ import type { JsonlSessionMetadata } from "../../runtime/pi/types.ts";
 import { uuidv7 } from "../../runtime/pi/values.ts";
 import { isHiddenSubagentSession, type SessionFacts } from "../../runtime/session/sessionFacts.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
+import { promptTitle } from "../../tags/policy/visibility.ts";
 import { withWorktreeTurn } from "../../worktree/turnContext.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { rethrowAttachmentError } from "./attachment.ts";
@@ -125,10 +126,7 @@ export function registerSessionLifecycleHandlers(): void {
                     const attached = await workspace.attach(asSessionId(meta.id), {
                         thinkingLevel: params.thinkingLevel,
                     });
-                    const title = (params.initialPrompt ?? "")
-                        .slice(0, 60)
-                        .replace(/\n+/g, " ")
-                        .trim();
+                    const title = promptTitle(params.initialPrompt ?? "");
                     if (title) {
                         try {
                             await workspace.setPlaceholderTitle(asSessionId(meta.id), title);

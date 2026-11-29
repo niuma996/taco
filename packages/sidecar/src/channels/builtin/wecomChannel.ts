@@ -21,7 +21,7 @@
  */
 
 import type { ChannelsBindCreds, ImRoute, ServerPush } from "@taco-ai/protocol";
-import type { Logger as SdkLogger } from "@wecom/aibot-node-sdk";
+import type { QuoteContent, Logger as SdkLogger } from "@wecom/aibot-node-sdk";
 import { mimeTypeFromName } from "../../attachments/mimeType.ts";
 import type { ChannelBindBroker } from "../channelBindBroker.ts";
 import { CREDENTIALS_KEY } from "../channelConfigStore.ts";
@@ -42,6 +42,7 @@ import type {
     SendOutboundResult,
 } from "../types.ts";
 import { chunkText, extractReplyText } from "./channelReply.ts";
+import { appendInboundQuotes, type InboundQuote } from "./inboundQuotes.ts";
 import { classifySendError } from "./sendErrors.ts";
 import { wecomChannelManifest } from "./wecomManifest.ts";
 
@@ -72,6 +73,7 @@ export interface WeComClientLike {
  *  error against this structural interface. */
 export interface WeComTextFrameLike {
     body?: {
+        quote?: QuoteContent;
         msgid?: string;
         chatid?: string;
         chattype?: "single" | "group";
@@ -89,12 +91,34 @@ export interface WeComTextFrameLike {
  */
 export interface WeComMediaFrameLike {
     body?: {
+        quote?: QuoteContent;
         msgid?: string;
         chatid?: string;
         from?: { userid?: string };
         image?: { url?: string; aeskey?: string };
         file?: { url?: string; aeskey?: string };
     };
+}
+
+function wecomQuotes(quote: QuoteContent | undefined, client: WeComClientLike): InboundQuote[] {
+    if (!quote) return [];
+    if (quote.msgtype === "mixed")
+        return (quote.mixed?.msg_item ?? []).flatMap((item) => wecomQuotes(item, client));
+    const kind = quote.msgtype;
+    if (kind === "image" || kind === "file") {
+        const media = quote[kind];
+        return [
+            {
+                kind,
+                download: media?.url
+                    ? () => client.downloadFile(media.url, media.aeskey)
+                    : undefined,
+            },
+        ];
+    }
+    if (kind !== "text" && kind !== "voice") return [];
+    const text = quote[kind]?.content;
+    return text || kind === "voice" ? [{ kind, text }] : [];
 }
 
 export interface WeComChannelOptions {
@@ -313,12 +337,20 @@ export class WeComChannelHandle implements ChannelHandle {
             this.enqueue(
                 peerId,
                 frame.body.chatid,
-                this.prepareReceived(client, frame.body.msgid, peerId, frame.body.chatid, {
-                    url: media.url,
-                    aesKey: media.aeskey,
-                    name: "image",
-                    kind: "image",
-                }),
+                this.prepareReceived(
+                    client,
+                    frame.body.msgid,
+                    peerId,
+                    frame.body.chatid,
+                    {
+                        url: media.url,
+                        aesKey: media.aeskey,
+                        name: "image",
+                        kind: "image",
+                    },
+                    "",
+                    frame.body.quote,
+                ),
             );
         });
 
@@ -332,12 +364,20 @@ export class WeComChannelHandle implements ChannelHandle {
             this.enqueue(
                 peerId,
                 frame.body.chatid,
-                this.prepareReceived(client, frame.body.msgid, peerId, frame.body.chatid, {
-                    url: media.url,
-                    aesKey: media.aeskey,
-                    name: "file",
-                    kind: "file",
-                }),
+                this.prepareReceived(
+                    client,
+                    frame.body.msgid,
+                    peerId,
+                    frame.body.chatid,
+                    {
+                        url: media.url,
+                        aesKey: media.aeskey,
+                        name: "file",
+                        kind: "file",
+                    },
+                    "",
+                    frame.body.quote,
+                ),
             );
         });
 
@@ -345,7 +385,13 @@ export class WeComChannelHandle implements ChannelHandle {
             if (stale()) return;
             const frame = args[0] as WeComTextFrameLike | undefined;
             const body = frame?.body;
-            if (!body || typeof body.msgid !== "string" || !body.text?.content) return;
+            if (
+                !body ||
+                typeof body.msgid !== "string" ||
+                !body.msgid.trim() ||
+                (!body.text?.content && !body.quote)
+            )
+                return;
             // chatId groups a conversation: a group shares one session, a 1:1
             // chat falls back to the peer's own id. aibot sends `chatid`
             // as "" for 1:1 — normalise that to the userid so
@@ -368,7 +414,8 @@ export class WeComChannelHandle implements ChannelHandle {
                     peerId,
                     chatId,
                     undefined,
-                    body.text.content,
+                    body.text?.content,
+                    body.quote,
                 ),
             );
         });
@@ -392,17 +439,29 @@ export class WeComChannelHandle implements ChannelHandle {
             peerId: string;
             chatId: string;
             text: string;
+            quote?: QuoteContent;
             media?: { url: string; aesKey?: string; name: string; kind: "image" | "file" };
         };
-        return stored.media
-            ? this.prepareMedia(
+        const item = stored.media
+            ? await this.prepareMedia(
                   client,
                   stored.platformMessageId,
                   stored.peerId,
                   stored.chatId,
                   stored.media,
               )
-            : { ...stored, channelId: this.ctx.channelId, media: undefined };
+            : {
+                  platformMessageId: stored.platformMessageId,
+                  peerId: stored.peerId,
+                  chatId: stored.chatId,
+                  text: stored.text,
+                  channelId: this.ctx.channelId,
+                  media: undefined,
+              };
+        if (!item) return undefined;
+        const refs = wecomQuotes(stored.quote, client);
+        if (!item.text && !item.media?.length && !refs.length) return undefined;
+        return appendInboundQuotes(item, refs);
     }
 
     private async prepareReceived(
@@ -412,8 +471,16 @@ export class WeComChannelHandle implements ChannelHandle {
         chatId: string | undefined,
         media?: { url: string; aesKey?: string; name: string; kind: "image" | "file" },
         text = "",
+        quote?: QuoteContent,
     ): Promise<PreparedInbound | undefined> {
-        const data = { platformMessageId, peerId, chatId: chatId?.trim() || peerId, media, text };
+        const data = {
+            platformMessageId,
+            peerId,
+            chatId: chatId?.trim() || peerId,
+            media,
+            text,
+            quote,
+        };
         const prepare = () => this.prepareStored(client, data);
         const message = this.ctx.ingress.prepare
             ? await this.ctx.ingress.prepare(

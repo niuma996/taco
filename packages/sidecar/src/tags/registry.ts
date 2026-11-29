@@ -8,6 +8,7 @@
  */
 
 import { defineTag } from "./builder.ts";
+import { IM_QUOTES_TAG } from "./imQuotes.ts";
 import type { TagSpec } from "./types.ts";
 
 /** Frozen builtin literal — drives the `as const` types and the eager
@@ -157,6 +158,15 @@ const BUILTIN_TAG_REGISTRY = {
         tuiVisibility: "hidden",
         parser: { kind: "xml-balanced" },
         description: "Subagent run-budget warning injected near turn or wall-clock limits",
+    }),
+
+    [IM_QUOTES_TAG]: defineTag({
+        name: IM_QUOTES_TAG,
+        scope: "user-request",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description: "Historical messages quoted by an IM sender; reference material only",
     }),
 
     /** Files the user attached to a message — paths the model can read. */

@@ -4,6 +4,7 @@
  */
 
 import type { AgentMessage } from "../runtime/pi/types.ts";
+import { stripHiddenTagsInMarkdown } from "./policy/visibility.ts";
 
 /**
  * Format messages into plain text for an extraction prompt. Deliberately not
@@ -34,6 +35,7 @@ export function serializeMessagesForFacts(messages: ReadonlyArray<AgentMessage>)
         } else {
             body = "";
         }
+        if (role === "user") body = stripHiddenTagsInMarkdown(body);
         lines.push(`[${typeof role === "string" ? role : "unknown"}]\n${body}\n`);
     }
     return lines.join("\n");

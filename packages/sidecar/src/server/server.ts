@@ -76,6 +76,7 @@ import type {
     WorkspaceAssociationsControl,
 } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
+import { promptTitle } from "../tags/policy/visibility.ts";
 import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
 import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
 import type { QueueScheduledWork } from "../work/workService.ts";
@@ -714,7 +715,7 @@ export class SidecarServer implements ServerRpcSurface {
                     await this.work.enqueueInbound({
                         batchId: batch.batchId,
                         memberReceiptIds: batch.memberReceiptIds,
-                        title: message.text.trim().slice(0, 60) || "IM media",
+                        title: promptTitle(message.text) || "IM media",
                         workspace: currentTarget.workspace,
                         sessionId: currentTarget.sessionId,
                         text: message.text,

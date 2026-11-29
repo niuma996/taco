@@ -20,6 +20,7 @@ import { isBusyError } from "../../runtime/harness/harnessErrors.ts";
 import { textsFromAgentMessages } from "../../runtime/harness/messageText.ts";
 import { AnswerReceiptConflict, withAnswerReceipt } from "../../runtime/session/answerReceipt.ts";
 import type { AttachOptions } from "../../runtime/workspace.ts";
+import { promptTitle } from "../../tags/policy/visibility.ts";
 import {
     formatAskUserContextBody,
     resolveAskUserQuestions,
@@ -134,7 +135,7 @@ export function registerSessionTurnHandlers(): void {
                 params.images,
                 params.attachments,
             );
-            const title = params.text.slice(0, 60).replace(/\n+/g, " ").trim();
+            const title = promptTitle(params.text);
             if (title) {
                 try {
                     await workspace.setPlaceholderTitle(params.sessionId, title);
