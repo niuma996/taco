@@ -926,7 +926,7 @@ function extractUserSegments(raw: unknown): UserMessageSegment[] | undefined {
 }
 
 /** Read optional display provenance defensively across the sidecar boundary. */
-export function extractAgentProvenance(message: unknown): AgentMessageProvenance | undefined {
+function extractAgentProvenance(message: unknown): AgentMessageProvenance | undefined {
     const raw = (message as { agentProvenance?: unknown } | null)?.agentProvenance;
     if (!raw || typeof raw !== "object") return undefined;
     const value = raw as Partial<AgentMessageProvenance>;
@@ -942,7 +942,7 @@ export function extractAgentProvenance(message: unknown): AgentMessageProvenance
     };
 }
 
-export function extractImageParts(content: unknown): ImageInput[] {
+function extractImageParts(content: unknown): ImageInput[] {
     if (!Array.isArray(content)) return [];
     const out: ImageInput[] = [];
     for (const c of content) {

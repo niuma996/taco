@@ -58,7 +58,7 @@ export interface MessageNavigationOptions {
     unpin: () => void;
 }
 
-export interface NavigationTarget {
+interface NavigationTarget {
     id: string;
     messageIndex: number;
 }
