@@ -25,6 +25,7 @@ export interface FilePreviewOpenerProviderProps {
     cwd: string;
     sid?: string;
     artifactClient?: ArtifactViewClient;
+    onOpenFilesDrawer?: () => void;
     children: ReactNode;
 }
 
@@ -32,6 +33,7 @@ export function FilePreviewOpenerProvider({
     cwd,
     sid,
     artifactClient,
+    onOpenFilesDrawer,
     children,
 }: FilePreviewOpenerProviderProps) {
     // resolveFsPath passes absolute paths through, so a single cwd-bound client
@@ -44,8 +46,8 @@ export function FilePreviewOpenerProvider({
     );
 
     const artifactContext = useMemo(
-        () => (artifactClient ? { cwd, sid, client: artifactClient } : null),
-        [cwd, sid, artifactClient],
+        () => (artifactClient ? { cwd, sid, client: artifactClient, onOpenFilesDrawer } : null),
+        [cwd, sid, artifactClient, onOpenFilesDrawer],
     );
     return (
         <FilePreviewOpenerContext.Provider value={value}>

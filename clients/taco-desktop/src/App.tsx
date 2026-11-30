@@ -935,6 +935,11 @@ export default function App() {
                                 cwd={activeCwd}
                                 sid={activeSid ?? undefined}
                                 artifactClient={client}
+                                onOpenFilesDrawer={
+                                    activeCwd.startsWith(IM_CWD_PREFIX)
+                                        ? undefined
+                                        : () => rightPanel.show("files")
+                                }
                             >
                                 <SubagentProvider
                                     cwd={activeCwd}

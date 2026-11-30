@@ -43,6 +43,32 @@ const deliveryKey = {
     unknown: "artifact.unknown",
 } as const;
 
+const deliveryTone = {
+    pending: "pending",
+    sending: "pending",
+    confirmed: "ok",
+    failed: "bad",
+    unknown: "pending",
+} as const;
+
+function formatArtifactSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) {
+        const kb = bytes / 1024;
+        return `${kb >= 10 ? Math.round(kb) : kb.toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isPreviewableFile(artifact: ArtifactSummary): boolean {
+    if (artifact.kind !== "file") return false;
+    if (RASTER.has(artifact.mimeType) && artifact.size <= 1024 * 1024) return true;
+    return (
+        (artifact.mimeType.startsWith("text/") || artifact.mimeType === "application/json") &&
+        artifact.size <= 256 * 1024
+    );
+}
+
 type ArtifactDetailsState = { view: ArtifactInspectResult } | { expired: boolean };
 
 function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
@@ -64,8 +90,15 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
     const canInspect = Boolean(
         client && request && (!methods || methods.includes("artifact.inspect")),
     );
+    const canRead = Boolean(
+        client &&
+            request &&
+            artifact.kind === "file" &&
+            (!methods || methods.includes("artifact.read")),
+    );
     const inline =
         artifact.kind === "file" && artifact.size <= 1024 * 1024 && RASTER.has(artifact.mimeType);
+    const previewable = isPreviewableFile(artifact);
     const [open, setOpen] = useState(false);
     const [state, setState] = useState<ArtifactDetailsState>();
     const [saving, setSaving] = useState(false);
@@ -105,6 +138,10 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
             : undefined;
     const label = artifact.title || artifact.name;
     const Icon = artifact.kind === "directory" ? Folder : File;
+    const metaLabel =
+        artifact.kind === "directory"
+            ? t("artifact.entries", { count: artifact.entryCount })
+            : formatArtifactSize(artifact.size);
     const download = async () => {
         if (!request || !client || artifact.size < 0 || artifact.size > 48 * 1024 * 1024) return;
         setSaving(true);
@@ -130,6 +167,7 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
             setSaving(false);
         }
     };
+    const tone = view?.delivery ? deliveryTone[view.delivery] : "neutral";
     return (
         <div className="artifact-card">
             <div className="tool-card-read">
@@ -137,19 +175,54 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
                 <span className="artifact-name" title={label}>
                     {label}
                 </span>
-                <span className="tool-card-read-status">
-                    {artifact.kind === "directory"
-                        ? t("artifact.entries", { count: artifact.entryCount })
-                        : t("artifact.bytes", {
-                              size: new Intl.NumberFormat().format(artifact.size),
-                          })}
-                </span>
-                {canInspect && (
-                    <Button size="sm" onClick={() => setOpen(true)}>
-                        {t("artifact.open")}
-                    </Button>
-                )}
+                <span className="tool-card-read-status">{metaLabel}</span>
+                <div className="artifact-card-actions">
+                    {artifact.kind === "directory" ? (
+                        target?.onOpenFilesDrawer ? (
+                            <>
+                                <Button size="sm" onClick={target.onOpenFilesDrawer}>
+                                    {t("artifact.openDirectory")}
+                                </Button>
+                                {canInspect && (
+                                    <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+                                        {t("artifact.details")}
+                                    </Button>
+                                )}
+                            </>
+                        ) : (
+                            canInspect && (
+                                <Button size="sm" onClick={() => setOpen(true)}>
+                                    {t("artifact.open")}
+                                </Button>
+                            )
+                        )
+                    ) : previewable ? (
+                        canInspect && (
+                            <Button size="sm" onClick={() => setOpen(true)}>
+                                {t("artifact.preview")}
+                            </Button>
+                        )
+                    ) : (
+                        <>
+                            {canRead && (
+                                <Button size="sm" disabled={saving} onClick={() => void download()}>
+                                    {t(saving ? "artifact.saving" : "artifact.save")}
+                                </Button>
+                            )}
+                            {canInspect && (
+                                <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+                                    {t("artifact.details")}
+                                </Button>
+                            )}
+                        </>
+                    )}
+                </div>
             </div>
+            {!open && saveFailed && (
+                <p className="artifact-inline-error" role="alert">
+                    {t("artifact.saveFailed")}
+                </p>
+            )}
             {image && (
                 <img className="artifact-inline-image" src={image} alt={label} loading="lazy" />
             )}
@@ -157,46 +230,95 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
                 <Modal
                     open={open}
                     onClose={() => setOpen(false)}
-                    title={label}
+                    className="artifact-modal"
+                    title={
+                        <span className="artifact-modal-title">
+                            <Icon size={16} aria-hidden="true" />
+                            <span>{label}</span>
+                        </span>
+                    }
                     description={artifact.title ? artifact.name : undefined}
                     actions={
-                        view?.artifact.kind === "file" &&
-                        (!methods || methods.includes("artifact.read")) ? (
-                            <Button size="sm" disabled={saving} onClick={() => void download()}>
-                                {t(saving ? "artifact.saving" : "artifact.save")}
+                        <>
+                            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+                                {t("artifact.close")}
                             </Button>
-                        ) : undefined
+                            {view?.artifact.kind === "file" && canRead && (
+                                <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={saving}
+                                    onClick={() => void download()}
+                                >
+                                    {t(saving ? "artifact.saving" : "artifact.save")}
+                                </Button>
+                            )}
+                        </>
                     }
                 >
-                    {!state && <p role="status">{t("artifact.loading")}</p>}
+                    {!state && (
+                        <div className="artifact-state" role="status">
+                            {t("artifact.loading")}
+                        </div>
+                    )}
                     {state && "expired" in state && (
-                        <p role="status">
+                        <div className="artifact-state" role="status">
                             {t(state.expired ? "artifact.expired" : "artifact.loadFailed")}
-                        </p>
+                        </div>
                     )}
                     {view && (
-                        <p role="status">
-                            {t(view.delivery ? deliveryKey[view.delivery] : "artifact.localOnly")}
-                        </p>
+                        <div className="artifact-meta-bar">
+                            <span
+                                className={`artifact-delivery-badge artifact-delivery-badge--${tone}`}
+                                role="status"
+                            >
+                                <span className="artifact-delivery-dot" aria-hidden="true" />
+                                {t(
+                                    view.delivery
+                                        ? deliveryKey[view.delivery]
+                                        : "artifact.localOnly",
+                                )}
+                            </span>
+                            <span className="artifact-meta-info">
+                                {artifact.kind === "directory"
+                                    ? metaLabel
+                                    : `${metaLabel} · ${artifact.mimeType}`}
+                            </span>
+                        </div>
                     )}
                     {view?.entries &&
                         (view.entries.length ? (
                             <ul className="artifact-entries">
-                                {view.entries.map((entry) => (
-                                    <li key={entry}>{entry}</li>
-                                ))}
+                                {view.entries.map((entry) => {
+                                    const isDir = entry.endsWith("/");
+                                    const EntryIcon = isDir ? Folder : File;
+                                    return (
+                                        <li key={entry} className="artifact-entry">
+                                            <EntryIcon size={13} aria-hidden="true" />
+                                            <span>{entry}</span>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         ) : (
-                            <p>{t("artifact.empty")}</p>
+                            <div className="artifact-state">{t("artifact.empty")}</div>
                         ))}
-                    {image && <img className="artifact-preview-image" src={image} alt={label} />}
+                    {image && (
+                        <div className="artifact-preview-stage">
+                            <img className="artifact-preview-image" src={image} alt={label} />
+                        </div>
+                    )}
                     {view?.preview?.kind === "text" && (
-                        <pre className="tool-card-result">{view.preview.data}</pre>
+                        <pre className="artifact-preview-text">{view.preview.data}</pre>
                     )}
                     {view?.artifact.kind === "file" && !view.preview && (
-                        <p>{t("artifact.noPreview")}</p>
+                        <div className="artifact-state">{t("artifact.noPreview")}</div>
                     )}
-                    {saveFailed && <p role="alert">{t("artifact.saveFailed")}</p>}
+                    {saveFailed && (
+                        <p className="artifact-error" role="alert">
+                            {t("artifact.saveFailed")}
+                        </p>
+                    )}
                 </Modal>
             )}
         </div>

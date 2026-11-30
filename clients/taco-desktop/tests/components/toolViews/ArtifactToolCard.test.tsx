@@ -125,7 +125,7 @@ it("only reads and writes a file after a save destination is chosen", async () =
             />
         </ArtifactViewContext.Provider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "artifact.open" }));
+    await userEvent.click(screen.getByRole("button", { name: "artifact.preview" }));
     await userEvent.click(await screen.findByRole("button", { name: "artifact.save" }));
     expect(artifactRead).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
@@ -137,4 +137,79 @@ it("only reads and writes a file after a save destination is chosen", async () =
         offset: 0,
     });
     expect(writeFile).toHaveBeenCalledWith("/saved/output.txt", Uint8Array.of(97, 98, 99));
+});
+
+it("offers direct download on the card for non-previewable files", async () => {
+    const pdf: ArtifactSummary = {
+        ...artifact,
+        kind: "file",
+        name: "report.pdf",
+        mimeType: "application/pdf",
+        size: 4,
+        entryCount: 0,
+    };
+    const artifactInspect = vi.fn();
+    const artifactRead = vi.fn(async () => ({ data: btoa("%PDF") }));
+    vi.mocked(save).mockResolvedValueOnce("/saved/report.pdf");
+    render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: { artifactInspect, artifactRead, getServerCapabilities: () => undefined },
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "tool",
+                    name: "publish_artifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: pdf },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "artifact.save" }));
+    expect(artifactInspect).not.toHaveBeenCalled();
+    expect(artifactRead).toHaveBeenCalledWith({
+        workspace: "/workspace",
+        sessionId: "session",
+        artifactId: pdf.id,
+        offset: 0,
+    });
+    expect(writeFile).toHaveBeenCalledWith("/saved/report.pdf", Uint8Array.of(37, 80, 68, 70));
+    expect(screen.getByRole("button", { name: "artifact.details" })).toBeTruthy();
+});
+
+it("opens the right-side files drawer for directories when available", async () => {
+    const onOpenFilesDrawer = vi.fn();
+    const artifactInspect = vi.fn();
+    render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+                onOpenFilesDrawer,
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "tool",
+                    name: "publish_artifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "artifact.openDirectory" }));
+    expect(onOpenFilesDrawer).toHaveBeenCalledOnce();
+    expect(artifactInspect).not.toHaveBeenCalled();
 });

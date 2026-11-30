@@ -273,9 +273,22 @@
     flex-wrap: wrap;
 }
 
+.artifact-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    flex-shrink: 0;
+}
+
 .artifact-name {
     min-width: 0;
     overflow-wrap: anywhere;
+}
+
+.artifact-inline-error {
+    margin: var(--space-1) 0 0 1.4rem;
+    font-size: var(--text-xs);
+    color: var(--danger);
 }
 
 .artifact-inline-image,
@@ -293,12 +306,173 @@
     margin-left: 1.4rem;
 }
 
+/* ── Artifact preview modal ── */
+.artifact-modal {
+    width: min(680px, calc(100vw - 4rem));
+    max-width: none;
+    max-height: 82vh;
+}
+
+.artifact-modal .ui-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.artifact-modal-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.artifact-modal-title > svg {
+    flex-shrink: 0;
+    color: var(--fg-dim);
+}
+
+.artifact-modal-title > span {
+    overflow-wrap: anywhere;
+}
+
+.artifact-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--surface-tint);
+}
+
+.artifact-delivery-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    font-size: var(--text-xs);
+    color: var(--fg);
+}
+
+.artifact-delivery-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-circle);
+    background: var(--fg-dim);
+    flex-shrink: 0;
+}
+
+.artifact-delivery-badge--ok .artifact-delivery-dot {
+    background: var(--success);
+}
+
+.artifact-delivery-badge--bad .artifact-delivery-dot {
+    background: var(--danger);
+}
+
+.artifact-delivery-badge--pending .artifact-delivery-dot {
+    background: var(--tool);
+    animation: artifact-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes artifact-pulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .artifact-delivery-badge--pending .artifact-delivery-dot {
+        animation: none;
+    }
+}
+
+.artifact-meta-info {
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--fg-dim);
+}
+
+.artifact-preview-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-tint);
+}
+
 .artifact-preview-image {
-    max-height: 60vh;
+    max-height: 56vh;
+}
+
+.artifact-preview-text {
+    margin: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    line-height: var(--leading-relaxed);
+    overflow: auto;
+    max-height: 56vh;
+    white-space: pre;
+    tab-size: 4;
 }
 
 .artifact-entries {
-    margin-block: 0.5rem;
-    padding-inline-start: 1.25rem;
+    list-style: none;
+    margin: 0;
+    padding: var(--space-1) 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
     overflow-wrap: anywhere;
+}
+
+.artifact-entry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1-5) var(--space-3);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--fg);
+    border-bottom: 1px solid var(--divider-section);
+}
+
+.artifact-entry:last-child {
+    border-bottom: none;
+}
+
+.artifact-entry > svg {
+    flex-shrink: 0;
+    color: var(--fg-dim);
+}
+
+.artifact-state {
+    padding: var(--space-6) var(--space-4);
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-tint);
+    color: var(--fg-dim);
+    font-size: var(--text-sm);
+    text-align: center;
+}
+
+.artifact-error {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-sm);
+    color: var(--danger);
+    font-size: var(--text-xs);
 }

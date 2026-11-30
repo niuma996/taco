@@ -9,4 +9,5 @@ export const ArtifactViewContext = createContext<{
     cwd: string;
     sid?: string;
     client: ArtifactViewClient;
+    onOpenFilesDrawer?: () => void;
 } | null>(null);
