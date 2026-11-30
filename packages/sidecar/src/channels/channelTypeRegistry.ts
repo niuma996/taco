@@ -1,15 +1,20 @@
-import type {
-    Channel,
-    ChannelBindBrokerLike,
-    ChannelManifest,
-    ChannelRouteResolver,
-    ChannelSdkSpec,
+import {
+    type Channel,
+    type ChannelBindBrokerLike,
+    type ChannelManifest,
+    type ChannelRouteResolver,
+    type ChannelSdkSpec,
+    CREDENTIALS_KEY,
 } from "@taco-ai/builtin-channels/contract";
 import { MockChannel, mockChannelManifest } from "@taco-ai/builtin-channels/mock";
 import { wechatChannelManifest } from "@taco-ai/builtin-channels/wechat/manifest";
 import { wecomChannelManifest } from "@taco-ai/builtin-channels/wecom/manifest";
+import type { ChannelBindController, ChannelTypeDefinition } from "@taco-ai/extension-api";
+import { createLogger } from "../lib/logger.ts";
 import { builtinChannelHost } from "./builtinHosts.ts";
 import { channelSdkInstallHint, loadChannelSdk } from "./channelSdk.ts";
+
+const log = createLogger("channel.types");
 
 /** Dependencies real channels need beyond their ChannelContext. Optional so
  *  tests can construct a factory that only resolves `mock`. */
@@ -86,16 +91,18 @@ export class ChannelTypeRegistry {
         return this.types.get(name)?.manifest;
     }
 
+    /** Returns the manifest only for advertised (non-test) channel types. */
+    getAdvertisedManifest(name: string): ChannelManifest | undefined {
+        const entry = this.types.get(name);
+        return entry && entry.advertised !== false ? entry.manifest : undefined;
+    }
+
     listAdvertised(): ChannelManifest[] {
         const result: ChannelManifest[] = [];
         for (const entry of this.types.values()) {
             if (entry.advertised !== false) result.push(entry.manifest);
         }
         return result;
-    }
-
-    findOptionalSdk(name: string): ChannelSdkSpec | undefined {
-        return this.types.get(name)?.manifest.optionalSdk;
     }
 
     async create(name: string, deps?: ChannelFactoryDeps): Promise<Channel> {
@@ -167,4 +174,64 @@ export function createBuiltinChannelTypeRegistry(): ChannelTypeRegistry {
     });
 
     return registry;
+}
+
+/**
+ * Registers extension-contributed channel types into a `ChannelTypeRegistry`.
+ *
+ * Built-in (or earlier-registered) channel type names take precedence so an
+ * external extension cannot hijack `wechat`, `wecom`, or `mock`. Each external
+ * channel receives a channelId-scoped `ChannelBindController` instead of the
+ * raw broker.
+ */
+export function registerExtensionChannelTypes(
+    registry: ChannelTypeRegistry,
+    entries: ReadonlyArray<{ extName: string; definition: ChannelTypeDefinition }>,
+): void {
+    for (const { extName, definition } of entries) {
+        const { manifest } = definition;
+        if (registry.get(manifest.name)) {
+            log.warn(
+                `extension "${extName}" tried to register duplicate channel type "${manifest.name}"; ignored`,
+            );
+            continue;
+        }
+        registry.register({
+            manifest,
+            advertised: true,
+            create: async (deps) => {
+                if (!deps) {
+                    throw new Error(`channel ${manifest.name} requires factory dependencies`);
+                }
+                const extChannel = await definition.create();
+                return {
+                    // Always use the registered manifest so advertised capabilities
+                    // (`channels.list`) and runtime enforcement (`ChannelRegistry`)
+                    // cannot diverge.
+                    manifest,
+                    start: (ctx) => {
+                        const bind: ChannelBindController = {
+                            status: () => deps.broker.status(ctx.channelId),
+                            setState: (state, extra) =>
+                                deps.broker.setState(ctx.channelId, state, extra),
+                            requestScan: (qrUrl) => deps.broker.requestScan(ctx.channelId, qrUrl),
+                            requestVerifyCode: (isRetry) =>
+                                deps.broker.requestVerifyCode(ctx.channelId, isRetry),
+                            cancel: (reason) => deps.broker.cancel(ctx.channelId, reason),
+                        };
+                        return extChannel.start({
+                            channelId: ctx.channelId,
+                            ingress: ctx.ingress,
+                            config: ctx.config,
+                            logger: ctx.logger,
+                            bind,
+                            resolveRoute: deps.resolveRoute,
+                            listPeers: () => deps.listPeers?.(ctx.channelId) ?? [],
+                            credentialsKey: CREDENTIALS_KEY,
+                        });
+                    },
+                };
+            },
+        });
+    }
 }

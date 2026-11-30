@@ -487,6 +487,7 @@ export type ExtensionPermission =
     | "systemPrompt"
     | "tags"
     | "commandPermissions"
-    | "lifecycle";
+    | "lifecycle"
+    | "channels";
 /** Discriminator used to bucket extension contributions by origin. */
 export type ExtensionSource = "builtin" | "external";

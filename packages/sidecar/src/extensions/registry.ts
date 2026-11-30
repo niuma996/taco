@@ -9,8 +9,15 @@
  * `addWorkspaceActivator`; `activateExtensions` invokes them per workspace.
  */
 
+import {
+    CHANNEL_NAME_MOCK,
+    CHANNEL_NAME_WECHAT,
+    CHANNEL_NAME_WECOM,
+} from "@taco-ai/builtin-channels/names";
 import type { BuiltinManifest, BuiltinRegistryApi } from "@taco-ai/builtin-extensions/contract";
+import type { ChannelTypeDefinition } from "@taco-ai/extension-api";
 import type { ExtensionContributionSummary, ExtensionDisabledEntry } from "@taco-ai/protocol";
+import { isValidChannelId } from "../channels/configValidator.ts";
 import { registerExtensionTag, unregisterExtensionTag } from "../tags/registry.ts";
 import type { TagSpec } from "../tags/types.ts";
 import type { FileAccess } from "../tools/fileAccess.ts";
@@ -95,6 +102,11 @@ export interface SessionActivatorEntry {
     readonly config?: Readonly<Record<string, unknown>>;
 }
 
+export interface ExtensionChannelTypeEntry {
+    readonly extName: string;
+    readonly definition: ChannelTypeDefinition;
+}
+
 export interface ExtensionRegistryCheckpoint {
     readonly tools: number;
     readonly toolCandidates: number;
@@ -108,8 +120,16 @@ export interface ExtensionRegistryCheckpoint {
     readonly sessionActivators: number;
     readonly extensionSkillDirs: number;
     readonly extensionTagIndex: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly channelTypes: ReadonlyMap<string, ExtensionChannelTypeEntry>;
     readonly contributions: ReadonlyMap<string, ExtensionContributionSummary>;
 }
+
+/** Built-in channel names reserved by Sidecar; extensions cannot claim them. */
+const RESERVED_CHANNEL_TYPE_NAMES: ReadonlySet<string> = new Set([
+    CHANNEL_NAME_MOCK,
+    CHANNEL_NAME_WECHAT,
+    CHANNEL_NAME_WECOM,
+]);
 
 /** sources that can register a tool or system-prompt contributor today. */
 export const EXTERNAL_SOURCE: ExtensionSource = "external";
@@ -132,6 +152,7 @@ export class ExtensionRegistry {
     private readonly _sessionActivators: SessionActivatorEntry[] = [];
     private readonly _extensionSkillDirs: string[] = [];
     private readonly _extensionTagIndex: Map<string, Set<string>> = new Map();
+    private readonly _channelTypes = new Map<string, ExtensionChannelTypeEntry>();
     private readonly _contributions = new Map<string, ExtensionContributionSummary>();
     private readonly _disabledEntries = new Map<string, ExtensionDisabledEntry>();
     private runtimeConfig: {
@@ -176,6 +197,7 @@ export class ExtensionRegistry {
             extensionTagIndex: new Map(
                 [...this._extensionTagIndex].map(([name, tags]) => [name, new Set(tags)]),
             ),
+            channelTypes: new Map(this._channelTypes),
             contributions: new Map(
                 [...this._contributions].map(([name, value]) => [
                     name,
@@ -212,6 +234,10 @@ export class ExtensionRegistry {
         this._extensionTagIndex.clear();
         for (const [name, tags] of checkpoint.extensionTagIndex) {
             this._extensionTagIndex.set(name, new Set(tags));
+        }
+        this._channelTypes.clear();
+        for (const [name, entry] of checkpoint.channelTypes) {
+            this._channelTypes.set(name, entry);
         }
         this._contributions.clear();
         for (const [name, value] of checkpoint.contributions) {
@@ -394,6 +420,35 @@ export class ExtensionRegistry {
      *  fill `LoadedEntry.tags` before `recordLoaded`. */
     extensionTagsFor(extName: string): string[] {
         return [...(this._extensionTagIndex.get(extName) ?? [])];
+    }
+
+    /**
+     * Register an extension-supplied channel type. Returns `false` if the
+     * manifest is invalid or the channel type name is already registered.
+     */
+    addChannelType(extName: string, definition: ChannelTypeDefinition): boolean {
+        const manifest = definition?.manifest;
+        if (
+            !manifest ||
+            typeof manifest.name !== "string" ||
+            !isValidChannelId(manifest.name) ||
+            typeof manifest.version !== "string" ||
+            manifest.version.trim().length === 0 ||
+            !manifest.capabilities ||
+            typeof manifest.capabilities.maxMessageLength !== "number" ||
+            manifest.capabilities.maxMessageLength <= 0 ||
+            typeof definition.create !== "function"
+        ) {
+            return false;
+        }
+        if (RESERVED_CHANNEL_TYPE_NAMES.has(manifest.name)) return false;
+        if (this._channelTypes.has(manifest.name)) return false;
+        this._channelTypes.set(manifest.name, { extName, definition });
+        return true;
+    }
+
+    listChannelTypes(): ReadonlyArray<ExtensionChannelTypeEntry> {
+        return [...this._channelTypes.values()];
     }
 
     recordFailed(name: string, reason: string): void {

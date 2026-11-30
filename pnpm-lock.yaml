@@ -172,6 +172,9 @@ importers:
 
   packages/builtin-channels:
     dependencies:
+      '@taco-ai/extension-api':
+        specifier: workspace:*
+        version: link:../extension-api
       '@taco-ai/protocol':
         specifier: workspace:*
         version: link:../protocol

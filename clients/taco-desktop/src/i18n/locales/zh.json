@@ -704,6 +704,7 @@
     "permTags": "注册自定义标签",
     "permCommandPermissions": "为工作区提供命令允许规则",
     "permLifecycle": "使用工作区/会话生命周期与完成事件",
+    "permChannels": "注册 IM 渠道类型",
     "pendingDisable": "当前仍启用 · 重启后关闭",
     "pendingEnable": "当前仍禁用 · 重启后开启",
     "pendingLoad": "重启后加载",

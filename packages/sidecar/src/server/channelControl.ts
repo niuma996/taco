@@ -143,7 +143,8 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             cfg ?? deps.getChannelConfigs().find((c) => c.channelId === status.channelId);
         const supportsArtifacts =
             (config
-                ? channelTypes.getManifest(config.manifest.name)?.capabilities.maxAttachmentBytes
+                ? channelTypes.getAdvertisedManifest(config.manifest.name)?.capabilities
+                      .maxAttachmentBytes
                 : undefined) !== undefined;
         let artifactDelivery: ChannelStatusEntry["artifactDelivery"];
         if (supportsArtifacts) {
@@ -184,7 +185,8 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             const cfg = readConfiguredChannels().find((entry) => entry.channelId === channelId);
             const supported =
                 (cfg
-                    ? channelTypes.getManifest(cfg.manifest.name)?.capabilities.maxAttachmentBytes
+                    ? channelTypes.getAdvertisedManifest(cfg.manifest.name)?.capabilities
+                          .maxAttachmentBytes
                     : undefined) !== undefined;
             if (!cfg || !supported) throw new Error("channel does not support artifact delivery");
             await deps.artifactSettings.set(channelId, enabled);

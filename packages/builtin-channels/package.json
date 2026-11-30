@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@taco-ai/extension-api": "workspace:*",
     "@taco-ai/protocol": "workspace:*"
   },
   "optionalDependencies": {

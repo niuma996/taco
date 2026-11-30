@@ -1,6 +1,7 @@
 import type { ImageContent, TextContent, Usage } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@taco-ai/pi-harness";
 import type { ExtensionPermission, ExtensionSource } from "@taco-ai/protocol";
+import type { ChannelTypeDefinition } from "./channels.js";
 import type { SystemPromptContributor, TagSpec } from "./contributions.js";
 import type { FileAccess, TacoTool } from "./tools.js";
 
@@ -189,6 +190,10 @@ export interface ExtensionApi {
      *  pipeline. Requires the `tags` permission in the manifest. Throws on collisions
      *  or invalid specs. */
     registerTag(spec: TagSpec): void;
+    /** Register an IM channel type (manifest + factory) that users can instantiate
+     *  and bind from the Channels surface. Requires the `channels` permission in
+     *  the manifest. Throws on collisions or invalid manifests. */
+    registerChannelType(definition: ChannelTypeDefinition): void;
 }
 
 export type ExtensionModule = (api: ExtensionApi) => void | Promise<void>;

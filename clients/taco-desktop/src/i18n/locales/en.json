@@ -704,6 +704,7 @@
     "permTags": "Register custom tags",
     "permCommandPermissions": "Contribute workspace command allow rules",
     "permLifecycle": "Use workspace/session lifecycle and completion events",
+    "permChannels": "Register IM channel types",
     "pendingDisable": "Still on · Turns off after restart",
     "pendingEnable": "Still off · Turns on after restart",
     "pendingLoad": "Loads after restart",

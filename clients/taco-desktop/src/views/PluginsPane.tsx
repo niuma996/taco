@@ -45,6 +45,7 @@ const PERM_LABEL_KEY: Record<ExtensionPermission, string> = {
     tags: "plugins.permTags",
     commandPermissions: "plugins.permCommandPermissions",
     lifecycle: "plugins.permLifecycle",
+    channels: "plugins.permChannels",
 };
 
 /** restart reason → i18n key. A new reason fails to compile until it has copy. */

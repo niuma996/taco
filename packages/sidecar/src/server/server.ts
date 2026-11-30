@@ -43,6 +43,7 @@ import { ChannelFactory } from "../channels/channelFactory.ts";
 import {
     type ChannelTypeRegistry,
     createBuiltinChannelTypeRegistry,
+    registerExtensionChannelTypes,
 } from "../channels/channelTypeRegistry.ts";
 import { ConversationRouter } from "../channels/conversationRouter.ts";
 import type { ImRoute } from "../channels/imWorkspacePolicy.ts";
@@ -395,6 +396,12 @@ export class SidecarServer implements ServerRpcSurface {
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
         this.channelRegistry = new ChannelRegistry();
         this.channelTypes = createBuiltinChannelTypeRegistry();
+        if (this.extensionRegistry) {
+            registerExtensionChannelTypes(
+                this.channelTypes,
+                this.extensionRegistry.listChannelTypes(),
+            );
+        }
         this.artifactDeliverer = new ArtifactDeliverer(
             this.artifacts,
             this.channelRegistry,

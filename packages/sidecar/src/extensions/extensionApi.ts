@@ -40,6 +40,7 @@ const PERM_LABELS: Record<ExtensionPermission, string> = {
     tags: "registerTag",
     commandPermissions: "workspace commandPermissionRules",
     lifecycle: "session/workspace lifecycle",
+    channels: "registerChannelType",
 };
 
 const WORKSPACE_PERMISSIONS: Record<
@@ -166,6 +167,15 @@ export function createExtensionApi(
             if (!check("tags")) return;
             if (!registry.addExtensionTag(manifest.name, spec.name, spec)) {
                 throw new Error(`registerTag("${spec.name}") rejected (collision / invalid spec)`);
+            }
+        },
+        registerChannelType(definition): void {
+            if (!check("channels")) return;
+            const channelName = definition?.manifest?.name ?? "<invalid>";
+            if (!registry.addChannelType(manifest.name, definition)) {
+                throw new Error(
+                    `registerChannelType("${channelName}") rejected (collision / invalid manifest)`,
+                );
             }
         },
     };
