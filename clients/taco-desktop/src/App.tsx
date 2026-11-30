@@ -985,6 +985,7 @@ export default function App() {
                                             }
                                             recoveries={drafts.recoveries}
                                             onRecoverDraft={drafts.recoverSubmission}
+                                            onDismissRecovery={drafts.dismissRecovery}
                                             busy={busy}
                                             runInFlight={runInFlight}
                                             queuedItems={

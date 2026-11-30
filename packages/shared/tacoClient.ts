@@ -23,6 +23,7 @@ export {
     FAST_RPC_TIMEOUT_MS,
     RPC,
     type RpcMethodName,
+    UNBOUNDED_RPC_METHODS,
 } from "./rpcMethods.js";
 export { TacoClientBase } from "./tacoClientBase.js";
 export { createTypedRpc, type TypedRpc } from "./typedRpc.js";

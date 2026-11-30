@@ -100,6 +100,7 @@
     "deliveryUnknown": "Delivery is unconfirmed. Check the conversation before resending.",
     "unsentDraft": "An input was not sent",
     "recoverDraft": "Restore input",
+    "dismissRecovery": "Dismiss",
     "stateSyncIncomplete": "Conversation synchronization is incomplete",
     "stateSyncRecovering": "Synchronizing conversation…",
     "executionUnknown": "Run status is not yet confirmed",

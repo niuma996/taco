@@ -72,3 +72,14 @@ export const FAST_RPC_METHODS: ReadonlySet<string> = new Set<string>([
  * where the daemon may be competing with the app's own startup for CPU.
  */
 export const FAST_RPC_TIMEOUT_MS = 15_000;
+
+/**
+ * Methods whose response legitimately spans an entire agent turn (tool calls,
+ * subagents, human approval waits) and therefore must not be cut off by a
+ * fixed wall-clock client RPC timeout.
+ *
+ * Transport liveness is enforced by sidecar exit/disconnect rejection
+ * (`rejectAllPending`) and server-side turn budgets; callers passing an
+ * explicit `rpcTimeoutMs` still override this for bounded tests.
+ */
+export const UNBOUNDED_RPC_METHODS: ReadonlySet<string> = new Set<string>([RPC.sessionPrompt]);

@@ -80,7 +80,10 @@ footer.input::after {
     flex-wrap: wrap;
 }
 
-.input-status--recovery .ui-btn {
+.input-status__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     margin-inline-start: auto;
 }
 

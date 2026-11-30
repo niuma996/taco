@@ -220,6 +220,27 @@ describe("ConversationDrafts", () => {
         assert.deepEqual(revoked, ["blob:uncertain"]);
     });
 
+    it("dismisses a recovery without restoring it into the composer and sweeps unreferenced previews", () => {
+        const revoked: string[] = [];
+        const manager = new ConversationDrafts((url) => revoked.push(url));
+        const handle = manager.bind(a);
+        handle.setInput("already delivered");
+        handle.setAttachments([file("dismissed")]);
+        const submission = handle.beginSubmission();
+        handle.setInput("");
+        handle.setAttachments([]);
+        manager.completeSubmission(submission, "unknown");
+        assert.equal(handle.getSnapshot().recoveries.length, 1);
+        assert.deepEqual(revoked, []);
+
+        handle.setInput("next prompt");
+        handle.dismissRecovery(submission.id);
+        assert.equal(handle.getSnapshot().input, "next prompt");
+        assert.deepEqual(handle.getSnapshot().attachments, []);
+        assert.deepEqual(handle.getSnapshot().recoveries, []);
+        assert.deepEqual(revoked, ["blob:dismissed"]);
+    });
+
     it("keeps a re-selected identical quote when the prior submission completes and restores aborted quotes", () => {
         const manager = new ConversationDrafts();
         const handle = manager.bind(a);

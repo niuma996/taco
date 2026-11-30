@@ -465,6 +465,19 @@ describe("ChatPane synchronization status", () => {
             vi.useRealTimers();
         }
     });
+
+    it("lets the user dismiss an uncertain delivery recovery banner", () => {
+        const dismissed: number[] = [];
+        const view = renderPane(workspace({}), false, {
+            recoveries: [{ id: 42, input: "maybe sent", uncertain: true }],
+            onRecoverDraft: () => {},
+            onDismissRecovery: (id) => dismissed.push(id),
+        });
+        assert.ok(screen.getByText("input.deliveryUnknown"));
+        fireEvent.click(screen.getByRole("button", { name: "input.dismissRecovery" }));
+        assert.deepEqual(dismissed, [42]);
+        view.unmount();
+    });
 });
 
 /**

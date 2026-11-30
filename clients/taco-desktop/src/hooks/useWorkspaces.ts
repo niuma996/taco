@@ -42,6 +42,7 @@ import {
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { getGlobalConfig } from "../lib/globalConfig";
 import type { AppNotification, PushNotificationOptions } from "../lib/notifications";
+import { sessionSynchronization } from "../lib/sessionSynchronization";
 import type { AskUserPayload } from "./useAskUser";
 import { useSessionSettings } from "./useSessionSettings";
 import type { SidecarAction } from "./useSidecarStream";
@@ -793,6 +794,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     execution: "unknown",
                 });
                 dispatchWs({ type: "SET_SESSION_SYNC", cwd, sid: promptSid, sync: "incomplete" });
+                void sessionSynchronization(client)?.reconcile(cwd, promptSid);
             } else settlePending();
             return false;
         } finally {
@@ -890,6 +892,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     execution: "unknown",
                 });
                 dispatchWs({ type: "SET_SESSION_SYNC", cwd, sid: steerSid, sync: "incomplete" });
+                void sessionSynchronization(client)?.reconcile(cwd, steerSid);
             }
             return false;
         } finally {

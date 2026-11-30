@@ -31,6 +31,7 @@ export interface UseConversationDraftsResult extends ConversationDraftState {
     migrateDraft(workspace: string, draftId: string, sessionId: string): void;
     release(target: ConversationTarget): void;
     recoverSubmission(id: number): void;
+    dismissRecovery(id: number): void;
 }
 
 const emptyState: ConversationDraftState = {
@@ -93,5 +94,6 @@ export function useConversationDrafts(
         migrateDraft: manager.migrateDraft,
         release: manager.release,
         recoverSubmission: handle?.recoverSubmission ?? (() => {}),
+        dismissRecovery: handle?.dismissRecovery ?? (() => {}),
     };
 }

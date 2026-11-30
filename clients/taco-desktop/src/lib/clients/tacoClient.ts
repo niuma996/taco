@@ -14,6 +14,7 @@ import {
     isCompatibleSidecarProtocol,
     PushMethods,
     type RpcRequest,
+    type ServerPush,
     SIDECAR_PROTOCOL_VERSION,
     type SidecarCapabilities,
     type WorkspaceId,
@@ -24,6 +25,7 @@ import {
     RPC,
     RpcRemoteError,
     TacoClientBase,
+    UNBOUNDED_RPC_METHODS,
 } from "@taco-ai/shared";
 import { type EpochTransition, SessionEpochs } from "../sessionEpoch";
 import {
@@ -175,6 +177,14 @@ export class TacoClient extends TacoClientBase {
     private serverCapabilities: SidecarCapabilities | undefined;
     private readonly sessionEpochs = new SessionEpochs();
     private readonly sessionEpochChangeHandlers = new Set<(event: SessionEpochEvent) => void>();
+    /**
+     * Disarmers for in-flight `UNBOUNDED_RPC_METHODS` (`session.prompt`) timers,
+     * keyed by `${workspace}\0${sessionId}`. An unacknowledged prompt against a
+     * wedged daemon still hits `rpcTimeoutMs`; once the daemon emits a main
+     * `run_start` push for that session, the fixed wall-clock timer is disarmed
+     * so multi-hour turns with subagents are not cut off mid-flight.
+     */
+    private readonly promptAckDisarmers = new Map<string, Set<() => void>>();
 
     constructor(opts: TacoClientOptions = {}) {
         // Tauri side stays silent on bad frames; only the Node client surfaces them.
@@ -183,6 +193,41 @@ export class TacoClient extends TacoClientBase {
         this.rpcTimeoutMsExplicit = opts.rpcTimeoutMs !== undefined;
         this.rpcTimeoutMs = opts.rpcTimeoutMs ?? 1_000_000;
         this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 10_000;
+        this.onPush((push) => {
+            if (this.isPromptRunStartPush(push) && push.session) {
+                this.disarmPromptTimeouts(push.workspace, push.session);
+            }
+        });
+    }
+
+    private isPromptRunStartPush(push: ServerPush): boolean {
+        if (push.method !== PushMethods.Event || !push.session) return false;
+        if (push.sessionKind === "subagent") return false;
+        const event = (push.params as { event?: { type?: unknown } } | undefined)?.event;
+        return event?.type === "run_start";
+    }
+
+    private registerPromptAckDisarmer(key: string, disarm: () => void): () => void {
+        let set = this.promptAckDisarmers.get(key);
+        if (!set) {
+            set = new Set();
+            this.promptAckDisarmers.set(key, set);
+        }
+        set.add(disarm);
+        return () => {
+            const current = this.promptAckDisarmers.get(key);
+            if (!current) return;
+            current.delete(disarm);
+            if (current.size === 0) this.promptAckDisarmers.delete(key);
+        };
+    }
+
+    private disarmPromptTimeouts(workspace: string, session: string): void {
+        const key = `${workspace}\u0000${session}`;
+        const disarmers = this.promptAckDisarmers.get(key);
+        if (!disarmers) return;
+        this.promptAckDisarmers.delete(key);
+        for (const disarm of disarmers) disarm();
     }
 
     protected makeDispatch() {
@@ -379,12 +424,26 @@ export class TacoClient extends TacoClientBase {
             this.rpcTimeoutMsExplicit || !FAST_RPC_METHODS.has(method)
                 ? this.rpcTimeoutMs
                 : Math.min(FAST_RPC_TIMEOUT_MS, this.rpcTimeoutMs);
-        const timeout = setTimeout(() => {
+        let timeout: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
             this.dispatcher.rejectPending(
                 id,
                 new Error(`RPC timeout after ${effectiveTimeoutMs}ms: ${method}`),
             );
         }, effectiveTimeoutMs);
+        const sessionId =
+            !this.rpcTimeoutMsExplicit &&
+            UNBOUNDED_RPC_METHODS.has(method) &&
+            typeof (params as { sessionId?: unknown } | null)?.sessionId === "string"
+                ? (params as { sessionId: string }).sessionId
+                : undefined;
+        const unregisterPromptDisarmer = sessionId
+            ? this.registerPromptAckDisarmer(`${workspace}\u0000${sessionId}`, () => {
+                  if (timeout) {
+                      clearTimeout(timeout);
+                      timeout = undefined;
+                  }
+              })
+            : undefined;
         try {
             // The Tauri IPC layer has its own backpressure (mpsc::channel(64) +
             // tokio writer task on the Rust side). A wedged socket means
@@ -411,8 +470,15 @@ export class TacoClient extends TacoClientBase {
             if (sendResult === "__timeout__") {
                 // Best-effort cleanup — the IPC call may still resolve later
                 // but we no longer care. We can't cancel a Tauri invoke from
-                // JS, so just let it complete in the background.
+                // JS, so just let it complete in the background. Reject the
+                // pending request explicitly too: the response timer may have
+                // been disarmed (e.g. an unbounded prompt push arrived) while
+                // the IPC send itself remained wedged.
                 sendRace.catch(() => {});
+                this.dispatcher.rejectPending(
+                    id,
+                    new Error(`RPC send timeout after ${effectiveTimeoutMs}ms: ${method}`),
+                );
             } else if (typeof sendResult === "object" && "err" in sendResult) {
                 // Sidecar.send itself rejected — propagate to the pending
                 // promise so the caller sees the real transport failure
@@ -425,7 +491,10 @@ export class TacoClient extends TacoClientBase {
                 error instanceof Error ? error : new Error(String(error)),
             );
         }
-        return (await promise.finally(() => clearTimeout(timeout))) as TResult;
+        return (await promise.finally(() => {
+            unregisterPromptDisarmer?.();
+            if (timeout) clearTimeout(timeout);
+        })) as TResult;
     }
 
     /**

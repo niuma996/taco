@@ -102,6 +102,7 @@ export interface ChatPaneProps {
         readonly uncertain?: boolean;
     }[];
     onRecoverDraft?: (id: number) => void;
+    onDismissRecovery?: (id: number) => void;
     onSend: () => void;
     onAbort: () => void;
     onEnter: () => void;
@@ -590,13 +591,24 @@ export function ChatPane(props: ChatPaneProps) {
                                             : "input.unsentDraft",
                                     )}
                                 </span>
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => props.onRecoverDraft?.(item.id)}
-                                >
-                                    {t("input.recoverDraft")}
-                                </Button>
+                                <div className="input-status__actions">
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => props.onRecoverDraft?.(item.id)}
+                                    >
+                                        {t("input.recoverDraft")}
+                                    </Button>
+                                    {props.onDismissRecovery && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => props.onDismissRecovery?.(item.id)}
+                                        >
+                                            {t("input.dismissRecovery")}
+                                        </Button>
+                                    )}
+                                </div>
                             </div>
                         ))}
                         <div className="composer-dock">

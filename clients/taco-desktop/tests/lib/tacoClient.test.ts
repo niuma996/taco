@@ -5,7 +5,7 @@ import {
     CURRENT_SESSION_FORMAT_VERSION,
     SIDECAR_PROTOCOL_VERSION,
 } from "@taco-ai/protocol";
-import { FAST_RPC_METHODS, FAST_RPC_TIMEOUT_MS } from "@taco-ai/shared";
+import { FAST_RPC_METHODS, FAST_RPC_TIMEOUT_MS, UNBOUNDED_RPC_METHODS } from "@taco-ai/shared";
 import { TacoClient } from "../../src/lib/clients/tacoClient.ts";
 import type { SidecarClient, SidecarExit, SidecarFrame } from "../../src/lib/sidecar.ts";
 
@@ -107,6 +107,12 @@ class FakeSidecarClient implements SidecarClient {
     emitResponse(id: string, ok: boolean, payload: Record<string, unknown>): void {
         this.pushHandler?.({
             line: JSON.stringify({ id, ok, ...payload }),
+        });
+    }
+
+    emitPush(frame: Record<string, unknown>): void {
+        this.pushHandler?.({
+            line: JSON.stringify(frame),
         });
     }
 
@@ -745,25 +751,127 @@ test("model-bound RPCs keep the long ceiling and are not truncated", async (t) =
 
     const pending = client.call(asWorkspaceId("/workspace/a"), "session.prompt", {
         workspace: "/workspace/a",
+        sessionId: "s-long",
     });
     let rejected = false;
     void pending.catch(() => {
         rejected = true;
     });
 
-    // Past the fast ceiling — a prompt must still be in flight. Waiting out
-    // the real ~16.7min default would be absurd, and membership is asserted
-    // below.
+    // Past the fast ceiling — a prompt must still be in flight even before any
+    // session push arrives.
     await flush();
     t.mock.timers.tick(FAST_RPC_TIMEOUT_MS + 2000);
     await flush();
     assert.strictEqual(rejected, false, "prompt must not be cut off at the fast ceiling");
+
+    // Once the daemon emits a session push (confirming receipt), the fixed
+    // 1000s wall-clock timer is disarmed so multi-hour turns with foreground
+    // subagents stay in flight until the server responds or the transport exits.
+    sidecar.emitPush({
+        method: "session.event",
+        workspace: "/workspace/a",
+        session: "s-long",
+        seq: 1,
+        params: { event: { type: "run_start" } },
+    });
+    await flush();
+    t.mock.timers.tick(1_500_000);
+    await flush();
+    assert.strictEqual(
+        rejected,
+        false,
+        "confirmed prompt must not time out at the default RPC ceiling",
+    );
+
+    // Conversely, an unacknowledged prompt against a wedged daemon still hits
+    // the default RPC timeout even if unrelated session pushes (metadata,
+    // subagent, or non-run_start events) arrive in the meantime.
+    const wedged = client.call(asWorkspaceId("/workspace/a"), "session.prompt", {
+        workspace: "/workspace/a",
+        sessionId: "s-wedged",
+    });
+    let wedgedErr: unknown;
+    const wedgedWatched = wedged.catch((err) => {
+        wedgedErr = err;
+    });
+    await flush();
+    sidecar.emitPush({
+        method: "session.renamed",
+        workspace: "/workspace/a",
+        session: "s-wedged",
+        params: { name: "Placeholder" },
+    });
+    sidecar.emitPush({
+        method: "session.event",
+        workspace: "/workspace/a",
+        session: "s-wedged",
+        sessionKind: "subagent",
+        seq: 1,
+        params: { event: { type: "run_start" } },
+    });
+    sidecar.emitPush({
+        method: "session.event",
+        workspace: "/workspace/a",
+        session: "s-wedged",
+        seq: 2,
+        params: { event: { type: "queue_update" } },
+    });
+    await flush();
+    t.mock.timers.tick(1_000_000);
+    await wedgedWatched;
+    assert.match(
+        String(wedgedErr),
+        /RPC timeout after 1000000ms: session\.prompt/,
+        "unrelated pushes must not disarm an unacknowledged prompt timeout",
+    );
+
     // Belt and braces: the classification itself is the contract.
     assert.ok(!FAST_RPC_METHODS.has("session.prompt"), "prompt must not be fast-tier");
+    assert.ok(UNBOUNDED_RPC_METHODS.has("session.prompt"), "prompt must be unbounded-tier");
     assert.ok(FAST_RPC_METHODS.has("session.list"), "session.list must be fast-tier");
 
     await client.dispose();
     await pending.catch(() => {});
+});
+
+test("a wedged IPC send still rejects even if the response timer was disarmed", async (t) => {
+    const sidecar = new FakeSidecarClient();
+    const client = new TacoClient({ sidecar });
+    await client.start(asWorkspaceId("/workspace/a"));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+
+    // Wedge sidecar.send after initialize completes.
+    sidecar.send = () => new Promise<void>(() => {});
+
+    const pending = client.call(asWorkspaceId("/workspace/a"), "session.prompt", {
+        workspace: "/workspace/a",
+        sessionId: "s-ipc-wedged",
+    });
+    let err: unknown;
+    const watched = pending.catch((reason) => {
+        err = reason;
+    });
+    await flush();
+
+    // Disarm the response timeout via a main run_start push while send() is still hung.
+    sidecar.emitPush({
+        method: "session.event",
+        workspace: "/workspace/a",
+        session: "s-ipc-wedged",
+        seq: 1,
+        params: { event: { type: "run_start" } },
+    });
+    await flush();
+
+    t.mock.timers.tick(1_000_000);
+    await watched;
+    assert.match(
+        String(err),
+        /RPC send timeout after 1000000ms: session\.prompt/,
+        "IPC send timeout must independently reject pending",
+    );
+    await client.dispose();
 });
 
 test("an explicit rpcTimeoutMs overrides the fast tier in both directions", async () => {

@@ -1010,32 +1010,95 @@ describe("useWorkspacesSteer.test.tsx", () => {
             assert.equal(result.current.workspaces[CWD]?.activeSession, undefined);
         });
 
-        it("marks transport response loss unknown without making an automatic resend", async () => {
+        it("marks transport response loss unknown without making an automatic resend and reconciles sync", async () => {
             const client = makeClient({
                 sessionPrompt: vi.fn(async () => {
                     throw new Error("socket closed");
                 }),
             });
-            const { result } = await renderSeeded(client);
-            let outcome: string | undefined;
-            await act(async () => {
-                outcome = await result.current.submitPrompt(
-                    { kind: "session", workspace: CWD, sessionId: SID },
-                    "maybe submitted",
-                    undefined,
-                    undefined,
+            const reconcile = vi.fn(async () => {});
+            const unbind = bindSessionSynchronization(client, {
+                reconcile,
+            } as unknown as SessionPushProcessor);
+            try {
+                const { result } = await renderSeeded(client);
+                let outcome: string | undefined;
+                await act(async () => {
+                    outcome = await result.current.submitPrompt(
+                        { kind: "session", workspace: CWD, sessionId: SID },
+                        "maybe submitted",
+                        undefined,
+                        undefined,
+                    );
+                });
+                assert.equal(outcome, "unknown");
+                assert.equal(client.sessionPrompt.mock.calls.length, 1);
+                assert.equal(
+                    result.current.workspaces[CWD]?.sessionStatesById[SID]?.execution,
+                    "unknown",
                 );
+                assert.equal(
+                    result.current.workspaces[CWD]?.sessionStatesById[SID]?.sync,
+                    "incomplete",
+                );
+                assert.equal(reconcile.mock.calls.length, 1);
+                assert.deepEqual(reconcile.mock.calls[0], [CWD, SID]);
+            } finally {
+                unbind();
+            }
+        });
+
+        it("keeps delivery unknown and clears running execution when transport fails after an unattributed run_start", async () => {
+            let fail!: (error: Error) => void;
+            const client = makeClient({
+                sessionPrompt: vi.fn(
+                    () =>
+                        new Promise((_resolve, reject) => {
+                            fail = reject;
+                        }),
+                ),
             });
-            assert.equal(outcome, "unknown");
-            assert.equal(client.sessionPrompt.mock.calls.length, 1);
-            assert.equal(
-                result.current.workspaces[CWD]?.sessionStatesById[SID]?.execution,
-                "unknown",
-            );
-            assert.equal(
-                result.current.workspaces[CWD]?.sessionStatesById[SID]?.sync,
-                "incomplete",
-            );
+            const reconcile = vi.fn(async () => {});
+            const unbind = bindSessionSynchronization(client, {
+                reconcile,
+            } as unknown as SessionPushProcessor);
+            try {
+                const { result } = await renderSeeded(client);
+                let sending!: Promise<string>;
+                act(() => {
+                    sending = result.current.submitPrompt(
+                        { kind: "session", workspace: CWD, sessionId: SID },
+                        "long running task",
+                        undefined,
+                        undefined,
+                    );
+                });
+                act(() => {
+                    result.current.dispatch({
+                        type: "EVENT",
+                        cwd: CWD,
+                        sid: SID,
+                        ev: { type: "run_start" },
+                    });
+                });
+                await act(async () => {
+                    fail(new Error("sidecar exited"));
+                    assert.equal(await sending, "unknown");
+                });
+                assert.equal(
+                    result.current.workspaces[CWD]?.sessionStatesById[SID]?.execution,
+                    "unknown",
+                );
+                assert.equal(
+                    result.current.workspaces[CWD]?.sessionStatesById[SID]?.sync,
+                    "incomplete",
+                );
+                assert.equal(result.current.workspaces[CWD]?.pendingBySessionId[SID], undefined);
+                assert.equal(reconcile.mock.calls.length, 1);
+                assert.deepEqual(reconcile.mock.calls[0], [CWD, SID]);
+            } finally {
+                unbind();
+            }
         });
 
         it("does not let an older prompt response clear a newer running turn", async () => {

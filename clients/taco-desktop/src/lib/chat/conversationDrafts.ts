@@ -58,6 +58,7 @@ export interface ConversationDraftHandle {
     setSelectedModel(next: Update<ModelSelection | null>): void;
     beginSubmission(): DraftSubmission;
     recoverSubmission(id: number): void;
+    dismissRecovery(id: number): void;
 }
 
 const emptyState = (): ConversationDraftState => ({
@@ -222,6 +223,14 @@ export class ConversationDrafts {
                     input: prepend(recovery.input, entry.state.input),
                     attachments: mergeAttachments(recovery.attachments, entry.state.attachments),
                     quotes: mergeQuotes(recovery.quotes, entry.state.quotes),
+                    recoveries: entry.state.recoveries.filter((item) => item.id !== id),
+                });
+            },
+            dismissRecovery: (id) => {
+                const entry = activate();
+                if (entry.released || !entry.state.recoveries.some((item) => item.id === id))
+                    return;
+                this.update(entry, {
                     recoveries: entry.state.recoveries.filter((item) => item.id !== id),
                 });
             },
