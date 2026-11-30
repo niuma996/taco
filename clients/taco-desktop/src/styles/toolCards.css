@@ -268,3 +268,34 @@
     border-color: var(--border-soft);
     background: transparent;
 }
+
+.artifact-card .tool-card-read {
+    flex-wrap: wrap;
+}
+
+.artifact-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.artifact-inline-image,
+.artifact-preview-image {
+    display: block;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+.artifact-inline-image {
+    max-height: 12rem;
+    margin-top: 0.5rem;
+}
+
+.artifact-preview-image {
+    max-height: 60vh;
+}
+
+.artifact-entries {
+    margin-block: 0.5rem;
+    padding-inline-start: 1.25rem;
+    overflow-wrap: anywhere;
+}

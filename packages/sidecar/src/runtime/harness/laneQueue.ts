@@ -43,11 +43,13 @@ export async function enqueueLaneMessage(
     kind: QueueKind,
     text: string,
     images?: ImageContent[],
+    beforeWrite?: () => void,
 ): Promise<SteerEnqueueResult> {
     // inspectExecution is the public AgentLane API for the live operation
     // (Lane.state is class-internal).
     const info = await lane.inspectExecution(harnessContext);
     if (info.current?.kind !== "run") return { mode: "idle" };
+    beforeWrite?.();
     const method = kind === "steer" ? "session.steer" : "session.followUp";
     const result =
         kind === "steer"

@@ -8,7 +8,7 @@ import {
     fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { asSessionId, asWorkspaceId, makeImCwd } from "@taco-ai/protocol";
-import { WeComChannel } from "../../src/channels/builtin/wecomChannel.ts";
+import { WeComChannel, type WeComClientLike } from "../../src/channels/builtin/wecomChannel.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
@@ -30,7 +30,7 @@ for (const mode of [
         const client = Object.assign(new EventEmitter(), {
             connect() {},
             disconnect() {},
-            async sendMessage(chatId: string, body: { msgtype: string; [key: string]: unknown }) {
+            async sendMessage(chatId: string, body: Parameters<WeComClientLike["sendMessage"]>[1]) {
                 sent.push({ chatId, body });
             },
             async downloadFile() {

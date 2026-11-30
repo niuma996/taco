@@ -158,6 +158,18 @@ export function wireTurnBookkeeping(args: TurnBookkeepingArgs): Array<() => void
     const { harness, session, emitEvent, getCheckpoints, getExtractor, getTitleSummarizer } = args;
 
     const republish = (event: HarnessEvent): void => {
+        if (
+            event.type === "message_end" &&
+            event.message.role === "assistant" &&
+            event.message.stopReason === "error"
+        ) {
+            const { provider, model, errorMessage } = event.message;
+            log.child({ sid: session.metadata.id, provider, model }).warn(
+                /\bUND_ERR_SOCKET\b/i.test(errorMessage ?? "")
+                    ? "Model request failed (UND_ERR_SOCKET)"
+                    : "Model request failed",
+            );
+        }
         try {
             emitEvent(event);
         } catch (error) {

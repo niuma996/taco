@@ -26,6 +26,11 @@ export function withManagedOperation<T>(
     return executions.run(operation, run);
 }
 
+export function managedOperationId(sessionId: string): string | undefined {
+    const operation = executions.getStore();
+    return operation?.sessionId === sessionId ? operation.operationId : undefined;
+}
+
 export function claimManagedOperation(sessionId: string): ManagedOperation | undefined {
     const operation = executions.getStore();
     if (!operation || operation.claimed || operation.sessionId !== sessionId) return undefined;

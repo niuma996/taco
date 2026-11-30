@@ -114,6 +114,18 @@ Do not disable SmartScreen or Windows Defender to get past the prompt. SmartScre
 
 If the prompt says **"This app has been blocked for your protection"** or **"This app couldn't be installed because it might be harmful"**, the installer's SmartScreen reputation has dropped below the OS threshold. Cancel and download a fresh copy from the official release page; do not override the warning.
 
+## Delivering files and folders
+
+Ask Taco to deliver a finished file or folder as an artifact. The agent calls
+`publish_artifact({ path, kind: "file" | "directory", title? })` with a path
+relative to the workspace. The chat card shows the saved copy: supported images
+can appear inline, text and folder listings open in the card, and files can be
+saved locally. Further edits to the originals do not affect the copy. Copies
+normally expire after seven days or are removed when the chat is deleted.
+
+Returning attachments to the original channel chat is experimental and off by
+default. See [channel artifact configuration](docs/03-config.md#channel-artifacts).
+
 ## Protocol
 
 Taco enforces a single `initialize` handshake (mandatory since v1.0; the v1 `sidecar.hello` push frame was retired in v2):

@@ -59,6 +59,7 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
 | `$TACO_HOME/work/` | sidecar | Work 记录、尝试、结果和投递状态。 |
 | `$TACO_HOME/work-queue/` | sidecar | 定时与 IM 入站工作的持久执行意图。 |
 | `$TACO_HOME/inbox/` | sidecar | IM 入站回执与冻结消息批次。 |
+| `$TACO_HOME/artifacts/` | sidecar | 按会话隔离的产出物快照与附件投递状态。 |
 | `$TACO_HOME/vendor/` | sidecar + 用户 | 可选外部 SDK 安装。 |
 | `$TACO_HOME/memory/projects/<source-key>/` | sidecar | 按工作区或完整 IM 对话身份存放主题记忆。 |
 | `$TACO_HOME/logs/taco-desktop.log` | desktop | 轮转主日志（上限 10 MiB，保留 3 份，`0600`）。 |
@@ -391,3 +392,11 @@ Codex 定义中的通信 `tools`：`[]` 关闭 bridge 工具，省略则允许 `
 两种运行时均保留原生会话身份用于续聊，和 Taco 显示历史分别管理。SDK 原生会话不
 保证出现在原应用的聊天列表中，可见性可能受来源与工作目录影响。安装命令与保留
 规则见 [Sidecar 运行时指南](../packages/sidecar/README.md#optional-dependencies)。
+
+<a id="channel-artifacts"></a>
+
+## 渠道产出物（实验）
+
+通过桌面启动时，从包含本功能的 checkout 执行 `TACO_ARTIFACT_CHANNELS=<channel-id> pnpm dev:desktop`（先退出旧的开发实例）。如果是独立启动的 sidecar，则在其启动环境设置同一变量并重启。多个渠道实例 ID 用逗号分隔；不设置则不外发。目标会话的 IM 策略还需启用 `tools.fsTools: "allow"` 和 `executionDir.mode: "per-chat"`。
+
+只有来自已核验渠道消息、且位于该请求专用输出目录的产出物才会发回原会话。目录发为 ZIP；从桌面发布、预览或另存不会触发外发。工具成功只表示已保存快照，不代表已发送。企业微信和个人微信附件均使用 Taco 侧的 48 MB 大小限制。开启个人微信附件时，将其渠道实例 ID（默认为 `wechat`）加入 `TACO_ARTIFACT_CHANNELS`；接收人需要先给机器人发过消息，以便 SDK 获取会话上下文。上线前请使用目标账号验证附件收发。

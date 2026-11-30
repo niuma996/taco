@@ -5,6 +5,9 @@
  * auto-attach / compaction-wait pattern. All require ensureWorkspace.
  */
 
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rmdir } from "node:fs/promises";
+import { join, relative } from "node:path";
 import type {
     AbortResult,
     CancelQueuedResult,
@@ -13,6 +16,11 @@ import type {
     SteerResult,
 } from "@taco-ai/protocol";
 import { asSessionId, asWorkspaceId, ErrorCodes } from "@taco-ai/protocol";
+import {
+    artifactOrigin,
+    revokeArtifactExecution,
+    withArtifactExecution,
+} from "../../artifacts/artifactOrigin.ts";
 import { composeForSession } from "../../attachments/composePrompt.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { exitPlanMode } from "../../plan/planModeState.ts";
@@ -21,6 +29,7 @@ import {
     quotesFromAgentMessages,
     textsFromAgentMessages,
 } from "../../runtime/harness/messageText.ts";
+import { managedOperationId } from "../../runtime/harness/operationExecution.ts";
 import { AnswerReceiptConflict, withAnswerReceipt } from "../../runtime/session/answerReceipt.ts";
 import type { AttachOptions } from "../../runtime/workspace.ts";
 import { promptTitle } from "../../tags/policy/visibility.ts";
@@ -155,10 +164,69 @@ export function registerSessionTurnHandlers(): void {
                     attachments: turn.attachments,
                     ...(params.quotes?.length ? { quotes: params.quotes } : {}),
                 },
-                () =>
-                    attached
-                        .prompt(turn.text, turn.images, params.uiLocale)
-                        .catch(rethrowBusyAsSessionBusy),
+                async () => {
+                    const prompt = () =>
+                        attached
+                            .prompt(turn.text, turn.images, params.uiLocale)
+                            .catch(rethrowBusyAsSessionBusy);
+                    const origin = artifactOrigin(params.workspace, params.sessionId);
+                    if (!origin || !server.canQueueArtifactDelivery?.(origin.target.channelId))
+                        return prompt();
+                    const output = await (async () => {
+                        const policy = (await server.imPolicy?.get(origin.target))?.resolved;
+                        if (
+                            policy?.executionDir.mode !== "per-chat" ||
+                            policy.tools.fsTools !== "allow"
+                        )
+                            return;
+                        const cwd = await realpath(workspace.executionCwd);
+                        const root = await mkdtemp(join(cwd, "artifact-output-"));
+                        return { cwd, root };
+                    })().catch(() => {
+                        log.warn("could not prepare private artifact output directory");
+                        return undefined;
+                    });
+                    if (!output) return prompt();
+                    const { cwd, root } = output;
+                    const managed = managedOperationId(params.sessionId);
+                    const operationId = managed ?? randomUUID();
+                    const text = `${turn.text}
+
+<artifact_output>For files the user requested you to deliver to this chat, create final files only in ${relative(cwd, root)}/ and call publish_artifact with a path inside it. Never copy unrelated or confidential files into this directory.</artifact_output>`;
+                    try {
+                        return await withArtifactExecution(
+                            { ...origin, operationId, root },
+                            async () => {
+                                const hasQueuedInput = await attached
+                                    .watchSnapshot()
+                                    .then((watch) => {
+                                        try {
+                                            return watch.snapshot.queues.length > 0;
+                                        } finally {
+                                            watch.unsubscribe();
+                                        }
+                                    })
+                                    .catch(() => true);
+                                if (hasQueuedInput) {
+                                    revokeArtifactExecution(params.workspace, params.sessionId);
+                                    return prompt();
+                                }
+                                return attached
+                                    .prompt(
+                                        text,
+                                        turn.images,
+                                        params.uiLocale,
+                                        undefined,
+                                        managed ? undefined : { operationId },
+                                    )
+                                    .catch(rethrowBusyAsSessionBusy);
+                            },
+                        );
+                    } finally {
+                        // Use a nonrecursive cleanup here: unfinished work can still be recovered locally.
+                        await rmdir(root).catch(() => undefined);
+                    }
+                },
             );
             workspace.invalidateListCache();
             const result: PromptResult = { assistantMessage };

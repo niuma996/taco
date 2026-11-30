@@ -14,6 +14,7 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
+import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import {
     DEFAULT_IM_WORKSPACE_POLICY,
     type ImWorkspacePolicy,
@@ -253,6 +254,7 @@ interface WorkspaceRuntimeConfig {
     dispatchRpc?: (req: RpcRequest) => Promise<RpcResponse>;
     /** Server-owned managed handoff. Its presence opts local main sessions into per-turn probing. */
     worktreeStart?: WorktreeStart;
+    artifactStore?: ArtifactStore;
     /**
      * Dynamic-tool candidate directory. When provided, each attached session wires
      * a resident AddTools tool and can load deferred candidates on demand.
@@ -588,6 +590,7 @@ export class WorkspaceRuntime extends EventEmitter {
             extensions: this.extensions,
             resolveImPolicy: () => this.resolveImPolicy(),
             isWorktreeAvailable: () => this.worktreeAvailable,
+            artifactStore: options.artifactStore,
         };
         // Extension declarations live in this workspace, not in a process-wide
         // table: two workspaces may declare the same tool name with different

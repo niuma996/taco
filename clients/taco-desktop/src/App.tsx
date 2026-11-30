@@ -931,7 +931,11 @@ export default function App() {
                             {/* Owns the one file-preview popup the chat's `read`
                                 cards open; the file tree has its own inside
                                 FilesDrawer. */}
-                            <FilePreviewOpenerProvider cwd={activeCwd}>
+                            <FilePreviewOpenerProvider
+                                cwd={activeCwd}
+                                sid={activeSid ?? undefined}
+                                artifactClient={client}
+                            >
                                 <SubagentProvider
                                     cwd={activeCwd}
                                     entries={subagentEntries}

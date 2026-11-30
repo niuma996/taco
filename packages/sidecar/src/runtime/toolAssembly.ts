@@ -5,6 +5,7 @@
  */
 
 import type { SessionId } from "@taco-ai/protocol";
+import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import { IM_SHELL_TOOL_NAME } from "../channels/virtualWorkspace.ts";
 import type { WorkspaceExtensionSet } from "../extensions/index.ts";
@@ -19,6 +20,7 @@ import {
 } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { defaultToolsWithTasks } from "../tools/index.ts";
+import { createPublishArtifactTool } from "../tools/publishArtifact.ts";
 import { orderTools } from "../tools/toolOrder.ts";
 import { createWorktreeStartTool } from "../tools/worktreeStart.ts";
 import type { DeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
@@ -90,6 +92,7 @@ export interface WorkspaceToolBuilderOptions {
     /** The workspace's extension declarations; see `WorkspaceFileAccess`. */
     fileAccess?: WorkspaceFileAccess;
     isWorktreeAvailable(): boolean;
+    artifactStore?: ArtifactStore;
 }
 
 export type WorkspaceToolsBuilder = (
@@ -116,7 +119,13 @@ export function createWorkspaceToolBuilder(
                 options.permissionBroker,
                 undefined,
             );
-        const merged = extensionTools.length > 0 ? dedupOverride(base, extensionTools) : base;
+        const publish =
+            !options.tools && options.artifactStore
+                ? createPublishArtifactTool(options.artifactStore)
+                : undefined;
+        const available = publish ? [...base, publish] : base;
+        const merged =
+            extensionTools.length > 0 ? dedupOverride(available, extensionTools) : available;
         // The resident set owns these names: an extension tool that overrides
         // a built-in one keeps the built-in declaration, and a deferred
         // candidate of the same name can never be loaded — so its

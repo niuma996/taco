@@ -66,8 +66,7 @@ describe("classifySendError", () => {
 
     it("never puts the platform's message text into the code", () => {
         const result = classifySendError(new Error("token=secret-value rejected"));
-        assert.ok(result.kind !== "confirmed");
-        assert.ok(!result.code.includes("secret"));
+        assert.equal(result.code, "send_failed");
     });
 });
 

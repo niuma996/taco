@@ -17,6 +17,7 @@ import type {
     WeChatBotLike,
 } from "../../src/channels/builtin/wechatChannel.ts";
 import { WeChatChannel } from "../../src/channels/builtin/wechatChannel.ts";
+import { wechatChannelManifest } from "../../src/channels/builtin/wechatManifest.ts";
 import type {
     WeComChannelHandle,
     WeComClientFactoryOptions,
@@ -67,7 +68,7 @@ describe("wechatChannel", () => {
         loginCalls = 0;
         startCalls = 0;
         stopCalls = 0;
-        readonly sent: { userId: string; text: string }[] = [];
+        readonly sent: { userId: string; text?: string; file?: Buffer; fileName?: string }[] = [];
         private messageHandler?: (msg: IncomingLike) => void | Promise<void>;
         private readonly listeners = new Map<string, ((...a: unknown[]) => void)[]>();
         isRunning = false;
@@ -93,9 +94,15 @@ describe("wechatChannel", () => {
         }
         /** When set, the next sends reject with it instead of recording. */
         sendError?: unknown;
-        async send(userId: string, text: string): Promise<void> {
+        async send(
+            userId: string,
+            content: string | { file: Buffer; fileName?: string },
+        ): Promise<void> {
             if (this.sendError !== undefined) throw this.sendError;
-            this.sent.push({ userId, text });
+            this.sent.push({
+                userId,
+                ...(typeof content === "string" ? { text: content } : content),
+            });
         }
         onMessage(handler: (msg: IncomingLike) => void | Promise<void>): unknown {
             this.messageHandler = handler;
@@ -287,13 +294,34 @@ describe("wechatChannel", () => {
             assert.equal(await pending, "123456");
         });
 
+        it("identifies SDK poll diagnostics without logging raw error messages", async () => {
+            const errors: string[] = [];
+            const logger: Logger = {
+                ...silentLogger(),
+                error: (msg) => errors.push(msg),
+                child: () => logger,
+            };
+            const h = harness({ logger });
+            const handle = await h.channel.start(h.ctx);
+            const sdk = h.factoryOpts?.logger;
+            assert.ok(sdk);
+            sdk.child("poller").error("Poll error: private upstream details");
+            h.bot.emit(
+                "error",
+                Object.assign(new Error("private upstream details"), { name: "TransportError" }),
+            );
+            assert.deepEqual(errors, ["WeChat long poll failed", "WeChat SDK error: transport"]);
+            assert.equal(h.broker.status("wechat").message, "WeChat connection error (transport)");
+            await handle.close();
+        });
+
         it("maps bot error events onto broker error state", async () => {
             const h = harness();
             await h.channel.start(h.ctx);
             h.bot.emit("error", new Error("poll exploded"));
             const status = h.broker.status("wechat");
             assert.equal(status.state, "error");
-            assert.equal(status.message, "poll exploded");
+            assert.equal(status.message, "WeChat connection error (send_failed)");
         });
 
         // The SDK poller retries network errors forever but emits nothing when a
@@ -794,6 +822,47 @@ describe("wechatChannel", () => {
     });
 
     describe("WeChatChannel outbound", () => {
+        it("declares the same conservative attachment size cap as WeCom", () => {
+            assert.equal(wechatChannelManifest.capabilities.maxAttachmentBytes, 48 * 1024 * 1024);
+        });
+
+        it("sends a published artifact as a file to the original peer", async () => {
+            const h = harness({ peer: "u1" });
+            const handle = await h.channel.start(h.ctx);
+            h.bot.isRunning = true;
+            const file = { fileName: "report.zip", data: Buffer.from("contents") };
+
+            assert.deepEqual(
+                await handle.sendFile?.(
+                    { channelId: "wechat", peerId: "u1", chatId: "u1" },
+                    file,
+                    () => true,
+                ),
+                { kind: "confirmed" },
+            );
+            assert.deepEqual(h.bot.sent, [
+                { userId: "u1", file: file.data, fileName: "report.zip" },
+            ]);
+        });
+
+        it("uses the existing outbound failure handling for attachment sends", async () => {
+            const h = harness({ peer: "u1" });
+            const handle = await h.channel.start(h.ctx);
+            const route = { channelId: "wechat", peerId: "u1", chatId: "u1" };
+            const file = { fileName: "report.txt", data: Buffer.from("contents") };
+
+            assert.deepEqual(await handle.sendFile?.(route, file, () => true), {
+                kind: "unavailable",
+                code: "not_connected",
+            });
+            h.bot.isRunning = true;
+            assert.deepEqual(await handle.sendFile?.(route, file, () => false), {
+                kind: "permanentFailure",
+                code: "revoked",
+            });
+            assert.deepEqual(h.bot.sent, []);
+        });
+
         it("sends the assistant reply to the resolved peer", async () => {
             const h = harness({ peer: "u1" });
             const handle = await h.channel.start(h.ctx);
@@ -829,7 +898,7 @@ describe("wechatChannel", () => {
             await handle.push(replyFrame("x".repeat(5000)));
 
             assert.ok(h.bot.sent.length > 1);
-            for (const s of h.bot.sent) assert.ok(s.text.length <= 2048);
+            for (const s of h.bot.sent) assert.ok((s.text?.length ?? 0) <= 2048);
         });
 
         it("broadcasts the interrupt notice to every peer on im.workspaces_invalidated", async () => {
@@ -885,6 +954,24 @@ describe("wechatChannel", () => {
                 assert.deepEqual(h.bot.sent, []);
             });
 
+            it("logs a safe error code on a failed outbound text request", async () => {
+                const warnings: string[] = [];
+                const h = harness({
+                    logger: { ...silentLogger(), warn: (msg) => warnings.push(msg) },
+                });
+                const handle = await h.channel.start(h.ctx);
+                h.bot.isRunning = true;
+                h.bot.sendError = Object.assign(new Error("private peer details"), {
+                    code: "UND_ERR_SOCKET",
+                });
+                assert.deepEqual(await handle.sendText?.(route, "done"), {
+                    kind: "retryable",
+                    code: "und_err_socket",
+                });
+                assert.deepEqual(warnings, ["WeChat text send failed: und_err_socket"]);
+                await handle.close();
+            });
+
             it("classifies a send error instead of throwing", async () => {
                 const h = harness();
                 const handle = await h.channel.start(h.ctx);
@@ -924,7 +1011,7 @@ describe("wecomChannel", () => {
 
     interface SentMessage {
         chatid: string;
-        body: { msgtype: string; markdown?: { content: string } };
+        body: Parameters<WeComClientLike["sendMessage"]>[1];
     }
 
     class FakeClient extends EventEmitter implements WeComClientLike {
@@ -945,9 +1032,13 @@ describe("wecomChannel", () => {
         }
         /** When set, sendMessage rejects with it instead of recording. */
         sendError?: unknown;
+        upload?: NonNullable<WeComClientLike["uploadMedia"]>;
+        async uploadMedia(data: Buffer, options: { type: "file"; filename: string }) {
+            return this.upload?.(data, options) ?? { media_id: "media" };
+        }
         async sendMessage(
             chatid: string,
-            body: { msgtype: string; markdown?: { content: string } },
+            body: Parameters<WeComClientLike["sendMessage"]>[1],
         ): Promise<unknown> {
             if (this.sendError !== undefined) throw this.sendError;
             this.sent.push({ chatid, body });
@@ -1438,7 +1529,9 @@ describe("wecomChannel", () => {
             assert.equal(h.client.sent.length, 1);
             assert.equal(h.client.sent[0].chatid, "g-77");
             assert.equal(h.client.sent[0].body.msgtype, "markdown");
-            assert.equal(h.client.sent[0].body.markdown?.content, "the answer");
+            const body = h.client.sent[0].body;
+            assert.equal(body.msgtype, "markdown");
+            assert.equal(body.markdown.content, "the answer");
             await handle.close();
         });
 
@@ -1454,7 +1547,9 @@ describe("wecomChannel", () => {
 
                 assert.deepEqual(result, { kind: "confirmed" });
                 assert.equal(h.client.sent[0]?.chatid, "g-77");
-                assert.equal(h.client.sent[0]?.body.markdown?.content, "done");
+                const body = h.client.sent[0]?.body;
+                assert.equal(body?.msgtype, "markdown");
+                assert.equal(body.markdown.content, "done");
                 await handle.close();
             });
 
@@ -1490,6 +1585,69 @@ describe("wecomChannel", () => {
                 assert.equal(result.kind, "permanentFailure");
                 await handle.close();
             });
+        });
+
+        it("distinguishes an upload error from an ambiguous attachment send error", async () => {
+            const warnings: string[] = [];
+            const h = harness({
+                credentials: { botId: "b", secret: "s" },
+                logger: { ...silentLogger(), warn: (msg) => warnings.push(msg) },
+            });
+            const handle = (await h.channel.start(h.ctx)) as WeComChannelHandle;
+            h.client.markAuthenticated();
+            const route = { channelId: "wecom", peerId: "user", chatId: "group" };
+            const file = { data: Buffer.from("zip"), fileName: "source.zip" };
+            const error = Object.assign(new Error("private upstream details"), {
+                code: "UND_ERR_SOCKET",
+            });
+            h.client.upload = async () => {
+                throw error;
+            };
+            assert.deepEqual(await handle.sendFile?.(route, file, () => true), {
+                kind: "retryable",
+                code: "und_err_socket",
+            });
+            h.client.upload = undefined;
+            h.client.sendError = error;
+            assert.deepEqual(await handle.sendFile?.(route, file, () => true), {
+                kind: "unknown",
+                code: "und_err_socket",
+            });
+            assert.deepEqual(warnings, [
+                "WeCom attachment upload failed: und_err_socket",
+                "WeCom attachment send failed: und_err_socket (unknown)",
+            ]);
+            await handle.close();
+        });
+
+        it("uploads an attachment and publishes its media ID to the original chat only while authorized", async () => {
+            const h = harness({ credentials: { botId: "b", secret: "s" } });
+            const handle = (await h.channel.start(h.ctx)) as WeComChannelHandle;
+            h.client.markAuthenticated();
+            const route = { channelId: "wecom", peerId: "user", chatId: "group" };
+            const file = { data: Buffer.from("zip"), fileName: "source.zip" };
+            let allowed = true;
+            h.client.upload = async (data, options) => {
+                assert.equal(data, file.data);
+                assert.deepEqual(options, { type: "file", filename: "source.zip" });
+                return { media_id: "uploaded" };
+            };
+            assert.deepEqual(await handle.sendFile?.(route, file, () => allowed), {
+                kind: "confirmed",
+            });
+            assert.deepEqual(h.client.sent, [
+                { chatid: "group", body: { msgtype: "file", file: { media_id: "uploaded" } } },
+            ]);
+            h.client.upload = async () => {
+                allowed = false;
+                return { media_id: "revoked" };
+            };
+            assert.deepEqual(await handle.sendFile?.(route, file, () => allowed), {
+                kind: "permanentFailure",
+                code: "revoked",
+            });
+            assert.equal(h.client.sent.length, 1);
+            await handle.close();
         });
 
         it("drops push frames when the session cannot be resolved to a route", async () => {

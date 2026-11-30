@@ -24,6 +24,7 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
+import { revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";
@@ -436,6 +437,7 @@ export class AttachedSession extends EventEmitter {
         getInstructionsConfig: () => InstructionsConfig | undefined,
         resumableOperations: ReadonlyArray<OpenOperation>,
         sessionKind: "main" | "subagent",
+        private readonly artifactWorkspace?: WorkspaceId,
     ) {
         super();
         this.session = session;
@@ -873,6 +875,7 @@ export class AttachedSession extends EventEmitter {
             args.getInstructionsConfig ?? (() => undefined),
             open,
             args.sessionKind,
+            args.isIm ? args.getToolContext().workspace : undefined,
         );
         attachedCell.current = attached;
         attached.agentToolState = toolState;
@@ -1263,7 +1266,9 @@ export class AttachedSession extends EventEmitter {
         if (uiLocale !== undefined) {
             this.uiLocale = uiLocale;
         }
-        return await enqueueLaneMessage(this.lane, kind, text, images);
+        return await enqueueLaneMessage(this.lane, kind, text, images, () =>
+            this.revokeArtifactExport(),
+        );
     }
 
     /** A queued user message refreshes Git/policy capabilities before its next model request. */
@@ -1437,7 +1442,13 @@ export class AttachedSession extends EventEmitter {
         return true;
     }
 
+    private revokeArtifactExport(): void {
+        if (this.artifactWorkspace)
+            revokeArtifactExecution(this.artifactWorkspace, this.session.metadata.id);
+    }
+
     async abort(): Promise<AbortResult> {
+        this.revokeArtifactExport();
         // Cancel checks already queued by earlier run_ends; lane.abort() owns an
         // admitted run or compaction. The aborted run's own run_end still
         // schedules a fresh check, so an over-threshold session compacts anyway.
@@ -1471,6 +1482,7 @@ export class AttachedSession extends EventEmitter {
     }
 
     async dispose(): Promise<void> {
+        this.revokeArtifactExport();
         try {
             // Returns Result.err(NoActiveOperation) when already idle, which is
             // the common case on a clean detach — not worth branching on.

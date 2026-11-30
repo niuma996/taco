@@ -10,7 +10,7 @@ import {
     type WeChatBotFactoryOptions,
     WeChatChannel,
 } from "../../src/channels/builtin/wechatChannel.ts";
-import { WeComChannel } from "../../src/channels/builtin/wecomChannel.ts";
+import { WeComChannel, type WeComClientLike } from "../../src/channels/builtin/wecomChannel.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
 import {
     CREDENTIALS_KEY,
@@ -333,9 +333,10 @@ describe("channel delivery binding", () => {
                     disconnect: () => {},
                     sendMessage: async (
                         _chatId: string,
-                        body: { msgtype: string; [key: string]: unknown },
+                        body: Parameters<WeComClientLike["sendMessage"]>[1],
                     ) => {
-                        const text = (body.markdown as { content: string }).content;
+                        assert.equal(body.msgtype, "markdown");
+                        const text = body.markdown.content;
                         sent.push({ botId: options.botId, text });
                         if (text === "hold") {
                             signalStarted();

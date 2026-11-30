@@ -1427,6 +1427,20 @@ describe("historyToUiMessages — failed assistant turns", () => {
         assert.match(ui[1]?.text ?? "", /fetch failed/);
     });
 
+    it("marks a historical socket failure as a model connection error and keeps diagnostics", () => {
+        const entry = failed("a1");
+        entry.payload.errorMessage = "Connection error.: other side closed (UND_ERR_SOCKET)";
+        assert.deepEqual(historyToUiMessages([entry]), [
+            {
+                id: "asst-err-2",
+                kind: "system",
+                ts: 2,
+                text: `⚠ ${entry.payload.errorMessage}`,
+                failureKind: "modelConnection",
+            },
+        ]);
+    });
+
     it("empty aborted turn is skipped", () => {
         const ui = historyToUiMessages([
             {

@@ -66,6 +66,7 @@ Taco reads / writes the following filesystem paths. The base is
 | `$TACO_HOME/work/` | sidecar | Work records, attempts, results and delivery state. |
 | `$TACO_HOME/work-queue/` | sidecar | Durable scheduled and inbound execution intents. |
 | `$TACO_HOME/inbox/` | sidecar | Inbound IM receipts and frozen message batches. |
+| `$TACO_HOME/artifacts/` | sidecar | Per-chat artifact snapshots and attachment delivery state. |
 | `$TACO_HOME/vendor/` | sidecar + user | Optional external SDK installations. |
 | `$TACO_HOME/memory/projects/<source-key>/` | sidecar | Topic memory keyed by workspace or full IM conversation identity. |
 | `$TACO_HOME/logs/taco-desktop.log` | desktop | Rotating main log (10 MiB cap, 3 retained, `0600`). |
@@ -398,3 +399,11 @@ not a filesystem path or a grant: revoked associations and disabled inheritance
 are checked on every read. Writes and consolidation target the current partition.
 Old topics under the shared IM scratch identity are not copied automatically;
 review them before selectively moving notes to conversation partitions.
+
+<a id="channel-artifacts"></a>
+
+## Channel artifacts (experimental)
+
+For desktop development, quit the previous dev instance and run `TACO_ARTIFACT_CHANNELS=<channel-id> pnpm dev:desktop` from the checkout containing this feature. For a standalone sidecar, set the same variable in its launch environment and restart it. Use comma-separated channel instance IDs to enable multiple instances. Unset the variable to disable outbound attachments. The target chat also needs an IM workspace policy with `tools.fsTools: "allow"` and `executionDir.mode: "per-chat"`.
+
+Only artifacts from a verified inbound chat request and inside that request's dedicated output folder are sent back to the original chat. Folders are sent as ZIPs. Publishing from desktop, opening a preview, and saving a copy do not trigger delivery. A successful tool call indicates a saved snapshot, not a sent attachment. WeCom and personal WeChat attachments use a Taco-side 48 MB size cap. To enable personal WeChat, add its channel instance ID (normally `wechat`) to `TACO_ARTIFACT_CHANNELS`; the recipient must have messaged the bot first so the SDK has a conversation context. Validate attachments with the intended accounts before rollout.

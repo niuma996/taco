@@ -7,6 +7,7 @@
  */
 
 import { registerAgentsHandlers } from "./handlers/agents.ts";
+import { registerArtifactHandlers } from "./handlers/artifact.ts";
 import { registerAttachmentHandlers } from "./handlers/attachment.ts";
 import { registerCatalogHandlers } from "./handlers/catalog.ts";
 import { registerChannelsHandlers } from "./handlers/channels.ts";
@@ -48,6 +49,7 @@ export function registerBuiltinMethods(): void {
     registerSessionReadHandlers();
     registerSessionTurnHandlers();
     registerAttachmentHandlers();
+    registerArtifactHandlers();
     registerSessionRuntimeHandlers();
     registerSubagentHandlers();
     registerCatalogHandlers();

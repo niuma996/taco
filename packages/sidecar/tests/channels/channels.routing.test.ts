@@ -14,6 +14,7 @@ import {
     parseImCwd,
     SIDECAR_PROTOCOL_VERSION,
 } from "@taco-ai/protocol";
+import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { commitAttachments } from "../../src/attachments/attachmentStore.ts";
 import { mockChannelManifest } from "../../src/channels/builtin/mockChannel.ts";
 import type { ChannelBindStatus } from "../../src/channels/channelBindBroker.ts";
@@ -35,6 +36,7 @@ import { SidecarServer } from "../../src/server/server.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { getBuiltinFileAccessToolNames } from "../../src/tools/fileAccess.ts";
 import { defaultTools } from "../../src/tools/index.ts";
+import { createPublishArtifactTool } from "../../src/tools/publishArtifact.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { stubModelFetch } from "../_helpers/stubModelFetch.ts";
@@ -771,6 +773,7 @@ describe("virtualWorkspace", () => {
             // surfaces register a name the IM deny list can refer to.
             const registered = new Set([
                 ...defaultTools({}).map((t) => t.name),
+                createPublishArtifactTool(new ArtifactStore("/tmp/unused-artifact-store")).name,
                 ...pdfToolCandidates().map((c) => c.name),
                 ...builtinToolCandidates("im").map((c) => c.name),
             ]);
@@ -789,6 +792,7 @@ describe("virtualWorkspace", () => {
                 "pdfSplit",
                 "pdfFill",
                 "pdfFields",
+                "publish_artifact",
             ]);
             for (const disabled of getBuiltinFileAccessToolNames()) {
                 assert.ok(fsTools.has(disabled), `${disabled} is not an fs tool`);

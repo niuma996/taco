@@ -24,6 +24,7 @@ export type { FileAccess } from "@taco-ai/extension-api";
 
 const BUILTIN_FILE_ACCESS: Readonly<Record<string, FileAccess>> = {
     read: { reads: [{ key: "path" }] },
+    publish_artifact: { reads: [{ key: "path" }] },
     grep: { reads: [{ key: "path" }] },
     glob: { reads: [{ key: "path" }] },
     write: { write: "path" },

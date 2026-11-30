@@ -36,6 +36,8 @@ import type {
     ChannelMediaRef,
     ChannelRouteResolver,
     Logger,
+    OutboundFile,
+    SendFileResult,
     SendOutboundResult,
 } from "../types.ts";
 import { chunkText, extractReplyText, interruptNoticeText } from "./channelReply.ts";
@@ -341,7 +343,7 @@ export interface WeChatBotLike {
     login(options?: { force?: boolean; callbacks?: SdkLoginCallbacks }): Promise<unknown>;
     start(): Promise<void>;
     stop(): void;
-    send(userId: string, content: string): Promise<void>;
+    send(userId: string, content: string | { file: Buffer; fileName: string }): Promise<void>;
     onMessage(handler: (msg: IncomingLike) => void | Promise<void>): unknown;
     on(event: string, handler: (...args: unknown[]) => void): unknown;
     /** Fetch and decrypt a media file the platform offered. */
@@ -541,9 +543,12 @@ export class WeChatChannel implements Channel {
             });
             bot.on("error", (e: unknown) => {
                 if (!active()) return;
-                const message = e instanceof Error ? e.message : String(e);
-                log.error(`bot error: ${message}`);
-                broker.setState(ctx.channelId, "error", { message });
+                // The SDK uses this event for polling, re-login, and inbound handlers.
+                const { code } = classifySendError(e);
+                log.error(`WeChat SDK error: ${code}`);
+                broker.setState(ctx.channelId, "error", {
+                    message: `WeChat connection error (${code})`,
+                });
             });
 
             // A picture and the words sent with it are separate platform messages
@@ -738,7 +743,26 @@ class WeChatChannelHandle implements ChannelHandle {
             this.recent.remember(route.chatId, { createTimeMs: Date.now(), text });
             return { kind: "confirmed" };
         } catch (e) {
-            return classifySendError(e);
+            const result = classifySendError(e);
+            this.ctx.logger.warn(`WeChat text send failed: ${result.code}`);
+            return result;
+        }
+    }
+
+    async sendFile(
+        route: ImRoute,
+        file: OutboundFile,
+        authorized: () => boolean,
+    ): Promise<SendFileResult> {
+        if (!this.bot.isRunning) return { kind: "unavailable", code: "not_connected" };
+        if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
+        try {
+            await this.bot.send(route.peerId, { file: file.data, fileName: file.fileName });
+            return { kind: "confirmed" };
+        } catch (error) {
+            const result = classifySendError(error);
+            this.ctx.logger.warn(`WeChat attachment send failed: ${result.code}`);
+            return result;
         }
     }
 
@@ -852,7 +876,7 @@ function createStorageAdapter(
 
 /** The SDK's child(context) takes a string; ours takes fields. */
 function createLoggerAdapter(log: Logger): SdkLogger {
-    const wrap = (l: Logger): SdkLogger => ({
+    const wrap = (l: Logger, scope?: string): SdkLogger => ({
         // debug stays debug — the SDK's debug lines embed raw peer userIds
         // ("Sent text to ..."), and info is the default threshold that lands
         // in taco-desktop.log. Promoting them to info would leak PII to disk
@@ -860,8 +884,8 @@ function createLoggerAdapter(log: Logger): SdkLogger {
         debug: (m) => l.debug(m),
         info: (m) => l.info(m),
         warn: (m) => l.warn(m),
-        error: (m) => l.error(m),
-        child: (context) => wrap(l.child({ scope: context })),
+        error: (m) => l.error(scope === "poller" ? "WeChat long poll failed" : m),
+        child: (context) => wrap(l.child({ scope: context }), context),
     });
     return wrap(log);
 }

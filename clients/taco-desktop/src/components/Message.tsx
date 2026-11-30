@@ -245,9 +245,12 @@ export const Message = memo(function Message({
         );
     }
     if (m.kind === "system") {
+        const modelConnection = m.failureKind === "modelConnection";
         return (
             <div className="message system">
-                <div className="message-text">{m.text}</div>
+                <div className="message-text" title={modelConnection ? m.text : undefined}>
+                    {modelConnection ? `⚠ ${t("message.modelConnectionInterrupted")}` : m.text}
+                </div>
             </div>
         );
     }

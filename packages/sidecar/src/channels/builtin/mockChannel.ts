@@ -5,6 +5,8 @@ import type {
     ChannelContext,
     ChannelHandle,
     ChannelManifest,
+    OutboundFile,
+    SendFileResult,
     SendOutboundResult,
 } from "../types.ts";
 
@@ -13,7 +15,7 @@ export const mockChannelManifest: ChannelManifest = {
     version: "0.1.0",
     description:
         "Test-only channel. Inbound driven by tests via ctx.ingress.submit(); push frames stored in memory for assertions.",
-    capabilities: { maxMessageLength: 4096 },
+    capabilities: { maxMessageLength: 4096, maxAttachmentBytes: 48 * 1024 * 1024 },
 };
 
 export class MockChannel implements Channel {
@@ -60,6 +62,14 @@ export class MockChannelHandle implements ChannelHandle {
     async sendText(route: ImRoute, text: string): Promise<SendOutboundResult> {
         this.sent.push({ route, text });
         return this.scriptedResults.shift() ?? { kind: "confirmed" };
+    }
+
+    readonly sentFiles: { route: ImRoute; file: OutboundFile }[] = [];
+    readonly scriptedFileResults: SendFileResult[] = [];
+
+    async sendFile(route: ImRoute, file: OutboundFile): Promise<SendFileResult> {
+        this.sentFiles.push({ route, file });
+        return this.scriptedFileResults.shift() ?? { kind: "confirmed" };
     }
 
     async close(): Promise<void> {}

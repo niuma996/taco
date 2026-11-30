@@ -113,6 +113,15 @@ xattr -dr com.apple.quarantine "/Applications/Taco.app"
 
 如果提示变为「此应用已被阻止以保护你」或「此应用无法安装，因为它可能有危害」，说明 SmartScreen 信誉已低于阈值。请取消安装，从官方 release 页面重新下载，不要绕过该警告。
 
+## 交付文件和目录
+
+可以请 Taco 把完成的文件或目录作为产出物交付。助手会用相对于工作区的路径调用
+`publish_artifact({ path, kind: "file" | "directory", title? })`。会话卡片展示的是交付时的快照：
+支持的图片可直接显示，文本和目录清单可点击查看，文件可另存。后续修改原文件不会改变快照。
+快照通常保留七天，删除会话时也会移除对应快照。
+
+附件自动发回原渠道会话是实验功能，默认关闭。参见[渠道产出物配置](docs/03-config.zh.md#channel-artifacts)。
+
 ## 协议
 
 Taco 强制两步握手（自 v1.0）：

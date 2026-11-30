@@ -10,6 +10,7 @@ export interface ChannelManifest {
 interface ChannelCapabilities {
     /** Maximum platform text reply length (chars). The only P0 field consumed. */
     readonly maxMessageLength: number;
+    readonly maxAttachmentBytes?: number;
     readonly requiresPersistentProcess?: boolean;
     readonly approvalButton?: boolean;
 }
@@ -79,6 +80,15 @@ export type SendOutboundResult =
     /** The platform refused for a reason that will not change: bad target, no permission. */
     | { readonly kind: "permanentFailure"; readonly code: string };
 
+export interface OutboundFile {
+    readonly data: Buffer;
+    readonly fileName: string;
+}
+
+export type SendFileResult =
+    | SendOutboundResult
+    | { readonly kind: "unknown"; readonly code: string };
+
 export interface ChannelHandle {
     push(frame: ServerPush): Promise<void>;
     /** Binding of the client's account, including while disconnected or reconnecting. */
@@ -91,6 +101,12 @@ export interface ChannelHandle {
      * path (or older ones) simply cannot be used for reliable delivery.
      */
     sendText?(route: ImRoute, text: string): Promise<SendOutboundResult>;
+    /** A multi-step adapter rechecks authorization before publishing the uploaded file. */
+    sendFile?(
+        route: ImRoute,
+        file: OutboundFile,
+        authorized: () => boolean,
+    ): Promise<SendFileResult>;
     close(): Promise<void>;
     /**
      * Runs the platform's interactive bind flow (QR scan for wechat) or — for

@@ -11,6 +11,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
 
 import { FilePreviewPopup } from "../components/FilePreviewPopup";
 import { createFsClient, type FsClient } from "../lib/clients/fsClient";
+import { type ArtifactViewClient, ArtifactViewContext } from "./useArtifactViewContext";
 import { useFilePreview } from "./useFilePreview";
 
 export interface FilePreviewOpenerValue {
@@ -22,10 +23,17 @@ const FilePreviewOpenerContext = createContext<FilePreviewOpenerValue | null>(nu
 
 export interface FilePreviewOpenerProviderProps {
     cwd: string;
+    sid?: string;
+    artifactClient?: ArtifactViewClient;
     children: ReactNode;
 }
 
-export function FilePreviewOpenerProvider({ cwd, children }: FilePreviewOpenerProviderProps) {
+export function FilePreviewOpenerProvider({
+    cwd,
+    sid,
+    artifactClient,
+    children,
+}: FilePreviewOpenerProviderProps) {
     // resolveFsPath passes absolute paths through, so a single cwd-bound client
     // serves both workspace-relative and out-of-tree reads.
     const fsClient: FsClient = useMemo(() => createFsClient(cwd), [cwd]);
@@ -35,9 +43,15 @@ export function FilePreviewOpenerProvider({ cwd, children }: FilePreviewOpenerPr
         [preview.select],
     );
 
+    const artifactContext = useMemo(
+        () => (artifactClient ? { cwd, sid, client: artifactClient } : null),
+        [cwd, sid, artifactClient],
+    );
     return (
         <FilePreviewOpenerContext.Provider value={value}>
-            {children}
+            <ArtifactViewContext.Provider value={artifactContext}>
+                {children}
+            </ArtifactViewContext.Provider>
             <FilePreviewPopup preview={preview} cwd={cwd} />
         </FilePreviewOpenerContext.Provider>
     );

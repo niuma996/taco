@@ -65,12 +65,14 @@
     "smol-toml": "1.9.1",
     "typebox": "^1.4.7",
     "unpdf": "1.9.1",
-    "web-tree-sitter": "0.25.10"
+    "web-tree-sitter": "0.25.10",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@taco-ai/builtin-extensions": "workspace:*",
     "@taco-ai/extension-api": "workspace:*",
     "@types/node": "^22.7.0",
+    "@types/yazl": "^3.3.1",
     "esbuild": "^0.28.2",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",

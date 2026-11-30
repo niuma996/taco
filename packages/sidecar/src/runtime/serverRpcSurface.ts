@@ -35,6 +35,7 @@ import type {
     WorktreeListResult,
     WorktreeRemoveResult,
 } from "@taco-ai/protocol";
+import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
 import type { Actor, Job, JobHistoryEntry, JobRunResult } from "../scheduler/types.ts";
 import type { WorkControl } from "../work/workService.ts";
@@ -128,6 +129,9 @@ export interface JobsControl {
 }
 
 export interface ServerRpcSurface {
+    canQueueArtifactDelivery?(channelId: string): boolean;
+    readonly artifacts?: Pick<ArtifactStore, "inspect" | "read">;
+    removeSessionArtifacts?(workspace: string, sessionId: string): Promise<void>;
     readonly worktrees?: {
         list(cwd: string): Promise<WorktreeListResult>;
         create(cwd: string, name: string, base?: WorktreeBase): Promise<WorktreeCreateResult>;

@@ -15,6 +15,7 @@ export const wecomChannelManifest: ChannelManifest = {
         "WeCom (企业微信) smart-bot channel over the official aibot WebSocket SDK. Bind by pasting botId + secret from the admin console (no QR flow). Requires the optional @wecom/aibot-node-sdk dependency.",
     capabilities: {
         maxMessageLength: WECOM_MAX_MESSAGE_LENGTH,
+        maxAttachmentBytes: 48 * 1024 * 1024,
         requiresPersistentProcess: true,
         approvalButton: false,
     },

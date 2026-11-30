@@ -54,7 +54,9 @@ function codeOf(error: unknown, fallback: string): string {
     return fallback;
 }
 
-export function classifySendError(error: unknown): SendOutboundResult {
+export function classifySendError(
+    error: unknown,
+): Exclude<SendOutboundResult, { kind: "confirmed" }> {
     const shape = shapeOf(error);
 
     // The WeChat SDK refuses a send to a user who never wrote first: it has no

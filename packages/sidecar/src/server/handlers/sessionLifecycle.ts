@@ -228,6 +228,9 @@ export function registerSessionLifecycleHandlers(): void {
                 workspace,
                 params.sessionId,
                 async (sessionId) => {
+                    await server
+                        .removeSessionArtifacts?.(workspace.workspaceKey, sessionId)
+                        .catch(() => log.warn("could not remove deleted session artifacts"));
                     await server.work?.sessionDeleted({
                         workspace: workspace.workspaceKey,
                         sessionId,

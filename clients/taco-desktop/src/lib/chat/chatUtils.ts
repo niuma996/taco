@@ -328,7 +328,13 @@ export type UiMessage =
           thinking: UiThinkingBlock[];
       }
     | { id: string; kind: "tool"; text: string; ts: number } // orphan toolResult fallback render (no matching ToolCall)
-    | { id: string; kind: "system"; text: string; ts: number };
+    | {
+          id: string;
+          kind: "system";
+          text: string;
+          ts: number;
+          failureKind?: "modelConnection";
+      };
 
 /**
  * One steering-queue row shown above the composer while a run is in flight.
@@ -835,6 +841,7 @@ export function appendAssistantError(messages: UiMessage[], text: string, ts: nu
         kind: "system",
         text: `⚠ ${text}`,
         ts,
+        ...(/\bUND_ERR_SOCKET\b/i.test(text) ? { failureKind: "modelConnection" } : {}),
     };
     const tail = messages[messages.length - 1];
     if (tail?.kind === "system" && tail.id.startsWith(ASSISTANT_ERROR_ROW_PREFIX)) {

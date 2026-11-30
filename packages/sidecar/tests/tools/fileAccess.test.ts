@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
+import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { activateExtensions } from "../../src/extensions/activation.ts";
 import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
@@ -14,6 +15,7 @@ import {
     WorkspaceFileAccess,
 } from "../../src/tools/fileAccess.ts";
 import { defaultToolsWithTasks, type TacoTool } from "../../src/tools/index.ts";
+import { createPublishArtifactTool } from "../../src/tools/publishArtifact.ts";
 
 import { TEST_SESSION_ID, testTaskPublisher } from "./_helpers.ts";
 
@@ -41,7 +43,11 @@ async function allBuiltinTools(): Promise<TacoTool[]> {
         ...extensions.toolCandidates().map((entry) => entry.candidate),
     ];
     const deferred = await Promise.all(candidates.map((c) => c.load()));
-    return [...resident, ...deferred];
+    return [
+        ...resident,
+        createPublishArtifactTool(new ArtifactStore("/tmp/unused-artifact-store")),
+        ...deferred,
+    ];
 }
 
 function schemaKeys(tool: TacoTool): string[] {

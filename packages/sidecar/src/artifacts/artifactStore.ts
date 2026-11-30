@@ -1,0 +1,480 @@
+import { createHash } from "node:crypto";
+import { constants, createWriteStream } from "node:fs";
+import {
+    lstat,
+    mkdir,
+    mkdtemp,
+    open,
+    readdir,
+    readFile,
+    realpath,
+    rename,
+    rm,
+    stat,
+    writeFile,
+} from "node:fs/promises";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+import type {
+    ArtifactDeliveryStatus,
+    ArtifactInspectResult,
+    ArtifactSummary,
+    ImRoute,
+} from "@taco-ai/protocol";
+import { detectMimeType, isModelImageMime } from "../attachments/mimeType.ts";
+
+const MAX_BYTES = 48 * 1024 * 1024;
+const MAX_SESSION_BYTES = 256 * 1024 * 1024;
+const MAX_SESSION_ARTIFACTS = 100;
+const MAX_STORE_BYTES = 1024 * 1024 * 1024;
+const MAX_STORE_ARTIFACTS = 2048;
+const MAX_ENTRIES = 2048;
+const TTL = 7 * 24 * 60 * 60 * 1000;
+const ID = /^[a-f0-9]{64}$/;
+const SENSITIVE =
+    /^(?:\.git|\.taco|\.ssh|\.gnupg|\.aws|\.kube|\.env(?:\..*)?|\.npmrc|\.netrc|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
+
+export type ArtifactTarget = ImRoute & { bindingId: string };
+export interface ArtifactDelivery {
+    target: ArtifactTarget;
+    status: ArtifactDeliveryStatus;
+    attempts: number;
+    nextAt: number;
+    reason?: string;
+}
+export interface Snapshot {
+    artifact: ArtifactSummary;
+    createdAt: number;
+    workspace: string;
+    sessionId: string;
+    entries: string[];
+    delivery?: ArtifactDelivery;
+}
+interface PublishInput {
+    workspace: string;
+    sessionId: string;
+    invocationId: string;
+    cwd: string;
+    path: string;
+    kind: ArtifactSummary["kind"];
+    title?: string;
+    signal?: AbortSignal;
+    outbound?: { root: string; target: ArtifactTarget; allowed(): boolean };
+}
+
+export function artifactKey(...parts: string[]): string {
+    return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+function within(root: string, target: string): boolean {
+    const rel = relative(root, target);
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function checkName(name: string): void {
+    if (SENSITIVE.test(name)) throw new Error("Artifact contains a sensitive path.");
+    if (
+        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ||
+        /[\\/:*?"<>|\p{Cc}]/u.test(name) ||
+        /[. ]$/.test(name) ||
+        Buffer.byteLength(name) > 255
+    )
+        throw new Error("Artifact contains a non-portable filename.");
+}
+
+/** Refuse links in every source path component, including parents of a selected file. */
+async function checkedPath(root: string, source: string) {
+    const rel = relative(root, source);
+    if (!within(root, source)) throw new Error("Artifact path is outside the workspace.");
+    if (!rel) throw new Error("The workspace root cannot be published as an artifact.");
+    let cursor = root;
+    for (const part of rel.split(sep)) {
+        checkName(part);
+        cursor = join(cursor, part);
+        if ((await lstat(cursor)).isSymbolicLink())
+            throw new Error("Artifact contains a symbolic link.");
+    }
+    const actual = await realpath(source);
+    if (actual !== source) throw new Error("Artifact path resolves through a link.");
+    return lstat(source);
+}
+
+async function readBytes(path: string, length: number, offset = 0): Promise<Buffer> {
+    const file = await open(path, "r");
+    try {
+        const bytes = Buffer.alloc(length);
+        const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
+        return bytes.subarray(0, bytesRead);
+    } finally {
+        await file.close();
+    }
+}
+
+export class ArtifactStore {
+    private chain = Promise.resolve();
+    onPending?: () => void;
+
+    constructor(private readonly root: string) {}
+
+    private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+        const run = this.chain.then(operation);
+        this.chain = run.then(
+            () => undefined,
+            () => undefined,
+        );
+        return run;
+    }
+
+    private scope(workspace: string, sessionId: string): string {
+        return join(this.root, artifactKey(workspace, sessionId));
+    }
+
+    private recordDir(workspace: string, sessionId: string, id: string): string {
+        if (!ID.test(id)) throw new Error("Invalid artifact ID.");
+        return join(this.scope(workspace, sessionId), id);
+    }
+
+    content(snapshot: Snapshot): string {
+        return join(
+            this.recordDir(snapshot.workspace, snapshot.sessionId, snapshot.artifact.id),
+            "content",
+        );
+    }
+
+    private async metadata(dir: string): Promise<Snapshot | undefined> {
+        try {
+            return JSON.parse(await readFile(join(dir, "record.json"), "utf8")) as Snapshot;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+            throw error;
+        }
+    }
+
+    private async children(dir: string): Promise<string[]> {
+        try {
+            return (await readdir(dir, { withFileTypes: true }))
+                .filter((entry) => entry.isDirectory())
+                .map((entry) => entry.name);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+            throw error;
+        }
+    }
+
+    private async load(
+        workspace: string,
+        sessionId: string,
+        id: string,
+    ): Promise<Snapshot | undefined> {
+        const record = await this.metadata(this.recordDir(workspace, sessionId, id));
+        if (
+            record?.workspace === workspace &&
+            record.sessionId === sessionId &&
+            record.artifact.id === id &&
+            !this.expired(record)
+        )
+            return record;
+        return undefined;
+    }
+
+    private expired(record: Snapshot): boolean {
+        return (
+            record.delivery?.status !== "pending" &&
+            record.delivery?.status !== "sending" &&
+            Date.now() - record.createdAt >= TTL
+        );
+    }
+
+    async publish(input: PublishInput): Promise<Snapshot> {
+        const result = await this.exclusive(async () => {
+            const { workspace, sessionId, signal } = input;
+            signal?.throwIfAborted();
+            const id = artifactKey(workspace, sessionId, input.invocationId);
+            const dir = this.recordDir(workspace, sessionId, id);
+            const existing = await this.metadata(dir);
+            if (existing) return existing;
+            if (isAbsolute(input.path) || /^[A-Za-z]:|^\\/.test(input.path))
+                throw new Error("Use a workspace-relative artifact path.");
+            const root = await realpath(input.cwd);
+            const source = resolve(root, input.path);
+            const info = await checkedPath(root, source);
+            if (
+                (input.kind === "file" && !info.isFile()) ||
+                (input.kind === "directory" && !info.isDirectory())
+            )
+                throw new Error("Artifact path does not match the declared kind.");
+            // Do not recursively snapshot our own storage (including nested TACO_HOME).
+            const storeRoot = resolve(this.root);
+            if (within(source, storeRoot) || within(storeRoot, source))
+                throw new Error("Artifact storage cannot be published.");
+            const outbound = input.outbound;
+            const canDeliver = outbound && within(outbound.root, source);
+            const scope = this.scope(workspace, sessionId);
+            await mkdir(scope, { recursive: true, mode: 0o700 });
+            let retained = 0;
+            let count = 0;
+            let total = 0;
+            let totalCount = 0;
+            for (const dir of await this.children(this.root)) {
+                if (!ID.test(dir)) continue;
+                const path = join(this.root, dir);
+                for (const child of await this.children(path)) {
+                    if (!ID.test(child)) continue;
+                    const old = await this.metadata(join(path, child));
+                    if (!old) continue;
+                    if (this.expired(old))
+                        await rm(join(path, child), { recursive: true, force: true });
+                    else {
+                        total += old.artifact.size;
+                        totalCount++;
+                        if (path === scope) {
+                            retained += old.artifact.size;
+                            count++;
+                        }
+                    }
+                }
+            }
+            if (totalCount >= MAX_STORE_ARTIFACTS) throw new Error("Artifact storage is full.");
+            const budget = Math.min(
+                MAX_BYTES,
+                MAX_SESSION_BYTES - retained,
+                MAX_STORE_BYTES - total,
+            );
+            if (count >= MAX_SESSION_ARTIFACTS)
+                throw new Error("This session has reached its artifact limit.");
+            const temporary = await mkdtemp(join(scope, ".staging-"));
+            const content = join(temporary, "content");
+            const entries: string[] = [];
+            let size = 0;
+            const copy = async (from: string, to: string, relativeName: string, depth: number) => {
+                signal?.throwIfAborted();
+                if (
+                    depth > 32 ||
+                    entries.length >= MAX_ENTRIES ||
+                    Buffer.byteLength(relativeName) > 1024
+                )
+                    throw new Error("Artifact exceeds the directory entry limit.");
+                const desc = await checkedPath(root, from);
+                if (desc.isDirectory()) {
+                    if (relativeName) entries.push(`${relativeName}/`);
+                    await mkdir(to, { mode: 0o700 });
+                    const listing = await readdir(from);
+                    const portableNames = new Set<string>();
+                    for (const child of listing.sort()) {
+                        const folded = child.normalize("NFC").toLowerCase();
+                        if (portableNames.has(folded))
+                            throw new Error(
+                                "Artifact contains filenames that collide on other platforms.",
+                            );
+                        portableNames.add(folded);
+                        await copy(
+                            join(from, child),
+                            join(to, child),
+                            relativeName ? `${relativeName}/${child}` : child,
+                            depth + 1,
+                        );
+                    }
+                    return;
+                }
+                if (!desc.isFile() || desc.nlink > 1)
+                    throw new Error("Artifact contains a special file or hard link.");
+                const handle = await open(
+                    from,
+                    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+                );
+                try {
+                    const opened = await handle.stat();
+                    if (
+                        !opened.isFile() ||
+                        opened.nlink > 1 ||
+                        opened.ino !== desc.ino ||
+                        opened.dev !== desc.dev ||
+                        (await realpath(from)) !== from
+                    )
+                        throw new Error("Artifact source changed while being snapshotted.");
+                    const allowed = budget - size;
+                    if (opened.size > allowed)
+                        throw new Error("Artifact exceeds its size or session storage limit.");
+                    const stream = handle.createReadStream({ autoClose: false, end: allowed });
+                    await pipeline(
+                        stream,
+                        async function* (chunks: AsyncIterable<Buffer>) {
+                            for await (const chunk of chunks) {
+                                size += chunk.length;
+                                if (size > budget)
+                                    throw new Error(
+                                        "Artifact exceeds its size or session storage limit.",
+                                    );
+                                yield chunk;
+                            }
+                        },
+                        createWriteStream(to, { flags: "wx", mode: 0o600 }),
+                        { signal },
+                    );
+                    if (relativeName) entries.push(relativeName);
+                } finally {
+                    await handle.close();
+                }
+            };
+            try {
+                await copy(source, content, "", 0);
+                const name = basename(source);
+                const title = input.title?.replace(/\p{Cc}/gu, "").trim();
+                const artifact: ArtifactSummary = {
+                    version: 1,
+                    id,
+                    kind: input.kind,
+                    name,
+                    ...(title ? { title } : {}),
+                    mimeType:
+                        input.kind === "file"
+                            ? await detectMimeType(content, undefined, name)
+                            : "application/x-directory",
+                    size,
+                    entryCount: entries.length,
+                };
+                const now = Date.now();
+                const record: Snapshot = {
+                    artifact,
+                    workspace,
+                    sessionId,
+                    entries,
+                    createdAt: now,
+                    ...(canDeliver && outbound.allowed()
+                        ? {
+                              delivery: {
+                                  target: outbound.target,
+                                  status: "pending",
+                                  attempts: 0,
+                                  nextAt: now,
+                              },
+                          }
+                        : {}),
+                };
+                await writeFile(join(temporary, "record.json"), JSON.stringify(record), {
+                    mode: 0o600,
+                });
+                if (record.delivery && !outbound?.allowed()) {
+                    delete record.delivery;
+                    await writeFile(join(temporary, "record.json"), JSON.stringify(record));
+                }
+                signal?.throwIfAborted();
+                await rename(temporary, dir);
+                return record;
+            } finally {
+                await rm(temporary, { recursive: true, force: true });
+            }
+        });
+        if (result.delivery?.status === "pending") this.onPending?.();
+        return result;
+    }
+
+    async inspect(
+        workspace: string,
+        sessionId: string,
+        id: string,
+    ): Promise<ArtifactInspectResult | undefined> {
+        const record = await this.load(workspace, sessionId, id);
+        if (!record) return undefined;
+        const { artifact, delivery, entries } = record;
+        const result: ArtifactInspectResult = {
+            artifact,
+            ...(delivery ? { delivery: delivery.status } : {}),
+        };
+        if (artifact.kind === "directory") result.entries = entries;
+        else if (isModelImageMime(artifact.mimeType) && artifact.size <= 1024 * 1024)
+            result.preview = {
+                kind: "image",
+                data: (await readBytes(this.content(record), artifact.size)).toString("base64"),
+            };
+        else if (
+            (artifact.mimeType.startsWith("text/") || artifact.mimeType === "application/json") &&
+            artifact.size <= 256 * 1024
+        )
+            result.preview = {
+                kind: "text",
+                data: (await readBytes(this.content(record), artifact.size)).toString("utf8"),
+            };
+        return result;
+    }
+
+    async read(
+        workspace: string,
+        sessionId: string,
+        id: string,
+        offset: number,
+    ): Promise<string | null | undefined> {
+        const record = await this.load(workspace, sessionId, id);
+        if (record?.artifact.kind !== "file") return undefined;
+        if (offset >= record.artifact.size) return null;
+        return (
+            await readBytes(
+                this.content(record),
+                Math.min(record.artifact.size - offset, 512 * 1024),
+                offset,
+            )
+        ).toString("base64");
+    }
+
+    async scan(): Promise<Snapshot[]> {
+        return this.exclusive(async () => {
+            const outstanding: Snapshot[] = [];
+            for (const scope of await this.children(this.root)) {
+                if (!ID.test(scope)) continue;
+                const dir = join(this.root, scope);
+                for (const id of await this.children(dir)) {
+                    const path = join(dir, id);
+                    if (id.startsWith(".staging-")) {
+                        if (Date.now() - (await stat(path)).mtimeMs >= TTL)
+                            await rm(path, { recursive: true, force: true });
+                        continue;
+                    }
+                    if (!ID.test(id)) continue;
+                    const record = await this.metadata(path);
+                    if (
+                        !record ||
+                        artifactKey(record.workspace, record.sessionId) !== scope ||
+                        record.artifact.id !== id
+                    )
+                        continue;
+                    if (this.expired(record)) await rm(path, { recursive: true, force: true });
+                    else if (
+                        record.delivery?.status === "pending" ||
+                        record.delivery?.status === "sending"
+                    )
+                        outstanding.push(record);
+                }
+            }
+            return outstanding;
+        });
+    }
+
+    async updateDelivery(
+        snapshot: Snapshot,
+        status: ArtifactDeliveryStatus,
+        fields: Partial<Pick<ArtifactDelivery, "attempts" | "nextAt" | "reason">> = {},
+    ): Promise<boolean> {
+        return this.exclusive(async () => {
+            const dir = this.recordDir(
+                snapshot.workspace,
+                snapshot.sessionId,
+                snapshot.artifact.id,
+            );
+            const current = await this.metadata(dir);
+            if (!current?.delivery || current.delivery.status !== snapshot.delivery?.status)
+                return false;
+            const next = { ...current, delivery: { ...current.delivery, ...fields, status } };
+            const temporary = join(dir, "delivery.tmp");
+            await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
+            await rename(temporary, join(dir, "record.json"));
+            snapshot.delivery = next.delivery;
+            return true;
+        });
+    }
+
+    async removeSession(workspace: string, sessionId: string): Promise<void> {
+        await this.exclusive(() =>
+            rm(this.scope(workspace, sessionId), { recursive: true, force: true }),
+        );
+    }
+}

@@ -39,6 +39,7 @@ pub(crate) const PASSTHROUGH_ENV: &[&str] = &[
     "TACO_EXTENSIONS_DIR",
     "TACO_EXTENSION_ROOT",
     "TACO_LOG_LEVEL",
+    "TACO_ARTIFACT_CHANNELS",
     "TACO_DEBUG_LLM_PAYLOAD",
     // Windows: the PowerShell shell tool and Node path/skill resolution
     // (os.homedir, `~` expansion) depend on these. Forwarded explicitly —
@@ -371,6 +372,11 @@ mod tests {
             String::from("TACO_CONTROL_SOCKET"),
             String::from("/Users/test/.taco-dev/run/sidecar-ctl.sock"),
         )));
+    }
+
+    #[test]
+    fn desktop_forwards_the_channel_artifact_opt_in() {
+        assert!(PASSTHROUGH_ENV.contains(&"TACO_ARTIFACT_CHANNELS"));
     }
 
     #[test]

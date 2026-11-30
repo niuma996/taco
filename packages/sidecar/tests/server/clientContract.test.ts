@@ -166,6 +166,8 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.sessionDelete({ workspace, sessionId: id });
     await client.sessionRename({ workspace, sessionId: id, name: "renamed" });
     await client.sessionHistory({ workspace, sessionId: id });
+    await client.artifactInspect({ workspace, sessionId: id, artifactId: "a".repeat(64) });
+    await client.artifactRead({ workspace, sessionId: id, artifactId: "a".repeat(64), offset: 0 });
     await client.sessionEventsGet({ workspace, sessionId: id, afterSeq: 0 });
     await client.sessionSnapshotGet({ workspace, sessionId: id });
     await client.sessionTasksGet({ workspace, sessionId: id });

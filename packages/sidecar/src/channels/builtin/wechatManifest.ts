@@ -11,6 +11,8 @@ export const wechatChannelManifest: ChannelManifest = {
         "WeChat personal-account bot over the official iLink API. Requires the optional @wechatbot/wechatbot dependency at runtime (see README 'IM Channels').",
     capabilities: {
         maxMessageLength: WECHAT_MAX_MESSAGE_LENGTH,
+        // Taco-side safety cap, aligned with WeCom; not a platform-documented limit.
+        maxAttachmentBytes: 48 * 1024 * 1024,
         requiresPersistentProcess: true,
         approvalButton: false,
     },

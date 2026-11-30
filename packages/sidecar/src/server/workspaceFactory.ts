@@ -72,6 +72,7 @@ type RuntimeHooks = Pick<
     | "workHooks"
     | "dispatchRpc"
     | "worktreeStart"
+    | "artifactStore"
 >;
 
 interface WorkspaceFactoryOptions {

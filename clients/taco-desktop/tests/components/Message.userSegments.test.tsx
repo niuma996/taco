@@ -131,3 +131,13 @@ it("renders role label and jump action for in-session quotes and triggers onQuot
         text: "follow-up question",
     });
 });
+
+it("localizes a model connection warning and preserves its diagnostic in the tooltip", () => {
+    const text = "⚠ Connection error.: other side closed (UND_ERR_SOCKET)";
+    render(
+        <Message m={{ id: "err", ts: 1, kind: "system", text, failureKind: "modelConnection" }} />,
+    );
+    expect(screen.getByText("⚠ message.modelConnectionInterrupted").getAttribute("title")).toBe(
+        text,
+    );
+});

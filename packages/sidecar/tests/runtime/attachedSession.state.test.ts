@@ -109,6 +109,39 @@ describe("attachedSession.modelIdentity", () => {
     }
 
     describe("AttachedSession — model identity vs. the catalog", () => {
+        it("logs model response failures without logging the provider's error body", async (t) => {
+            const { repo, models } = await seedSession("faux");
+            const reopened = await repo.open(
+                (await repo.list({}, harnessContext))[0],
+                harnessContext,
+            );
+            const faux = liveProvider("faux", ["faux-1"]);
+            faux.setResponses([
+                fauxAssistantMessage([], {
+                    stopReason: "error",
+                    errorMessage: "private upstream details",
+                }),
+            ]);
+            models.setProvider(faux.provider);
+            const attached = await attach(models, faux.getModel(), reopened);
+            const stderr = t.mock.method(process.stderr, "write", () => true);
+            try {
+                await assert.rejects(
+                    attached.prompt("hi", undefined, undefined),
+                    /assistant_error/,
+                );
+                const line = stderr.mock.calls
+                    .map(({ arguments: [chunk] }) => String(chunk))
+                    .find((line) => line.includes("Model request failed"));
+                assert.ok(line);
+                assert.match(line, /sid=[^ ]+ provider=faux model=faux-1/);
+                assert.ok(!line.includes("private upstream details"));
+            } finally {
+                await attached.dispose();
+                await reopened.close(harnessContext);
+            }
+        });
+
         it("re-points a persisted model id that is no longer in the catalog", async () => {
             const { repo, models } = await seedSession("faux");
 

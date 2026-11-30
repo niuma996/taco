@@ -21,7 +21,7 @@
  */
 
 import type { ChannelsBindCreds, ImRoute, ServerPush } from "@taco-ai/protocol";
-import type { QuoteContent, Logger as SdkLogger } from "@wecom/aibot-node-sdk";
+import type { QuoteContent, Logger as SdkLogger, SendMsgBody } from "@wecom/aibot-node-sdk";
 import { mimeTypeFromName } from "../../attachments/mimeType.ts";
 import type { ChannelBindBroker } from "../channelBindBroker.ts";
 import { CREDENTIALS_KEY } from "../channelConfigStore.ts";
@@ -39,6 +39,8 @@ import type {
     ChannelHandle,
     ChannelRouteResolver,
     Logger,
+    OutboundFile,
+    SendFileResult,
     SendOutboundResult,
 } from "../types.ts";
 import { chunkText, extractReplyText } from "./channelReply.ts";
@@ -60,10 +62,11 @@ export interface WeComClientLike {
      *  discarded instance — and the closure its handlers capture — is not
      *  held reachable by SDK internals across rebinds. */
     removeAllListeners?(): void;
-    sendMessage(
-        chatid: string,
-        body: { msgtype: string; [key: string]: unknown },
-    ): Promise<unknown>;
+    sendMessage(chatid: string, body: SendMsgBody): Promise<unknown>;
+    uploadMedia?(
+        data: Buffer,
+        options: { type: "file"; filename: string },
+    ): Promise<{ media_id: string }>;
     /** Fetch a media file the platform offered. The SDK decrypts it. */
     downloadFile(url: string, aesKey?: string): Promise<{ buffer: Buffer; filename?: string }>;
 }
@@ -243,6 +246,46 @@ export class WeComChannelHandle implements ChannelHandle {
             return { kind: "confirmed" };
         } catch (e) {
             return classifySendError(e);
+        }
+    }
+
+    async sendFile(
+        route: ImRoute,
+        file: OutboundFile,
+        authorized: () => boolean,
+    ): Promise<SendFileResult> {
+        const client = this.client;
+        if (!client || this.broker.status(this.ctx.channelId).state !== "connected")
+            return { kind: "unavailable", code: "not_connected" };
+        if (!client.uploadMedia) return { kind: "permanentFailure", code: "unsupported" };
+        if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
+        if (!file.data.length) return { kind: "permanentFailure", code: "empty_file" };
+        const generation = this.bindingGeneration;
+        let media: { media_id: string };
+        try {
+            media = await client.uploadMedia(file.data, { type: "file", filename: file.fileName });
+        } catch (error) {
+            const failure = classifySendError(error);
+            this.ctx.logger.warn(`WeCom attachment upload failed: ${failure.code}`);
+            return failure;
+        }
+        if (this.client !== client || this.bindingGeneration !== generation)
+            return { kind: "permanentFailure", code: "binding_changed" };
+        if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
+        try {
+            await client.sendMessage(route.chatId, {
+                msgtype: "file",
+                file: { media_id: media.media_id },
+            });
+            return { kind: "confirmed" };
+        } catch (error) {
+            const classified = classifySendError(error);
+            const result =
+                classified.kind === "retryable"
+                    ? { kind: "unknown" as const, code: classified.code }
+                    : classified;
+            this.ctx.logger.warn(`WeCom attachment send failed: ${result.code} (${result.kind})`);
+            return result;
         }
     }
 

@@ -7,6 +7,8 @@ import type {
     ChannelContext,
     ChannelHandle,
     ChannelManifest,
+    OutboundFile,
+    SendFileResult,
     SendOutboundResult,
 } from "./types.ts";
 
@@ -252,6 +254,56 @@ export class ChannelRegistry {
                 // safe reading; the cost is a possible duplicate, never a loss.
                 log.child({ channel: channelId }).error(`sendText threw: ${e}`);
                 return { kind: "retryable", code: "send_threw" };
+            }
+        });
+        entry.chain = result.then(
+            () => undefined,
+            () => undefined,
+        );
+        return result;
+    }
+
+    /** Undefined means not loaded; zero means loaded without file support. */
+    maxAttachmentBytes(channelId: string): number | undefined {
+        const entry = this.loaded.get(channelId);
+        if (!entry) return undefined;
+        return entry.handle.sendFile
+            ? (entry.channel.manifest.capabilities.maxAttachmentBytes ?? 0)
+            : 0;
+    }
+
+    async sendFile(
+        route: ImRoute,
+        bindingId: string,
+        file: OutboundFile,
+        authorized: () => boolean,
+    ): Promise<SendFileResult> {
+        const { channelId } = route;
+        const entry = this.loaded.get(channelId);
+        if (!entry) return { kind: "unavailable", code: "channel_unavailable" };
+        const limit = this.maxAttachmentBytes(channelId);
+        const send = entry.handle.sendFile?.bind(entry.handle);
+        if (!send || !limit) return { kind: "permanentFailure", code: "unsupported" };
+        if (file.data.length > limit) return { kind: "permanentFailure", code: "too_large" };
+        const epoch = entry.bindingEpoch;
+        const result = entry.chain.then(async (): Promise<SendFileResult> => {
+            if (this.loaded.get(channelId) !== entry || entry.closing)
+                return { kind: "unavailable", code: "channel_replaced" };
+            if (entry.bindingEpoch !== epoch || !authorized())
+                return { kind: "permanentFailure", code: "revoked" };
+            const binding = entry.handle.getDeliveryBinding?.();
+            if (!binding) return { kind: "unavailable", code: "binding_unavailable" };
+            if (binding !== bindingId) return { kind: "permanentFailure", code: "binding_changed" };
+            try {
+                const stillAuthorized = () =>
+                    this.loaded.get(channelId) === entry &&
+                    !entry.closing &&
+                    entry.bindingEpoch === epoch &&
+                    entry.handle.getDeliveryBinding?.() === bindingId &&
+                    authorized();
+                return await send(route, file, stillAuthorized);
+            } catch {
+                return { kind: "unknown", code: "send_threw" };
             }
         });
         entry.chain = result.then(

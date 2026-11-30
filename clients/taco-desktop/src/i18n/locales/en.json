@@ -1,4 +1,23 @@
 {
+  "artifact": {
+    "localOnly": "Saved in Taco only. No channel attachment was queued.",
+    "entries_one": "{{count}} item",
+    "entries_other": "{{count}} items",
+    "bytes": "{{size}} bytes",
+    "open": "View artifact",
+    "loading": "Loading artifact…",
+    "expired": "This artifact is no longer available.",
+    "loadFailed": "Could not load the artifact.",
+    "save": "Save file",
+    "saving": "Saving…",
+    "noPreview": "Preview unavailable. Save the file to open it.",
+    "empty": "This folder is empty.",
+    "pending": "Waiting to send to the channel.",
+    "sent": "Accepted by the channel.",
+    "failed": "The channel did not receive the attachment.",
+    "unknown": "Could not confirm delivery. The attachment will not be sent again automatically.",
+    "saveFailed": "Could not save the file."
+  },
   "app": {
     "settings": "Settings",
     "theme": "Theme",
@@ -1009,6 +1028,7 @@
     }
   },
   "message": {
+    "modelConnectionInterrupted": "The connection closed during a model request. This is not an attachment delivery error.",
     "parentAgent": "Parent agent",
     "peerAgent": "Peer agent",
     "copy": "Copy message",

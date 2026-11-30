@@ -10,6 +10,7 @@ import {
     RPC,
     type SteerResult,
 } from "@taco-ai/protocol";
+import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
 import { stageFromData } from "../attachments/attachmentStore.ts";
 import { extensionForMime, isModelImageMime, sniffImageMime } from "../attachments/mimeType.ts";
 import type { InboxStore } from "../inbox/inboxStore.ts";
@@ -55,7 +56,7 @@ export class DefaultChannelContext implements ChannelContext {
                     router.route(hook, channelId, message.peerId, message.chatId, undefined, {
                         recordActivity: submitInbound === undefined,
                     }),
-                submitInbound ?? ((message) => this.submitLegacy(message)),
+                submitInbound ?? ((message) => this.submitLegacy(message, true)),
                 submitInbound !== undefined,
             );
     }
@@ -75,6 +76,7 @@ export class DefaultChannelContext implements ChannelContext {
 
     private async submitLegacy(
         msg: ChannelInboundMessage,
+        trusted = false,
     ): Promise<{ sessionId: string; failed?: boolean }> {
         // route() derives the sessionId from the (channelId, peerId, chatId)
         // triple and returns it. Reusing the same triple across messages
@@ -117,9 +119,24 @@ export class DefaultChannelContext implements ChannelContext {
             // would send the model the same picture twice.
             attachments: staged.ids,
         };
-        const res = await this.hook.dispatchRpc?.(
-            createRpcRequest(id, RPC.sessionPrompt, params, id),
-        );
+        const dispatch = async () =>
+            this.hook.dispatchRpc?.(createRpcRequest(id, RPC.sessionPrompt, params, id));
+        const res =
+            trusted && msg.bindingId
+                ? await withArtifactOrigin(
+                      {
+                          workspace,
+                          sessionId,
+                          target: {
+                              channelId: msg.channelId,
+                              peerId: msg.peerId,
+                              chatId: msg.chatId,
+                              bindingId: msg.bindingId,
+                          },
+                      },
+                      dispatch,
+                  )
+                : await dispatch();
         // Without this the failure is invisible: submit() still returns a
         // sessionId and the peer simply never receives a reply.
         let failed = res?.ok === false;

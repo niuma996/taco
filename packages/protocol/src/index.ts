@@ -10,6 +10,13 @@
  * the internal dependency graph converges at file granularity.
  */
 
+// Artifact publishing and preview.
+export type {
+    ArtifactDeliveryStatus,
+    ArtifactInspectResult,
+    ArtifactReadResult,
+    ArtifactSummary,
+} from "./artifact.js";
 // Attachment staging — types and limits.
 export type {
     AttachmentKind,

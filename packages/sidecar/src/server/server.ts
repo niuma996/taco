@@ -32,6 +32,9 @@ import {
 } from "@taco-ai/protocol";
 import { Value } from "typebox/value";
 import { loadAgents } from "../agents/loadAgents.ts";
+import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
+import { artifactChannelEnabled, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
 import { FileChannelConfigStore } from "../channels/channelConfigStore.ts";
@@ -177,6 +180,15 @@ export class SidecarServer implements ServerRpcSurface {
     /** Live workspace table + cold-start single-flight — see workspaceRegistry.ts. */
     private readonly workspaces: WorkspaceRegistry;
     private readonly workspaceFactory: WorkspaceFactory;
+    readonly artifacts: ArtifactStore;
+    private readonly artifactDeliverer: ArtifactDeliverer;
+
+    canQueueArtifactDelivery(channelId: string): boolean {
+        return (
+            artifactChannelEnabled(channelId) &&
+            Boolean(this.channelRegistry.maxAttachmentBytes(channelId))
+        );
+    }
     private readonly cleanupGate = new WorkspaceCleanupGate((key) => {
         const runtime = this.workspaces?.get(asWorkspaceId(key));
         const route = parseImCwd(key);
@@ -258,6 +270,10 @@ export class SidecarServer implements ServerRpcSurface {
     /** Router inspection for integration tests. */
     get conversationRouterView(): ConversationRouter | undefined {
         return this.conversationRouter;
+    }
+
+    removeSessionArtifacts(workspace: string, sessionId: string): Promise<void> {
+        return this.artifactDeliverer.removeSession(workspace, sessionId);
     }
 
     async removeConversationRoute(workspace: string, expectedSessionId?: string): Promise<boolean> {
@@ -344,6 +360,7 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     constructor(options: SidecarServerOptions) {
+        this.artifacts = new ArtifactStore(join(tacoHome(), "artifacts"));
         this.configuration = new RuntimeConfiguration(options, {
             runtimes: () => this.workspaces.list(),
             onModelsChanged: () => this.broadcastModelsChanged(),
@@ -369,6 +386,27 @@ export class SidecarServer implements ServerRpcSurface {
         this.sessionEvents = new SessionEventLog(512, options.pushLog);
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
         this.channelRegistry = new ChannelRegistry();
+        this.artifactDeliverer = new ArtifactDeliverer(
+            this.artifacts,
+            this.channelRegistry,
+            (record) => {
+                const target = record.delivery?.target;
+                if (!target || !artifactChannelEnabled(target.channelId)) return false;
+                const route = this.conversationRouter?.findRouteByWorkspace(
+                    record.workspace,
+                    record.sessionId,
+                );
+                if (
+                    !route ||
+                    route.channelId !== target.channelId ||
+                    route.peerId !== target.peerId ||
+                    route.chatId !== target.chatId
+                )
+                    return false;
+                const policy = this.imPolicyStore.resolve(route);
+                return policy.tools.fsTools === "allow" && policy.executionDir.mode === "per-chat";
+            },
+        );
         this.channelBindBroker = new ChannelBindBroker();
         this.conversationRouter = options.conversationRouter;
         this.workspacePush = new WorkspacePush({
@@ -471,6 +509,7 @@ export class SidecarServer implements ServerRpcSurface {
                 workHooks: this.work,
                 dispatchRpc: (req) => this.handleRpcRequest(req),
                 worktreeStart: this.worktreeHandoff,
+                artifactStore: this.artifacts,
             },
             resolveAssociatedRoots: (key) => this.associationStore.resolve(key).roots,
             trackImWorkspace: (channelId, key) =>
@@ -614,6 +653,7 @@ export class SidecarServer implements ServerRpcSurface {
         // After channels, so a delivery resumed here finds its channel loaded
         // when it is already connected. One that is not yet connected waits for
         // the status transition below instead of burning attempts.
+        this.artifactDeliverer.start();
         await this.work.start();
 
         this.idempotency.startSweeper();
@@ -633,7 +673,10 @@ export class SidecarServer implements ServerRpcSurface {
     };
     private readonly onBrokerStatus = (s: ChannelBindStatus) => {
         // A channel coming up is the signal that held-back Work notices can go.
-        if (s.state === "connected") this.work.onChannelConnected();
+        if (s.state === "connected") {
+            this.work.onChannelConnected();
+            void this.artifactDeliverer.drain();
+        }
         // Broker frames are the raw transition; the wire entry adds the
         // config-derived name and the on-disk configured flag. Building it
         // here keeps the push payload identical to `channels.list` output —
@@ -660,6 +703,7 @@ export class SidecarServer implements ServerRpcSurface {
                 this.workPush.close();
                 this.work.stop();
             },
+            () => this.artifactDeliverer.stop(),
             () => this.channelRegistry.stopAll(),
             () => this.workspaces.stop(),
             () => this.mcpScope.dispose(),
@@ -781,14 +825,27 @@ export class SidecarServer implements ServerRpcSurface {
             text = withUndeliveredNote(text, staged);
             attachments = staged.ids;
         }
-        const result = await this.dispatchQueueRpc(
-            createRpcRequest(entry.queueId, RPC.sessionPrompt, {
-                workspace: asWorkspaceId(entry.workspace),
-                sessionId: asSessionId(entry.sessionId),
-                text,
-                ...(attachments ? { attachments } : {}),
-            }),
-        );
+        const dispatch = () =>
+            this.dispatchQueueRpc(
+                createRpcRequest(entry.queueId, RPC.sessionPrompt, {
+                    workspace: asWorkspaceId(entry.workspace),
+                    sessionId: asSessionId(entry.sessionId),
+                    text,
+                    ...(attachments ? { attachments } : {}),
+                }),
+            );
+        const target = entry.deliveryTarget;
+        const result =
+            entry.kind === "inbound" && target?.bindingId
+                ? await withArtifactOrigin(
+                      {
+                          workspace: entry.workspace,
+                          sessionId: entry.sessionId,
+                          target: { ...target, bindingId: target.bindingId },
+                      },
+                      dispatch,
+                  )
+                : await dispatch();
         return this.queuedReply(result);
     }
 
@@ -1004,6 +1061,9 @@ export class SidecarServer implements ServerRpcSurface {
                     await this.sessionEvents.hydrate(key, asSessionId(sessionId));
                 },
                 onSessionDeleted: async (key, sessionId) => {
+                    await this.removeSessionArtifacts(key, sessionId).catch(() =>
+                        log.warn("could not remove deleted session artifacts"),
+                    );
                     this.workspacePush.sessionDeleted(key, asSessionId(sessionId));
                 },
             }).run(cwd, preview);

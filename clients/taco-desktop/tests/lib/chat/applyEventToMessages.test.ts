@@ -591,6 +591,22 @@ describe("applyEventToMessages — failed assistant turns", () => {
         assert.match(messages[1]?.text ?? "", /fetch failed/);
     });
 
+    it("labels a live model connection failure without changing the raw diagnostic", () => {
+        const errorMessage = "Connection error.: other side closed (UND_ERR_SOCKET)";
+        const { messages } = applyEventToMessages(
+            [user],
+            failedEnd(10, { errorMessage }),
+            baseOpts,
+        );
+        assert.deepEqual(messages[1], {
+            id: "asst-err-10",
+            kind: "system",
+            ts: 10,
+            text: `⚠ ${errorMessage}`,
+            failureKind: "modelConnection",
+        });
+    });
+
     it("retry attempts with distinct timestamps collapse to one error row", () => {
         let messages: UiMessage[] = [user];
         for (const ts of [10, 11, 13, 17]) {

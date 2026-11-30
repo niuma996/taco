@@ -12,6 +12,7 @@
  */
 
 import type { RpcRequest, WorkspaceId } from "../frames.js";
+import { artifactContract, artifactMethods, artifactSchemas } from "./artifact.js";
 import { attachmentContract, attachmentMethods, attachmentSchemas } from "./attachment.js";
 import { channelsContract, channelsMethods, channelsSchemas } from "./channels.js";
 import { gitContract, gitMethods, gitSchemas } from "./git.js";
@@ -31,6 +32,7 @@ export const RPC = {
     ...gitMethods,
     ...sessionMethods,
     ...attachmentMethods,
+    ...artifactMethods,
     ...workspaceMethods,
     ...settingsMethods,
     ...channelsMethods,
@@ -45,6 +47,7 @@ export const rpcContract = {
     ...gitContract,
     ...sessionContract,
     ...attachmentContract,
+    ...artifactContract,
     ...workspaceContract,
     ...settingsContract,
     ...channelsContract,
@@ -59,6 +62,7 @@ export const rpcSchemas = {
     ...gitSchemas,
     ...sessionSchemas,
     ...attachmentSchemas,
+    ...artifactSchemas,
     ...workspaceSchemas,
     ...settingsSchemas,
     ...channelsSchemas,

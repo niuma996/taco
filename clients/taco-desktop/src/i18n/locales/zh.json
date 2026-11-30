@@ -1,4 +1,23 @@
 {
+  "artifact": {
+    "localOnly": "仅保存在 Taco，未排队发送渠道附件。",
+    "entries_one": "{{count}} 项",
+    "entries_other": "{{count}} 项",
+    "bytes": "{{size}} 字节",
+    "open": "查看产出物",
+    "loading": "正在加载产出物…",
+    "expired": "此产出物已不可用。",
+    "loadFailed": "无法加载产出物。",
+    "save": "保存文件",
+    "saving": "正在保存…",
+    "noPreview": "无法预览此文件，可保存后打开。",
+    "empty": "此目录为空。",
+    "pending": "等待发送到渠道。",
+    "sent": "渠道已接收。",
+    "failed": "附件未能发送到渠道。",
+    "unknown": "无法确认是否已送达，不会自动重发。",
+    "saveFailed": "无法保存文件。"
+  },
   "app": {
     "settings": "设置",
     "theme": "主题",
@@ -1009,6 +1028,7 @@
     }
   },
   "message": {
+    "modelConnectionInterrupted": "模型请求期间连接中断。这不是附件投递错误。",
     "parentAgent": "父级代理",
     "peerAgent": "同级代理",
     "copy": "复制消息",

@@ -7,6 +7,7 @@
  * card regions are overridable.
  */
 import "./agentView";
+import "./artifactView";
 import "./askUserView";
 import "./editView";
 import "./planExitView";
