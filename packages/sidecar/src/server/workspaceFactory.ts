@@ -293,8 +293,7 @@ export class WorkspaceFactory {
                 isPublishArtifactEnabled: (() => {
                     const route = scope.kind === "im" ? scope.route : undefined;
                     return route
-                        ? () =>
-                              this.options.isImArtifactDeliveryEnabled?.(route.channelId) ?? false
+                        ? () => this.options.isImArtifactDeliveryEnabled?.(route.channelId) ?? false
                         : undefined;
                 })(),
                 // The directories associated with this workspace — the ones it

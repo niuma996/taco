@@ -122,14 +122,14 @@ export function createWorkspaceToolBuilder(
                 undefined,
             );
         const policy = options.resolveImPolicy();
+        const artifactStore = options.artifactStore;
         const publishAllowed =
             !options.tools &&
-            Boolean(options.artifactStore) &&
+            artifactStore !== undefined &&
             (options.isPublishArtifactEnabled?.() ?? true) &&
             (!policy || policy.executionDir.mode === "per-chat");
-        const publish = publishAllowed
-            ? createPublishArtifactTool(options.artifactStore!)
-            : undefined;
+        const publish =
+            publishAllowed && artifactStore ? createPublishArtifactTool(artifactStore) : undefined;
         const available = publish ? [...base, publish] : base;
         const merged =
             extensionTools.length > 0 ? dedupOverride(available, extensionTools) : available;

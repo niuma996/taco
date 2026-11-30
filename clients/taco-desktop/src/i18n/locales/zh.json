@@ -3,7 +3,6 @@
     "localOnly": "仅保存在 Taco，未排队发送渠道附件。",
     "entries_one": "{{count}} 项",
     "entries_other": "{{count}} 项",
-    "bytes": "{{size}} 字节",
     "open": "查看产出物",
     "preview": "预览",
     "details": "详情",

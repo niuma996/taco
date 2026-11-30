@@ -3,7 +3,6 @@
     "localOnly": "Saved in Taco only. No channel attachment was queued.",
     "entries_one": "{{count}} item",
     "entries_other": "{{count}} items",
-    "bytes": "{{size}} bytes",
     "open": "View artifact",
     "preview": "Preview",
     "details": "Details",
