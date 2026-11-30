@@ -717,6 +717,81 @@ describe("workspace removal races", () => {
         });
         expect(h.workspacesRef.current["/w"]?.listTotal).toBe(0);
     });
+    it("retries ensureWorkspaceSessions once when reconnect invalidates the in-flight list", async () => {
+        const first = deferred<{ sessions: { id: string; createdAt: string }[]; total: number }>();
+        const h = setup(
+            {
+                sessionList: vi
+                    .fn()
+                    .mockReturnValueOnce(first.promise)
+                    .mockResolvedValueOnce({
+                        sessions: [{ id: "s2", createdAt: "2026-01-01" }],
+                        total: 1,
+                    }),
+            },
+            {
+                "/w": createEmptyWorkspace("/w"),
+                "/second": createEmptyWorkspace("/second"),
+            },
+        );
+        let loading!: Promise<void>;
+        await act(async () => {
+            loading = h.result.current.ensureWorkspaceSessions("/second");
+        });
+        await flush();
+        h.ready();
+        first.resolve({ sessions: [{ id: "stale", createdAt: "2026-01-01" }], total: 1 });
+        await act(async () => {
+            await loading;
+        });
+        expect(h.client.sessionList).toHaveBeenCalledTimes(2);
+        expect(h.workspacesRef.current["/second"]?.listTotal).toBe(1);
+        expect(h.workspacesRef.current["/second"]?.sessions.map((s) => s.id)).toEqual(["s2"]);
+    });
+    it("rejects ensureWorkspaceSessions if repeated reconnects keep invalidating the list", async () => {
+        const first = deferred<{ sessions: never[]; total: number }>();
+        const second = deferred<{ sessions: never[]; total: number }>();
+        const h = setup(
+            {
+                sessionList: vi
+                    .fn()
+                    .mockReturnValueOnce(first.promise)
+                    .mockReturnValueOnce(second.promise),
+            },
+            {
+                "/w": createEmptyWorkspace("/w"),
+                "/second": createEmptyWorkspace("/second"),
+            },
+        );
+        let loading!: Promise<void>;
+        await act(async () => {
+            loading = h.result.current.ensureWorkspaceSessions("/second");
+        });
+        await flush();
+        h.ready();
+        first.resolve({ sessions: [], total: 0 });
+        await flush();
+        h.ready();
+        second.resolve({ sessions: [], total: 0 });
+        await expect(loading).rejects.toThrow("session list interrupted by reconnect");
+        expect(h.workspacesRef.current["/second"]?.listTotal).toBeUndefined();
+    });
+    it("records LOAD_SESSIONS_FAILED when switchWorkspace fails to load sessions", async () => {
+        const h = setup(
+            {
+                sessionList: vi.fn().mockRejectedValue(new Error("daemon unavailable")),
+            },
+            {
+                "/w": createEmptyWorkspace("/w"),
+                "/second": createEmptyWorkspace("/second"),
+            },
+        );
+        await act(async () => {
+            await h.result.current.switchWorkspace("/second");
+        });
+        expect(h.workspacesRef.current["/second"]?.listTotal).toBeUndefined();
+        expect(h.workspacesRef.current["/second"]?.listLoadError).toBe("daemon unavailable");
+    });
 });
 
 it("does not activate a removed workspace when its earlier open finishes", async () => {

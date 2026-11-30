@@ -212,16 +212,25 @@ export function useWorkspaceLifecycle({
             // debugMode no longer needs to be passed per-call: the Rust host reads
             // it from ~/.taco/desktop.json at spawn time, so every spawn
             // (prewarm, reconnect, Apply & Restart) sees the current value.
-            await client.start(asWorkspaceId(cwd));
-            // Default page size (no full:true) — pagination must actually page on
-            // initial load, not fetch every session up front.
-            if (!isCurrent()) return;
-            const generation = connectionGeneration.current;
-            const list = await client.sessionList({ workspace: asWorkspaceId(cwd) });
-            if (isCurrent() && generation === connectionGeneration.current)
-                dispatchListResult(cwd, list, false);
+            for (let attempt = 0; attempt < 2; attempt++) {
+                await client.start(asWorkspaceId(cwd));
+                // Default page size (no full:true) — pagination must actually page on
+                // initial load, not fetch every session up front.
+                if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
+                const generation = connectionGeneration.current;
+                const list = await client.sessionList({ workspace: asWorkspaceId(cwd) });
+                if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
+                if (generation === connectionGeneration.current) {
+                    dispatchListResult(cwd, list, false);
+                    return;
+                }
+                // A reconnect or epoch bump invalidated the in-flight response.
+                // If another path already populated the list, nothing left to do.
+                if (workspacesRef.current[cwd]?.listTotal !== undefined) return;
+            }
+            throw new Error("session list interrupted by reconnect");
         },
-        [client, dispatchListResult, beginList],
+        [client, dispatchListResult, beginList, workspacesRef],
     );
 
     /** Refresh only one workspace's session list (pull latest name etc. for the sidebar).
@@ -457,8 +466,16 @@ export function useWorkspaceLifecycle({
                     ws = workspacesRef.current[cwd];
                 } catch (e) {
                     // Leave the sidebar empty rather than blocking the switch —
-                    // the user is already looking at this workspace.
+                    // the user is already looking at this workspace. Record the
+                    // error so the sidebar shows retry instead of spinning forever.
                     console.error("[taco] sessionList failed on switch", cwd, e);
+                    if (!removedWorkspaces.current.has(cwd)) {
+                        dispatchWs({
+                            type: "LOAD_SESSIONS_FAILED",
+                            cwd,
+                            error: e instanceof Error ? e.message : String(e),
+                        });
+                    }
                 }
             }
             // Intentionally do NOT auto-attach sessions[0] here. Switching
