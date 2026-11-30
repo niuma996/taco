@@ -37,6 +37,7 @@ export {
 export type {
     ChannelState,
     ChannelStatusChangedParams,
+    ArtifactDeliveryPrerequisite,
     ChannelStatusEntry,
     ChannelsBindCreds,
     ChannelsBindParams,

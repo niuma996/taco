@@ -1,4 +1,9 @@
-import type { ChannelsBindCreds, ChannelsListResult } from "@taco-ai/protocol";
+import type {
+    ArtifactDeliveryPrerequisite,
+    ChannelsBindCreds,
+    ChannelsListResult,
+    ImWorkspacePolicyPatch,
+} from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -34,6 +39,10 @@ export interface UseChannelsPaneResult {
     restartForChannels: () => Promise<void>;
     refreshChannels: () => Promise<void>;
     setChannelArtifactsEnabled: (channelId: string, enabled: boolean) => Promise<void>;
+    enableArtifactPrerequisites: (
+        channelId: string,
+        missing: readonly ArtifactDeliveryPrerequisite[],
+    ) => Promise<void>;
 }
 
 /** Loads channel status and drives bind / unbind / verify-code for the pane. */
@@ -216,6 +225,29 @@ export function useChannelsPane(
         [client, channelsInstallingId, channelsRestarting, clearError, failWith, refreshChannels],
     );
 
+    const enableArtifactPrerequisites = useCallback(
+        async (
+            channelId: string,
+            missing: readonly ArtifactDeliveryPrerequisite[],
+        ): Promise<void> => {
+            if (channelsInstallingId || channelsRestarting || missing.length === 0) return;
+            const patch: ImWorkspacePolicyPatch = {};
+            if (missing.includes("fsTools")) patch.tools = { fsTools: "allow" };
+            if (missing.includes("perChat")) patch.executionDir = { mode: "per-chat" };
+            setChannelsSavingId(channelId);
+            clearError();
+            try {
+                await client.imPolicySetChannelDefault({ channelId, patch });
+                await refreshChannels();
+            } catch (e) {
+                failWith(e);
+            } finally {
+                setChannelsSavingId(null);
+            }
+        },
+        [client, channelsInstallingId, channelsRestarting, clearError, failWith, refreshChannels],
+    );
+
     return {
         channelsStatus: channelsQuery.data ?? null,
         channelsLoading: channelsQuery.isFetching,
@@ -233,5 +265,6 @@ export function useChannelsPane(
         restartForChannels,
         refreshChannels,
         setChannelArtifactsEnabled,
+        enableArtifactPrerequisites,
     };
 }

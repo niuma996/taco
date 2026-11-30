@@ -94,6 +94,9 @@ export interface ChannelTypeEntry {
     approvalButton: boolean;
 }
 
+/** Channel-default IM policy requirements needed for artifact attachment delivery. */
+export type ArtifactDeliveryPrerequisite = "fsTools" | "perChat";
+
 /** A configured channel instance and its live binding state. */
 export interface ChannelStatusEntry {
     /** Runtime id, the taco.json key. */
@@ -112,7 +115,13 @@ export interface ChannelStatusEntry {
     /** Human-readable detail, typically the last error. */
     message?: string;
     /** Present for channel types that can send published artifacts. */
-    artifactDelivery?: { enabled: boolean };
+    artifactDelivery?: {
+        enabled: boolean;
+        /** Channel-default IM policy requirements still missing for delivery to work. */
+        missingPrerequisites?: ArtifactDeliveryPrerequisite[];
+        /** True when at least one chat-level override already satisfies all prerequisites. */
+        hasReadyChatOverride?: boolean;
+    };
 }
 
 /** `channels.list` RPC params — a process-level call with no input. */

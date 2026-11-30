@@ -255,6 +255,8 @@ interface WorkspaceRuntimeConfig {
     /** Server-owned managed handoff. Its presence opts local main sessions into per-turn probing. */
     worktreeStart?: WorktreeStart;
     artifactStore?: ArtifactStore;
+    /** Whether `publish_artifact` may be injected for this workspace (default: true). */
+    isPublishArtifactEnabled?: () => boolean;
     /**
      * Dynamic-tool candidate directory. When provided, each attached session wires
      * a resident AddTools tool and can load deferred candidates on demand.
@@ -591,6 +593,7 @@ export class WorkspaceRuntime extends EventEmitter {
             resolveImPolicy: () => this.resolveImPolicy(),
             isWorktreeAvailable: () => this.worktreeAvailable,
             artifactStore: options.artifactStore,
+            isPublishArtifactEnabled: options.isPublishArtifactEnabled,
         };
         // Extension declarations live in this workspace, not in a process-wide
         // table: two workspaces may declare the same tool name with different

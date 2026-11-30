@@ -283,11 +283,14 @@
     display: block;
     max-width: 100%;
     object-fit: contain;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
 }
 
 .artifact-inline-image {
     max-height: 12rem;
     margin-top: 0.5rem;
+    margin-left: 1.4rem;
 }
 
 .artifact-preview-image {

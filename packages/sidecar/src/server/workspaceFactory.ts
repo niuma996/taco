@@ -83,6 +83,7 @@ interface WorkspaceFactoryOptions {
     extensionRegistry?: ExtensionRegistry;
     runtimeHooks?: RuntimeHooks;
     resolveAssociatedRoots?(key: WorkspaceId): string[];
+    isImArtifactDeliveryEnabled?(channelId: string): boolean;
     trackImWorkspace?(channelId: string, key: WorkspaceId): void;
     onMemoryChanged?(dirKey?: string): void;
     onImToolsEnabled?(key: WorkspaceId): void;
@@ -288,6 +289,13 @@ export class WorkspaceFactory {
                 resolveImPolicy: (() => {
                     const route = scope.kind === "im" ? scope.route : undefined;
                     return route ? () => this.options.imPolicyStore.resolve(route) : undefined;
+                })(),
+                isPublishArtifactEnabled: (() => {
+                    const route = scope.kind === "im" ? scope.route : undefined;
+                    return route
+                        ? () =>
+                              this.options.isImArtifactDeliveryEnabled?.(route.channelId) ?? false
+                        : undefined;
                 })(),
                 // The directories associated with this workspace — the ones it
                 // may write to and `cd` into, beyond the workspace's own

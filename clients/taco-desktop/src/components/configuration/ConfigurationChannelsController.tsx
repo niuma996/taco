@@ -72,6 +72,9 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
                     onSetArtifactsEnabled={(channelId, enabled) =>
                         void channels.setChannelArtifactsEnabled(channelId, enabled)
                     }
+                    onEnableArtifactPrerequisites={(channelId, missing) =>
+                        void channels.enableArtifactPrerequisites(channelId, missing)
+                    }
                     conversations={conversations}
                     conversationsLoading={conversationsLoading}
                     conversationsError={conversationsError}

@@ -25,6 +25,9 @@ import { createLogger } from "../../src/lib/logger.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
+import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+
+useTempTacoHome("artifact-integration");
 
 async function eventually(check: () => boolean) {
     for (let i = 0; i < 80; i++) {
@@ -176,3 +179,66 @@ for (const ingress of ["Work", "legacy"] as const) {
         assert.equal(handle.sentFiles.length, 2);
     });
 }
+
+test("IM publish_artifact tool injection follows artifact delivery toggle and per-chat policy", async (t) => {
+    const original = process.env.TACO_ARTIFACT_CHANNELS;
+    delete process.env.TACO_ARTIFACT_CHANNELS;
+    const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
+    t.after(async () => {
+        if (original === undefined) delete process.env.TACO_ARTIFACT_CHANNELS;
+        else process.env.TACO_ARTIFACT_CHANNELS = original;
+        await server.stop();
+    });
+    await server.start(new InMemoryTransport());
+    server.channels.create("wechat", "wechat");
+    const channel = new MockChannel();
+    const handle = new MockChannelHandle("test-binding");
+    server.channelRegistry.register("wechat", channel, handle);
+    const workspace = asWorkspaceId(makeImCwd("wechat", "sender", "chat"));
+
+    // 1. Default (toggle off, shared executionDir, fsTools deny): tool absent.
+    const wsDefault = await server.ensureWorkspace(workspace);
+    assert.ok(!wsDefault.tools.some((tool) => tool.name === "publish_artifact"));
+
+    // 2. Policy allows fsTools + per-chat, but toggle still off: tool still absent.
+    await server.setImChannelDefault("wechat", {
+        tools: { fsTools: "allow" },
+        executionDir: { mode: "per-chat" },
+    });
+    const wsToggleOff = await server.ensureWorkspace(workspace);
+    assert.ok(!wsToggleOff.tools.some((tool) => tool.name === "publish_artifact"));
+
+    // 3. Turn toggle on via RPC -> invalidates cached IM workspace -> tool injected.
+    const enableRes = await server.dispatchRpc(
+        createRpcRequest("enable-artifacts", RPC.channelsSetArtifactDelivery, {
+            channelId: "wechat",
+            enabled: true,
+        }),
+    );
+    assert.ok(enableRes.ok);
+    const wsEnabled = await server.ensureWorkspace(workspace);
+    assert.ok(wsEnabled.tools.some((tool) => tool.name === "publish_artifact"));
+
+    // 4. Switch executionDir back to shared -> tool removed even with toggle on.
+    await server.setImChannelDefault("wechat", {
+        tools: { fsTools: "allow" },
+        executionDir: { mode: "shared" },
+    });
+    const wsShared = await server.ensureWorkspace(workspace);
+    assert.ok(!wsShared.tools.some((tool) => tool.name === "publish_artifact"));
+
+    // 5. Restore per-chat, then turn toggle off via RPC -> tool removed.
+    await server.setImChannelDefault("wechat", {
+        tools: { fsTools: "allow" },
+        executionDir: { mode: "per-chat" },
+    });
+    assert.ok((await server.ensureWorkspace(workspace)).tools.some((tool) => tool.name === "publish_artifact"));
+    const disableRes = await server.dispatchRpc(
+        createRpcRequest("disable-artifacts", RPC.channelsSetArtifactDelivery, {
+            channelId: "wechat",
+            enabled: false,
+        }),
+    );
+    assert.ok(disableRes.ok);
+    assert.ok(!(await server.ensureWorkspace(workspace)).tools.some((tool) => tool.name === "publish_artifact"));
+});

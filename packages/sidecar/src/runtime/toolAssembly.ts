@@ -93,6 +93,8 @@ export interface WorkspaceToolBuilderOptions {
     fileAccess?: WorkspaceFileAccess;
     isWorktreeAvailable(): boolean;
     artifactStore?: ArtifactStore;
+    /** Whether `publish_artifact` may be injected for this workspace (default: true). */
+    isPublishArtifactEnabled?: () => boolean;
 }
 
 export type WorkspaceToolsBuilder = (
@@ -119,10 +121,15 @@ export function createWorkspaceToolBuilder(
                 options.permissionBroker,
                 undefined,
             );
-        const publish =
-            !options.tools && options.artifactStore
-                ? createPublishArtifactTool(options.artifactStore)
-                : undefined;
+        const policy = options.resolveImPolicy();
+        const publishAllowed =
+            !options.tools &&
+            Boolean(options.artifactStore) &&
+            (options.isPublishArtifactEnabled?.() ?? true) &&
+            (!policy || policy.executionDir.mode === "per-chat");
+        const publish = publishAllowed
+            ? createPublishArtifactTool(options.artifactStore!)
+            : undefined;
         const available = publish ? [...base, publish] : base;
         const merged =
             extensionTools.length > 0 ? dedupOverride(available, extensionTools) : available;
@@ -145,7 +152,6 @@ export function createWorkspaceToolBuilder(
                 options.fileAccess?.withdrawResidentAccess(entry.tool.name, entry.name);
             }
         }
-        const policy = options.resolveImPolicy();
         const filtered = policy
             ? filterToolsForImPolicy(merged, policy, options.fileAccess?.resolver)
             : merged;

@@ -12,9 +12,12 @@ import type { ImRoute, ServerPush } from "@taco-ai/protocol";
 import { PushMethods } from "@taco-ai/protocol";
 import type {
     CDNMedia,
+    MessageBuilder,
     MessageContentType,
     MessageItemType,
     QuotedMessage,
+    UploadOptions,
+    UploadResult,
     WireMessageItem,
 } from "@wechatbot/wechatbot";
 import { mimeTypeFromName } from "../../attachments/mimeType.ts";
@@ -344,6 +347,9 @@ export interface WeChatBotLike {
     start(): Promise<void>;
     stop(): void;
     send(userId: string, content: string | { file: Buffer; fileName: string }): Promise<void>;
+    upload?(options: UploadOptions): Promise<UploadResult>;
+    createMessage?(userId: string): MessageBuilder;
+    sendRaw?(payload: ReturnType<MessageBuilder["build"]>): Promise<void>;
     onMessage(handler: (msg: IncomingLike) => void | Promise<void>): unknown;
     on(event: string, handler: (...args: unknown[]) => void): unknown;
     /** Fetch and decrypt a media file the platform offered. */
@@ -756,8 +762,78 @@ class WeChatChannelHandle implements ChannelHandle {
     ): Promise<SendFileResult> {
         if (!this.bot.isRunning) return { kind: "unavailable", code: "not_connected" };
         if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
+        const bot = this.bot;
+        // Prefer the two-phase upload -> sendRaw path (mirrors wecomChannel):
+        // upload failures are safely retryable, while a retryable error during
+        // sendRaw becomes `unknown` so ArtifactDeliverer does not duplicate-send.
+        if (bot.upload && bot.createMessage && bot.sendRaw) {
+            const generation = this.generation;
+            let builder: MessageBuilder;
+            try {
+                // Fails fast with NoContextError before spending a CDN upload.
+                builder = bot.createMessage(route.peerId);
+            } catch (error) {
+                const result = classifySendError(error);
+                this.ctx.logger.warn(`WeChat attachment context check failed: ${result.code}`);
+                return result;
+            }
+            const mime = mimeTypeFromName(file.fileName);
+            const category = mime.startsWith("image/")
+                ? "image"
+                : mime.startsWith("video/")
+                  ? "video"
+                  : "file";
+            // MediaType enum values from @wechatbot/wechatbot protocol/types: IMAGE=1, VIDEO=2, FILE=3
+            const mediaType = category === "image" ? 1 : category === "video" ? 2 : 3;
+            let uploaded: UploadResult;
+            try {
+                uploaded = await bot.upload({
+                    data: file.data,
+                    userId: route.peerId,
+                    mediaType,
+                });
+            } catch (error) {
+                const result = classifySendError(error);
+                this.ctx.logger.warn(`WeChat attachment upload failed: ${result.code}`);
+                return result;
+            }
+            if (this.bot !== bot || this.generation !== generation)
+                return { kind: "permanentFailure", code: "binding_changed" };
+            if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
+            if (category === "image") {
+                builder.image({
+                    media: uploaded.media,
+                    midSize: uploaded.encryptedFileSize,
+                });
+            } else if (category === "video") {
+                builder.video({
+                    media: uploaded.media,
+                    videoSize: uploaded.encryptedFileSize,
+                });
+            } else {
+                builder.file({
+                    media: uploaded.media,
+                    fileName: file.fileName,
+                    size: file.data.length,
+                });
+            }
+            try {
+                await bot.sendRaw(builder.build());
+                return { kind: "confirmed" };
+            } catch (error) {
+                const classified = classifySendError(error);
+                const result =
+                    classified.kind === "retryable"
+                        ? { kind: "unknown" as const, code: classified.code }
+                        : classified;
+                this.ctx.logger.warn(
+                    `WeChat attachment send failed: ${result.code} (${result.kind})`,
+                );
+                return result;
+            }
+        }
         try {
-            await this.bot.send(route.peerId, { file: file.data, fileName: file.fileName });
+            await bot.send(route.peerId, { file: file.data, fileName: file.fileName });
             return { kind: "confirmed" };
         } catch (error) {
             const result = classifySendError(error);

@@ -47,6 +47,7 @@ import {
     describeImChatOverrides,
     describeImPolicyRules,
     describeImPolicySources,
+    hasReadyArtifactChatOverride,
     normalizePolicyDocument,
     resolveChannelDefaultFromDocument,
 } from "../channels/imWorkspacePolicy.ts";
@@ -497,7 +498,15 @@ export class SidecarServer implements ServerRpcSurface {
             getChannelConfigs: () => this.channelConfigs,
             getFailedChannels: () => this.failedChannels,
             artifactSettings: this.artifactSettings,
-            onArtifactDeliveryChanged: (channel) => {
+            resolveChannelPolicy: (channelId) => {
+                const doc = this.imPolicyStore.readDocument(channelId);
+                return {
+                    channelDefault: resolveChannelDefaultFromDocument(doc),
+                    hasReadyChatOverride: hasReadyArtifactChatOverride(doc),
+                };
+            },
+            onArtifactDeliveryChanged: async (channel) => {
+                await this.invalidateImWorkspaces(channel.channelId);
                 this.broadcastChannelStatus(channel);
                 void this.artifactDeliverer.drain();
             },
@@ -519,6 +528,7 @@ export class SidecarServer implements ServerRpcSurface {
                 artifactStore: this.artifacts,
             },
             resolveAssociatedRoots: (key) => this.associationStore.resolve(key).roots,
+            isImArtifactDeliveryEnabled: (channelId) => this.canQueueArtifactDelivery(channelId),
             trackImWorkspace: (channelId, key) =>
                 this.channelRegistry.trackWorkspace(channelId, key),
             onMemoryChanged: (dirKey) => this.broadcastMemoryChanged(dirKey),
@@ -1150,6 +1160,9 @@ export class SidecarServer implements ServerRpcSurface {
         await this.imPolicyStore.setChannelDefault(channelId, patch);
         await this.invalidateImWorkspaces(channelId);
         this.broadcastImPolicyChanged(channelId);
+        this.broadcastChannelStatus(
+            this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
+        );
     }
 
     async setImChatOverride(
@@ -1159,6 +1172,9 @@ export class SidecarServer implements ServerRpcSurface {
         await this.imPolicyStore.setChatOverride(route, patch);
         await this.invalidateImWorkspaces(route.channelId);
         this.broadcastImPolicyChanged(route.channelId);
+        this.broadcastChannelStatus(
+            this.channelControl.toStatusEntry(this.channelBindBroker.status(route.channelId)),
+        );
     }
 
     async clearImChatOverride(
@@ -1172,6 +1188,9 @@ export class SidecarServer implements ServerRpcSurface {
         }
         await this.invalidateImWorkspaces(channelId);
         this.broadcastImPolicyChanged(channelId);
+        this.broadcastChannelStatus(
+            this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
+        );
     }
 
     /** Resolve a registered provider's endpoint for model discovery (provider.listModels "saved" branch). */

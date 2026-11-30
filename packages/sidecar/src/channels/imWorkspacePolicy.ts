@@ -705,6 +705,26 @@ export function resolveChannelDefaultFromDocument(raw: unknown): ImWorkspacePoli
 }
 
 /**
+ * Whether any chat-level override in `raw` resolves to both `fsTools === "allow"`
+ * and `executionDir.mode === "per-chat"` (even if the channel default does not).
+ */
+export function hasReadyArtifactChatOverride(raw: unknown): boolean {
+    if (!isRecord(raw)) return false;
+    const doc = raw as ImWorkspacePolicyDocument;
+    if (!isRecord(doc.chats)) return false;
+    const channelDefault =
+        doc.default !== undefined ? (safeValidatePartial(doc.default, "channel") ?? {}) : {};
+    for (const rawChat of Object.values(doc.chats)) {
+        const chat = safeValidatePartial(rawChat, "chat");
+        if (!chat) continue;
+        const fsTools = chat.tools?.fsTools ?? channelDefault.tools?.fsTools ?? "deny";
+        const dir = resolveExecutionDirChain(channelDefault, chat).value;
+        if (fsTools === "allow" && dir.mode === "per-chat") return true;
+    }
+    return false;
+}
+
+/**
  * Join the stored chats-map (keyed by sha256) against the live conversation
  * list. Returns every override; entries whose key matches a live
  * conversation additionally carry `route`. Entries with no live match are

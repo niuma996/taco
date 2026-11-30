@@ -9,6 +9,7 @@
  */
 
 import type {
+    ArtifactDeliveryPrerequisite,
     ChannelInstanceConfig,
     ChannelStatusEntry,
     ChannelsBindCreds,
@@ -17,6 +18,7 @@ import type {
     ChannelsListConversationsResult,
     ChannelsListResult,
     ChannelsRetryResult,
+    ImWorkspacePolicy,
 } from "@taco-ai/protocol";
 import type { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { BUILTIN_CHANNEL_MANIFESTS } from "../channels/builtinManifests.ts";
@@ -47,7 +49,11 @@ export interface ChannelControlDeps {
     /** Instances whose boot-time loadAndStart failed; surfaced in `channels.list`. */
     readonly getFailedChannels: () => readonly { channelId: string; error: string }[];
     readonly artifactSettings: Pick<ArtifactChannelSettings, "enabled" | "set">;
-    readonly onArtifactDeliveryChanged: (channel: ChannelStatusEntry) => void;
+    readonly resolveChannelPolicy?: (channelId: string) => {
+        channelDefault: ImWorkspacePolicy;
+        hasReadyChatOverride: boolean;
+    };
+    readonly onArtifactDeliveryChanged: (channel: ChannelStatusEntry) => void | Promise<void>;
 }
 
 export interface ChannelControlSurface {
@@ -129,6 +135,26 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
     ): ChannelStatusEntry {
         const config =
             cfg ?? deps.getChannelConfigs().find((c) => c.channelId === status.channelId);
+        const supportsArtifacts =
+            BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === config?.manifest.name)?.capabilities
+                .maxAttachmentBytes !== undefined;
+        let artifactDelivery: ChannelStatusEntry["artifactDelivery"];
+        if (supportsArtifacts) {
+            const missing: ArtifactDeliveryPrerequisite[] = [];
+            const policyInfo = deps.resolveChannelPolicy?.(status.channelId);
+            if (policyInfo) {
+                if (policyInfo.channelDefault.tools.fsTools !== "allow") missing.push("fsTools");
+                if (policyInfo.channelDefault.executionDir.mode !== "per-chat")
+                    missing.push("perChat");
+            }
+            artifactDelivery = {
+                enabled: deps.artifactSettings.enabled(status.channelId),
+                ...(missing.length > 0 ? { missingPrerequisites: missing } : {}),
+                ...(missing.length > 0 && policyInfo?.hasReadyChatOverride
+                    ? { hasReadyChatOverride: true }
+                    : {}),
+            };
+        }
         return {
             channelId: status.channelId,
             name: config?.manifest.name ?? status.channelId,
@@ -138,10 +164,7 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             // errored/expired binding still reports true and the UI offers
             // Rebind instead of Bind.
             configured: hasStoredCredentials(status.channelId),
-            ...(BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === config?.manifest.name)
-                ?.capabilities.maxAttachmentBytes !== undefined
-                ? { artifactDelivery: { enabled: deps.artifactSettings.enabled(status.channelId) } }
-                : {}),
+            ...(artifactDelivery ? { artifactDelivery } : {}),
             qrUrl: status.qrUrl,
             requestId: status.requestId,
             retry: status.retry,
@@ -157,7 +180,7 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
                     .maxAttachmentBytes !== undefined;
             if (!cfg || !supported) throw new Error("channel does not support artifact delivery");
             await deps.artifactSettings.set(channelId, enabled);
-            deps.onArtifactDeliveryChanged(
+            await deps.onArtifactDeliveryChanged(
                 toStatusEntry(deps.channelBindBroker.status(channelId), cfg),
             );
             return { channelId, enabled };

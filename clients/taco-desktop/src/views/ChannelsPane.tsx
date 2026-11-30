@@ -10,6 +10,7 @@
  */
 
 import type {
+    ArtifactDeliveryPrerequisite,
     ChannelState,
     ChannelStatusEntry,
     ChannelsListResult,
@@ -77,6 +78,10 @@ export interface ChannelsPaneProps {
     onInstallSdk: (channelId: string) => void;
     onUnbind: (channelId: string) => void;
     onSetArtifactsEnabled: (channelId: string, enabled: boolean) => void;
+    onEnableArtifactPrerequisites?: (
+        channelId: string,
+        missing: readonly ArtifactDeliveryPrerequisite[],
+    ) => void;
 
     // ── conversations tab ──
     conversations: ImConversationEntry[] | null;
@@ -109,6 +114,7 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
         onInstallSdk,
         onUnbind,
         onSetArtifactsEnabled,
+        onEnableArtifactPrerequisites,
         conversations,
         conversationsLoading,
         conversationsError,
@@ -203,6 +209,7 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
                         onInstallSdk={onInstallSdk}
                         onUnbind={onUnbind}
                         onSetArtifactsEnabled={onSetArtifactsEnabled}
+                        onEnableArtifactPrerequisites={onEnableArtifactPrerequisites}
                         configuredNames={configuredNames}
                         onOpenPolicy={(channelId) => setPolicyScope({ channelId })}
                         t={t}
@@ -258,6 +265,10 @@ function BindingsTab(props: {
     onInstallSdk: (channelId: string) => void;
     onUnbind: (channelId: string) => void;
     onSetArtifactsEnabled: (channelId: string, enabled: boolean) => void;
+    onEnableArtifactPrerequisites?: (
+        channelId: string,
+        missing: readonly ArtifactDeliveryPrerequisite[],
+    ) => void;
     onOpenPolicy: (channelId: string) => void;
     configuredNames: Set<string>;
     t: (k: string) => string;
@@ -278,6 +289,7 @@ function BindingsTab(props: {
         onInstallSdk,
         onUnbind,
         onSetArtifactsEnabled,
+        onEnableArtifactPrerequisites,
         onOpenPolicy,
         configuredNames,
         t,
@@ -329,6 +341,15 @@ function BindingsTab(props: {
                                 onUnbind={() => onUnbind(entry.channelId)}
                                 onSetArtifactsEnabled={(enabled) =>
                                     onSetArtifactsEnabled(entry.channelId, enabled)
+                                }
+                                onEnableArtifactPrerequisites={
+                                    onEnableArtifactPrerequisites
+                                        ? (missing) =>
+                                              onEnableArtifactPrerequisites(
+                                                  entry.channelId,
+                                                  missing,
+                                              )
+                                        : undefined
                                 }
                                 onOpenPolicy={() => onOpenPolicy(entry.channelId)}
                                 t={t}
@@ -489,6 +510,7 @@ function ConfiguredCard(props: {
     onRetry: () => void;
     onUnbind: () => void;
     onSetArtifactsEnabled: (enabled: boolean) => void;
+    onEnableArtifactPrerequisites?: (missing: readonly ArtifactDeliveryPrerequisite[]) => void;
     onOpenPolicy: () => void;
     t: (k: string) => string;
 }): ReactElement {
@@ -500,6 +522,7 @@ function ConfiguredCard(props: {
         onRetry,
         onUnbind,
         onSetArtifactsEnabled,
+        onEnableArtifactPrerequisites,
         onOpenPolicy,
         t,
     } = props;
@@ -511,6 +534,20 @@ function ConfiguredCard(props: {
     // error state where the alternative is "open Bind dialog and retype the
     // secret".
     const showRetry = entry.state === "error" && entry.name === CHANNEL_NAME_WECOM;
+    const missingPrereqs = entry.artifactDelivery?.missingPrerequisites ?? [];
+    const showPrereqWarning = Boolean(entry.artifactDelivery?.enabled && missingPrereqs.length > 0);
+    const hasChatOverride = Boolean(entry.artifactDelivery?.hasReadyChatOverride);
+    const prereqMessageKey = hasChatOverride
+        ? missingPrereqs.includes("fsTools") && missingPrereqs.includes("perChat")
+            ? "channels.artifactsMissingBothChatOverride"
+            : missingPrereqs.includes("fsTools")
+              ? "channels.artifactsMissingFsToolsChatOverride"
+              : "channels.artifactsMissingPerChatChatOverride"
+        : missingPrereqs.includes("fsTools") && missingPrereqs.includes("perChat")
+          ? "channels.artifactsMissingBoth"
+          : missingPrereqs.includes("fsTools")
+            ? "channels.artifactsMissingFsTools"
+            : "channels.artifactsMissingPerChat";
 
     return (
         <div className="pane-card">
@@ -572,24 +609,53 @@ function ConfiguredCard(props: {
                 </div>
             </div>
             {entry.artifactDelivery && (
-                <div className="channel-artifact-setting">
-                    <div>
-                        <label
-                            id={`artifact-label-${entry.channelId}`}
-                            htmlFor={`artifact-switch-${entry.channelId}`}
-                        >
-                            {t("channels.artifactsEnabled")}
-                        </label>
-                        <p>{t("channels.artifactsHint")}</p>
+                <>
+                    <div className="channel-artifact-setting">
+                        <div>
+                            <label
+                                id={`artifact-label-${entry.channelId}`}
+                                htmlFor={`artifact-switch-${entry.channelId}`}
+                            >
+                                {t("channels.artifactsEnabled")}
+                            </label>
+                            <p>{t("channels.artifactsHint")}</p>
+                        </div>
+                        <Switch
+                            id={`artifact-switch-${entry.channelId}`}
+                            labelledBy={`artifact-label-${entry.channelId}`}
+                            checked={entry.artifactDelivery.enabled}
+                            disabled={saving}
+                            onChange={onSetArtifactsEnabled}
+                        />
                     </div>
-                    <Switch
-                        id={`artifact-switch-${entry.channelId}`}
-                        labelledBy={`artifact-label-${entry.channelId}`}
-                        checked={entry.artifactDelivery.enabled}
-                        disabled={saving}
-                        onChange={onSetArtifactsEnabled}
-                    />
-                </div>
+                    {showPrereqWarning && (
+                        <div className="channel-artifact-warning" role="status">
+                            <span>{t(prereqMessageKey)}</span>
+                            <div className="channel-artifact-warning-actions">
+                                {onEnableArtifactPrerequisites && (
+                                    <Button
+                                        size="sm"
+                                        variant="primary"
+                                        disabled={saving}
+                                        onClick={() =>
+                                            onEnableArtifactPrerequisites(missingPrereqs)
+                                        }
+                                    >
+                                        {t("channels.artifactsEnablePrerequisites")}
+                                    </Button>
+                                )}
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={saving || !entry.configured}
+                                    onClick={onOpenPolicy}
+                                >
+                                    {t("imPolicy.openChannel")}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </>
             )}
             {entry.message && <p className="pane-card-message">{entry.message}</p>}
         </div>
