@@ -7,8 +7,9 @@ import {
     fauxText,
     fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import { WeComChannel, type WeComClientLike } from "@taco-ai/builtin-channels/wecom";
 import { asSessionId, asWorkspaceId, makeImCwd } from "@taco-ai/protocol";
-import { WeComChannel, type WeComClientLike } from "../../src/channels/builtin/wecomChannel.ts";
+import { builtinChannelHost } from "../../src/channels/builtinHosts.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
@@ -40,6 +41,7 @@ for (const mode of [
         const channel = new WeComChannel({
             broker: server.channelBindBroker,
             resolveRoute: (sid) => server.conversationRouterView?.findRouteBySessionId(sid),
+            host: builtinChannelHost,
             createClient: () => client,
         });
         const ctx = server.buildChannelContext("wecom");

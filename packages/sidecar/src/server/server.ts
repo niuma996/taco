@@ -40,6 +40,10 @@ import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
 import { FileChannelConfigStore } from "../channels/channelConfigStore.ts";
 import { ChannelFactory } from "../channels/channelFactory.ts";
+import {
+    type ChannelTypeRegistry,
+    createBuiltinChannelTypeRegistry,
+} from "../channels/channelTypeRegistry.ts";
 import { ConversationRouter } from "../channels/conversationRouter.ts";
 import type { ImRoute } from "../channels/imWorkspacePolicy.ts";
 import {
@@ -262,6 +266,7 @@ export class SidecarServer implements ServerRpcSurface {
         this._jobs = next;
     }
     readonly channelRegistry: ChannelRegistry;
+    readonly channelTypes: ChannelTypeRegistry;
     /** Process-level Work ledger and its delivery. */
     readonly work: WorkService;
     readonly inbox: InboxStore;
@@ -389,6 +394,7 @@ export class SidecarServer implements ServerRpcSurface {
         this.sessionEvents = new SessionEventLog(512, options.pushLog);
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
         this.channelRegistry = new ChannelRegistry();
+        this.channelTypes = createBuiltinChannelTypeRegistry();
         this.artifactDeliverer = new ArtifactDeliverer(
             this.artifacts,
             this.channelRegistry,
@@ -475,25 +481,30 @@ export class SidecarServer implements ServerRpcSurface {
             },
         });
         this.inbox = new InboxStore(join(tacoHome(), "inbox"));
-        this.channelFactory = new ChannelFactory({
-            broker: this.channelBindBroker,
-            // Resolved at push time: the router only knows a route once the
-            // peer's first message has created the session.
-            //
-            // findRouteBySessionId already returns the full (channelId,
-            // peerId, chatId) triple; channels consume the slice they need
-            // (wechat → peerId, wecom → chatId). Keeping one resolver avoids
-            // the two overlapping seams a separate resolvePeer would create.
-            resolveRoute: (sessionId) => this.conversationRouter?.findRouteBySessionId(sessionId),
-            // Broadcast a workspace-dimensioned notice (e.g. the policy
-            // interrupt notice) to every peer routed through a channel.
-            listPeers: (channelId) =>
-                this.conversationRouter?.listAll(channelId).map((e) => e.peerId) ?? [],
-        });
+        this.channelFactory = new ChannelFactory(
+            {
+                broker: this.channelBindBroker,
+                // Resolved at push time: the router only knows a route once the
+                // peer's first message has created the session.
+                //
+                // findRouteBySessionId already returns the full (channelId,
+                // peerId, chatId) triple; channels consume the slice they need
+                // (wechat → peerId, wecom → chatId). Keeping one resolver avoids
+                // the two overlapping seams a separate resolvePeer would create.
+                resolveRoute: (sessionId) =>
+                    this.conversationRouter?.findRouteBySessionId(sessionId),
+                // Broadcast a workspace-dimensioned notice (e.g. the policy
+                // interrupt notice) to every peer routed through a channel.
+                listPeers: (channelId) =>
+                    this.conversationRouter?.listAll(channelId).map((e) => e.peerId) ?? [],
+            },
+            this.channelTypes,
+        );
         // Explicitly register all builtin method handlers instead of relying on module-level side-effect imports.
         this.channelControl = createChannelControl({
             channelRegistry: this.channelRegistry,
             channelBindBroker: this.channelBindBroker,
+            channelTypes: this.channelTypes,
             getConversationRouter: () => this.conversationRouter,
             getChannelConfigs: () => this.channelConfigs,
             getFailedChannels: () => this.failedChannels,

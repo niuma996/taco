@@ -3,36 +3,38 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { ChannelSdkSpec } from "@taco-ai/builtin-channels/contract";
+import { wechatChannelManifest } from "@taco-ai/builtin-channels/wechat/manifest";
+import { wecomChannelManifest } from "@taco-ai/builtin-channels/wecom/manifest";
 import { tacoHome } from "../config/tacoHome.ts";
 
-const SDKS = {
-    wechat: { name: "@wechatbot/wechatbot", version: "2.2.0" },
-    wecom: { name: "@wecom/aibot-node-sdk", version: "1.0.7" },
-} as const;
-
-export type ChannelSdkName = keyof typeof SDKS;
+const BUILTIN_SDKS: ReadonlyMap<string, ChannelSdkSpec> = new Map(
+    [wechatChannelManifest, wecomChannelManifest].flatMap((manifest) =>
+        manifest.optionalSdk ? [[manifest.name, manifest.optionalSdk] as const] : [],
+    ),
+);
 
 function channelSdkPrefix(): string {
     return join(tacoHome(), "vendor");
 }
 
-export function channelSdkInstallHint(name: ChannelSdkName): string {
-    const sdk = SDKS[name];
+function resolveSdkSpec(name: string, sdk?: ChannelSdkSpec): ChannelSdkSpec {
+    const resolved = sdk ?? BUILTIN_SDKS.get(name);
+    if (!resolved) throw new Error(`unsupported channel SDK: ${name}`);
+    return resolved;
+}
+
+export function channelSdkInstallHint(name: string, sdk?: ChannelSdkSpec): string {
+    const resolved = resolveSdkSpec(name, sdk);
     return (
-        `${name} channel requires the ${sdk.name} optional dependency; install it with ` +
-        `\`npm install --prefix "${channelSdkPrefix()}" ${sdk.name}@${sdk.version}\``
+        `${name} channel requires the ${resolved.name} optional dependency; install it with ` +
+        `\`npm install --prefix "${channelSdkPrefix()}" ${resolved.name}@${resolved.version}\``
     );
 }
 
 /** Resolve the user install on each attempt; failed imports must not be cached. */
-export async function loadChannelSdk(
-    name: "wechat",
-): Promise<typeof import("@wechatbot/wechatbot")>;
-export async function loadChannelSdk(
-    name: "wecom",
-): Promise<typeof import("@wecom/aibot-node-sdk")>;
-export async function loadChannelSdk(name: ChannelSdkName): Promise<unknown> {
-    const specifier = SDKS[name].name;
+export async function loadChannelSdk(name: string, sdk?: ChannelSdkSpec): Promise<unknown> {
+    const specifier = resolveSdkSpec(name, sdk).name;
     const require = createRequire(join(channelSdkPrefix(), "package.json"));
     let entry: string;
     try {
@@ -47,23 +49,23 @@ export async function loadChannelSdk(name: ChannelSdkName): Promise<unknown> {
     return import(pathToFileURL(entry).href);
 }
 
-/** Only fixed channel SDKs can be installed; no shell or arbitrary package input. */
+/** Only registered channel SDKs can be installed; no shell or arbitrary package input. */
 let installChain: Promise<void> = Promise.resolve();
 const installing = new Map<string, Promise<void>>();
 
-export function installChannelSdk(name: string): Promise<void> {
+export function installChannelSdk(name: string, sdk?: ChannelSdkSpec): Promise<void> {
     const key = `${channelSdkPrefix()}:${name}`;
     const pending = installing.get(key);
     if (pending) return pending;
-    const next = installChain.then(() => installSdk(name));
+    const next = installChain.then(() => installSdk(name, sdk));
     installing.set(key, next);
     installChain = next.catch(() => undefined);
     void next.finally(() => installing.delete(key)).catch(() => undefined);
     return next;
 }
 
-async function installSdk(name: string): Promise<void> {
-    if (name !== "wechat" && name !== "wecom") throw new Error(`unsupported channel SDK: ${name}`);
+async function installSdk(name: string, explicitSdk?: ChannelSdkSpec): Promise<void> {
+    const sdk = resolveSdkSpec(name, explicitSdk);
     const prefix = channelSdkPrefix();
     mkdirSync(prefix, { recursive: true });
     const paths = [dirname(process.execPath), ...(process.env.PATH ?? "").split(delimiter)];
@@ -88,7 +90,6 @@ async function installSdk(name: string): Promise<void> {
             : undefined;
     if (!npmCli && !npmShim)
         throw new Error("npm is not available. Install Node.js with npm, then try again.");
-    const sdk = SDKS[name];
     await new Promise<void>((resolve, reject) => {
         execFile(
             npmCli ? process.execPath : (npmShim as string),
@@ -118,6 +119,5 @@ async function installSdk(name: string): Promise<void> {
             },
         );
     });
-    if (name === "wechat") await loadChannelSdk("wechat");
-    else await loadChannelSdk("wecom");
+    await loadChannelSdk(name, sdk);
 }

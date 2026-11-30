@@ -2,30 +2,31 @@ import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import type { ChannelsBindCreds, ServerPush } from "@taco-ai/protocol";
-import { PushMethods } from "@taco-ai/protocol";
-import { composePrompt } from "../../src/attachments/composePrompt.ts";
-import { viewUserContent } from "../../src/attachments/userMessageView.ts";
-import { interruptNoticeText } from "../../src/channels/builtin/channelReply.ts";
-import type { MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
-import { MockChannel } from "../../src/channels/builtin/mockChannel.ts";
+import type { MockChannelHandle } from "@taco-ai/builtin-channels/mock";
+import { MockChannel } from "@taco-ai/builtin-channels/mock";
+import { interruptNoticeText } from "@taco-ai/builtin-channels/reply";
 import type {
     DownloadedMediaLike,
     IncomingLike,
     SdkLoginCallbacks,
     WeChatBotFactoryOptions,
     WeChatBotLike,
-} from "../../src/channels/builtin/wechatChannel.ts";
-import { WeChatChannel } from "../../src/channels/builtin/wechatChannel.ts";
-import { wechatChannelManifest } from "../../src/channels/builtin/wechatManifest.ts";
+} from "@taco-ai/builtin-channels/wechat";
+import { WeChatChannel } from "@taco-ai/builtin-channels/wechat";
+import { wechatChannelManifest } from "@taco-ai/builtin-channels/wechat/manifest";
 import type {
     WeComChannelHandle,
     WeComClientFactoryOptions,
     WeComClientLike,
     WeComMediaFrameLike,
     WeComTextFrameLike,
-} from "../../src/channels/builtin/wecomChannel.ts";
-import { WeComChannel } from "../../src/channels/builtin/wecomChannel.ts";
+} from "@taco-ai/builtin-channels/wecom";
+import { WeComChannel } from "@taco-ai/builtin-channels/wecom";
+import type { ChannelsBindCreds, ServerPush } from "@taco-ai/protocol";
+import { PushMethods } from "@taco-ai/protocol";
+import { composePrompt } from "../../src/attachments/composePrompt.ts";
+import { viewUserContent } from "../../src/attachments/userMessageView.ts";
+import { builtinChannelHost } from "../../src/channels/builtinHosts.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
 import { stageMedia, withUndeliveredNote } from "../../src/channels/ingress.ts";
 import type {
@@ -164,6 +165,7 @@ describe("wechatChannel", () => {
         const h = {} as Harness;
         const channel = new WeChatChannel({
             broker,
+            host: builtinChannelHost,
             resolveRoute: () =>
                 opts.peer === undefined
                     ? undefined
@@ -1140,6 +1142,7 @@ describe("wecomChannel", () => {
         };
         const channel = new WeComChannel({
             broker,
+            host: builtinChannelHost,
             resolveRoute: () => opts.route,
             createClient: (o: WeComClientFactoryOptions) => {
                 const c = new FakeClient(o);

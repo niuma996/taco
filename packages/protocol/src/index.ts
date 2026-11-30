@@ -35,9 +35,10 @@ export {
 } from "./attachment.js";
 // channels.* RPC types — IM channel listing / binding.
 export type {
+    ArtifactDeliveryPrerequisite,
+    ChannelBindMode,
     ChannelState,
     ChannelStatusChangedParams,
-    ArtifactDeliveryPrerequisite,
     ChannelStatusEntry,
     ChannelsBindCreds,
     ChannelsBindParams,

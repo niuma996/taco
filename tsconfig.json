@@ -14,6 +14,7 @@
   },
   "files": [],
   "references": [
+    { "path": "./packages/builtin-channels/tsconfig.json" },
     { "path": "./packages/builtin-extensions/tsconfig.json" },
     { "path": "./packages/cli/tsconfig.json" },
     { "path": "./packages/extension-api/tsconfig.json" },

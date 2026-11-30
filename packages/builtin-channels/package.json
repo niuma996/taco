@@ -1,0 +1,34 @@
+{
+  "name": "@taco-ai/builtin-channels",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./batcher": "./src/shared/inboundBatcher.ts",
+    "./contract": "./src/contract.ts",
+    "./mock": "./src/mock/index.ts",
+    "./names": "./src/channelNames.ts",
+    "./package.json": "./package.json",
+    "./quotes": "./src/shared/inboundQuotes.ts",
+    "./reply": "./src/shared/channelReply.ts",
+    "./send-errors": "./src/shared/sendErrors.ts",
+    "./wechat": "./src/wechat/index.ts",
+    "./wechat/manifest": "./src/wechat/manifest.ts",
+    "./wecom": "./src/wecom/index.ts",
+    "./wecom/manifest": "./src/wecom/manifest.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@taco-ai/protocol": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@wechatbot/wechatbot": "2.2.0",
+    "@wecom/aibot-node-sdk": "1.0.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "typescript": "^7.0.2"
+  }
+}

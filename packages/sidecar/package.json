@@ -69,6 +69,7 @@
     "yazl": "3.3.1"
   },
   "devDependencies": {
+    "@taco-ai/builtin-channels": "workspace:*",
     "@taco-ai/builtin-extensions": "workspace:*",
     "@taco-ai/extension-api": "workspace:*",
     "@types/node": "^22.7.0",

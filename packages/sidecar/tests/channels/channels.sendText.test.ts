@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
+import { classifySendError } from "@taco-ai/builtin-channels/send-errors";
 import type { ImRoute } from "@taco-ai/protocol";
-import { classifySendError } from "../../src/channels/builtin/sendErrors.ts";
 import { ChannelRegistry } from "../../src/channels/registry.ts";
 import type { Channel, ChannelHandle, SendOutboundResult } from "../../src/channels/types.ts";
 

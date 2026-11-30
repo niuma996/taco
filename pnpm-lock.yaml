@@ -170,6 +170,26 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(happy-dom@21.0.4)(vite@8.3.8(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/builtin-channels:
+    dependencies:
+      '@taco-ai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^22.7.0
+        version: 22.20.1
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+    optionalDependencies:
+      '@wechatbot/wechatbot':
+        specifier: 2.2.0
+        version: 2.2.0
+      '@wecom/aibot-node-sdk':
+        specifier: 1.0.7
+        version: 1.0.7
+
   packages/builtin-extensions:
     dependencies:
       '@taco-ai/extension-api':
@@ -322,6 +342,9 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
     devDependencies:
+      '@taco-ai/builtin-channels':
+        specifier: workspace:*
+        version: link:../builtin-channels
       '@taco-ai/builtin-extensions':
         specifier: workspace:*
         version: link:../builtin-extensions

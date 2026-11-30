@@ -22,31 +22,30 @@
 
 import type { ChannelsBindCreds, ImRoute, ServerPush } from "@taco-ai/protocol";
 import type { QuoteContent, Logger as SdkLogger, SendMsgBody } from "@wecom/aibot-node-sdk";
-import { mimeTypeFromName } from "../../attachments/mimeType.ts";
-import type { ChannelBindBroker } from "../channelBindBroker.ts";
-import { CREDENTIALS_KEY } from "../channelConfigStore.ts";
-import { loadChannelSdk } from "../channelSdk.ts";
+import {
+    type Channel,
+    type ChannelBindBrokerLike,
+    type ChannelContext,
+    type ChannelHandle,
+    type ChannelRouteResolver,
+    type ChannelRuntimeHost,
+    CREDENTIALS_KEY,
+    type Logger,
+    type OutboundFile,
+    type SendFileResult,
+    type SendOutboundResult,
+} from "../contract.ts";
+import { chunkText, extractReplyText } from "../shared/channelReply.ts";
 import {
     DEFAULT_MERGE_MAX_WAIT_MS,
     DEFAULT_MERGE_WINDOW_MS,
     InboundBatcher,
     type PreparedInbound,
     submitPreparedBatch,
-} from "../inboundBatcher.ts";
-import type {
-    Channel,
-    ChannelContext,
-    ChannelHandle,
-    ChannelRouteResolver,
-    Logger,
-    OutboundFile,
-    SendFileResult,
-    SendOutboundResult,
-} from "../types.ts";
-import { chunkText, extractReplyText } from "./channelReply.ts";
-import { appendInboundQuotes, type InboundQuote } from "./inboundQuotes.ts";
-import { classifySendError } from "./sendErrors.ts";
-import { wecomChannelManifest } from "./wecomManifest.ts";
+} from "../shared/inboundBatcher.ts";
+import { appendInboundQuotes, type InboundQuote } from "../shared/inboundQuotes.ts";
+import { classifySendError } from "../shared/sendErrors.ts";
+import { wecomChannelManifest } from "./manifest.ts";
 
 const WECOM_MAX_MESSAGE_LENGTH = wecomChannelManifest.capabilities.maxMessageLength;
 
@@ -125,8 +124,10 @@ function wecomQuotes(quote: QuoteContent | undefined, client: WeComClientLike): 
 }
 
 export interface WeComChannelOptions {
-    broker: ChannelBindBroker;
+    broker: ChannelBindBrokerLike;
     resolveRoute: ChannelRouteResolver;
+    /** Narrow sidecar host services (MIME lookup, quote formatting, SDK loader). */
+    host: ChannelRuntimeHost;
     /** Injectable for tests; defaults to the real `WSClient` cast structurally. */
     createClient?: (opts: WeComClientFactoryOptions) => WeComClientLike;
     /** Quiet window that closes a chat's inbound batch. Tests set 0. */
@@ -147,13 +148,14 @@ export class WeComChannel implements Channel {
     constructor(private readonly options: WeComChannelOptions) {}
 
     async start(ctx: ChannelContext): Promise<ChannelHandle> {
-        const { broker, resolveRoute } = this.options;
+        const { broker, resolveRoute, host } = this.options;
         const creds = ctx.config.get<ChannelsBindCreds>(CREDENTIALS_KEY) ?? {};
         const handle = new WeComChannelHandle(
             ctx,
             broker,
             resolveRoute,
-            this.options.createClient ?? (await loadDefaultCreateClient()),
+            this.options.createClient ?? (await loadDefaultCreateClient(host)),
+            host,
             {
                 mergeWindowMs: this.options.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS,
                 mergeMaxWaitMs: this.options.mergeMaxWaitMs ?? DEFAULT_MERGE_MAX_WAIT_MS,
@@ -188,9 +190,10 @@ export class WeComChannelHandle implements ChannelHandle {
 
     constructor(
         private readonly ctx: ChannelContext,
-        private readonly broker: ChannelBindBroker,
+        private readonly broker: ChannelBindBrokerLike,
         private readonly resolveRoute: ChannelRouteResolver,
         private readonly createClient: (opts: WeComClientFactoryOptions) => WeComClientLike,
+        private readonly host: ChannelRuntimeHost,
         private readonly batchWindow: { mergeWindowMs: number; mergeMaxWaitMs: number } = {
             mergeWindowMs: DEFAULT_MERGE_WINDOW_MS,
             mergeMaxWaitMs: DEFAULT_MERGE_MAX_WAIT_MS,
@@ -504,7 +507,7 @@ export class WeComChannelHandle implements ChannelHandle {
         if (!item) return undefined;
         const refs = wecomQuotes(stored.quote, client);
         if (!item.text && !item.media?.length && !refs.length) return undefined;
-        return appendInboundQuotes(item, refs);
+        return appendInboundQuotes(item, refs, this.host);
     }
 
     private async prepareReceived(
@@ -578,7 +581,7 @@ export class WeComChannelHandle implements ChannelHandle {
                     name,
                     source: {
                         kind: "base64",
-                        mimeType: mimeTypeFromName(name),
+                        mimeType: this.host.mimeTypeFromName(name),
                         data: downloaded.buffer.toString("base64"),
                     },
                 },
@@ -673,10 +676,10 @@ export class WeComChannelHandle implements ChannelHandle {
 /** Cast the real SDK class to the structural seam. The WSClient signature
  *  (`sendMessage(chatid, SendMsgBody)`, `on(event: K, listener)`) is a strict
  *  superset of WeComClientLike — the cast narrows without losing calls. */
-async function loadDefaultCreateClient(): Promise<
-    (opts: WeComClientFactoryOptions) => WeComClientLike
-> {
-    const { WSClient } = await loadChannelSdk("wecom");
+async function loadDefaultCreateClient(
+    host: ChannelRuntimeHost,
+): Promise<(opts: WeComClientFactoryOptions) => WeComClientLike> {
+    const { WSClient } = (await host.loadSdk("wecom")) as typeof import("@wecom/aibot-node-sdk");
     return (opts) => {
         const client = new WSClient({
             botId: opts.botId,

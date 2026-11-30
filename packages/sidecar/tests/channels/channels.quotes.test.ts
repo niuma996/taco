@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { it } from "node:test";
+import type { PreparedInbound } from "@taco-ai/builtin-channels/batcher";
+import { appendInboundQuotes } from "@taco-ai/builtin-channels/quotes";
 import { ATTACHMENT_MAX_COUNT } from "@taco-ai/protocol";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
-import { appendInboundQuotes } from "../../src/channels/builtin/inboundQuotes.ts";
-import type { PreparedInbound } from "../../src/channels/inboundBatcher.ts";
+import { builtinChannelHost } from "../../src/channels/builtinHosts.ts";
 import { combineInbound } from "../../src/channels/inboxIngress.ts";
 import { stageMedia, withUndeliveredNote } from "../../src/channels/ingress.ts";
 import { findBalancedTags } from "../../src/tags/parser.ts";
@@ -25,10 +26,12 @@ it("binds same-name quotes to their own staging results and keeps direct files f
         name: "a&b.txt",
         download: async () => ({ buffer: Buffer.from("one") }),
     };
-    const first = await appendInboundQuotes(base, [quote]);
-    const second = await appendInboundQuotes({ ...base, text: "second", platformMessageId: "2" }, [
-        quote,
-    ]);
+    const first = await appendInboundQuotes(base, [quote], builtinChannelHost);
+    const second = await appendInboundQuotes(
+        { ...base, text: "second", platformMessageId: "2" },
+        [quote],
+        builtinChannelHost,
+    );
     const direct = {
         ...base,
         text: "and my files",
@@ -64,6 +67,7 @@ it("hides an injected quote between code-fence lines sent in separate batch memb
             media: undefined,
         },
         [{ kind: "text", text: "private quoted material" }],
+        builtinChannelHost,
     );
     const batch = combineInbound([first, { ...first, platformMessageId: "2", text: "```" }]);
     assert.doesNotMatch(String(viewUserContent(batch.text).content), /private quoted material/);
@@ -85,6 +89,7 @@ it("identifies both accepted same-name files by their position in the attachment
             name: "report.pdf",
             download: async () => ({ buffer: Buffer.from(value) }),
         })),
+        builtinChannelHost,
     );
     const staged = await stageMedia(message.media, "both");
     const text = withUndeliveredNote(message.text, staged);

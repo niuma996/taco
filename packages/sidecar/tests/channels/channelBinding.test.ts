@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { MockChannel, MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
+import { MockChannel, MockChannelHandle } from "@taco-ai/builtin-channels/mock";
 import {
     type SdkLoginCallbacks,
     type WeChatBotFactoryOptions,
     WeChatChannel,
-} from "../../src/channels/builtin/wechatChannel.ts";
-import { WeComChannel, type WeComClientLike } from "../../src/channels/builtin/wecomChannel.ts";
+} from "@taco-ai/builtin-channels/wechat";
+import { WeComChannel, type WeComClientLike } from "@taco-ai/builtin-channels/wecom";
+import { builtinChannelHost } from "../../src/channels/builtinHosts.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
 import {
     CREDENTIALS_KEY,
@@ -221,6 +222,7 @@ describe("channel delivery binding", () => {
         const clients: EventEmitter[] = [];
         const channel = new WeComChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createClient: () => {
                 const client = Object.assign(new EventEmitter(), {
@@ -272,6 +274,7 @@ describe("channel delivery binding", () => {
         });
         const channel = new WeChatChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: (options) => {
                 factory = options;
@@ -324,6 +327,7 @@ describe("channel delivery binding", () => {
         });
         const channel = new WeComChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createClient: (options) => {
                 const client = Object.assign(new EventEmitter(), {
@@ -401,6 +405,7 @@ describe("channel delivery binding", () => {
             let startCalls = 0;
             const channel = new WeChatChannel({
                 broker: new ChannelBindBroker(),
+                host: builtinChannelHost,
                 resolveRoute: () => undefined,
                 createBot: ({ storage }) =>
                     Object.assign(new EventEmitter(), {
@@ -455,6 +460,7 @@ describe("channel delivery binding", () => {
         const callbacks: (SdkLoginCallbacks | undefined)[] = [];
         const channel = new WeChatChannel({
             broker,
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: (options) => {
                 const index = factories.push(options) - 1;
@@ -527,6 +533,7 @@ describe("channel delivery binding", () => {
         const factories: WeChatBotFactoryOptions[] = [];
         const channel = new WeChatChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: (options) => {
                 const index = factories.push(options) - 1;
@@ -578,6 +585,7 @@ describe("channel delivery binding", () => {
         });
         const channel = new WeChatChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: () =>
                 Object.assign(new EventEmitter(), {
@@ -620,6 +628,7 @@ describe("channel delivery binding", () => {
             });
             const channel = new WeChatChannel({
                 broker: new ChannelBindBroker(),
+                host: builtinChannelHost,
                 resolveRoute: () => undefined,
                 createBot: ({ storage }) =>
                     Object.assign(new EventEmitter(), {
@@ -695,6 +704,7 @@ describe("channel delivery binding", () => {
             let created = 0;
             const channel = new WeComChannel({
                 broker: new ChannelBindBroker(),
+                host: builtinChannelHost,
                 resolveRoute: () => undefined,
                 createClient: () => {
                     created++;
@@ -744,6 +754,7 @@ describe("channel delivery binding", () => {
         });
         const channel = new WeChatChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: (options) => {
                 const index = factories.push(options) - 1;
@@ -811,6 +822,7 @@ describe("channel delivery binding", () => {
         let factory: WeChatBotFactoryOptions | undefined;
         const channel = new WeChatChannel({
             broker: new ChannelBindBroker(),
+            host: builtinChannelHost,
             resolveRoute: () => undefined,
             createBot: (options) => {
                 factory = options;

@@ -1,4 +1,4 @@
-import type { ChannelStatusEntry } from "@taco-ai/protocol";
+import type { ChannelStatusEntry, ChannelTypeEntry } from "@taco-ai/protocol";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -47,6 +47,43 @@ vi.mock("../../src/components/ChannelBindDialog", () => ({
 
 afterEach(cleanup);
 
+const wecomType: ChannelTypeEntry = {
+    name: "wecom",
+    version: "0.1.1",
+    maxMessageLength: 2048,
+    requiresPersistentProcess: true,
+    approvalButton: false,
+    bindMode: "credentials",
+    supportsRetry: true,
+    credentialsSchema: {
+        type: "object",
+        description: "Paste botId and secret.",
+        required: ["botId", "secret"],
+        properties: {
+            botId: { type: "string", title: "WeCom botId", description: "bot id" },
+            secret: {
+                type: "string",
+                title: "WeCom secret",
+                description: "secret",
+                format: "password",
+                writeOnly: true,
+            },
+        },
+    },
+};
+
+const available: ChannelTypeEntry[] = [
+    {
+        name: "wechat",
+        version: "0.1.1",
+        maxMessageLength: 2048,
+        requiresPersistentProcess: true,
+        approvalButton: false,
+        bindMode: "qr",
+    },
+    wecomType,
+];
+
 const configured: ChannelStatusEntry[] = [
     { channelId: "wechat", name: "wechat", state: "unbound", configured: false },
     { channelId: "wecom", name: "wecom", state: "connected", configured: true },
@@ -58,13 +95,14 @@ const { ChannelBindDialog: RealChannelBindDialog } = await vi.importActual<
     typeof import("../../src/components/ChannelBindDialog")
 >("../../src/components/ChannelBindDialog");
 
-function setupBindDialog(channel: ChannelStatusEntry) {
+function setupBindDialog(channel: ChannelStatusEntry, channelType?: ChannelTypeEntry) {
     const onSubmitVerifyCode = vi.fn(async () => true);
     const onBindCreds = vi.fn();
     render(
         <RealChannelBindDialog
             open
             channel={channel}
+            channelType={channelType}
             onSubmitVerifyCode={onSubmitVerifyCode}
             onBindCreds={onBindCreds}
             onCancel={vi.fn()}
@@ -97,17 +135,20 @@ describe("ChannelBindDialog", () => {
 
     it("shows one footer for credentials and submits the associated form", async () => {
         const user = userEvent.setup();
-        const { onBindCreds } = setupBindDialog({
-            channelId: "wecom",
-            name: "wecom",
-            state: "unbound",
-            configured: false,
-        });
+        const { onBindCreds } = setupBindDialog(
+            {
+                channelId: "wecom",
+                name: "wecom",
+                state: "unbound",
+                configured: false,
+            },
+            wecomType,
+        );
         expect(document.querySelectorAll(".ui-modal-actions")).toHaveLength(1);
         const button = screen.getByRole("button", { name: "channels.connect" });
         expect(button.closest(".ui-modal-body")).toBeNull();
-        await user.type(screen.getByRole("textbox", { name: "channels.wecomBotId" }), "bot");
-        await user.type(screen.getByLabelText("channels.wecomSecret"), "secret");
+        await user.type(screen.getByRole("textbox", { name: "WeCom botId" }), "bot");
+        await user.type(screen.getByLabelText("WeCom secret"), "secret");
         await user.click(button);
         expect(onBindCreds).toHaveBeenCalledWith({ botId: "bot", secret: "secret" });
     });
@@ -116,7 +157,7 @@ describe("ChannelBindDialog", () => {
 describe("ConfigurationChannelsController", () => {
     it("owns bind, credentials, verification and hidden status pushes", async () => {
         const channelsList = vi.fn(async () => ({
-            available: [],
+            available,
             configured,
             failed: [],
         }));

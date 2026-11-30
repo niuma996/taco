@@ -1,4 +1,4 @@
-import type { ChannelContext, ChannelMediaRef, Logger } from "./types.ts";
+import type { ChannelContext, ChannelMediaRef, Logger } from "../contract.ts";
 
 /**
  * Groups one chat's inbound messages that arrive close together into a batch.

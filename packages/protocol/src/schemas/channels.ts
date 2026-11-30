@@ -26,16 +26,10 @@ export const channelsCreateSchema = Type.Object({
 });
 
 /**
- * Optional credential payload carried by `channels.bind`.
- *
- * Only the WeCom channel consumes it today (static botId + secret from the
- * admin console — no QR flow). Exported so the wire type and the validator
- * read off the same declaration.
+ * Optional credential payload carried by `channels.bind` for channels whose
+ * bind mode is `"credentials"`. Keys follow the channel type's `credentialsSchema`.
  */
-export const channelsBindCredsSchema = Type.Object({
-    botId: Type.Optional(Type.String()),
-    secret: Type.Optional(Type.String()),
-});
+export const channelsBindCredsSchema = Type.Record(Type.String(), Type.String());
 
 export const channelsBindSchema = Type.Object({
     channelId,

@@ -1,6 +1,6 @@
 import type { ImConversationEntry } from "@taco-ai/protocol";
 import { useState } from "react";
-import { CHANNEL_NAME_WECOM, useChannelsPane } from "../../hooks/useChannelsPane";
+import { useChannelsPane } from "../../hooks/useChannelsPane";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import { ChannelsPane } from "../../views/ChannelsPane";
 import { ChannelBindDialog } from "../ChannelBindDialog";
@@ -34,13 +34,20 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
     const channels = useChannelsPane(client, active, activeCwd, restartSidecar);
     const [bindingChannelId, setBindingChannelId] = useState<string | null>(null);
 
-    const isWeComChannel = (channelId: string): boolean =>
-        channels.channelsStatus?.configured.find((channel) => channel.channelId === channelId)
-            ?.name === CHANNEL_NAME_WECOM;
+    const findChannelType = (channelId: string) => {
+        const entry = channels.channelsStatus?.configured.find(
+            (channel) => channel.channelId === channelId,
+        );
+        if (!entry) return null;
+        return channels.channelsStatus?.available.find((type) => type.name === entry.name) ?? null;
+    };
+    const isCredentialsChannel = (channelId: string): boolean =>
+        findChannelType(channelId)?.bindMode === "credentials";
     const bindingChannel =
         channels.channelsStatus?.configured.find(
             (channel) => channel.channelId === bindingChannelId,
         ) ?? null;
+    const bindingChannelType = bindingChannelId ? findChannelType(bindingChannelId) : null;
 
     return (
         <>
@@ -58,11 +65,11 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
                     onRestart={() => void channels.restartForChannels()}
                     onBind={(channelId) => {
                         setBindingChannelId(channelId);
-                        if (!isWeComChannel(channelId)) void channels.bindChannel(channelId);
+                        if (!isCredentialsChannel(channelId)) void channels.bindChannel(channelId);
                     }}
                     onRebind={(channelId) => {
                         setBindingChannelId(channelId);
-                        if (!isWeComChannel(channelId)) {
+                        if (!isCredentialsChannel(channelId)) {
                             void channels.bindChannel(channelId, true);
                         }
                     }}
@@ -87,6 +94,7 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
             <ChannelBindDialog
                 open={bindingChannelId !== null}
                 channel={bindingChannel}
+                channelType={bindingChannelType}
                 error={channels.channelsError}
                 onSubmitVerifyCode={channels.submitVerifyCode}
                 onBindCreds={(creds) => {

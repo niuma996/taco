@@ -24,7 +24,6 @@ import { ImPolicyDialog } from "../components/ImPolicyDialog.tsx";
 import { Button } from "../components/ui/Button.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { TabList } from "../components/ui/TabList";
-import { CHANNEL_NAME_WECOM } from "../hooks/useChannelsPane.ts";
 import { useNow } from "../hooks/useNow.ts";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -330,6 +329,10 @@ function BindingsTab(props: {
                             <ConfiguredCard
                                 key={entry.channelId}
                                 entry={entry}
+                                supportsRetry={Boolean(
+                                    status.available.find((item) => item.name === entry.name)
+                                        ?.supportsRetry,
+                                )}
                                 saving={
                                     savingId === entry.channelId ||
                                     installingId !== null ||
@@ -389,8 +392,10 @@ function BindingsTab(props: {
                                         {f.error}
                                     </span>
                                     <div className="channels-card-actions">
-                                        {/(@wechatbot\/wechatbot|@wecom\/aibot-node-sdk)/.test(
-                                            f.error,
+                                        {status.available.some(
+                                            (type) =>
+                                                type.optionalSdkPackage &&
+                                                f.error.includes(type.optionalSdkPackage),
                                         ) && (
                                             <Button
                                                 size="sm"
@@ -504,6 +509,7 @@ function ChannelSection(props: {
 
 function ConfiguredCard(props: {
     entry: ChannelStatusEntry;
+    supportsRetry: boolean;
     saving: boolean;
     onBind: () => void;
     onRebind: () => void;
@@ -516,6 +522,7 @@ function ConfiguredCard(props: {
 }): ReactElement {
     const {
         entry,
+        supportsRetry,
         saving,
         onBind,
         onRebind,
@@ -528,12 +535,7 @@ function ConfiguredCard(props: {
     } = props;
     const tone = STATE_TONE[entry.state];
     const isConnected = entry.state === "connected";
-    // Only WeCom's SDK can stop for good with valid stored credentials (auth
-    // retries exhausted, kicked by a newer connection), so this affordance is
-    // meaningless for wechat (iLink retries on its own). Surfaced only in the
-    // error state where the alternative is "open Bind dialog and retype the
-    // secret".
-    const showRetry = entry.state === "error" && entry.name === CHANNEL_NAME_WECOM;
+    const showRetry = entry.state === "error" && supportsRetry;
     const missingPrereqs = entry.artifactDelivery?.missingPrerequisites ?? [];
     const showPrereqWarning = Boolean(entry.artifactDelivery?.enabled && missingPrereqs.length > 0);
     const hasChatOverride = Boolean(entry.artifactDelivery?.hasReadyChatOverride);

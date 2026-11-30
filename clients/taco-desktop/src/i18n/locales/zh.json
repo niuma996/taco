@@ -818,11 +818,6 @@
     "emptyConversations": "暂无 IM 聊天。给已绑定的渠道发一条消息即可建立。",
     "unreadAria": "{{count}} 条未读",
     "boundHint": "渠道已绑定,可关闭此弹窗。",
-    "wecomHint": "请填入企业微信智能机器人后台的 botId 与 secret。",
-    "wecomBotId": "企业微信 botId",
-    "wecomSecret": "企业微信 secret",
-    "wecomBotIdPlaceholder": "机器人 ID",
-    "wecomSecretPlaceholder": "密钥",
     "connect": "连接"
   },
   "modelMenu": {

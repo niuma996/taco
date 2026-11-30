@@ -80,6 +80,9 @@ export type ChannelState =
     | "expired"
     | "error";
 
+/** How a channel type authenticates an instance during `channels.bind`. */
+export type ChannelBindMode = "qr" | "credentials" | "none";
+
 /** A channel type the sidecar can instantiate. */
 export interface ChannelTypeEntry {
     /** Manifest name, e.g. "wechat". */
@@ -92,6 +95,14 @@ export interface ChannelTypeEntry {
     requiresPersistentProcess: boolean;
     /** True when the platform can render interactive approval cards. */
     approvalButton: boolean;
+    /** Interactive bind flow kind. Omitted on older sidecars (defaults to `"qr"`). */
+    bindMode?: ChannelBindMode;
+    /** JSON Schema (subset supported by `extensionConfigFields`) for `"credentials"` bind forms. */
+    credentialsSchema?: Record<string, unknown>;
+    /** True when the channel supports reconnecting with stored credentials (`channels.retry`). */
+    supportsRetry?: boolean;
+    /** Optional npm package required at runtime, advertised so clients can offer one-click install. */
+    optionalSdkPackage?: string;
 }
 
 /** Channel-default IM policy requirements needed for artifact attachment delivery. */

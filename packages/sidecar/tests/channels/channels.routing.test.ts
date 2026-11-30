@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import { mockChannelManifest } from "@taco-ai/builtin-channels/mock";
 import { manifest as pdfEditManifest } from "@taco-ai/builtin-extensions/pdf-edit";
 import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
 import type { RpcRequest, RpcResponse } from "@taco-ai/protocol";
@@ -16,7 +17,6 @@ import {
 } from "@taco-ai/protocol";
 import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { commitAttachments } from "../../src/attachments/attachmentStore.ts";
-import { mockChannelManifest } from "../../src/channels/builtin/mockChannel.ts";
 import type { ChannelBindStatus } from "../../src/channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
 import { ConversationRouter } from "../../src/channels/conversationRouter.ts";

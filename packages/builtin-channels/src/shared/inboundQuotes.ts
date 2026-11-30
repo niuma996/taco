@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@taco-ai/protocol";
-import { safeFileName } from "../../attachments/attachmentStore.ts";
-import { mimeTypeFromName } from "../../attachments/mimeType.ts";
-import { buildImQuotesTag, type ImQuote } from "../../tags/imQuotes.ts";
-import type { PreparedInbound } from "../inboundBatcher.ts";
+import type { ChannelImQuote, ChannelQuoteHost } from "../contract.ts";
+import type { PreparedInbound } from "./inboundBatcher.ts";
 
-export interface InboundQuote extends ImQuote {
+export interface InboundQuote extends ChannelImQuote {
     download?: () => Promise<{ buffer: Buffer; filename?: string }>;
 }
 
@@ -13,10 +11,11 @@ export interface InboundQuote extends ImQuote {
 export async function appendInboundQuotes(
     message: PreparedInbound,
     refs: readonly InboundQuote[],
+    host: ChannelQuoteHost,
 ): Promise<PreparedInbound> {
     if (!refs.length) return message;
     const media = [...(message.media ?? [])];
-    const quotes: ImQuote[] = [];
+    const quotes: ChannelImQuote[] = [];
     for (const { download, ...quote } of refs) {
         if (
             download &&
@@ -27,7 +26,7 @@ export async function appendInboundQuotes(
             try {
                 const { buffer, filename } = await download();
                 if (buffer.length <= ATTACHMENT_MAX_BYTES) {
-                    const name = `quoted-${safeFileName(filename || quote.name || quote.kind)}`;
+                    const name = `quoted-${host.safeFileName(filename || quote.name || quote.kind)}`;
                     const key = randomUUID();
                     media.push({
                         kind: quote.kind,
@@ -35,7 +34,7 @@ export async function appendInboundQuotes(
                         quoteKey: key,
                         source: {
                             kind: "base64",
-                            mimeType: mimeTypeFromName(name),
+                            mimeType: host.mimeTypeFromName(name),
                             data: buffer.toString("base64"),
                         },
                     });
@@ -49,7 +48,7 @@ export async function appendInboundQuotes(
     }
     return {
         ...message,
-        text: [message.text, buildImQuotesTag(quotes)].filter(Boolean).join("\n\n"),
+        text: [message.text, host.buildImQuotesTag(quotes)].filter(Boolean).join("\n\n"),
         media: media.length ? media : undefined,
     };
 }

@@ -818,11 +818,6 @@
     "emptyConversations": "No IM chats yet. Send a message to your bound channel to start one.",
     "unreadAria": "{{count}} unread",
     "boundHint": "Channel bound — you can close this dialog.",
-    "wecomHint": "Paste the botId and secret from the WeCom admin console (智能机器人).",
-    "wecomBotId": "WeCom botId",
-    "wecomSecret": "WeCom secret",
-    "wecomBotIdPlaceholder": "bot id",
-    "wecomSecretPlaceholder": "secret",
     "connect": "Connect"
   },
   "modelMenu": {

@@ -3,6 +3,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
+import type { MockChannelHandle } from "@taco-ai/builtin-channels/mock";
+import { MockChannel, mockChannelManifest } from "@taco-ai/builtin-channels/mock";
+import { chunkText, extractReplyText, interruptNoticeText } from "@taco-ai/builtin-channels/reply";
 import type { RpcRequest, RpcResponse, ServerPush } from "@taco-ai/protocol";
 import {
     asSessionId,
@@ -10,13 +13,6 @@ import {
     PushMethods,
     SIDECAR_PROTOCOL_VERSION,
 } from "@taco-ai/protocol";
-import {
-    chunkText,
-    extractReplyText,
-    interruptNoticeText,
-} from "../../src/channels/builtin/channelReply.ts";
-import type { MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
-import { MockChannel, mockChannelManifest } from "../../src/channels/builtin/mockChannel.ts";
 import {
     CREDENTIALS_KEY,
     channelStatePath,

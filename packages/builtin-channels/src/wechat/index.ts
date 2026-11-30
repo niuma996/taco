@@ -20,42 +20,42 @@ import type {
     UploadResult,
     WireMessageItem,
 } from "@wechatbot/wechatbot";
-import { mimeTypeFromName } from "../../attachments/mimeType.ts";
-import { sidecarVersion } from "../../runtime/runtimeResources.ts";
-import type { ChannelBindBroker } from "../channelBindBroker.ts";
-import { CREDENTIALS_KEY } from "../channelConfigStore.ts";
-import { loadChannelSdk } from "../channelSdk.ts";
+import {
+    type Channel,
+    type ChannelBindBrokerLike,
+    type ChannelContext,
+    type ChannelHandle,
+    type ChannelMediaRef,
+    type ChannelRouteResolver,
+    type ChannelRuntimeHost,
+    CREDENTIALS_KEY,
+    type Logger,
+    type OutboundFile,
+    type SendFileResult,
+    type SendOutboundResult,
+} from "../contract.ts";
+import { chunkText, extractReplyText, interruptNoticeText } from "../shared/channelReply.ts";
 import {
     DEFAULT_MERGE_MAX_WAIT_MS,
     DEFAULT_MERGE_WINDOW_MS,
     InboundBatcher,
     type PreparedInbound,
     submitPreparedBatch,
-} from "../inboundBatcher.ts";
-import type {
-    Channel,
-    ChannelContext,
-    ChannelHandle,
-    ChannelMediaRef,
-    ChannelRouteResolver,
-    Logger,
-    OutboundFile,
-    SendFileResult,
-    SendOutboundResult,
-} from "../types.ts";
-import { chunkText, extractReplyText, interruptNoticeText } from "./channelReply.ts";
-import { appendInboundQuotes, type InboundQuote } from "./inboundQuotes.ts";
-import { classifySendError } from "./sendErrors.ts";
-import { wechatChannelManifest } from "./wechatManifest.ts";
+} from "../shared/inboundBatcher.ts";
+import { appendInboundQuotes, type InboundQuote } from "../shared/inboundQuotes.ts";
+import { classifySendError } from "../shared/sendErrors.ts";
+import { wechatChannelManifest } from "./manifest.ts";
 
 /** iLink caps a text message well below this; chunking keeps a safety margin. */
 const WECHAT_MAX_MESSAGE_LENGTH = wechatChannelManifest.capabilities.maxMessageLength;
 
 export interface WeChatChannelOptions {
-    broker: ChannelBindBroker;
+    broker: ChannelBindBrokerLike;
     /** Resolves the IM route triple for a session; wechat only needs the
      *  peerId (single-chat send), so it takes `.peerId`. */
     resolveRoute: ChannelRouteResolver;
+    /** Narrow sidecar host services (MIME lookup, quote formatting, SDK loader, version). */
+    host: ChannelRuntimeHost;
     /** Injectable for tests; defaults to the real SDK client. */
     createBot?: (opts: WeChatBotFactoryOptions) => WeChatBotLike;
     /** Optional: returns the platform user IDs routed through this channel, so
@@ -125,6 +125,7 @@ function sdkFileNames(msg: IncomingLike): string[] {
 async function downloadMessageMedia(
     bot: WeChatBotLike,
     msg: IncomingLike,
+    host: ChannelRuntimeHost,
 ): Promise<ChannelMediaRef[] | undefined> {
     if (!hasMedia(msg)) return undefined;
     let downloaded: DownloadedMediaLike | null;
@@ -141,7 +142,7 @@ async function downloadMessageMedia(
             name,
             source: {
                 kind: "base64",
-                mimeType: mimeTypeFromName(name),
+                mimeType: host.mimeTypeFromName(name),
                 data: downloaded.data.toString("base64"),
             },
         },
@@ -296,6 +297,7 @@ async function prepareInbound(
     msg: IncomingLike,
     peerId: string,
     chatId: string,
+    host: ChannelRuntimeHost,
     recent?: RecentWeChatMessages,
 ): Promise<PreparedInbound | undefined> {
     // platformMessageId must be stable across redeliveries (long-poll cursor
@@ -310,7 +312,7 @@ async function prepareInbound(
     const platformMessageId = String(
         raw.message_id ?? raw.client_id ?? raw.seq ?? `${peerId}-${chatId}-${raw.create_time_ms}`,
     );
-    const media = await downloadMessageMedia(bot, msg);
+    const media = await downloadMessageMedia(bot, msg, host);
     if (hasMedia(msg) && !media) {
         log.warn(`media download failed, message dropped: ${platformMessageId}`);
         return undefined;
@@ -338,6 +340,7 @@ async function prepareInbound(
             media,
         },
         quotes,
+        host,
     );
 }
 
@@ -475,7 +478,7 @@ export class WeChatChannel implements Channel {
     constructor(private readonly options: WeChatChannelOptions) {}
 
     async start(ctx: ChannelContext): Promise<ChannelHandle> {
-        const { broker, resolveRoute, listPeers } = this.options;
+        const { broker, resolveRoute, listPeers, host } = this.options;
         const log = ctx.logger;
         const recent = new RecentWeChatMessages();
         const createClient = async (): Promise<WeChatClient> => {
@@ -497,7 +500,7 @@ export class WeChatChannel implements Channel {
                 if (key === CURSOR_KEY) markHealthy();
             });
 
-            const bot = await (this.options.createBot ?? defaultCreateBot)({
+            const bot = await (this.options.createBot ?? ((opts) => defaultCreateBot(opts, host)))({
                 storage,
                 logger: createLoggerAdapter(log),
             });
@@ -590,6 +593,7 @@ export class WeChatChannel implements Channel {
                                 msg,
                                 msg.userId,
                                 msg.raw.group_id?.trim() || msg.userId,
+                                host,
                                 recent,
                             );
                         },
@@ -633,7 +637,8 @@ export class WeChatChannel implements Channel {
                     text: msg.text,
                     bindingId: binding.value,
                 };
-                const prepare = () => prepareInbound(ctx, log, bot, msg, peerId, chatId, recent);
+                const prepare = () =>
+                    prepareInbound(ctx, log, bot, msg, peerId, chatId, host, recent);
                 const prepared = ctx.ingress.prepare
                     ? ctx.ingress.prepare(source, { format: "wechat", data: msg }, prepare)
                     : prepare();
@@ -665,6 +670,7 @@ export class WeChatChannel implements Channel {
             broker,
             createClient,
             recent,
+            host,
             listPeers ? () => listPeers(ctx.channelId) : undefined,
         );
 
@@ -698,9 +704,10 @@ class WeChatChannelHandle implements ChannelHandle {
         private client: WeChatClient,
         private readonly ctx: ChannelContext,
         private readonly resolveRoute: ChannelRouteResolver,
-        private readonly broker: ChannelBindBroker,
+        private readonly broker: ChannelBindBrokerLike,
         private readonly createClient: () => Promise<WeChatClient>,
         private readonly recent: RecentWeChatMessages,
+        private readonly host: ChannelRuntimeHost,
         readonly listPeers?: () => string[],
     ) {}
 
@@ -777,7 +784,7 @@ class WeChatChannelHandle implements ChannelHandle {
                 this.ctx.logger.warn(`WeChat attachment context check failed: ${result.code}`);
                 return result;
             }
-            const mime = mimeTypeFromName(file.fileName);
+            const mime = this.host.mimeTypeFromName(file.fileName);
             const category = mime.startsWith("image/")
                 ? "image"
                 : mime.startsWith("video/")
@@ -966,8 +973,11 @@ function createLoggerAdapter(log: Logger): SdkLogger {
     return wrap(log);
 }
 
-async function defaultCreateBot(opts: WeChatBotFactoryOptions): Promise<WeChatBotLike> {
-    const { WeChatBot } = await loadChannelSdk("wechat");
+async function defaultCreateBot(
+    opts: WeChatBotFactoryOptions,
+    host: ChannelRuntimeHost,
+): Promise<WeChatBotLike> {
+    const { WeChatBot } = (await host.loadSdk("wechat")) as typeof import("@wechatbot/wechatbot");
     // No loginCallbacks here on purpose — see SdkLoginCallbacks.
     //
     // botAgent identifies the driving app to the iLink API (sent as
@@ -978,6 +988,6 @@ async function defaultCreateBot(opts: WeChatBotFactoryOptions): Promise<WeChatBo
     return new WeChatBot({
         storage: opts.storage,
         logger: opts.logger,
-        botAgent: `taco/${sidecarVersion()}`,
+        botAgent: `taco/${host.sidecarVersion()}`,
     }) as unknown as WeChatBotLike;
 }

@@ -10,11 +10,14 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { CREDENTIALS_KEY } from "@taco-ai/builtin-channels/contract";
 import { tacoHome } from "../config/tacoHome.ts";
 import { restrictOwner } from "../lib/fsPermissions.ts";
 import { writeTextAtomic } from "../store/atomicFile.ts";
 import { isValidChannelId } from "./configValidator.ts";
 import type { ChannelConfigStore } from "./types.ts";
+
+export { CREDENTIALS_KEY };
 
 function channelStateDir(home: string = tacoHome()): string {
     return path.join(home, "channels");
@@ -23,11 +26,6 @@ function channelStateDir(home: string = tacoHome()): string {
 export function channelStatePath(channelId: string, home: string = tacoHome()): string {
     return path.join(channelStateDir(home), `${channelId}.json`);
 }
-
-/** Storage key holding a channel's credential blob. Shared, not per-channel:
- *  `channels.list` probes it to answer `configured` without starting the
- *  channel, so the key is part of the store's contract. */
-export const CREDENTIALS_KEY = "credentials";
 const DELIVERY_BINDING_KEY = "deliveryBinding";
 
 function credentialIdentity(value: unknown): string | undefined {

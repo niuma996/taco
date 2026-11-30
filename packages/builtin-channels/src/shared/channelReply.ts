@@ -20,8 +20,6 @@ interface MessageEndEvent {
  * the frame carries nothing a peer should see.
  */
 export function extractReplyText(frame: ServerPush): string | undefined {
-    // Workspace notices and command-approval frames carry their own localized
-    // text; the peer has no locale of its own, so the server picks it.
     if (
         frame.method === PushMethods.ImToolsEnabled ||
         frame.method === PushMethods.CommandPermissionRequested ||
@@ -36,8 +34,6 @@ export function extractReplyText(frame: ServerPush): string | undefined {
     if (event?.type !== "message_end" || event.message?.role !== "assistant") return undefined;
 
     const content = event.message.content;
-    // The push envelope types `event` as `unknown`, so a non-array content is
-    // a wire-shape we cannot narrow safely.
     if (!Array.isArray(content)) return undefined;
 
     // Only `text` blocks: thinking is internal, toolCall/toolResult are noise.
@@ -55,11 +51,6 @@ export function extractReplyText(frame: ServerPush): string | undefined {
     return text.length > 0 ? text : undefined;
 }
 
-/**
- * Notice broadcast to peers when a policy change interrupts their in-progress
- * turn. No per-locale concept exists on the peer side, so the text is static;
- * keep it short and actionable.
- */
 const INTERRUPT_NOTICE_TEXT =
     "A policy change interrupted this conversation's active turn. It can be resumed or restarted.";
 

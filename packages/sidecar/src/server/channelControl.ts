@@ -21,9 +21,12 @@ import type {
     ImWorkspacePolicy,
 } from "@taco-ai/protocol";
 import type { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
-import { BUILTIN_CHANNEL_MANIFESTS } from "../channels/builtinManifests.ts";
 import type { ChannelBindBroker, ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { hasStoredCredentials } from "../channels/channelConfigStore.ts";
+import {
+    type ChannelTypeRegistry,
+    createBuiltinChannelTypeRegistry,
+} from "../channels/channelTypeRegistry.ts";
 import { isValidChannelId } from "../channels/configValidator.ts";
 import type { ConversationRouter } from "../channels/conversationRouter.ts";
 import type { ChannelConfig, ChannelRegistry } from "../channels/registry.ts";
@@ -39,6 +42,8 @@ export interface ChannelControlDeps {
     /** Always present — `SidecarServer` defaults it in its constructor. */
     readonly channelRegistry: ChannelRegistry;
     readonly channelBindBroker: ChannelBindBroker;
+    /** Dynamic registry of channel types; defaults to built-in types. */
+    readonly channelTypes?: ChannelTypeRegistry;
     /**
      * Unset until `start()` loads (or accepts an injected) router — a getter,
      * so the surface sees the live value rather than the constructor's.
@@ -80,6 +85,7 @@ function failChannel(
 }
 
 export function createChannelControl(deps: ChannelControlDeps): ChannelControlSurface {
+    const channelTypes = deps.channelTypes ?? createBuiltinChannelTypeRegistry();
     /**
      * Union of in-memory `channelConfigs` (start-time snapshot) with anything
      * written to taco.json since. Used by both `channels.list` and
@@ -136,8 +142,9 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
         const config =
             cfg ?? deps.getChannelConfigs().find((c) => c.channelId === status.channelId);
         const supportsArtifacts =
-            BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === config?.manifest.name)?.capabilities
-                .maxAttachmentBytes !== undefined;
+            (config
+                ? channelTypes.getManifest(config.manifest.name)?.capabilities.maxAttachmentBytes
+                : undefined) !== undefined;
         let artifactDelivery: ChannelStatusEntry["artifactDelivery"];
         if (supportsArtifacts) {
             const missing: ArtifactDeliveryPrerequisite[] = [];
@@ -176,8 +183,9 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
         setArtifactDelivery: async (channelId, enabled) => {
             const cfg = readConfiguredChannels().find((entry) => entry.channelId === channelId);
             const supported =
-                BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === cfg?.manifest.name)?.capabilities
-                    .maxAttachmentBytes !== undefined;
+                (cfg
+                    ? channelTypes.getManifest(cfg.manifest.name)?.capabilities.maxAttachmentBytes
+                    : undefined) !== undefined;
             if (!cfg || !supported) throw new Error("channel does not support artifact delivery");
             await deps.artifactSettings.set(channelId, enabled);
             await deps.onArtifactDeliveryChanged(
@@ -188,13 +196,23 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
         list: (): ChannelsListResult => {
             const configured = readConfiguredChannels();
             return {
-                available: BUILTIN_CHANNEL_MANIFESTS.map((m) => ({
+                available: channelTypes.listAdvertised().map((m) => ({
                     name: m.name,
                     version: m.version,
                     description: m.description,
                     maxMessageLength: m.capabilities.maxMessageLength,
                     requiresPersistentProcess: m.capabilities.requiresPersistentProcess ?? false,
                     approvalButton: m.capabilities.approvalButton ?? false,
+                    ...(m.bindMode !== undefined ? { bindMode: m.bindMode } : {}),
+                    ...(m.credentialsSchema !== undefined
+                        ? { credentialsSchema: m.credentialsSchema }
+                        : {}),
+                    ...(m.capabilities.supportsRetry !== undefined
+                        ? { supportsRetry: m.capabilities.supportsRetry }
+                        : {}),
+                    ...(m.optionalSdk !== undefined
+                        ? { optionalSdkPackage: m.optionalSdk.name }
+                        : {}),
                 })),
                 configured: configured.map((cfg) =>
                     toStatusEntry(deps.channelBindBroker.status(cfg.channelId), cfg),
@@ -209,7 +227,7 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             conversations: deps.getConversationRouter()?.listAll(channelId) ?? [],
         }),
         create: (name, channelId): ChannelsCreateResult => {
-            const manifest = BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === name);
+            const manifest = channelTypes.listAdvertised().find((m) => m.name === name);
             if (!manifest) throw new Error(`unknown channel type: ${name}`);
             const id = channelId ?? name;
             if (!isValidChannelId(id)) throw new Error(`invalid channelId: ${id}`);

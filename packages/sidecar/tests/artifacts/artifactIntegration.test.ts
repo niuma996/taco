@@ -9,6 +9,7 @@ import {
     fauxText,
     fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import { MockChannel, MockChannelHandle } from "@taco-ai/builtin-channels/mock";
 import {
     type ArtifactSummary,
     asSessionId,
@@ -19,7 +20,6 @@ import {
     RPC,
     type SessionHistory,
 } from "@taco-ai/protocol";
-import { MockChannel, MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
 import { DefaultChannelContext } from "../../src/channels/ingress.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
@@ -232,7 +232,11 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
         tools: { fsTools: "allow" },
         executionDir: { mode: "per-chat" },
     });
-    assert.ok((await server.ensureWorkspace(workspace)).tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(
+        (await server.ensureWorkspace(workspace)).tools.some(
+            (tool) => tool.name === "publish_artifact",
+        ),
+    );
     const disableRes = await server.dispatchRpc(
         createRpcRequest("disable-artifacts", RPC.channelsSetArtifactDelivery, {
             channelId: "wechat",
@@ -240,5 +244,9 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
         }),
     );
     assert.ok(disableRes.ok);
-    assert.ok(!(await server.ensureWorkspace(workspace)).tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(
+        !(await server.ensureWorkspace(workspace)).tools.some(
+            (tool) => tool.name === "publish_artifact",
+        ),
+    );
 });

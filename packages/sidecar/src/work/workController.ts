@@ -15,8 +15,8 @@
  * race the attach-time recovery (see the Work plan, section 6).
  */
 
+import { chunkText } from "@taco-ai/builtin-channels/reply";
 import type { SessionTarget } from "@taco-ai/protocol";
-import { chunkText } from "../channels/builtin/channelReply.ts";
 import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import { PARENT_REPLY_GRACE_MS, type WorkDeliverer } from "./workDelivery.ts";

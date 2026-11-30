@@ -8,13 +8,14 @@ import type {
     OutboundFile,
     SendFileResult,
     SendOutboundResult,
-} from "../types.ts";
+} from "../contract.ts";
 
 export const mockChannelManifest: ChannelManifest = {
     name: CHANNEL_NAME_MOCK,
     version: "0.1.0",
     description:
         "Test-only channel. Inbound driven by tests via ctx.ingress.submit(); push frames stored in memory for assertions.",
+    bindMode: "none",
     capabilities: { maxMessageLength: 4096, maxAttachmentBytes: 48 * 1024 * 1024 },
 };
 

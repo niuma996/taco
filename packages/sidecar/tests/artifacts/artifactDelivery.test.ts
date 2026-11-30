@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { MockChannel, MockChannelHandle } from "@taco-ai/builtin-channels/mock";
 import { makeImCwd } from "@taco-ai/protocol";
 import { ArtifactDeliverer } from "../../src/artifacts/artifactDelivery.ts";
 import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
-import { MockChannel, MockChannelHandle } from "../../src/channels/builtin/mockChannel.ts";
 import { ChannelRegistry } from "../../src/channels/registry.ts";
 
 const route = { channelId: "test-artifacts", peerId: "sender", chatId: "chat" };

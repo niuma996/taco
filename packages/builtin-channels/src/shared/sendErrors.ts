@@ -9,7 +9,7 @@
  * errs toward the cheaper mistake.
  */
 
-import type { SendOutboundResult } from "../types.ts";
+import type { SendOutboundResult } from "../contract.ts";
 
 /** Node/undici error codes that mean the network, not the request, failed. */
 const TRANSIENT_NETWORK_CODES = new Set([
@@ -59,15 +59,11 @@ export function classifySendError(
 ): Exclude<SendOutboundResult, { kind: "confirmed" }> {
     const shape = shapeOf(error);
 
-    // The WeChat SDK refuses a send to a user who never wrote first: it has no
-    // context token for them, and none will appear by waiting.
     if (shape.name === "NoContextError" || shape.code === "NO_CONTEXT") {
         return { kind: "permanentFailure", code: "no_context" };
     }
 
     if (shape.errcode === WECHAT_SESSION_EXPIRED) {
-        // The bot's login is gone. That is a channel state, not a bad target:
-        // once the user re-binds, the same message can go out.
         return { kind: "unavailable", code: "session_expired" };
     }
 
@@ -88,8 +84,6 @@ export function classifySendError(
     }
     if (shape.name === "TransportError") return { kind: "retryable", code: "transport" };
 
-    // WeCom's WSClient rejects with plain Errors; "not connected" and ack
-    // timeouts are the two it produces for a send in flight.
     const message = messageOf(error).toLowerCase();
     if (message.includes("not connected") || message.includes("not authenticated")) {
         return { kind: "unavailable", code: "not_connected" };
