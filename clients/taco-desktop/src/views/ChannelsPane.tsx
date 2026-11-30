@@ -21,6 +21,7 @@ import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "
 import { ContentHeader } from "../components/ContentHeader";
 import { ImPolicyDialog } from "../components/ImPolicyDialog.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { Switch } from "../components/ui/Switch.tsx";
 import { TabList } from "../components/ui/TabList";
 import { CHANNEL_NAME_WECOM } from "../hooks/useChannelsPane.ts";
 import { useNow } from "../hooks/useNow.ts";
@@ -75,6 +76,7 @@ export interface ChannelsPaneProps {
     onRetry: (channelId: string) => void;
     onInstallSdk: (channelId: string) => void;
     onUnbind: (channelId: string) => void;
+    onSetArtifactsEnabled: (channelId: string, enabled: boolean) => void;
 
     // ── conversations tab ──
     conversations: ImConversationEntry[] | null;
@@ -106,6 +108,7 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
         onRetry,
         onInstallSdk,
         onUnbind,
+        onSetArtifactsEnabled,
         conversations,
         conversationsLoading,
         conversationsError,
@@ -199,6 +202,7 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
                         onRetry={onRetry}
                         onInstallSdk={onInstallSdk}
                         onUnbind={onUnbind}
+                        onSetArtifactsEnabled={onSetArtifactsEnabled}
                         configuredNames={configuredNames}
                         onOpenPolicy={(channelId) => setPolicyScope({ channelId })}
                         t={t}
@@ -253,6 +257,7 @@ function BindingsTab(props: {
     onRetry: (channelId: string) => void;
     onInstallSdk: (channelId: string) => void;
     onUnbind: (channelId: string) => void;
+    onSetArtifactsEnabled: (channelId: string, enabled: boolean) => void;
     onOpenPolicy: (channelId: string) => void;
     configuredNames: Set<string>;
     t: (k: string) => string;
@@ -272,6 +277,7 @@ function BindingsTab(props: {
         onRetry,
         onInstallSdk,
         onUnbind,
+        onSetArtifactsEnabled,
         onOpenPolicy,
         configuredNames,
         t,
@@ -321,6 +327,9 @@ function BindingsTab(props: {
                                 onRebind={() => onRebind(entry.channelId)}
                                 onRetry={() => onRetry(entry.channelId)}
                                 onUnbind={() => onUnbind(entry.channelId)}
+                                onSetArtifactsEnabled={(enabled) =>
+                                    onSetArtifactsEnabled(entry.channelId, enabled)
+                                }
                                 onOpenPolicy={() => onOpenPolicy(entry.channelId)}
                                 t={t}
                             />
@@ -479,10 +488,21 @@ function ConfiguredCard(props: {
     onRebind: () => void;
     onRetry: () => void;
     onUnbind: () => void;
+    onSetArtifactsEnabled: (enabled: boolean) => void;
     onOpenPolicy: () => void;
     t: (k: string) => string;
 }): ReactElement {
-    const { entry, saving, onBind, onRebind, onRetry, onUnbind, onOpenPolicy, t } = props;
+    const {
+        entry,
+        saving,
+        onBind,
+        onRebind,
+        onRetry,
+        onUnbind,
+        onSetArtifactsEnabled,
+        onOpenPolicy,
+        t,
+    } = props;
     const tone = STATE_TONE[entry.state];
     const isConnected = entry.state === "connected";
     // Only WeCom's SDK can stop for good with valid stored credentials (auth
@@ -551,6 +571,26 @@ function ConfiguredCard(props: {
                     )}
                 </div>
             </div>
+            {entry.artifactDelivery && (
+                <div className="channel-artifact-setting">
+                    <div>
+                        <label
+                            id={`artifact-label-${entry.channelId}`}
+                            htmlFor={`artifact-switch-${entry.channelId}`}
+                        >
+                            {t("channels.artifactsEnabled")}
+                        </label>
+                        <p>{t("channels.artifactsHint")}</p>
+                    </div>
+                    <Switch
+                        id={`artifact-switch-${entry.channelId}`}
+                        labelledBy={`artifact-label-${entry.channelId}`}
+                        checked={entry.artifactDelivery.enabled}
+                        disabled={saving}
+                        onChange={onSetArtifactsEnabled}
+                    />
+                </div>
+            )}
             {entry.message && <p className="pane-card-message">{entry.message}</p>}
         </div>
     );

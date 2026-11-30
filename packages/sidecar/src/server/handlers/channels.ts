@@ -31,6 +31,20 @@ function requireChannels(server: ServerRpcSurface): ChannelControl {
 }
 
 export function registerChannelsHandlers(): void {
+    registerMethod("channelsSetArtifactDelivery", false, async ({ server, params }) => {
+        try {
+            return await requireChannels(server).setArtifactDelivery(
+                params.channelId,
+                params.enabled,
+            );
+        } catch (error) {
+            throw new RpcHandlerError(
+                ErrorCodes.InvalidParams,
+                error instanceof Error ? error.message : String(error),
+            );
+        }
+    });
+
     registerMethod(
         "channelsInstallSdk",
         false,

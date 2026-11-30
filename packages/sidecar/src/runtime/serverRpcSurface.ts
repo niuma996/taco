@@ -49,6 +49,10 @@ import type { WorkspaceRuntime } from "./workspace.ts";
  */
 export interface ChannelControl {
     list(): ChannelsListResult;
+    setArtifactDelivery(
+        channelId: string,
+        enabled: boolean,
+    ): Promise<{ channelId: string; enabled: boolean }>;
     listConversations(channelId?: string): ChannelsListConversationsResult;
     create(name: string, channelId?: string): ChannelsCreateResult;
     bind(

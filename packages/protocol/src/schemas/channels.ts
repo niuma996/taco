@@ -13,6 +13,11 @@ const channelId = Type.String({ minLength: 1 });
 
 export const channelsListSchema = noParamsSchema;
 
+export const channelsSetArtifactDeliverySchema = Type.Object({
+    channelId,
+    enabled: Type.Boolean(),
+});
+
 export const channelsListConversationsSchema = Type.Object({ channelId: Type.Optional(channelId) });
 
 export const channelsCreateSchema = Type.Object({

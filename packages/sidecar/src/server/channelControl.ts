@@ -18,6 +18,7 @@ import type {
     ChannelsListResult,
     ChannelsRetryResult,
 } from "@taco-ai/protocol";
+import type { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { BUILTIN_CHANNEL_MANIFESTS } from "../channels/builtinManifests.ts";
 import type { ChannelBindBroker, ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { hasStoredCredentials } from "../channels/channelConfigStore.ts";
@@ -45,6 +46,8 @@ export interface ChannelControlDeps {
     readonly getChannelConfigs: () => readonly ChannelConfig[];
     /** Instances whose boot-time loadAndStart failed; surfaced in `channels.list`. */
     readonly getFailedChannels: () => readonly { channelId: string; error: string }[];
+    readonly artifactSettings: Pick<ArtifactChannelSettings, "enabled" | "set">;
+    readonly onArtifactDeliveryChanged: (channel: ChannelStatusEntry) => void;
 }
 
 export interface ChannelControlSurface {
@@ -135,6 +138,10 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             // errored/expired binding still reports true and the UI offers
             // Rebind instead of Bind.
             configured: hasStoredCredentials(status.channelId),
+            ...(BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === config?.manifest.name)
+                ?.capabilities.maxAttachmentBytes !== undefined
+                ? { artifactDelivery: { enabled: deps.artifactSettings.enabled(status.channelId) } }
+                : {}),
             qrUrl: status.qrUrl,
             requestId: status.requestId,
             retry: status.retry,
@@ -143,6 +150,18 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
     }
 
     const channels: ChannelControl = {
+        setArtifactDelivery: async (channelId, enabled) => {
+            const cfg = readConfiguredChannels().find((entry) => entry.channelId === channelId);
+            const supported =
+                BUILTIN_CHANNEL_MANIFESTS.find((m) => m.name === cfg?.manifest.name)?.capabilities
+                    .maxAttachmentBytes !== undefined;
+            if (!cfg || !supported) throw new Error("channel does not support artifact delivery");
+            await deps.artifactSettings.set(channelId, enabled);
+            deps.onArtifactDeliveryChanged(
+                toStatusEntry(deps.channelBindBroker.status(channelId), cfg),
+            );
+            return { channelId, enabled };
+        },
         list: (): ChannelsListResult => {
             const configured = readConfiguredChannels();
             return {

@@ -240,6 +240,7 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.extensionsConfigGet({ name: "example" });
     await client.extensionsConfigUpdate({ name: "example", values: { enabled: true }, unset: [] });
     await client.channelsList();
+    await client.channelsSetArtifactDelivery({ channelId: "c", enabled: true });
     await client.channelsListConversations({});
     await client.channelsCreate({ name: "wechat" });
     await client.channelsBind({ channelId: "c", creds: { botId: "b", secret: "s" } });

@@ -111,6 +111,8 @@ export interface ChannelStatusEntry {
     retry?: boolean;
     /** Human-readable detail, typically the last error. */
     message?: string;
+    /** Present for channel types that can send published artifacts. */
+    artifactDelivery?: { enabled: boolean };
 }
 
 /** `channels.list` RPC params — a process-level call with no input. */

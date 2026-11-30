@@ -61,10 +61,3 @@ export function artifactExecution(
         ? current
         : undefined;
 }
-
-/** Explicit per-channel deployment opt-in; no binding is ever inferred from this list. */
-export function artifactChannelEnabled(channelId: string): boolean {
-    return (process.env.TACO_ARTIFACT_CHANNELS ?? "")
-        .split(",")
-        .some((value) => value.trim() === channelId);
-}

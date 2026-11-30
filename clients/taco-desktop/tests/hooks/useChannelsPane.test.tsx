@@ -92,3 +92,21 @@ it("blocks competing channel actions while installation is pending", async () =>
     expect(result.current.channelsInstallingId).toBeNull();
     expect(restart).toHaveBeenCalledTimes(1);
 });
+
+it("saves the channel attachment preference and refreshes its status", async () => {
+    const client = {
+        channelsList: vi.fn(async () => ({ available: [], configured: [], failed: [] })),
+        channelsSetArtifactDelivery: vi.fn(async () => ({ channelId: "wechat", enabled: true })),
+    };
+    const { result } = renderHook(
+        () => useChannelsPane(client as never, true, "/ws", vi.fn()),
+        queryWrapper(),
+    );
+    await waitFor(() => expect(client.channelsList).toHaveBeenCalled());
+    await act(async () => result.current.setChannelArtifactsEnabled("wechat", true));
+    expect(client.channelsSetArtifactDelivery).toHaveBeenCalledWith({
+        channelId: "wechat",
+        enabled: true,
+    });
+    expect(client.channelsList).toHaveBeenCalledTimes(2);
+});

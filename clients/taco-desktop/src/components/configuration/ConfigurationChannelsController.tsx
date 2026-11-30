@@ -69,6 +69,9 @@ export function ConfigurationChannelsController(props: ConfigurationChannelsCont
                     onRetry={(channelId) => void channels.retryChannel(channelId)}
                     onInstallSdk={(channelId) => void channels.installChannelSdk(channelId)}
                     onUnbind={(channelId) => void channels.unbindChannel(channelId)}
+                    onSetArtifactsEnabled={(channelId, enabled) =>
+                        void channels.setChannelArtifactsEnabled(channelId, enabled)
+                    }
                     conversations={conversations}
                     conversationsLoading={conversationsLoading}
                     conversationsError={conversationsError}

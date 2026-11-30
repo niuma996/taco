@@ -761,6 +761,8 @@
     "title": "Channels",
     "subtitle": "Bind an IM account so you can talk to the assistant from your phone.",
     "configHint": "Declare channel instances in `~/.taco/taco.json` under `channels`, then restart. Credentials are stored separately in `~/.taco/channels/`.",
+    "artifactsEnabled": "Send artifact attachments",
+    "artifactsHint": "Deliver to the original chat. In Policy, allow file tools and use a per-chat execution directory.",
     "add": "Add",
     "added": "Added",
     "pendingRestart": "Channel instance added. Restart the background service to make it bindable.",

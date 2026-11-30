@@ -33,6 +33,7 @@ export interface UseChannelsPaneResult {
     channelsRestarting: boolean;
     restartForChannels: () => Promise<void>;
     refreshChannels: () => Promise<void>;
+    setChannelArtifactsEnabled: (channelId: string, enabled: boolean) => Promise<void>;
 }
 
 /** Loads channel status and drives bind / unbind / verify-code for the pane. */
@@ -198,6 +199,23 @@ export function useChannelsPane(
         [client, clearError, failWith],
     );
 
+    const setChannelArtifactsEnabled = useCallback(
+        async (channelId: string, enabled: boolean): Promise<void> => {
+            if (channelsInstallingId || channelsRestarting) return;
+            setChannelsSavingId(channelId);
+            clearError();
+            try {
+                await client.channelsSetArtifactDelivery({ channelId, enabled });
+                await refreshChannels();
+            } catch (e) {
+                failWith(e);
+            } finally {
+                setChannelsSavingId(null);
+            }
+        },
+        [client, channelsInstallingId, channelsRestarting, clearError, failWith, refreshChannels],
+    );
+
     return {
         channelsStatus: channelsQuery.data ?? null,
         channelsLoading: channelsQuery.isFetching,
@@ -214,5 +232,6 @@ export function useChannelsPane(
         channelsRestarting,
         restartForChannels,
         refreshChannels,
+        setChannelArtifactsEnabled,
     };
 }

@@ -25,6 +25,7 @@ import {
     channelsListConversationsSchema,
     channelsListSchema,
     channelsRetrySchema,
+    channelsSetArtifactDeliverySchema,
     channelsSubmitVerifyCodeSchema,
     channelsUnbindSchema,
     imPolicyClearChatOverrideSchema,
@@ -36,6 +37,11 @@ import { domainContract, domainMethods, domainSchemas, row } from "./types.js";
 
 const channelsRows = {
     channelsList: row<ChannelsListResult>()("channels.list", "process", channelsListSchema),
+    channelsSetArtifactDelivery: row<{ channelId: string; enabled: boolean }>()(
+        "channels.setArtifactDelivery",
+        "process",
+        channelsSetArtifactDeliverySchema,
+    ),
     channelsListConversations: row<ChannelsListConversationsResult>()(
         "channels.listConversations",
         "process",

@@ -397,6 +397,6 @@ Codex 定义中的通信 `tools`：`[]` 关闭 bridge 工具，省略则允许 `
 
 ## 渠道产出物（实验）
 
-通过桌面启动时，从包含本功能的 checkout 执行 `TACO_ARTIFACT_CHANNELS=<channel-id> pnpm dev:desktop`（先退出旧的开发实例）。如果是独立启动的 sidecar，则在其启动环境设置同一变量并重启。多个渠道实例 ID 用逗号分隔；不设置则不外发。目标会话的 IM 策略还需启用 `tools.fsTools: "allow"` 和 `executionDir.mode: "per-chat"`。
+在桌面端「设置 → 渠道」中，可为每个支持附件的渠道开启「发送产出物附件」，设置立即保存并生效，无需重启。`TACO_ARTIFACT_CHANNELS=<channel-id>` 仍可作为启动时的默认开关（多个 ID 用逗号分隔），界面中的显式选择优先于环境变量。目标会话的 IM 策略还需启用 `tools.fsTools: "allow"` 和 `executionDir.mode: "per-chat"`。
 
 只有来自已核验渠道消息、且位于该请求专用输出目录的产出物才会发回原会话。目录发为 ZIP；从桌面发布、预览或另存不会触发外发。工具成功只表示已保存快照，不代表已发送。企业微信和个人微信附件均使用 Taco 侧的 48 MB 大小限制。开启个人微信附件时，将其渠道实例 ID（默认为 `wechat`）加入 `TACO_ARTIFACT_CHANNELS`；接收人需要先给机器人发过消息，以便 SDK 获取会话上下文。上线前请使用目标账号验证附件收发。

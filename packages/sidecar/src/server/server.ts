@@ -32,8 +32,9 @@ import {
 } from "@taco-ai/protocol";
 import { Value } from "typebox/value";
 import { loadAgents } from "../agents/loadAgents.ts";
+import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
-import { artifactChannelEnabled, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
@@ -182,10 +183,11 @@ export class SidecarServer implements ServerRpcSurface {
     private readonly workspaceFactory: WorkspaceFactory;
     readonly artifacts: ArtifactStore;
     private readonly artifactDeliverer: ArtifactDeliverer;
+    private readonly artifactSettings = new ArtifactChannelSettings();
 
     canQueueArtifactDelivery(channelId: string): boolean {
         return (
-            artifactChannelEnabled(channelId) &&
+            this.artifactSettings.enabled(channelId) &&
             Boolean(this.channelRegistry.maxAttachmentBytes(channelId))
         );
     }
@@ -391,7 +393,7 @@ export class SidecarServer implements ServerRpcSurface {
             this.channelRegistry,
             (record) => {
                 const target = record.delivery?.target;
-                if (!target || !artifactChannelEnabled(target.channelId)) return false;
+                if (!target || !this.artifactSettings.enabled(target.channelId)) return false;
                 const route = this.conversationRouter?.findRouteByWorkspace(
                     record.workspace,
                     record.sessionId,
@@ -494,6 +496,11 @@ export class SidecarServer implements ServerRpcSurface {
             getConversationRouter: () => this.conversationRouter,
             getChannelConfigs: () => this.channelConfigs,
             getFailedChannels: () => this.failedChannels,
+            artifactSettings: this.artifactSettings,
+            onArtifactDeliveryChanged: (channel) => {
+                this.broadcastChannelStatus(channel);
+                void this.artifactDeliverer.drain();
+            },
         });
         this.channels = this.channelControl.channels;
         this.workspaceFactory = new WorkspaceFactory({

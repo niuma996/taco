@@ -135,6 +135,7 @@ describe("channels", () => {
             retry: [],
         };
         const control: ChannelControl = {
+            setArtifactDelivery: async (channelId, enabled) => ({ channelId, enabled }),
             create: (name, channelId) => {
                 calls.create.push({ name, channelId });
                 return { channelId: channelId ?? name, requiresRestart: true };
