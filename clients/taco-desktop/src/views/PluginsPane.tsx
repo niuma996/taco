@@ -11,6 +11,7 @@ import { type ReactElement, useState } from "react";
 import { ContentHeader } from "../components/ContentHeader";
 import { Button } from "../components/ui/Button.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
+import { RestartButton } from "../components/ui/RestartButton.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { pendingDetails } from "../hooks/usePluginsPane";
 import { useT } from "../i18n/useI18n";
@@ -114,16 +115,16 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                                 {t("plugins.pendingCount", { count: pendingRestartCount })}
                             </span>
                         </Button>
-                        <Button
+                        <RestartButton
                             size="sm"
-                            variant="primary"
-                            disabled={!hasPendingRestart || restarting || Boolean(saving)}
+                            label={t("plugins.restartNow")}
+                            restartingLabel={t("plugins.restarting")}
+                            restarting={restarting}
+                            disabled={!hasPendingRestart || Boolean(saving)}
                             onClick={() =>
                                 props.hasRunningTasks ? setConfirmRestart(true) : onRestart()
                             }
-                        >
-                            {restarting ? t("plugins.restarting") : t("plugins.restartNow")}
-                        </Button>
+                        />
                     </div>
                 }
             />

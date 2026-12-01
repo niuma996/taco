@@ -129,13 +129,6 @@ button.session-info-context.switchable[data-state="open"] {
     outline-offset: 1px;
 }
 
-.session-info-empty-copy {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 /* In the no-active-session bar there is no .session-info-details (the auto-margin
    element that pins the right-hand icon cluster). The file-tree toggle stays
    visible regardless of session state, so it pins itself right here. */

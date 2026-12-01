@@ -16,8 +16,8 @@
  */
 
 import type { McpServerConfig, McpServerConfigView, McpServerView } from "@taco-ai/protocol";
-import { Power, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutoClearError } from "../../hooks/primitives/useAutoClearError.ts";
 import { useGlobalConfig } from "../../hooks/primitives/useGlobalConfig.ts";
 import { useT } from "../../i18n/useI18n.ts";
@@ -26,6 +26,7 @@ import { applyGlobalConfig, getGlobalConfig } from "../../lib/globalConfig.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
 import { ContentHeader } from "../ContentHeader.tsx";
 import { Button } from "../ui/Button";
+import { RestartButton } from "../ui/RestartButton";
 import { McpServerCard } from "./McpServerCard.tsx";
 import { McpServerForm } from "./McpServerForm.tsx";
 
@@ -52,6 +53,14 @@ export function McpSection(props: McpSectionProps) {
     const [restartError, setRestartError] = useState<string | null>(null);
     const [restarted, setRestarted] = useState(false);
     const [panel, setPanel] = useState<Panel>({ kind: "list" });
+    /** True while *our own* restart is tearing the sidecar down. A probe that
+     *  fails in that window is an artifact of the restart, not a real fault. */
+    const restartingRef = useRef(false);
+    /** Monotonic probe generation. Every refresh() takes the next number and
+     *  only the newest generation may write to the UI — a probe issued before
+     *  a restart describes the sidecar that restart replaces, so its answer
+     *  (or its failure) is stale even when it lands last. */
+    const probeGenRef = useRef(0);
     /** A config mutation (create/update/delete) is in flight — disables CRUD. */
     const [mutating, setMutating] = useState(false);
     /** Server id awaiting the shared confirm dialog — deletion is irreversible. */
@@ -76,17 +85,32 @@ export function McpSection(props: McpSectionProps) {
     // be a no-op, so the length is a cheap stand-in for "did the set change".
     const refresh = useCallback(
         async (forceProbe = false) => {
+            const gen = ++probeGenRef.current;
             setRefreshing(true);
             setProbeError(null);
             try {
                 const result = await props.client.mcpListServers({ forceProbe });
+                // A newer probe (or a restart) superseded this one — its
+                // answer describes a sidecar that is no longer the live one.
+                if (gen !== probeGenRef.current) return;
                 const map = new Map<string, McpServerView>();
                 for (const v of result.servers) map.set(v.id, v);
                 setViews(map);
             } catch (err) {
+                // Same staleness rule on the failure path: a probe that dies
+                // with the old sidecar must not paint the list red.
+                if (gen !== probeGenRef.current) return;
+                // A restart we initiated kills the sidecar under the in-flight
+                // probe — `mcp.listServers` is process-scoped, so it fails
+                // while no workspace is ensured. That is our own doing, not a
+                // broken MCP server: stay quiet and let the post-restart
+                // probe report the live state.
+                if (restartingRef.current) return;
                 setProbeError(err instanceof Error ? err.message : String(err));
             } finally {
-                setRefreshing(false);
+                // Only the newest probe owns the spinner — an older one
+                // finishing must not clear the flag of a probe still running.
+                if (gen === probeGenRef.current) setRefreshing(false);
             }
         },
         [props.client],
@@ -174,6 +198,14 @@ export function McpSection(props: McpSectionProps) {
     };
 
     const applyAndRestart = async () => {
+        // The sidecar about to die invalidates every probe in flight: their
+        // answers describe a process that will no longer exist. Bumping the
+        // generation here makes those late replies no-ops — including a
+        // failure that lands *after* the post-restart probe succeeded, which
+        // would otherwise paint the list red behind a healthy result.
+        probeGenRef.current += 1;
+        setRefreshing(false);
+        restartingRef.current = true;
         setRestarting(true);
         setRestartError(null);
         setRestarted(false);
@@ -182,9 +214,16 @@ export function McpSection(props: McpSectionProps) {
             setRestarted(true);
         } catch (err) {
             setRestartError(err instanceof Error ? err.message : String(err));
-        } finally {
+            restartingRef.current = false;
             setRestarting(false);
+            return;
         }
+        restartingRef.current = false;
+        setRestarting(false);
+        // The probe that ran before the restart died with the old sidecar.
+        // Probe the new one so the list reflects the restarted service
+        // without the user having to press 刷新状态.
+        await refresh();
     };
 
     const existingIds = servers.map((s) => s.id);
@@ -256,18 +295,14 @@ export function McpSection(props: McpSectionProps) {
                 <p className="settings-tab-desc mcp-restart-hint">
                     {t("settings.mcpServersRestartHint")}
                 </p>
-                <Button
-                    type="button"
-                    variant="primary"
+                <RestartButton
+                    label={t("settings.mcpServersApplyAndRestart")}
+                    restartingLabel={t("settings.mcpServersRestarting")}
+                    restarting={restarting}
+                    disabled={mutating}
                     onClick={() => void applyAndRestart()}
-                    disabled={mutating || restarting}
                     title={t("settings.mcpServersApplyAndRestartHint")}
-                >
-                    <Power size={14} aria-hidden="true" />
-                    {restarting
-                        ? t("settings.mcpServersRestarting")
-                        : t("settings.mcpServersApplyAndRestart")}
-                </Button>
+                />
             </footer>
 
             {panel.kind === "add" && (

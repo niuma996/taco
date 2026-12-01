@@ -12,8 +12,8 @@
  *      merged server back into the list.
  */
 
-import type { McpServerConfig, McpServerConfigView } from "@taco-ai/protocol";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { McpServerConfig, McpServerConfigView, McpServerView } from "@taco-ai/protocol";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -274,5 +274,110 @@ describe("McpSection", () => {
         expect(screen.getByText("settings.mcpServerDisabled")).toBeTruthy();
         // No full-array settings.write ever fires.
         expect(settingsWrite).not.toHaveBeenCalled();
+    });
+
+    it("keeps the probe failure caused by its own restart out of the error banner and re-probes afterwards", async () => {
+        // The sidecar is down while the restart runs. `mcp.listServers` is
+        // process-scoped, so a probe that lands in that window fails — that
+        // failure is the restart's own doing, not a broken MCP server.
+        let sidecarDown = false;
+        const probes: boolean[] = [];
+        const mcpListServers = vi.fn(() => {
+            probes.push(sidecarDown);
+            return sidecarDown
+                ? Promise.reject(new Error("client disposed"))
+                : Promise.resolve({ servers: [] });
+        });
+        let finish!: () => void;
+        const onRestart = vi.fn(() => {
+            sidecarDown = true;
+            return new Promise<void>((resolve) => {
+                finish = () => {
+                    sidecarDown = false;
+                    resolve();
+                };
+            });
+        });
+
+        const client = makeClient({
+            mcpListServers,
+            settingsGet: () => Promise.resolve({ global: { mcpServers: [ECHO_VIEW] } }),
+        });
+        await loadGlobalConfig(client);
+        const user = userEvent.setup({ delay: null });
+        render(<McpSection client={client} onRestart={onRestart} />);
+
+        // Editing a server auto-restarts.
+        await user.click(await screen.findByLabelText("settings.mcpServerEditBtn"));
+        const commandInput = await screen.findByPlaceholderText(/npx/);
+        await user.clear(commandInput);
+        await user.type(commandInput, "node2");
+        await user.click(screen.getByRole("button", { name: "settings.mcpServerSave" }));
+        await waitFor(() => {
+            expect(onRestart).toHaveBeenCalledTimes(1);
+        });
+
+        // A probe did run against the dying sidecar — the failure the bug
+        // report was about.
+        await waitFor(() => {
+            expect(probes.some((down) => down)).toBe(true);
+        });
+        // …and it must not surface as a red failure banner.
+        expect(screen.queryByText(/settings.mcpServersProbeError/)).toBeNull();
+
+        finish();
+        // The list is re-probed against the restarted service, so the stale
+        // banner never needs a manual 刷新状态 to clear.
+        await waitFor(() => {
+            expect(probes.at(-1)).toBe(false);
+        });
+        expect(screen.queryByText(/settings.mcpServersProbeError/)).toBeNull();
+    });
+
+    it("ignores a probe that fails after the restarted sidecar already answered", async () => {
+        // The mount probe never settles on its own: it is the reply that
+        // arrives *after* the post-restart probe succeeded — the ordering that
+        // used to paint the list red behind an otherwise healthy result.
+        let rejectStale!: (reason: Error) => void;
+        let calls = 0;
+        const mcpListServers = vi.fn<TacoClient["mcpListServers"]>(() => {
+            calls += 1;
+            if (calls === 1) {
+                return new Promise<{ servers: McpServerView[] }>((_, reject) => {
+                    rejectStale = reject;
+                });
+            }
+            return Promise.resolve({
+                servers: [
+                    { id: "echo", transport: "stdio", status: "ok", toolCount: 1, tools: ["live"] },
+                ],
+            });
+        });
+
+        const client = makeClient({
+            mcpListServers,
+            settingsGet: () => Promise.resolve({ global: { mcpServers: [ECHO_VIEW] } }),
+        });
+        await loadGlobalConfig(client);
+        const user = userEvent.setup({ delay: null });
+        render(<McpSection client={client} onRestart={vi.fn().mockResolvedValue(undefined)} />);
+
+        // Edit a server — this restarts the sidecar.
+        await user.click(await screen.findByLabelText("settings.mcpServerEditBtn"));
+        const commandInput = await screen.findByPlaceholderText(/npx/);
+        await user.clear(commandInput);
+        await user.type(commandInput, "node2");
+        await user.click(screen.getByRole("button", { name: "settings.mcpServerSave" }));
+
+        // The restarted sidecar answered: the card reports a live server.
+        await screen.findByText(/settings.mcpServerStatusOk/);
+
+        // Now the stale probe dies with the old sidecar — after the good one.
+        await act(async () => {
+            rejectStale(new Error("client disposed"));
+        });
+
+        expect(screen.queryByText(/settings.mcpServersProbeError/)).toBeNull();
+        expect(screen.getByText(/settings.mcpServerStatusOk/)).toBeTruthy();
     });
 });

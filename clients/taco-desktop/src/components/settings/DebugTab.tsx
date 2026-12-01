@@ -23,7 +23,7 @@ import {
     subscribeGlobalConfig,
     writeClientSettings,
 } from "../../lib/globalConfig.ts";
-import { Button } from "../ui/Button.tsx";
+import { RestartButton } from "../ui/RestartButton.tsx";
 import { Switch } from "../ui/Switch.tsx";
 
 export interface DebugTabProps {
@@ -142,9 +142,12 @@ export function DebugTab(props: DebugTabProps) {
             <p className="settings-tab-desc debug-restart-hint">{t("settings.restartHint")}</p>
             {!restarted && (
                 <div className="settings-row">
-                    <Button loading={restarting} onClick={() => void applyAndRestart()}>
-                        {restarting ? t("settings.restarting") : t("settings.applyAndRestart")}
-                    </Button>
+                    <RestartButton
+                        label={t("settings.applyAndRestart")}
+                        restartingLabel={t("settings.restarting")}
+                        restarting={restarting}
+                        onClick={() => void applyAndRestart()}
+                    />
                 </div>
             )}
             {error && (

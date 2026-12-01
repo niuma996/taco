@@ -24,6 +24,7 @@ import { useAutoClearError } from "../../hooks/primitives/useAutoClearError.ts";
 import { useT } from "../../i18n/useI18n.ts";
 import { getCurrentVersion } from "../../lib/updater.ts";
 import { Button } from "../ui/Button.tsx";
+import { RestartButton } from "../ui/RestartButton.tsx";
 
 export interface UpdatesTabProps {
     /** Currently known available update from the latest check, or null
@@ -132,15 +133,13 @@ export function UpdatesTab(props: UpdatesTabProps) {
             <h3 className="settings-tab-h3-secondary">{t("settings.updates.advancedTitle")}</h3>
             <p className="settings-tab-desc">{t("settings.updates.advancedDesc")}</p>
             <div className="settings-row-block">
-                <Button
+                <RestartButton
                     className="updates-tab-action"
-                    loading={restarting}
+                    label={t("settings.updates.restartSidecar")}
+                    restartingLabel={t("settings.updates.restarting")}
+                    restarting={restarting}
                     onClick={() => void restartSidecar()}
-                >
-                    {restarting
-                        ? t("settings.updates.restarting")
-                        : t("settings.updates.restartSidecar")}
-                </Button>
+                />
             </div>
             {restartError && (
                 <div className="error-banner" role="alert">

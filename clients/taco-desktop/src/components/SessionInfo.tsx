@@ -145,7 +145,6 @@ export function SessionInfo({
                 {toggle}
                 {workspaceContext && <Divider orientation="vertical" />}
                 {workspaceContext}
-                <span className="session-info-empty-copy">{t("session.noActiveSession")}</span>
                 {filesButton}
             </div>
         );

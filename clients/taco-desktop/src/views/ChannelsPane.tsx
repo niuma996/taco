@@ -22,6 +22,7 @@ import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "
 import { ContentHeader } from "../components/ContentHeader";
 import { ImPolicyDialog } from "../components/ImPolicyDialog.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { RestartButton } from "../components/ui/RestartButton.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { TabList } from "../components/ui/TabList";
 import { useNow } from "../hooks/useNow.ts";
@@ -300,14 +301,14 @@ function BindingsTab(props: {
             {pendingRestart && (
                 <div className="pane-restart-banner">
                     <span>{t("channels.pendingRestart")}</span>
-                    <Button
+                    <RestartButton
                         size="sm"
-                        variant="primary"
-                        disabled={restarting || installingId !== null}
+                        label={t("channels.restart")}
+                        restartingLabel={t("channels.restarting")}
+                        restarting={restarting}
+                        disabled={installingId !== null}
                         onClick={onRestart}
-                    >
-                        {restarting ? t("channels.restarting") : t("channels.restart")}
-                    </Button>
+                    />
                 </div>
             )}
 
