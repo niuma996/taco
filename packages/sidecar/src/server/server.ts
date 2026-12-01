@@ -545,6 +545,7 @@ export class SidecarServer implements ServerRpcSurface {
                 resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
                 hasApprover: () => this.clientSinkRegistry.hasClient(),
                 resolveImChannel: (channelId) => this.channelControl.resolveImChannel(channelId),
+                resolveImChatType: (workspace) => this.conversationRouter?.lookupChatType(workspace),
                 workHooks: this.work,
                 dispatchRpc: (req) => this.handleRpcRequest(req),
                 worktreeStart: this.worktreeHandoff,
@@ -797,6 +798,8 @@ export class SidecarServer implements ServerRpcSurface {
                         message.channelId,
                         message.peerId,
                         message.chatId,
+                        undefined,
+                        { chatType: message.chatType },
                     );
                     await this.work.enqueueInbound({
                         batchId: batch.batchId,

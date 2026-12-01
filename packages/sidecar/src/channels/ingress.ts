@@ -56,6 +56,7 @@ export class DefaultChannelContext implements ChannelContext {
                 (message) =>
                     router.route(hook, channelId, message.peerId, message.chatId, undefined, {
                         recordActivity: submitInbound === undefined,
+                        chatType: message.chatType,
                     }),
                 submitInbound ?? ((message) => this.submitLegacy(message, true)),
                 submitInbound !== undefined,
@@ -91,6 +92,8 @@ export class DefaultChannelContext implements ChannelContext {
             msg.channelId,
             msg.peerId,
             msg.chatId,
+            undefined,
+            { chatType: msg.chatType },
         );
 
         // route() already created the empty session; here we separately deliver

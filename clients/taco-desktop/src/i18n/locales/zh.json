@@ -244,6 +244,7 @@
     "expandGroup": "展开",
     "collapseGroup": "收起",
     "noConversations": "暂无会话",
+    "groupBadge": "群聊",
     "noWorkspaces": "暂无已打开的工作区",
     "openFolder": "打开文件夹",
     "manageChannels": "管理渠道",

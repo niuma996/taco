@@ -76,6 +76,7 @@ export class InboxStore {
                 channelId: message.channelId,
                 peerId: message.peerId,
                 chatId: message.chatId,
+                ...(message.chatType ? { chatType: message.chatType } : {}),
                 platformMessageId,
                 platformTimestamp: message.platformTimestamp,
                 workspace: message.workspace,

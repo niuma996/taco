@@ -69,6 +69,7 @@ type RuntimeHooks = Pick<
     | "resolveManagedGlobalMemoryRoots"
     | "hasApprover"
     | "resolveImChannel"
+    | "resolveImChatType"
     | "workHooks"
     | "dispatchRpc"
     | "worktreeStart"

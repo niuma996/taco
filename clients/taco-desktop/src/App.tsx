@@ -11,7 +11,14 @@ import type {
     SessionTarget,
     WorkspaceCleanupResult,
 } from "@taco-ai/protocol";
-import { asSessionId, asWorkspaceId, ErrorCodes, IM_CWD_PREFIX, RPC } from "@taco-ai/protocol";
+import {
+    asSessionId,
+    asWorkspaceId,
+    ErrorCodes,
+    IM_CWD_PREFIX,
+    makeImCwd,
+    RPC,
+} from "@taco-ai/protocol";
 import { useQueryClient } from "@tanstack/react-query";
 import {
     type CSSProperties,
@@ -1076,6 +1083,16 @@ export default function App() {
                                                     cwd={owningWorkspaceCwd}
                                                     workspaces={workspaces}
                                                     hiddenWorkspaceCwds={hiddenWorkspaceCwds}
+                                                    imChatType={
+                                                        conversations?.find(
+                                                            (c) =>
+                                                                makeImCwd(
+                                                                    c.channelId,
+                                                                    c.peerId,
+                                                                    c.chatId,
+                                                                ) === owningWorkspaceCwd,
+                                                        )?.chatType
+                                                    }
                                                     switchable={
                                                         !activeSid &&
                                                         !activeCwd.startsWith(IM_CWD_PREFIX)

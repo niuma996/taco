@@ -286,3 +286,28 @@ it("retries a lost Work handoff response with the same durable queue identity", 
         [first.queueId],
     );
 });
+
+it("preserves explicit chatType when recovering a frozen batch before routing", async (t) => {
+    const seenChatTypes: Array<string | undefined> = [];
+    const { inbox, msg, restart } = await rig(t, false, async (message, target) => {
+        seenChatTypes.push(message.chatType);
+        return target;
+    });
+    const receipt = (
+        await inbox.accept({
+            ...msg("explicit-single"),
+            chatType: "single",
+            bindingId: "account-a",
+            workspace: "im://wechat/p/c",
+            receivedAt: Date.now(),
+        })
+    ).receipt;
+    assert.equal((await inbox.get(receipt.receiptId))?.chatType, "single");
+    await inbox.freezeBatch(receipt.workspace, [receipt.receiptId]);
+    await restart().ingress.recoverPrepared?.(
+        "wechat",
+        async () => undefined,
+        () => {},
+    );
+    assert.deepEqual(seenChatTypes, ["single"]);
+});

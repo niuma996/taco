@@ -17,8 +17,10 @@ export function combineInbound(messages: readonly ChannelInboundMessage[]): Chan
     )
         throw new Error("inbound batch conversation or binding mismatch");
     const media = messages.flatMap((m) => m.media ?? []);
+    const chatType = messages.find((m) => m.chatType)?.chatType;
     return {
         ...first,
+        ...(chatType ? { chatType } : {}),
         kind: media.length ? "media" : "text",
         text: messages
             .map((m) => m.text.trim())

@@ -17,7 +17,7 @@ import type {
     ChannelTypeEntry,
     ImConversationEntry,
 } from "@taco-ai/protocol";
-import { makeImCwd } from "@taco-ai/protocol";
+import { deriveImChatType, makeImCwd } from "@taco-ai/protocol";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { ContentHeader } from "../components/ContentHeader";
 import { ImPolicyDialog } from "../components/ImPolicyDialog.tsx";
@@ -722,7 +722,11 @@ function ConversationRow(props: {
                 <span className="channels-conv-row-peer" title={entry.peerId}>
                     {entry.peerId}
                 </span>
-                <span className="channels-conv-row-channel">{entry.channelId}</span>
+                <span className="channels-conv-row-channel">
+                    {(entry.chatType ?? deriveImChatType(entry)) === "group"
+                        ? `${entry.channelId} · ${t("conversationNav.groupBadge")}`
+                        : entry.channelId}
+                </span>
                 <span className="channels-conv-row-time">
                     {formatRelativeTime(entry.lastUsedAt, lng, nowMs)}
                 </span>

@@ -171,6 +171,7 @@ export interface PreparedInbound {
     readonly channelId: string;
     readonly peerId: string;
     readonly chatId: string;
+    readonly chatType?: "single" | "group";
     readonly text: string;
     readonly media: readonly ChannelMediaRef[] | undefined;
 }
@@ -197,6 +198,7 @@ export async function submitPreparedBatch(
             channelId: item.channelId,
             peerId: item.peerId,
             chatId: item.chatId,
+            ...(item.chatType ? { chatType: item.chatType } : {}),
             kind: (item.media && item.media.length > 0 ? "media" : "text") as "media" | "text",
             text: item.text,
             ...(item.media && item.media.length > 0 ? { media: item.media } : {}),

@@ -205,6 +205,13 @@ export interface ChannelStatusChangedParams {
     channel: ChannelStatusEntry;
 }
 
+export type ImChatType = "single" | "group";
+
+/** Fallback chat-type derivation for legacy routes lacking an explicit `chatType`. */
+export function deriveImChatType(route: Pick<ImRoute, "peerId" | "chatId">): ImChatType {
+    return route.chatId !== route.peerId ? "group" : "single";
+}
+
 /**
  * One IM conversation — a (channelId, peerId, chatId) triple with its taco
  * session. The desktop client has no other way to discover these: they are
@@ -215,6 +222,8 @@ export interface ImConversationEntry {
     peerId: string;
     chatId: string;
     sessionId: string;
+    /** Whether this IM conversation is a 1:1 or group chat. */
+    chatType?: ImChatType;
     /** User-defined session title. Older sidecars omit it; use chatId then. */
     name?: string;
     /** ISO transcript mtime, when the sidecar could read session metadata. */

@@ -4,6 +4,7 @@ import { createModels } from "@earendil-works/pi-ai/compat";
 import type {
     CustomModelEntry,
     CustomProviderConfig,
+    ImChatType,
     InstructionsConfig,
     RpcRequest,
     RpcResponse,
@@ -12,7 +13,7 @@ import type {
     SupportedLocale,
     WorkspaceId,
 } from "@taco-ai/protocol";
-import { asSessionId } from "@taco-ai/protocol";
+import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import {
@@ -153,6 +154,8 @@ interface WorkspaceRuntimeConfig {
      * never reach the resolver — the boundary is enforced here.
      */
     resolveImChannel?: (channelId: string) => ImChannelContext | undefined;
+    /** Persisted chatType (`"single" | "group"`) for an IM workspace, if recorded. */
+    resolveImChatType?: (workspace: string) => ImChatType | undefined;
     /**
      * Work-layer hooks handed to the subagent spawner. Supplied by the server,
      * which owns the Work store; absent when the workspace is built without one
@@ -744,7 +747,9 @@ export class WorkspaceRuntime extends EventEmitter {
                           if (!base) return undefined;
                           return {
                               ...base,
-                              chatType: route.chatId !== route.peerId ? "group" : "single",
+                              chatType:
+                                  options.resolveImChatType?.(this.workspaceKey) ??
+                                  deriveImChatType(route),
                               chatId: route.chatId,
                           };
                       }

@@ -71,6 +71,8 @@ export interface ChannelExtensionMediaRef {
     readonly name?: string;
 }
 
+export type ChannelChatType = "single" | "group";
+
 export interface ChannelExtensionInboundMessage {
     readonly bindingId?: string;
     readonly platformMessageId: string;
@@ -78,6 +80,8 @@ export interface ChannelExtensionInboundMessage {
     readonly channelId: string;
     readonly peerId: string;
     readonly chatId: string;
+    /** Whether this message came from a 1:1 or group conversation, when known. */
+    readonly chatType?: ChannelChatType;
     readonly kind?: "text" | "event" | "media";
     readonly text: string;
     readonly event?: { type: string; payload: unknown };

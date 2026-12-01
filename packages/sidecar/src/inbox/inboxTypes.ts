@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { SessionTarget } from "@taco-ai/protocol";
+import type { ImChatType, SessionTarget } from "@taco-ai/protocol";
 import type { ChannelMediaRef } from "../channels/types.ts";
 
 export const INBOX_SCHEMA_VERSION = 1 as const;
@@ -15,6 +15,7 @@ export interface InboxMessage {
     readonly channelId: string;
     readonly peerId: string;
     readonly chatId: string;
+    readonly chatType?: ImChatType;
     readonly platformMessageId: string;
     readonly platformTimestamp?: number;
     readonly workspace: string;
@@ -32,6 +33,7 @@ export interface InboxReceipt {
     readonly channelId: string;
     readonly peerId: string;
     readonly chatId: string;
+    readonly chatType?: ImChatType;
     readonly platformMessageId: string;
     readonly platformTimestamp?: number;
     readonly workspace: string;

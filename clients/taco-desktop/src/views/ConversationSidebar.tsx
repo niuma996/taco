@@ -380,7 +380,10 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                         id: item.sessionId,
                         label: item.label,
                         title: `${item.channelId} / ${item.peerId} / ${item.chatId}`,
-                        tag: item.channelId,
+                        tag:
+                            item.chatType === "group"
+                                ? `${item.channelId} · ${t("conversationNav.groupBadge")}`
+                                : item.channelId,
                         updatedAt: item.updatedAt,
                         running: item.running,
                         waiting: item.waiting,

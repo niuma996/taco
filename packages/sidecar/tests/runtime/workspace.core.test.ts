@@ -607,6 +607,13 @@ describe("IM workspace withholds the path from parent and children alike", () =>
             sessionsRoot,
             resolveImChannel,
         });
+        const explicitSingleWs = new WorkspaceRuntime({
+            providerKeyStore: new ProviderKeyStore({}),
+            scope: createWorkspaceScope(asWorkspaceId("im://feishu-1/ou_user/oc_dm"), sessionsRoot),
+            sessionsRoot,
+            resolveImChannel,
+            resolveImChatType: () => "single",
+        });
         try {
             const groupCtx = (
                 groupWs.sessionRegistry as unknown as {
@@ -628,6 +635,16 @@ describe("IM workspace withholds the path from parent and children alike", () =>
                     };
                 }
             ).getImChannelContext?.();
+            const explicitSingleCtx = (
+                explicitSingleWs.sessionRegistry as unknown as {
+                    getImChannelContext?: () => {
+                        type: string;
+                        channelId: string;
+                        chatType?: string;
+                        chatId?: string;
+                    };
+                }
+            ).getImChannelContext?.();
             assert.deepEqual(groupCtx, {
                 type: "wecom",
                 channelId: "wecom-1",
@@ -640,9 +657,16 @@ describe("IM workspace withholds the path from parent and children alike", () =>
                 chatType: "single",
                 chatId: "zhangsan",
             });
+            assert.deepEqual(explicitSingleCtx, {
+                type: "wecom",
+                channelId: "feishu-1",
+                chatType: "single",
+                chatId: "oc_dm",
+            });
         } finally {
             await groupWs.dispose();
             await singleWs.dispose();
+            await explicitSingleWs.dispose();
         }
     });
 });

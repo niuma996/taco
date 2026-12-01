@@ -1,4 +1,9 @@
-import { type ImConversationEntry, makeImCwd } from "@taco-ai/protocol";
+import {
+    deriveImChatType,
+    type ImChatType,
+    type ImConversationEntry,
+    makeImCwd,
+} from "@taco-ai/protocol";
 import { conversationActivityKey, getConversationActivity } from "./conversationActivity";
 import type { WorkspaceState } from "./workspaceReducer";
 
@@ -27,6 +32,7 @@ export interface ChannelConversationItem extends ConversationGroupItem {
     channelId: string;
     peerId: string;
     chatId: string;
+    chatType: ImChatType;
 }
 
 function workspaceLabel(cwd: string): string {
@@ -104,6 +110,7 @@ export function buildChannelConversationItems(
                 channelId: conversation.channelId,
                 peerId: conversation.peerId,
                 chatId: conversation.chatId,
+                chatType: conversation.chatType ?? deriveImChatType(conversation),
                 label: known?.name || conversation.name || conversation.chatId,
                 updatedAt:
                     known?.updatedAt ??

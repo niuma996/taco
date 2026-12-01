@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ImConversationEntry } from "@taco-ai/protocol";
+import type { ImChatType, ImConversationEntry } from "@taco-ai/protocol";
 import {
     asSessionId,
     asWorkspaceId,
     createRpcRequest,
+    deriveImChatType,
     makeImCwd,
     parseImCwd,
     RPC,
@@ -21,6 +22,7 @@ const log = createLogger("channel:router");
 interface RouteEntry {
     sessionId: string;
     lastUsedAt: number;
+    chatType?: ImChatType;
 }
 
 /** routing.json is the source of truth for IM routing — peerId and chatId
@@ -133,6 +135,11 @@ export class ConversationRouter extends EventEmitter {
         return entry ? { sessionId: entry.sessionId } : undefined;
     }
 
+    /** Persisted chatType (`"single" | "group"`) for a routed IM workspace, if recorded. */
+    lookupChatType(workspace: string): ImChatType | undefined {
+        return this.routes.get(workspace)?.chatType;
+    }
+
     /**
      * Read-only enumeration of every IM conversation currently routed.
      * Sorted by `lastUsedAt` descending so the most recent chats surface
@@ -151,6 +158,7 @@ export class ConversationRouter extends EventEmitter {
                 peerId: parsed.peerId,
                 chatId: parsed.chatId,
                 sessionId: entry.sessionId,
+                chatType: entry.chatType ?? deriveImChatType(parsed),
                 lastUsedAt: entry.lastUsedAt,
             });
         }
@@ -184,7 +192,7 @@ export class ConversationRouter extends EventEmitter {
         peerId: string,
         chatId: string,
         sessionId?: string,
-        options: { recordActivity?: boolean } = {},
+        options: { recordActivity?: boolean; chatType?: ImChatType } = {},
     ): Promise<{ workspace: string; sessionId: string }> {
         const key = makeImCwd(channelId, peerId, chatId);
         if (hook.withWorkspaceAdmission) {
@@ -197,6 +205,7 @@ export class ConversationRouter extends EventEmitter {
                     chatId,
                     sessionId,
                     options.recordActivity !== false,
+                    options.chatType,
                 ),
             );
         }
@@ -208,6 +217,7 @@ export class ConversationRouter extends EventEmitter {
             chatId,
             sessionId,
             options.recordActivity !== false,
+            options.chatType,
         );
     }
 
@@ -219,6 +229,7 @@ export class ConversationRouter extends EventEmitter {
         chatId: string,
         sessionId: string | undefined,
         recordActivity: boolean,
+        chatType?: ImChatType,
     ): Promise<{ workspace: string; sessionId: string }> {
         hook.assertWorkspaceAvailable?.(key);
         // Serialize concurrent routes for the same workspace so two identical
@@ -237,6 +248,7 @@ export class ConversationRouter extends EventEmitter {
             chatId,
             sessionId,
             () => activity.record,
+            chatType,
         );
         this.inflight.set(key, { promise: pending, activity });
         try {
@@ -254,6 +266,7 @@ export class ConversationRouter extends EventEmitter {
         chatId: string,
         sessionId: string | undefined,
         recordActivity: () => boolean,
+        chatType?: ImChatType,
     ): Promise<{ workspace: string; sessionId: string }> {
         const workspace = key;
         const existing = this.routes.get(workspace);
@@ -262,8 +275,13 @@ export class ConversationRouter extends EventEmitter {
         // via session.history (not session.list, which filters subagents) before
         // creating to avoid duplicates.
         if (existing && (await this.sessionExists(hook, workspace, existing.sessionId))) {
-            if (!recordActivity()) return { workspace, sessionId: existing.sessionId };
-            existing.lastUsedAt = Math.max(Date.now(), existing.lastUsedAt + 1);
+            const chatTypeChanged = chatType !== undefined && existing.chatType !== chatType;
+            if (chatTypeChanged) existing.chatType = chatType;
+            if (!recordActivity() && !chatTypeChanged)
+                return { workspace, sessionId: existing.sessionId };
+            if (recordActivity()) {
+                existing.lastUsedAt = Math.max(Date.now(), existing.lastUsedAt + 1);
+            }
             this.emit("activity");
             // Debounced, not immediate: the reuse path is hit on every inbound
             // message, and rewriting routing.json per message is disk churn.
@@ -305,7 +323,8 @@ export class ConversationRouter extends EventEmitter {
         // Date.now() twice let the pushed payload disagree with what listAll()
         // would report for the same conversation.
         const lastUsedAt = Date.now();
-        this.routes.set(workspace, { sessionId: sid, lastUsedAt });
+        const resolvedChatType = chatType ?? deriveImChatType({ peerId, chatId });
+        this.routes.set(workspace, { sessionId: sid, lastUsedAt, chatType: resolvedChatType });
         await this.persist();
         // Inbound activity refreshes the list so hidden conversations can return.
         this.emit("conversation", {

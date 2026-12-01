@@ -332,6 +332,7 @@ async function prepareInbound(
             channelId: ctx.channelId,
             peerId,
             chatId,
+            chatType: chatId !== peerId ? "group" : "single",
             // The SDK's text for a media message is derived from the media — a
             // placeholder, the media's url, its file name. A real caption is the
             // sender's words and stays; the rest would only be noise the model

@@ -244,6 +244,7 @@
     "expandGroup": "Expand",
     "collapseGroup": "Collapse",
     "noConversations": "No conversations",
+    "groupBadge": "Group",
     "noWorkspaces": "No workspaces opened",
     "openFolder": "Open folder",
     "manageChannels": "Manage channels",

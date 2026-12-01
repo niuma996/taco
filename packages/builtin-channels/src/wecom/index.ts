@@ -96,6 +96,7 @@ export interface WeComMediaFrameLike {
         quote?: QuoteContent;
         msgid?: string;
         chatid?: string;
+        chattype?: "single" | "group";
         from?: { userid?: string };
         image?: { url?: string; aeskey?: string };
         file?: { url?: string; aeskey?: string };
@@ -396,6 +397,7 @@ export class WeComChannelHandle implements ChannelHandle {
                     },
                     "",
                     frame.body.quote,
+                    frame.body.chattype,
                 ),
             );
         });
@@ -423,6 +425,7 @@ export class WeComChannelHandle implements ChannelHandle {
                     },
                     "",
                     frame.body.quote,
+                    frame.body.chattype,
                 ),
             );
         });
@@ -451,6 +454,8 @@ export class WeComChannelHandle implements ChannelHandle {
             // redeliveries. Falling back to the user/chat pair is a safety
             // net for an SDK upgrade that drops the field.
             const platformMessageId = body.msgid;
+            const chatType: "single" | "group" =
+                body.chattype ?? (body.chatid?.trim() ? "group" : "single");
             this.enqueue(
                 peerId,
                 chatId,
@@ -462,6 +467,7 @@ export class WeComChannelHandle implements ChannelHandle {
                     undefined,
                     body.text?.content,
                     body.quote,
+                    chatType,
                 ),
             );
         });
@@ -484,10 +490,12 @@ export class WeComChannelHandle implements ChannelHandle {
             platformMessageId: string;
             peerId: string;
             chatId: string;
+            chatType?: "single" | "group";
             text: string;
             quote?: QuoteContent;
             media?: { url: string; aesKey?: string; name: string; kind: "image" | "file" };
         };
+        const chatType = stored.chatType ?? (stored.chatId !== stored.peerId ? "group" : "single");
         const item = stored.media
             ? await this.prepareMedia(
                   client,
@@ -495,11 +503,13 @@ export class WeComChannelHandle implements ChannelHandle {
                   stored.peerId,
                   stored.chatId,
                   stored.media,
+                  chatType,
               )
             : {
                   platformMessageId: stored.platformMessageId,
                   peerId: stored.peerId,
                   chatId: stored.chatId,
+                  chatType,
                   text: stored.text,
                   channelId: this.ctx.channelId,
                   media: undefined,
@@ -518,11 +528,14 @@ export class WeComChannelHandle implements ChannelHandle {
         media?: { url: string; aesKey?: string; name: string; kind: "image" | "file" },
         text = "",
         quote?: QuoteContent,
+        chatType?: "single" | "group",
     ): Promise<PreparedInbound | undefined> {
+        const resolvedChatId = chatId?.trim() || peerId;
         const data = {
             platformMessageId,
             peerId,
-            chatId: chatId?.trim() || peerId,
+            chatId: resolvedChatId,
+            chatType: chatType ?? (resolvedChatId !== peerId ? "group" : "single"),
             media,
             text,
             quote,
@@ -558,6 +571,7 @@ export class WeComChannelHandle implements ChannelHandle {
         peerId: string,
         chatId: string | undefined,
         media: { url: string; aesKey?: string; name: string; kind: "image" | "file" },
+        chatType?: "single" | "group",
     ): Promise<PreparedInbound | undefined> {
         let downloaded: { buffer: Buffer; filename?: string };
         try {
@@ -569,11 +583,13 @@ export class WeComChannelHandle implements ChannelHandle {
             return undefined;
         }
         const name = downloaded.filename ?? media.name;
+        const resolvedChatId = chatId?.trim() || peerId;
         return {
             platformMessageId,
             channelId: this.ctx.channelId,
             peerId,
-            chatId: chatId?.trim() || peerId,
+            chatId: resolvedChatId,
+            chatType: chatType ?? (resolvedChatId !== peerId ? "group" : "single"),
             text: "",
             media: [
                 {

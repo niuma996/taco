@@ -1,6 +1,6 @@
 /** Current chat's workspace/channel identity in the main session header. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { parseImCwd } from "@taco-ai/protocol";
+import { deriveImChatType, type ImChatType, parseImCwd } from "@taco-ai/protocol";
 import { Check, ChevronDown, Folder, MessagesCircle } from "lucide-react";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -10,6 +10,8 @@ export interface ChatWorkspaceContextProps {
     cwd: string;
     workspaces: Record<string, WorkspaceState>;
     hiddenWorkspaceCwds?: ReadonlySet<string>;
+    /** Explicit IM chatType from ImConversationEntry; falls back to deriveImChatType. */
+    imChatType?: ImChatType;
     /** Only a filesystem new-chat draft offers workspace switching. */
     switchable: boolean;
     onSelect: (cwd: string) => void;
@@ -19,7 +21,12 @@ export function ChatWorkspaceContext(props: ChatWorkspaceContextProps) {
     const { t } = useT();
     if (!props.cwd) return null;
     const im = parseImCwd(props.cwd);
-    const label = im ? `${im.channelId} / ${im.chatId}` : lastSegment(props.cwd);
+    const isGroup = im ? (props.imChatType ?? deriveImChatType(im)) === "group" : false;
+    const label = im
+        ? isGroup
+            ? `${im.channelId} · ${t("conversationNav.groupBadge")} / ${im.chatId}`
+            : `${im.channelId} / ${im.chatId}`
+        : lastSegment(props.cwd);
     const options = Object.values(props.workspaces).filter(
         (workspace) =>
             !workspace.cwd.startsWith("im://") && !props.hiddenWorkspaceCwds?.has(workspace.cwd),
