@@ -37,6 +37,7 @@ export async function readStartLock(path: string): Promise<LockState | null> {
 export async function acquireStartLock(
     runDir: string,
     now: () => number = Date.now,
+    ttlMs: number = START_LOCK_TTL_MS,
 ): Promise<StartLockHandle | null> {
     const lockPath = join(runDir, "start.lock");
 
@@ -57,7 +58,7 @@ export async function acquireStartLock(
             const existing = await readStartLock(lockPath);
 
             // Determine if the lock is stale
-            const isStale = existing === null || now() - existing.acquiredAt > START_LOCK_TTL_MS;
+            const isStale = existing === null || now() - existing.acquiredAt > ttlMs;
 
             if (isStale) {
                 // Try to reclaim: unlink and retry once

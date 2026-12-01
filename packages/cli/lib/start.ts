@@ -39,10 +39,14 @@ import { upgradeApplyCommand } from "./upgradeApply.ts";
 import { markerTargetsInstall, readUpgradeMarker } from "./upgradeMarker.ts";
 
 const READY_TIMEOUT_MS = 15_000;
+/** Dev checkouts run the sidecar through tsx from TS source, which can take
+ *  longer than 15s on cold start before binding the socket. */
+const DEV_READY_TIMEOUT_MS = 30_000;
 const PROBE_INTERVAL_MS = 50;
 /** How long a lock loser waits for the winner's daemon. Longer than
  *  READY_TIMEOUT_MS because the winner may only just have started spawning. */
 const FOLLOWER_WAIT_MS = 20_000;
+const DEV_FOLLOWER_WAIT_MS = 35_000;
 /** Grace window between SIGTERM and SIGKILL when reaping a wedged daemon. */
 const KILL_GRACE_MS = 3_000;
 
@@ -355,6 +359,9 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
 
     const daemonResourcesRoot = resolveDaemonResourcesRoot();
     const ownInstallId = computeInstallId(daemonResourcesRoot ?? "", tacoHome);
+    const devMode = isDevCheckout();
+    const readyTimeoutMs = devMode ? DEV_READY_TIMEOUT_MS : READY_TIMEOUT_MS;
+    const followerWaitMs = devMode ? DEV_FOLLOWER_WAIT_MS : FOLLOWER_WAIT_MS;
 
     if (probe === "ready") {
         // Healthy is not enough — the daemon must also run the code THIS
@@ -365,7 +372,6 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
         // bundle's manifest. Both reuse killWedgedDaemon — its install_id
         // ownership check still applies, so a foreign install's daemon is
         // never touched (pidRecordIsStale likewise refuses foreign records).
-        const devMode = isDevCheckout();
         const expectedVersion = devMode ? null : prodSidecarVersion();
         let staleReason: string | null;
         if (devMode) {
@@ -418,13 +424,13 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
     // stale/wedged kills above — their unlink leaves nothing to parse.
     await killWedgedDaemon(runtimeDir, socket, control, ownInstallId);
 
-    const lock = await acquireStartLock(runtimeDir);
+    const lock = await acquireStartLock(runtimeDir, Date.now, readyTimeoutMs);
     if (!lock) {
         // Another process is mid-spawn. Wait for its daemon rather than racing
         // it to bind the same socket.
         const holder = await readStartLock(`${runtimeDir}/start.lock`);
         try {
-            await waitForSocket(socket, FOLLOWER_WAIT_MS);
+            await waitForSocket(socket, followerWaitMs);
         } catch (err) {
             throw new Error(
                 `another process (pid=${holder?.pid ?? "unknown"}) holds the start lock but its daemon did not become ready: ${String(err)}`,
@@ -466,7 +472,8 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
         });
 
         try {
-            await Promise.race([waitForSocket(socket, READY_TIMEOUT_MS), exitedEarly]);
+            const waitMs = dev ? DEV_READY_TIMEOUT_MS : READY_TIMEOUT_MS;
+            await Promise.race([waitForSocket(socket, waitMs), exitedEarly]);
         } catch (err) {
             // Detach: if the child is still alive we let it run (it might
             // recover), but the caller has already failed so we surface it.

@@ -805,8 +805,8 @@ async fn workspace_ensure(
         // `wait_for_daemon_socket` against it connects to the old daemon 1ms
         // after spawn right before `taco start` kills it, causing a ping-pong
         // reconnect/reap loop.
-        match tokio::time::timeout(Duration::from_secs(20), launcher.wait()).await {
-            Err(_) => Err("sidecar launcher timed out after 20s".to_string()),
+        match tokio::time::timeout(Duration::from_secs(40), launcher.wait()).await {
+            Err(_) => Err("sidecar launcher timed out after 40s".to_string()),
             Ok(Err(e)) => Err(format!("failed to wait on launcher: {e}")),
             Ok(Ok(status)) if !status.success() => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
