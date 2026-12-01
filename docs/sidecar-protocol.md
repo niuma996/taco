@@ -125,6 +125,7 @@ because a registered system-service daemon can outlive a desktop upgrade.
 | 2.26 | Optional `productName` in `settings.get` / `settings.write`, applied on sidecar restart. A 2.25 daemon drops the field on write. |
 | 2.27 | User messages may carry ordered `userSegments` (author text and attributed quotes) in live events, history and snapshots. A delivered quoted file appears in its quote segment, not again in `attachments`. A 2.26 daemon cannot supply quote-only bubbles. |
 | 2.28 | `session.prompt`, `session.steer`, and `session.followUp` accept optional structured `quotes` referencing earlier session messages, projected onto `userSegments` with optional `role` and `messageId` metadata. |
+| 2.29 | `artifact.inspect` and `artifact.read` return a published artifact's metadata and its bytes; `channels.setArtifactDelivery` toggles per-channel attachment delivery; `channels.list` entries carry an optional `artifactDelivery` block. `channels.list` channel types add `bindMode`, `credentialsSchema`, `supportsRetry` and `optionalSdkPackage`. `channels.bind` accepts a free-form credential record for channel types registered by an extension — a 2.28 daemon keeps only the built-in `{ botId, secret }` shape. |
 
 Adding a value to an existing response enum is potentially breaking: older clients
 may index exhaustive maps with it. Such values require connection-scoped capability

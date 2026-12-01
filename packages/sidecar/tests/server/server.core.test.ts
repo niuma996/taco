@@ -145,7 +145,7 @@ describe("initialize", () => {
             assert.equal(result.serverCapabilities.pushes.includes("sidecar.hello"), false);
             assert.deepEqual(result.protocolVersion, SIDECAR_PROTOCOL_VERSION);
             // Pinned separately: a bump must be a deliberate edit here too.
-            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 28 });
+            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 29 });
             assert.equal(typeof result.instanceId, "string");
             assert.equal(typeof result.pid, "number");
         });
@@ -194,12 +194,12 @@ describe("initialize", () => {
             if (!resp.ok) assert.equal(resp.error.code, "incompatible_protocol");
         });
 
-        it("refuses sidecars that cannot project user quote segments or accept structured quotes", () => {
-            for (let minor = 0; minor <= 27; minor++) {
+        it("refuses sidecars that lack the artifact and channel delivery methods", () => {
+            for (let minor = 0; minor <= 28; minor++) {
                 assert.equal(isCompatibleSidecarProtocol({ major: 2, minor }), false);
             }
             assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 29 }), true);
-            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 28 }), true);
+            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 30 }), true);
         });
 
         it("still accepts a 2.25 client", async () => {
