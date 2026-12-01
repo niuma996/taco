@@ -9,6 +9,7 @@ import { ToastProvider } from "./components/ToastProvider";
 import { bootstrapI18n, default as i18n } from "./i18n/index.ts";
 import { bootMark } from "./lib/bootTrace";
 import { getGlobalConfig, loadClientConfig } from "./lib/globalConfig.ts";
+import { installNativeContextMenuGuard } from "./lib/nativeContextMenu";
 import { installOverlayScrollbars } from "./lib/overlayScrollbars";
 import { preloadPeleWhenIdle } from "./lib/peleLoader";
 import { createDesktopQueryClient } from "./lib/queries/queryClient";
@@ -24,6 +25,11 @@ if (import.meta.env.DEV) {
     document.documentElement.dataset.build = "vite-dev";
     document.title = "Taco · Dev";
     bootMark("ui.dev.ready", window.location.origin);
+} else {
+    // Release builds drop the webview's native page menu (Reload / Back /
+    // Forward). Development builds keep it — Inspect Element is how the
+    // webview inspector is reached.
+    installNativeContextMenuGuard();
 }
 
 // Mermaid diagrams render synchronously once Pele is in; fetch its chunk while
