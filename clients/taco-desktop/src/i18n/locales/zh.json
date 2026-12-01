@@ -963,7 +963,6 @@
     "delete": "删除",
     "deleteTopicTitle": "删除该 记忆条目?",
     "deleteTopicBody": "此操作将永久删除该记忆条目。",
-    "emptyState": "暂无记忆。记忆会在聊天结束后自动提取。",
     "disabledState": "记忆功能已关闭",
     "disabledHint": "在 ~/.taco/taco.json 开启 memoryEnabled(默认 true)后重启后台服务。",
     "loading": "加载中…",

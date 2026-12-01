@@ -963,7 +963,6 @@
     "delete": "Delete",
     "deleteTopicTitle": "Delete this memory entry?",
     "deleteTopicBody": "This will permanently remove this memory entry.",
-    "emptyState": "No memory yet. Entries are extracted automatically after each chat.",
     "disabledState": "Memory is disabled",
     "disabledHint": "Enable memoryEnabled (default true) in ~/.taco/taco.json and restart the background service.",
     "loading": "Loading…",

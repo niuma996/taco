@@ -293,10 +293,6 @@ export function MemoryPane(props: MemoryPaneProps) {
         );
     }
 
-    const isMemoryEmpty =
-        data.memoryContent.trim() === "# Memory" &&
-        data.topics.length === 0 &&
-        archivedTopics.length === 0;
     const targetKind = data.memorySources?.target ?? "workspace";
     const memoryTabs: MemoryTab[] = [
         "effective",
@@ -728,13 +724,6 @@ export function MemoryPane(props: MemoryPaneProps) {
                             onSaveConfig={dream.onSaveConfig}
                             onClose={() => setView("detail")}
                         />
-                    ) : isMemoryEmpty &&
-                      (memoryTab === "effective" || memoryTab === "human") &&
-                      !isEditing &&
-                      !selectedArchivedTopic ? (
-                        <div className="memory-detail-placeholder">
-                            <p>{t("memory.emptyState")}</p>
-                        </div>
                     ) : isMemorySelected && (memoryTab === "effective" || memoryTab === "human") ? (
                         isEditing ? (
                             <div className="memory-edit">

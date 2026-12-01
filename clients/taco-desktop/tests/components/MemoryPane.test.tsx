@@ -87,7 +87,7 @@ describe("MemoryPane", () => {
         expect(within(container).getByText("memory.disabledState")).toBeTruthy();
     });
 
-    it("shows empty state when memory only has header and no topics", () => {
+    it("keeps the global MEMORY.md editable when it only has its header and the workspace has no topics", () => {
         const { container } = render(
             <MemoryPane
                 data={{ ...sampleData, memoryContent: "# Memory\n", topics: [] }}
@@ -101,7 +101,12 @@ describe("MemoryPane", () => {
                 saving={false}
             />,
         );
-        expect(within(container).getByText("memory.emptyState")).toBeTruthy();
+        const ui = within(container);
+        // The global file is always editable, so an empty topic list must not
+        // replace it with a "no memory yet" placeholder that hides the editor.
+        expect(ui.queryByText("memory.emptyState")).toBeNull();
+        expect(ui.getByText("memory.edit")).toBeTruthy();
+        expect(ui.getByRole("heading", { name: "Memory", level: 1 })).toBeTruthy();
     });
 
     it("keeps the MEMORY.md heading in both the preview and markdown reading view", () => {
