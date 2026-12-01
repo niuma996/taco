@@ -792,7 +792,7 @@ describe("virtualWorkspace", () => {
                 "pdfSplit",
                 "pdfFill",
                 "pdfFields",
-                "publish_artifact",
+                "publishArtifact",
             ]);
             for (const disabled of getBuiltinFileAccessToolNames()) {
                 assert.ok(fsTools.has(disabled), `${disabled} is not an fs tool`);

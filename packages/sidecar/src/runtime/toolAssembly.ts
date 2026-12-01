@@ -93,7 +93,7 @@ export interface WorkspaceToolBuilderOptions {
     fileAccess?: WorkspaceFileAccess;
     isWorktreeAvailable(): boolean;
     artifactStore?: ArtifactStore;
-    /** Whether `publish_artifact` may be injected for this workspace (default: true). */
+    /** Whether `publishArtifact` may be injected for this workspace (default: true). */
     isPublishArtifactEnabled?: () => boolean;
 }
 

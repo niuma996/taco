@@ -255,7 +255,7 @@ interface WorkspaceRuntimeConfig {
     /** Server-owned managed handoff. Its presence opts local main sessions into per-turn probing. */
     worktreeStart?: WorktreeStart;
     artifactStore?: ArtifactStore;
-    /** Whether `publish_artifact` may be injected for this workspace (default: true). */
+    /** Whether `publishArtifact` may be injected for this workspace (default: true). */
     isPublishArtifactEnabled?: () => boolean;
     /**
      * Dynamic-tool candidate directory. When provided, each attached session wires

@@ -77,8 +77,8 @@ for (const ingress of ["Work", "legacy"] as const) {
                     "ZIP bytes",
                 );
                 return fauxAssistantMessage([
-                    fauxToolCall("publish_artifact", { kind: "file", path: `${output}/hello.txt` }),
-                    fauxToolCall("publish_artifact", { kind: "directory", path: `${output}/site` }),
+                    fauxToolCall("publishArtifact", { kind: "file", path: `${output}/hello.txt` }),
+                    fauxToolCall("publishArtifact", { kind: "directory", path: `${output}/site` }),
                 ]);
             },
             fauxAssistantMessage([fauxText("Done")]),
@@ -123,7 +123,7 @@ for (const ingress of ["Work", "legacy"] as const) {
         await writeFile(join(runtime.executionCwd, "local.txt"), "desktop bytes");
         faux.setResponses([
             fauxAssistantMessage([
-                fauxToolCall("publish_artifact", { kind: "file", path: "local.txt" }),
+                fauxToolCall("publishArtifact", { kind: "file", path: "local.txt" }),
             ]),
             fauxAssistantMessage([fauxText("Local")]),
         ]);
@@ -180,7 +180,7 @@ for (const ingress of ["Work", "legacy"] as const) {
     });
 }
 
-test("IM publish_artifact tool injection follows artifact delivery toggle and per-chat policy", async (t) => {
+test("IM publishArtifact tool injection follows artifact delivery toggle and per-chat policy", async (t) => {
     const original = process.env.TACO_ARTIFACT_CHANNELS;
     delete process.env.TACO_ARTIFACT_CHANNELS;
     const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
@@ -198,7 +198,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
 
     // 1. Default (toggle off, shared executionDir, fsTools deny): tool absent.
     const wsDefault = await server.ensureWorkspace(workspace);
-    assert.ok(!wsDefault.tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(!wsDefault.tools.some((tool) => tool.name === "publishArtifact"));
 
     // 2. Policy allows fsTools + per-chat, but toggle still off: tool still absent.
     await server.setImChannelDefault("wechat", {
@@ -206,7 +206,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
         executionDir: { mode: "per-chat" },
     });
     const wsToggleOff = await server.ensureWorkspace(workspace);
-    assert.ok(!wsToggleOff.tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(!wsToggleOff.tools.some((tool) => tool.name === "publishArtifact"));
 
     // 3. Turn toggle on via RPC -> invalidates cached IM workspace -> tool injected.
     const enableRes = await server.dispatchRpc(
@@ -217,7 +217,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
     );
     assert.ok(enableRes.ok);
     const wsEnabled = await server.ensureWorkspace(workspace);
-    assert.ok(wsEnabled.tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(wsEnabled.tools.some((tool) => tool.name === "publishArtifact"));
 
     // 4. Switch executionDir back to shared -> tool removed even with toggle on.
     await server.setImChannelDefault("wechat", {
@@ -225,7 +225,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
         executionDir: { mode: "shared" },
     });
     const wsShared = await server.ensureWorkspace(workspace);
-    assert.ok(!wsShared.tools.some((tool) => tool.name === "publish_artifact"));
+    assert.ok(!wsShared.tools.some((tool) => tool.name === "publishArtifact"));
 
     // 5. Restore per-chat, then turn toggle off via RPC -> tool removed.
     await server.setImChannelDefault("wechat", {
@@ -234,7 +234,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
     });
     assert.ok(
         (await server.ensureWorkspace(workspace)).tools.some(
-            (tool) => tool.name === "publish_artifact",
+            (tool) => tool.name === "publishArtifact",
         ),
     );
     const disableRes = await server.dispatchRpc(
@@ -246,7 +246,7 @@ test("IM publish_artifact tool injection follows artifact delivery toggle and pe
     assert.ok(disableRes.ok);
     assert.ok(
         !(await server.ensureWorkspace(workspace)).tools.some(
-            (tool) => tool.name === "publish_artifact",
+            (tool) => tool.name === "publishArtifact",
         ),
     );
 });

@@ -18,8 +18,8 @@ type Input = Static<typeof schema>;
 
 export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
     return {
-        name: "publish_artifact",
-        label: "publish artifact",
+        name: "publishArtifact",
+        label: "publishArtifact",
         description:
             "Declare one final file or directory as a user-facing deliverable. Use only after it is complete; this snapshots it for desktop preview and, for an authorized IM request, channel delivery.",
         parameters: schema,

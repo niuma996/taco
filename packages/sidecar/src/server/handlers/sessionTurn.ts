@@ -192,7 +192,7 @@ export function registerSessionTurnHandlers(): void {
                     const operationId = managed ?? randomUUID();
                     const text = `${turn.text}
 
-<artifact_output>For files the user requested you to deliver to this chat, create final files only in ${relative(cwd, root)}/ and call publish_artifact with a path inside it. Never copy unrelated or confidential files into this directory.</artifact_output>`;
+<artifact_output>For files the user requested you to deliver to this chat, create final files only in ${relative(cwd, root)}/ and call publishArtifact with a path inside it. Never copy unrelated or confidential files into this directory.</artifact_output>`;
                     try {
                         return await withArtifactExecution(
                             { ...origin, operationId, root },

@@ -37,7 +37,7 @@ const MAIN_SESSION_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
     "planEnter",
     "planExit",
     "worktreeStart",
-    "publish_artifact",
+    "publishArtifact",
 ]);
 
 export function filterToolsForAgent(

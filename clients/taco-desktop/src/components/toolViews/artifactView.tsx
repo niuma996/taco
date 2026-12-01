@@ -338,7 +338,7 @@ function ArtifactToolView({ tool }: ToolViewProps) {
     );
 }
 
-toolViews.publish_artifact = {
+toolViews.publishArtifact = {
     summary: (tool) => summary(tool.details)?.title ?? null,
     body: ArtifactToolView,
 };

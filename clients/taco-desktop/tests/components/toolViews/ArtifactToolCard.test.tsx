@@ -43,7 +43,7 @@ it("loads a directory by the owning session and renders entries as text", async 
             <ToolCardShell
                 tool={{
                     id: "tool",
-                    name: "publish_artifact",
+                    name: "publishArtifact",
                     status: "ok",
                     args: { path: "not-used" },
                     details: { artifact },
@@ -82,7 +82,7 @@ it("reports a removed snapshot without using the original path", async () => {
             <ToolCardShell
                 tool={{
                     id: "tool",
-                    name: "publish_artifact",
+                    name: "publishArtifact",
                     status: "ok",
                     args: {},
                     details: { artifact },
@@ -117,7 +117,7 @@ it("only reads and writes a file after a save destination is chosen", async () =
             <ToolCardShell
                 tool={{
                     id: "tool",
-                    name: "publish_artifact",
+                    name: "publishArtifact",
                     status: "ok",
                     args: {},
                     details: { artifact: file },
@@ -162,7 +162,7 @@ it("offers direct download on the card for non-previewable files", async () => {
             <ToolCardShell
                 tool={{
                     id: "tool",
-                    name: "publish_artifact",
+                    name: "publishArtifact",
                     status: "ok",
                     args: {},
                     details: { artifact: pdf },
@@ -201,7 +201,7 @@ it("opens the right-side files drawer for directories when available", async () 
             <ToolCardShell
                 tool={{
                     id: "tool",
-                    name: "publish_artifact",
+                    name: "publishArtifact",
                     status: "ok",
                     args: {},
                     details: { artifact },
