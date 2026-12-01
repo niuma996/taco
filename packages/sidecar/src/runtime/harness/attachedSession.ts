@@ -24,7 +24,10 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
-import { revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
+import {
+    activeArtifactOutput,
+    revokeArtifactExecution,
+} from "../../artifacts/artifactOrigin.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";
@@ -556,7 +559,10 @@ export class AttachedSession extends EventEmitter {
                 // The load-time gate reads the same tool-context signal the
                 // execution-time refusals (`refuseInIm`) see, so the two
                 // verdicts cannot disagree.
-                fsToolsDenied: () => args.getToolContext().fsToolsDenied === true,
+                fsToolsDenied: () => {
+                    const ctx = args.getToolContext();
+                    return ctx.fsToolsMode ?? ctx.fsToolsDenied === true;
+                },
                 // A subagent may only load what its profile declared.
                 ...(args.toolLoadPolicy !== undefined ? { loadPolicy: args.toolLoadPolicy } : {}),
             });
@@ -763,8 +769,9 @@ export class AttachedSession extends EventEmitter {
         // A denied deferred fs tool is not restored, while an always candidate
         // may still have a definition. Neither may remain visible under the
         // policy. Prune before the alignment below adds anything back.
-        const fsToolsDenied = args.getToolContext().fsToolsDenied === true;
-        if (await pruneDeniedFsTools(toolState, fsToolsDenied, resolveExtension)) {
+        const initialCtx = args.getToolContext();
+        const fsToolsPolicy = initialCtx.fsToolsMode ?? initialCtx.fsToolsDenied === true;
+        if (await pruneDeniedFsTools(toolState, fsToolsPolicy, resolveExtension)) {
             log.info("pruned policy-denied fs tools from the persisted allowlist", {
                 sessionId: args.session.metadata.id,
             });
@@ -861,6 +868,7 @@ export class AttachedSession extends EventEmitter {
                 ),
         });
 
+        const artifactWorkspace = args.isIm ? args.getToolContext().workspace : undefined;
         // The `attached` reference must exist before wireHarnessHooks — the
         // getUiLocale / getCompactionThreshold thunks close over it.
         const attached = new AttachedSession(
@@ -875,7 +883,7 @@ export class AttachedSession extends EventEmitter {
             args.getInstructionsConfig ?? (() => undefined),
             open,
             args.sessionKind,
-            args.isIm ? args.getToolContext().workspace : undefined,
+            artifactWorkspace,
         );
         attachedCell.current = attached;
         attached.agentToolState = toolState;
@@ -903,7 +911,8 @@ export class AttachedSession extends EventEmitter {
             : undefined;
         attached.applyToolsetRefresh = async () => {
             await refreshToolset?.();
-            const fsDenied = args.getToolContext().fsToolsDenied === true;
+            const refreshCtx = args.getToolContext();
+            const fsDenied = refreshCtx.fsToolsMode ?? refreshCtx.fsToolsDenied === true;
             await pruneDeniedFsTools(toolState, fsDenied, resolveExtension);
             const persistentNames = new Set<string>();
             if (!refreshToolset) {
@@ -970,8 +979,26 @@ export class AttachedSession extends EventEmitter {
                 getInstructionsConfig: () => attached.getInstructionsConfig(),
                 configSources: args.configSources,
                 // Lazy accessor — yields undefined for non-IM workspaces; the
-                // im_channel hook injects nothing there.
-                getImChannelContext: args.getImChannelContext,
+                // im_channel hook injects nothing there. Attach the current
+                // Taco sessionId so the model knows its own session identity.
+                ...(args.getImChannelContext
+                    ? {
+                          getImChannelContext: () => {
+                              const ctx = args.getImChannelContext?.();
+                              return ctx
+                                  ? { ...ctx, sessionId: ctx.sessionId ?? args.session.metadata.id }
+                                  : undefined;
+                          },
+                      }
+                    : {}),
+                // Lazy accessor — yields the active turn's relative artifact
+                // output directory while an authorized IM turn is running.
+                ...(artifactWorkspace
+                    ? {
+                          getArtifactOutputDir: () =>
+                              activeArtifactOutput(artifactWorkspace, args.session.metadata.id),
+                      }
+                    : {}),
                 // The workspace's associated directories — the `<associated_workspaces>`
                 // tag names them for the model.
                 getAssociatedRoots: args.getAssociatedRoots,

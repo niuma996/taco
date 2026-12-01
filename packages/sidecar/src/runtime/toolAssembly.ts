@@ -71,13 +71,13 @@ export function filterToolsForImPolicy(
     policy: ImWorkspacePolicy,
     resolveExtension?: ResolveExtensionFileAccess,
 ): TacoTool[] {
-    const denyFs = policy.tools.fsTools === "deny";
+    const fsPolicy = policy.tools.fsTools;
     const denyShell = policy.tools.shell === "deny";
-    if (!denyFs && !denyShell) return tools;
+    if (fsPolicy === "allow" && !denyShell) return tools;
     return tools.filter(
         ({ name }) =>
             !(denyShell && name === IM_SHELL_TOOL_NAME) &&
-            !isFsToolDenied(name, denyFs, resolveExtension),
+            !isFsToolDenied(name, fsPolicy, resolveExtension),
     );
 }
 
@@ -168,12 +168,12 @@ export function listVisibleDeferredTools(
     registry: DeferredToolRegistry,
     resolveImPolicy: () => ImWorkspacePolicy | undefined,
 ): { name: string; summary: string }[] {
-    const fsToolsDenied = resolveImPolicy()?.tools.fsTools === "deny";
+    const fsToolsPolicy = resolveImPolicy()?.tools.fsTools;
     return registry
         .listDeferred()
         .filter(
             (candidate) =>
-                !isFsToolDenied(candidate.name, fsToolsDenied, registry.resolveExtensionFileAccess),
+                !isFsToolDenied(candidate.name, fsToolsPolicy, registry.resolveExtensionFileAccess),
         )
         .map((candidate) => ({ name: candidate.name, summary: candidate.summary }));
 }

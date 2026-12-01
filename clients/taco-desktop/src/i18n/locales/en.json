@@ -859,6 +859,7 @@
     "sourceChannel": "Channel policy",
     "sourceChat": "Chat policy",
     "deny": "Deny",
+    "readOnly": "Read-only",
     "allow": "Allow",
     "ask": "Manual approval",
     "auto": "Automatic approval",

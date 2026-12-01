@@ -9,6 +9,7 @@
  */
 
 export { buildCoalesceTailTagsContextHook } from "./appendUserTag.ts";
+export { buildArtifactOutputContextHook } from "./artifactOutputContext.ts";
 export { rehydrateAskUserDetails } from "./askUserRehydrate.ts";
 export { buildAssociatedWorkspacesContextHook } from "./associatedWorkspacesContext.ts";
 

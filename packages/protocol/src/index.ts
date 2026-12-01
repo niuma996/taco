@@ -75,6 +75,7 @@ export type {
     ImPolicySources,
     ImPolicyWriteResult,
     ImRoute,
+    ImFsToolsVerdict,
     ImToolPolicy,
     ImToolPolicyPatch,
     ImWorkspacePolicy,

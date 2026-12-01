@@ -66,10 +66,13 @@ for (const ingress of ["Work", "legacy"] as const) {
         runtime.setDefaultModel(faux.getModel().id, "faux");
         faux.setResponses([
             async (context) => {
-                const output = JSON.stringify(context.messages).match(
-                    /artifact-output-[A-Za-z0-9]+/,
-                )?.[0];
+                const payload = JSON.stringify(context.messages);
+                const output = payload.match(/artifact-output-[A-Za-z0-9]+/)?.[0];
                 assert.ok(output, "trusted inbound turn supplies an isolated output root");
+                assert.ok(
+                    payload.includes('sender=\\"sender\\"'),
+                    "inbound IM user message carries sender in message_meta",
+                );
                 await writeFile(join(runtime.executionCwd, output, "hello.txt"), "inbound bytes");
                 await mkdir(join(runtime.executionCwd, output, "site"));
                 await writeFile(
@@ -140,6 +143,14 @@ for (const ingress of ["Work", "legacy"] as const) {
             createRpcRequest("history", RPC.sessionHistory, { workspace, sessionId }),
         );
         assert.ok(history.ok);
+        const userHistoryText = (history.result as SessionHistory).entries
+            .filter(({ payload }) => (payload as { role?: string } | undefined)?.role === "user")
+            .map(({ payload }) => JSON.stringify(payload))
+            .join("\n");
+        assert.ok(
+            !userHistoryText.includes("<artifact_output>"),
+            "artifact_output directive must be transient and never persisted into user history",
+        );
         const summaries = (history.result as SessionHistory).entries.flatMap(({ payload }) => {
             const result = payload as
                 | { role?: string; details?: { artifact?: ArtifactSummary } }

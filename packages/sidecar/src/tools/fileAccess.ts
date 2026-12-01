@@ -19,8 +19,17 @@
  */
 
 import type { FileAccess } from "@taco-ai/extension-api";
+import type { ImFsToolsVerdict } from "@taco-ai/protocol";
 
 export type { FileAccess } from "@taco-ai/extension-api";
+
+/**
+ * Policy signal passed to `isFsToolDenied`:
+ * - `false` / `"allow"` / `undefined`: all file tools permitted
+ * - `"read-only"`: read tools permitted; write tools and `publishArtifact` denied
+ * - `true` / `"deny"`: all file tools denied
+ */
+export type FsToolsPolicy = boolean | ImFsToolsVerdict | undefined;
 
 const BUILTIN_FILE_ACCESS: Readonly<Record<string, FileAccess>> = {
     read: { reads: [{ key: "path" }] },
@@ -150,10 +159,16 @@ export function fileAccessOf(
  */
 export function isFsToolDenied(
     toolName: string,
-    fsToolsDenied: boolean | undefined,
+    fsToolsPolicy: FsToolsPolicy,
     resolveExtension?: ResolveExtensionFileAccess,
 ): boolean {
-    return fsToolsDenied === true && fileAccessOf(toolName, resolveExtension) !== undefined;
+    if (!fsToolsPolicy || fsToolsPolicy === "allow") return false;
+    const access = fileAccessOf(toolName, resolveExtension);
+    if (access === undefined) return false;
+    if (fsToolsPolicy === "read-only") {
+        return access.write !== undefined || toolName === "publishArtifact";
+    }
+    return true;
 }
 
 /**

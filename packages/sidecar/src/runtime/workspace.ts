@@ -490,7 +490,6 @@ export class WorkspaceRuntime extends EventEmitter {
             options.configSources ??
             resolveWorkspaceConfigSources(this.executionCwd, this.resourceOwners.configCwd);
         const isIm = this.scope.kind === "im";
-        const imChannelId = this.scope.kind === "im" ? this.scope.route.channelId : undefined;
         this.sessionsRoot = defaultSessionsRoot(options.sessionsRoot);
         // Guidance uses the same resolved sources as the workspace skill scan.
         this.skillAuthoringGuidance = formatSkillAuthoringGuidance(
@@ -733,17 +732,42 @@ export class WorkspaceRuntime extends EventEmitter {
             // invokes this once per turn; returning a fresh snapshot lets
             // future hot-reload flows (e.g. imRouting change) take effect.
             getToolContext: toolContext,
-            // For IM workspaces only: resolve the route's channelId to its safe
-            // channel identity. Filesystem workspaces yield undefined — the
-            // im_channel hook injects nothing there.
-            getImChannelContext: imChannelId
-                ? () => options.resolveImChannel?.(imChannelId)
-                : undefined,
+            // For IM workspaces only: resolve the route's channelId to its
+            // channel identity plus chatType ("single" | "group") and chatId.
+            // Filesystem workspaces yield undefined — the hook is a no-op there.
+            getImChannelContext:
+                this.scope.kind === "im"
+                    ? () => {
+                          const route = this.scope.kind === "im" ? this.scope.route : undefined;
+                          if (!route) return undefined;
+                          const base = options.resolveImChannel?.(route.channelId);
+                          if (!base) return undefined;
+                          return {
+                              ...base,
+                              chatType: route.chatId !== route.peerId ? "group" : "single",
+                              chatId: route.chatId,
+                          };
+                      }
+                    : undefined,
             // The workspace's associated directories — the `<associated_workspaces>`
             // tag names them for the model, the permission broker's
             // allowedRoots lets a shell command `cd` into them, and the
-            // mutation gate lets a write target land in them.
-            getAssociatedRoots: () => this.resolveAssociatedRoots(),
+            // mutation gate lets a write target land in them. On IM sessions
+            // where both fsTools and shell are denied, withhold filesystem paths
+            // from the model while keeping associated-workspace memory intact.
+            getAssociatedRoots: () => {
+                if (isIm) {
+                    const policy = this.resolveImPolicy();
+                    if (
+                        policy &&
+                        policy.tools.fsTools === "deny" &&
+                        policy.tools.shell === "deny"
+                    ) {
+                        return [];
+                    }
+                }
+                return this.resolveAssociatedRoots();
+            },
             // Plan mode is read-only except for the plan document. A write
             // outside it is put to the user through the same prompt channel
             // shell commands use, so "the user asked for this file" is decided
@@ -949,10 +973,11 @@ export class WorkspaceRuntime extends EventEmitter {
 
     /** Re-probe on each user turn; failures fail closed without blocking ordinary chat. */
     private async prepareWorktreeTurn(): Promise<void> {
+        const imFsTools = this.resolveImPolicy()?.tools.fsTools;
         if (
             !this.worktreeStart ||
             this.scope.kind !== "local" ||
-            this.resolveImPolicy()?.tools.fsTools === "deny"
+            (imFsTools !== undefined && imFsTools !== "allow")
         ) {
             this.worktreeAvailable = false;
             return;

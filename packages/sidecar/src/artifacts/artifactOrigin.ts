@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { basename } from "node:path";
 import type { ArtifactTarget } from "./artifactStore.ts";
 
 interface Origin {
@@ -9,6 +10,7 @@ interface Origin {
 interface ActiveOrigin extends Origin {
     operationId: string;
     root: string;
+    relativeRoot?: string;
     revoked: boolean;
 }
 
@@ -65,4 +67,23 @@ export function artifactExecution(
         active.get(key(workspace, sessionId)) === current
         ? current
         : undefined;
+}
+
+/**
+ * Relative output directory for the currently executing authorized IM turn, or
+ * `undefined` when no artifact execution is active or outbound delivery has
+ * been revoked (e.g. steer/followUp/abort).
+ */
+export function activeArtifactOutput(workspace: string, sessionId: string): string | undefined {
+    const current = executing.getStore();
+    if (
+        !current ||
+        current.revoked ||
+        current.workspace !== workspace ||
+        current.sessionId !== sessionId ||
+        active.get(key(workspace, sessionId)) !== current
+    ) {
+        return undefined;
+    }
+    return current.relativeRoot ?? basename(current.root);
 }

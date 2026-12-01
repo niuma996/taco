@@ -60,7 +60,8 @@ export const DEFAULT_IM_WORKSPACE_POLICY: ImWorkspacePolicy = {
     memory: { inheritManagedGlobal: false },
 };
 
-const TOOL_VERDICTS = ["deny", "allow"] as const;
+const FS_TOOLS_VERDICTS = ["deny", "read-only", "allow"] as const;
+const SHELL_VERDICTS = ["deny", "allow"] as const;
 const EXECUTION_DIR_MODES: ReadonlySet<ImExecutionDirMode> = new Set([
     "shared",
     "per-chat",
@@ -109,18 +110,24 @@ export function validatePartial(raw: unknown, source: string): ImWorkspacePolicy
     if (raw.tools !== undefined) {
         if (!isRecord(raw.tools)) invalid(source, "tools", raw.tools);
         const t = raw.tools as Record<string, unknown>;
-        const verdict = (
-            field: "fsTools" | "shell",
-        ): ImToolPolicy["fsTools"] | null | undefined => {
-            const value = t[field];
+        const fsVerdict = (): ImToolPolicy["fsTools"] | null | undefined => {
+            const value = t.fsTools;
             if (value === undefined) return undefined;
             if (value === null) return null;
-            if (!(TOOL_VERDICTS as readonly string[]).includes(String(value)))
-                invalid(source, `tools.${field}`, value);
+            if (!(FS_TOOLS_VERDICTS as readonly string[]).includes(String(value)))
+                invalid(source, "tools.fsTools", value);
             return value as ImToolPolicy["fsTools"];
         };
-        const fsTools = verdict("fsTools");
-        const shell = verdict("shell");
+        const shellVerdict = (): ImToolPolicy["shell"] | null | undefined => {
+            const value = t.shell;
+            if (value === undefined) return undefined;
+            if (value === null) return null;
+            if (!(SHELL_VERDICTS as readonly string[]).includes(String(value)))
+                invalid(source, "tools.shell", value);
+            return value as ImToolPolicy["shell"];
+        };
+        const fsTools = fsVerdict();
+        const shell = shellVerdict();
         tools = {
             ...(fsTools === undefined ? {} : { fsTools }),
             ...(shell === undefined ? {} : { shell }),
@@ -237,11 +244,13 @@ export function mergeImWorkspacePolicyPatch(
 ): ImWorkspacePolicyPatch {
     const out: ImWorkspacePolicyPatch = {};
     const tools: ImToolPolicyPatch = { ...base.tools };
-    for (const field of ["fsTools", "shell"] as const) {
-        const value = patch.tools?.[field];
-        if (value === undefined) continue;
-        if (value === null) delete tools[field];
-        else tools[field] = value;
+    if (patch.tools?.fsTools !== undefined) {
+        if (patch.tools.fsTools === null) delete tools.fsTools;
+        else tools.fsTools = patch.tools.fsTools;
+    }
+    if (patch.tools?.shell !== undefined) {
+        if (patch.tools.shell === null) delete tools.shell;
+        else tools.shell = patch.tools.shell;
     }
     if (Object.keys(tools).length > 0) out.tools = tools;
 

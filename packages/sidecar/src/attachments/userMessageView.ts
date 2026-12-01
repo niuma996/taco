@@ -19,6 +19,7 @@ import type {
 import type { ImageContent, TextContent } from "../runtime/pi/types.ts";
 import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
 import { applyTuiVisibilityToContent, isContentEmptyAfterVisibility } from "../tags/index.ts";
+import { MESSAGE_META_TAG } from "../tags/messageMeta.ts";
 import { stripHiddenTagsInMarkdown } from "../tags/policy/visibility.ts";
 import { parseAttachmentsTags } from "./attachmentsTag.ts";
 import { projectQuotedText } from "./quotedMessageView.ts";
@@ -137,8 +138,12 @@ export function viewUserContent(content: Content): UserMessageView {
           : content.map((b) => (b.type === "text" ? { ...b, text: unwrapAgentText(b.text) } : b));
     const projection = projectQuotedText(rawText(displayContent), attachments);
     const stripped = applyTuiVisibilityToContent(displayContent);
+    // The send-time tag is appended like the attachments tag, so stripping it
+    // leaves a trailing blank run. Trim it, or the echo's text would never
+    // equal the trimmed text the client showed optimistically.
+    const hasMeta = rawText(content).includes(`<${MESSAGE_META_TAG}`);
     const withoutInlined =
-        attachments.length > 0
+        attachments.length > 0 || hasMeta
             ? dropInlinedAttachmentImages(trimTrailing(stripped), attachments)
             : stripped;
     const visible = projection ? trimBoundaryNewlines(withoutInlined) : withoutInlined;

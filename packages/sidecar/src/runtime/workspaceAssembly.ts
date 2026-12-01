@@ -214,14 +214,18 @@ export function createWorkspaceToolContext(options: ToolContextOptions): () => T
         : dispatchRpc
           ? ({ kind: "ide", workspace: options.sessionCwd } as const)
           : undefined;
-    return () => ({
-        env: options.env,
-        workspace: asWorkspaceId(options.workspaceKey),
-        ...(selfRpc ? { call: selfRpc } : {}),
-        ...(actor ? { actor } : {}),
-        ...(options.resolveImPolicy()?.tools.fsTools === "deny" ? { fsToolsDenied: true } : {}),
-        ...(options.worktreeStart ? { worktreeStart: options.worktreeStart } : {}),
-    });
+    return () => {
+        const fsTools = options.resolveImPolicy()?.tools.fsTools;
+        return {
+            env: options.env,
+            workspace: asWorkspaceId(options.workspaceKey),
+            ...(selfRpc ? { call: selfRpc } : {}),
+            ...(actor ? { actor } : {}),
+            ...(fsTools === "deny" ? { fsToolsDenied: true } : {}),
+            ...(fsTools !== undefined ? { fsToolsMode: fsTools } : {}),
+            ...(options.worktreeStart ? { worktreeStart: options.worktreeStart } : {}),
+        };
+    };
 }
 
 /** Resolve declarations alongside tool precedence, after workspace activation. */

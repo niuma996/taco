@@ -17,6 +17,7 @@
 
 import type { TacoToolContext as ExtensionToolContext } from "@taco-ai/extension-api";
 import type {
+    ImFsToolsVerdict,
     RpcMethodName,
     RpcMethodParams,
     RpcMethodResult,
@@ -56,12 +57,18 @@ export interface TacoToolContextBase {
      *  "see everything". */
     actor?: Actor;
     /**
-     * True when the workspace's IM policy denies filesystem tools. Resident
+     * True when the workspace's IM policy denies all filesystem tools. Resident
      * fs tools are removed from the tool list; a deferred fs tool that was
      * loaded anyway (PDF) reads this to refuse. Absent for local workspaces
-     * and for IM workspaces that allow fs tools.
+     * and for IM workspaces that allow read or write fs tools.
      */
     fsToolsDenied?: boolean;
+    /**
+     * Full IM filesystem tool verdict (`deny` | `read-only` | `allow`) when
+     * running under an IM workspace policy. `read-only` keeps read/search tools
+     * while denying write tools and `publishArtifact`.
+     */
+    fsToolsMode?: ImFsToolsVerdict;
     /** Present only when the server supports managed, session-preserving handoff. */
     worktreeStart?: WorktreeStart;
 }

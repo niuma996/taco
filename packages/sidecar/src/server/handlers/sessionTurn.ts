@@ -190,12 +190,9 @@ export function registerSessionTurnHandlers(): void {
                     const { cwd, root } = output;
                     const managed = managedOperationId(params.sessionId);
                     const operationId = managed ?? randomUUID();
-                    const text = `${turn.text}
-
-<artifact_output>For files the user requested you to deliver to this chat, create final files only in ${relative(cwd, root)}/ and call publishArtifact with a path inside it. Never copy unrelated or confidential files into this directory.</artifact_output>`;
                     try {
                         return await withArtifactExecution(
-                            { ...origin, operationId, root },
+                            { ...origin, operationId, root, relativeRoot: relative(cwd, root) },
                             async () => {
                                 const hasQueuedInput = await attached
                                     .watchSnapshot()
@@ -213,7 +210,7 @@ export function registerSessionTurnHandlers(): void {
                                 }
                                 return attached
                                     .prompt(
-                                        text,
+                                        turn.text,
                                         turn.images,
                                         params.uiLocale,
                                         undefined,

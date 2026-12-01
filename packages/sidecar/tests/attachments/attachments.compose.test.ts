@@ -15,6 +15,7 @@ import { Value } from "typebox/value";
 
 import { stageFromData } from "../../src/attachments/attachmentStore.ts";
 import { buildAttachmentsTag, parseAttachmentsTags } from "../../src/attachments/attachmentsTag.ts";
+import { buildMessageMetaTag } from "../../src/tags/messageMeta.ts";
 import { composeForSession, composePrompt } from "../../src/attachments/composePrompt.ts";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import {
@@ -178,6 +179,32 @@ describe("abort restore text", () => {
     });
 });
 
+describe("message send time", () => {
+    it("stamps the prompt with the local send time", async () => {
+        const composed = await composePrompt({
+            ids: undefined,
+            text: "hello",
+            images: undefined,
+            workspaceId: WS,
+            sessionsRoot: "/tmp",
+            sessionId: "s1",
+            modelSeesImages: true,
+        });
+        assert.match(composed.text, /<message_meta sent_at="\d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}">/);
+        assert.ok(composed.text.startsWith("hello"));
+    });
+
+    it("keeps the echoed text exactly the text the client typed", () => {
+        // The tag is appended, so stripping it leaves a trailing blank run —
+        // the view has to trim it or the optimistic bubble stops matching.
+        const typed = "please summarise these";
+        const stored = `${typed}\n\n${buildMessageMetaTag()}`;
+        const view = viewUserContent([{ type: "text", text: stored }]);
+        assert.deepEqual(view.content, [{ type: "text", text: typed }]);
+        assert.equal(view.empty, false);
+    });
+});
+
 describe("composePrompt", () => {
     let root: string;
     before(async () => {
@@ -200,8 +227,11 @@ describe("composePrompt", () => {
 
     it("returns the prompt untouched without ids", async () => {
         const images = [{ type: "image" as const, data: "AA", mimeType: "image/png" }];
-        const out = await composePrompt(base({ images }));
-        assert.equal(out.text, "hello");
+        const sentAt = new Date(2026, 11, 2, 10, 13, 25);
+        const out = await composePrompt(base({ images, sentAt }));
+        // Only the send-time tag is added — no attachments tag without ids.
+        assert.equal(out.text, `hello\n\n${buildMessageMetaTag(sentAt)}`);
+        assert.equal(parseAttachmentsTags(out.text).length, 0);
         assert.equal(out.images, images);
     });
 
@@ -271,7 +301,10 @@ describe("composePrompt", () => {
             undefined,
             undefined,
         );
-        assert.equal(out.text, "hi");
+        assert.match(
+            out.text,
+            /^hi\n\n<message_meta sent_at="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}">\s*<\/message_meta>$/,
+        );
         assert.equal(asked, false);
     });
 });

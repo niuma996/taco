@@ -98,4 +98,25 @@ describe("buildAssociatedWorkspacesContextHook", () => {
         const second = hook({ messages } as ContextEvent);
         assert.equal(second, undefined);
     });
+
+    it("frames associated directories with usage guidance instead of external-data downgrade", () => {
+        const hook = buildAssociatedWorkspacesContextHook({
+            getRoots: () => ["/Users/alice/docs", "/Users/alice/notes"],
+        });
+        const messages = [compactionUserMsg("find the Q4 spec")];
+
+        const first = hook({ messages } as ContextEvent);
+        assert.ok(first);
+        const text = firstText(messages[1] as AgentMessage);
+        assert.ok(!text.includes("[external-data]"), "must not downgrade authorized roots");
+        assert.ok(text.includes("Authorized directories associated with this workspace"));
+        assert.ok(text.includes("- /Users/alice/docs"));
+        assert.ok(text.includes("- /Users/alice/notes"));
+
+        // Reordered set is still recognized as unchanged.
+        const reordered = buildAssociatedWorkspacesContextHook({
+            getRoots: () => ["/Users/alice/notes", "/Users/alice/docs"],
+        });
+        assert.equal(reordered({ messages } as ContextEvent), undefined);
+    });
 });

@@ -11,6 +11,7 @@ import {
     type SteerResult,
 } from "@taco-ai/protocol";
 import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { withInboundSender } from "../tags/messageMeta.ts";
 import { stageFromData } from "../attachments/attachmentStore.ts";
 import { extensionForMime, isModelImageMime, sniffImageMime } from "../attachments/mimeType.ts";
 import type { InboxStore } from "../inbox/inboxStore.ts";
@@ -120,7 +121,9 @@ export class DefaultChannelContext implements ChannelContext {
             attachments: staged.ids,
         };
         const dispatch = async () =>
-            this.hook.dispatchRpc?.(createRpcRequest(id, RPC.sessionPrompt, params, id));
+            withInboundSender(workspace, sessionId, msg.peerId, async () =>
+                this.hook.dispatchRpc?.(createRpcRequest(id, RPC.sessionPrompt, params, id)),
+            );
         const res =
             trusted && msg.bindingId
                 ? await withArtifactOrigin(

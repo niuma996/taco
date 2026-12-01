@@ -35,6 +35,7 @@ import { loadAgents } from "../agents/loadAgents.ts";
 import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
 import { isActiveArtifactOutput, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
@@ -866,16 +867,28 @@ export class SidecarServer implements ServerRpcSurface {
             text = withUndeliveredNote(text, staged);
             attachments = staged.ids;
         }
-        const dispatch = () =>
-            this.dispatchQueueRpc(
-                createRpcRequest(entry.queueId, RPC.sessionPrompt, {
-                    workspace: asWorkspaceId(entry.workspace),
-                    sessionId: asSessionId(entry.sessionId),
-                    text,
-                    ...(attachments ? { attachments } : {}),
-                }),
-            );
         const target = entry.deliveryTarget;
+        const inboundPeerId =
+            entry.kind === "inbound"
+                ? (target?.peerId ?? parseImCwd(entry.workspace)?.peerId)
+                : undefined;
+        const dispatch = () => {
+            const run = () =>
+                this.dispatchQueueRpc(
+                    createRpcRequest(entry.queueId, RPC.sessionPrompt, {
+                        workspace: asWorkspaceId(entry.workspace),
+                        sessionId: asSessionId(entry.sessionId),
+                        text,
+                        ...(attachments ? { attachments } : {}),
+                    }),
+                );
+            return withInboundMessageMeta(
+                entry.workspace,
+                entry.sessionId,
+                { sender: inboundPeerId, sentAt: entry.enqueuedAt },
+                run,
+            );
+        };
         const result =
             entry.kind === "inbound" && target?.bindingId
                 ? await withArtifactOrigin(

@@ -859,6 +859,7 @@
     "sourceChannel": "渠道策略",
     "sourceChat": "聊天策略",
     "deny": "拒绝",
+    "readOnly": "只读",
     "allow": "允许",
     "ask": "手动审批",
     "auto": "自动审批",

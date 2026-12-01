@@ -539,6 +539,112 @@ describe("IM workspace withholds the path from parent and children alike", () =>
         assert.ok(local.systemPrompt.includes(ABSOLUTE_PATH_EXAMPLE));
         assert.ok(!inheritedHideWorkspacePath(local), "local workspace must not set the IM flag");
     });
+
+    it("gates IM associated_workspaces paths until fsTools or shell is allowed", async () => {
+        const policy = {
+            tools: {
+                fsTools: "deny" as "deny" | "read-only" | "allow",
+                shell: "deny" as "deny" | "allow",
+            },
+            executionDir: { mode: "per-chat" as const },
+            commands: { mode: "ask" as const },
+        };
+        const gated = new WorkspaceRuntime({
+            providerKeyStore: new ProviderKeyStore({}),
+            scope: createWorkspaceScope(asWorkspaceId("im://mock-1/u1/c2"), sessionsRoot),
+            sessionsRoot,
+            resolveImPolicy: () => policy,
+            resolveAssociatedRoots: () => [localCwd],
+        });
+        const getSessionAssociatedRoots = (
+            gated.sessionRegistry as unknown as {
+                getAssociatedRoots?: () => readonly string[];
+            }
+        ).getAssociatedRoots;
+        assert.ok(getSessionAssociatedRoots);
+        try {
+            assert.deepEqual(
+                getSessionAssociatedRoots(),
+                [],
+                "deny+deny suppresses filesystem paths in session context",
+            );
+            assert.deepEqual(
+                gated.associatedRoots(),
+                [localCwd],
+                "workspace-level association remains available for memory",
+            );
+            policy.tools.fsTools = "read-only";
+            assert.deepEqual(
+                getSessionAssociatedRoots(),
+                [localCwd],
+                "fsTools read-only exposes roots for reading",
+            );
+            policy.tools.fsTools = "allow";
+            assert.deepEqual(
+                getSessionAssociatedRoots(),
+                [localCwd],
+                "fsTools allow exposes roots",
+            );
+            policy.tools.fsTools = "deny";
+            policy.tools.shell = "allow";
+            assert.deepEqual(getSessionAssociatedRoots(), [localCwd], "shell allow exposes roots");
+        } finally {
+            await gated.dispose();
+        }
+    });
+
+    it("derives chatType and chatId for IM workspaces in getImChannelContext", async () => {
+        const resolveImChannel = (channelId: string) => ({ type: "wecom", channelId });
+        const groupWs = new WorkspaceRuntime({
+            providerKeyStore: new ProviderKeyStore({}),
+            scope: createWorkspaceScope(asWorkspaceId("im://wecom-1/zhangsan/wrGroup9"), sessionsRoot),
+            sessionsRoot,
+            resolveImChannel,
+        });
+        const singleWs = new WorkspaceRuntime({
+            providerKeyStore: new ProviderKeyStore({}),
+            scope: createWorkspaceScope(asWorkspaceId("im://wecom-1/zhangsan/zhangsan"), sessionsRoot),
+            sessionsRoot,
+            resolveImChannel,
+        });
+        try {
+            const groupCtx = (
+                groupWs.sessionRegistry as unknown as {
+                    getImChannelContext?: () => {
+                        type: string;
+                        channelId: string;
+                        chatType?: string;
+                        chatId?: string;
+                    };
+                }
+            ).getImChannelContext?.();
+            const singleCtx = (
+                singleWs.sessionRegistry as unknown as {
+                    getImChannelContext?: () => {
+                        type: string;
+                        channelId: string;
+                        chatType?: string;
+                        chatId?: string;
+                    };
+                }
+            ).getImChannelContext?.();
+            assert.deepEqual(groupCtx, {
+                type: "wecom",
+                channelId: "wecom-1",
+                chatType: "group",
+                chatId: "wrGroup9",
+            });
+            assert.deepEqual(singleCtx, {
+                type: "wecom",
+                channelId: "wecom-1",
+                chatType: "single",
+                chatId: "zhangsan",
+            });
+        } finally {
+            await groupWs.dispose();
+            await singleWs.dispose();
+        }
+    });
 });
 
 describe("IM memory context", () => {

@@ -199,6 +199,26 @@ describe("imToolFilter", () => {
             }
         });
 
+        it("fsTools read-only keeps read/grep/glob but removes write, edit, publishArtifact, and shell", () => {
+            const policy: ImWorkspacePolicy = {
+                tools: { fsTools: "read-only", shell: "deny" },
+                commands: { mode: "ask" },
+                executionDir: { mode: "shared" },
+            };
+            const tools = [
+                ...makeTools(false),
+                { name: "publishArtifact" } as unknown as TacoTool,
+            ];
+            const out = filterToolsForImPolicy(tools, policy);
+            const n = names(out);
+            for (const tool of ["read", "grep", "glob"]) {
+                assert.ok(n.includes(tool), `expected ${tool} kept`);
+            }
+            for (const tool of ["write", "edit", "publishArtifact", "shell"]) {
+                assert.ok(!n.includes(tool), `expected ${tool} removed`);
+            }
+        });
+
         it("fsTools allow keeps the five fs tools but still removes shell", () => {
             const policy: ImWorkspacePolicy = {
                 tools: { fsTools: "allow", shell: "deny" },

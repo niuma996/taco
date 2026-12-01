@@ -171,6 +171,7 @@ describe("tagRegistry integrity", () => {
             "skill_body",
             "memory",
             "im_channel",
+            "artifact_output",
             "plan_mode",
             "subagent_budget",
         ]) {
@@ -178,8 +179,13 @@ describe("tagRegistry integrity", () => {
         }
     });
 
-    it("im_channel, plan_mode, and subagent_budget are drop + hidden system tags", () => {
-        for (const name of ["im_channel", "plan_mode", "subagent_budget"] as const) {
+    it("im_channel, artifact_output, plan_mode, and subagent_budget are drop + hidden system tags", () => {
+        for (const name of [
+            "im_channel",
+            "artifact_output",
+            "plan_mode",
+            "subagent_budget",
+        ] as const) {
             const spec = tagRegistry[name];
             assert.ok(spec, `missing ${name}`);
             assert.equal(spec.scope, "system");

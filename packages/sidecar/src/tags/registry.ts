@@ -45,6 +45,17 @@ const BUILTIN_TAG_REGISTRY = {
         description: "IM channel awareness (type + channel_id) — injected for IM sessions only",
     }),
 
+    /** Per-turn artifact output directory directive for authorized IM turns. */
+    artifact_output: defineTag({
+        name: "artifact_output",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Per-turn private artifact output directory directive — injected for authorized IM turns only",
+    }),
+
     /** Per-turn language directive from the desktop UI. */
     reply_language: defineTag({
         name: "reply_language",
@@ -177,6 +188,16 @@ const BUILTIN_TAG_REGISTRY = {
         tuiVisibility: "quote",
         parser: { kind: "xml-balanced" },
         description: "Earlier conversation messages quoted by the user; reference material only",
+    }),
+
+    /** Local send time of a user message — rides inside the message. */
+    message_meta: defineTag({
+        name: "message_meta",
+        scope: "user-request",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description: "Local send time of the user's message",
     }),
 
     /** Files the user attached to a message — paths the model can read. */

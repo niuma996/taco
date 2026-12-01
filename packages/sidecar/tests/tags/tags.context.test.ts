@@ -13,7 +13,13 @@ import type {
     Models,
 } from "../../src/runtime/pi/types.ts";
 import { Result } from "../../src/runtime/pi/values.ts";
+import {
+    activeArtifactOutput,
+    revokeArtifactExecution,
+    withArtifactExecution,
+} from "../../src/artifacts/artifactOrigin.ts";
 import { appendUserTag, buildCoalesceTailTagsContextHook } from "../../src/tags/appendUserTag.ts";
+import { buildArtifactOutputContextHook } from "../../src/tags/artifactOutputContext.ts";
 import { tagWrap } from "../../src/tags/builder.ts";
 import {
     buildDropPolicyContextHook,
@@ -546,19 +552,98 @@ describe("buildImChannelContextHook", () => {
         assert.match(imTextOf(messageAt(second.messages, 1)), /type: feishu/);
     });
 
-    it("never exposes peer/chat ids or credentials even when the source has them", () => {
-        // The upstream route fixture may carry peerId/chatId; the hook only
-        // consumes the safe DTO, so they must not appear in the tag.
+    it("includes chat_type, chat_id, session_id, and group guidance when supplied", () => {
         const hook = buildImChannelContextHook(() => ({
-            type: "mock",
-            channelId: "mock-1",
+            type: "wecom",
+            channelId: "wecom-work",
+            chatType: "group",
+            chatId: "wrGroup123",
+            sessionId: "sess-abc",
         }));
         const event = { messages: [makeImUserMessage("hi")] };
         const result = expectInjected(hook(event));
         const text = imTextOf(messageAt(result.messages, 1));
-        assert.doesNotMatch(text, /peer_id/);
-        assert.doesNotMatch(text, /chat_id/);
+        assert.match(
+            text,
+            /^<im_channel type="wecom" channel_id="wecom-work" chat_type="group" chat_id="wrGroup123" session_id="sess-abc">/,
+        );
+        assert.ok(text.includes("chat_type: group"));
+        assert.ok(text.includes("chat_id: wrGroup123"));
+        assert.ok(text.includes("session_id: sess-abc"));
+        assert.ok(text.includes("group chat visible to multiple participants"));
         assert.doesNotMatch(text, /credential|token|secret/i);
+    });
+});
+
+describe("buildArtifactOutputContextHook", () => {
+    it("appends <artifact_output> with the relative dir to the tail", () => {
+        const hook = buildArtifactOutputContextHook(() => "artifact-output-AbCd12");
+        const event = { messages: [makeImUserMessage("send me a file")] };
+        const result = expectInjected(hook(event));
+
+        assert.equal(result.messages.length, 2);
+        const text = imTextOf(messageAt(result.messages, 1));
+        assert.match(text, /^<artifact_output>/);
+        assert.ok(text.includes("artifact-output-AbCd12/"));
+        assert.ok(text.includes("publishArtifact"));
+        assert.match(text, /<\/artifact_output>$/);
+    });
+
+    it("returns undefined (no mutation) when getter yields undefined", () => {
+        const hook = buildArtifactOutputContextHook(() => undefined);
+        const original = [makeImUserMessage("hello")];
+        const event = { messages: original };
+        assert.equal(hook(event), undefined);
+        assert.equal(event.messages, original);
+        assert.equal(event.messages.length, 1);
+    });
+
+    it("reads the getter dynamically and pairs with drop policy to strip legacy persisted tags", () => {
+        let dir: string | undefined = "artifact-output-Turn1";
+        const drop = buildDropPolicyContextHook();
+        const inject = buildArtifactOutputContextHook(() => dir);
+
+        const event = {
+            messages: [
+                makeImUserMessage(
+                    "old prompt\n\n<artifact_output>stale instruction in artifact-output-Old/</artifact_output>",
+                ),
+            ],
+        };
+        drop(event);
+        inject(event);
+        assert.equal(event.messages.length, 2);
+        assert.equal(imTextOf(messageAt(event.messages, 0)).trim(), "old prompt");
+        assert.ok(imTextOf(messageAt(event.messages, 1)).includes("artifact-output-Turn1/"));
+
+        dir = undefined;
+        const second = { messages: [makeImUserMessage("after revoke")] };
+        assert.equal(inject(second), undefined);
+        assert.equal(second.messages.length, 1);
+    });
+
+    it("activeArtifactOutput follows withArtifactExecution and stops after revoke", async () => {
+        const ws = "/tmp/ws-test";
+        const sid = "sess-1";
+        assert.equal(activeArtifactOutput(ws, sid), undefined);
+
+        await withArtifactExecution(
+            {
+                workspace: ws,
+                sessionId: sid,
+                target: { channelId: "wechat-1", peerId: "p", chatId: "c", bindingId: "b-1" },
+                operationId: "op-1",
+                root: "/private/tmp/ws-test/artifact-output-XYZ",
+                relativeRoot: "artifact-output-XYZ",
+            },
+            async () => {
+                assert.equal(activeArtifactOutput(ws, sid), "artifact-output-XYZ");
+                assert.equal(activeArtifactOutput(ws, "other-sess"), undefined);
+                revokeArtifactExecution(ws, sid);
+                assert.equal(activeArtifactOutput(ws, sid), undefined);
+            },
+        );
+        assert.equal(activeArtifactOutput(ws, sid), undefined);
     });
 });
 
@@ -611,6 +696,14 @@ describe("buildEnvContextHook", () => {
             stamp.length > withoutWeekday.length,
             `stamp must be longer than the weekday-less form (got "${stamp}")`,
         );
+    });
+
+    it("includes local timezone and UTC offset in tz attribute", () => {
+        const hook = buildEnvContextHook();
+        const text = envTextOf(hook({ messages: [] as AgentMessage[] }).messages);
+        const tz = /tz="([^"]+)"/.exec(text)?.[1];
+        assert.ok(tz, "tz attribute must render a value");
+        assert.match(tz, /[+-]\d{2}:\d{2}/, `tz must carry a UTC offset (got "${tz}")`);
     });
 
     it("pushes to the tail (stable prefix untouched)", () => {

@@ -32,7 +32,7 @@ export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
         async execute(_toolCallId, params: Input, _onUpdate, context, invocation, piContext) {
             if (context.sessionKind !== "main")
                 throw new Error("Only the main session can publish artifacts.");
-            if (context.fsToolsDenied)
+            if (context.fsToolsDenied || context.fsToolsMode === "read-only")
                 throw new Error("File tools are disabled for this conversation.");
             const origin = artifactExecution(
                 context.workspace,

@@ -116,6 +116,14 @@ describe("imWorkspacePolicy", () => {
                 /fsTools/,
             );
             assert.throws(
+                () => validateImWorkspacePolicy({ tools: { shell: "read-only" } }, "t"),
+                /shell/,
+            );
+            assert.equal(
+                validateImWorkspacePolicy({ tools: { fsTools: "read-only" } }, "t").tools.fsTools,
+                "read-only",
+            );
+            assert.throws(
                 () => validateImWorkspacePolicy({ commands: { mode: "yolo" } }, "t"),
                 /mode/,
             );

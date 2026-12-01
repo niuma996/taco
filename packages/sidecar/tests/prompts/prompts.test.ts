@@ -499,6 +499,10 @@ describe("buildSystemPrompt", () => {
         });
         assert.ok(!out.includes("/Users/me/project/src/foo.ts"), "hidden drops absolute example");
         assert.ok(
+            out.includes("<associated_workspaces>"),
+            "hidden allows passing associated_workspaces paths in tool arguments",
+        );
+        assert.ok(
             out.includes("Never echo a full filesystem path back to the user"),
             "hidden forbids echoing paths",
         );

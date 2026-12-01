@@ -48,10 +48,15 @@ export const channelsRetrySchema = Type.Object({ channelId });
 export const channelsInstallSdkSchema = Type.Object({ channelId });
 
 const toolVerdict = Type.Union([Type.Literal("deny"), Type.Literal("allow")]);
+const fsToolsVerdict = Type.Union([
+    Type.Literal("deny"),
+    Type.Literal("read-only"),
+    Type.Literal("allow"),
+]);
 
 /** One layer's tool grants. `null` clears the field at this layer. */
 const toolsPatch = Type.Object({
-    fsTools: Type.Optional(Type.Union([toolVerdict, Type.Null()])),
+    fsTools: Type.Optional(Type.Union([fsToolsVerdict, Type.Null()])),
     shell: Type.Optional(Type.Union([toolVerdict, Type.Null()])),
 });
 

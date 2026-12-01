@@ -16,7 +16,7 @@
  */
 
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
-import { isFsToolDenied } from "../../tools/fileAccess.ts";
+import { type FsToolsPolicy, isFsToolDenied } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import type { DeferredToolRegistry } from "./deferredToolRegistry.ts";
 import type { SessionToolState, ToolState, ToolStateChange } from "./sessionToolState.ts";
@@ -42,7 +42,7 @@ export interface SessionToolControllerOptions {
      * tool-context signal the execution-time refusals (`refuseInIm`) see,
      * so the load-time and call-time verdicts cannot drift apart.
      */
-    readonly fsToolsDenied?: () => boolean | Promise<boolean>;
+    readonly fsToolsDenied?: () => FsToolsPolicy | Promise<FsToolsPolicy>;
     /**
      * Extra load-time restrictions for a subagent session: the tools its
      * profile declared, and the main-session-only names it was stripped at
@@ -127,7 +127,7 @@ export class DefaultSessionToolController implements SessionToolController {
     private toolState?: SessionToolState;
     /** Loaded dynamic tool names, in stable insertion order. */
     private loadedNames: string[] = [];
-    private readonly fsToolsDenied: () => boolean | Promise<boolean>;
+    private readonly fsToolsDenied: () => FsToolsPolicy | Promise<FsToolsPolicy>;
     private loadPolicy?: AgentToolPolicy;
 
     constructor(registry: DeferredToolRegistry, options?: SessionToolControllerOptions) {

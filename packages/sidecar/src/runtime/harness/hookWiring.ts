@@ -36,6 +36,7 @@ import {
 } from "../../permissions/mutationGate.ts";
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
+    buildArtifactOutputContextHook,
     buildAssociatedWorkspacesContextHook,
     buildCoalesceTailTagsContextHook,
     buildCompactionReminderHook,
@@ -125,6 +126,12 @@ export interface HookWiringOptions {
      * reconfigures a channel is reflected on the next turn.
      */
     getImChannelContext?: () => ImChannelContext | undefined;
+    /**
+     * Lazy accessor for the active turn's private artifact output directory
+     * (relative to workspace cwd). `undefined` outside an authorized IM turn or
+     * once outbound delivery is revoked — the hook injects nothing.
+     */
+    getArtifactOutputDir?: () => string | undefined;
     /**
      * The workspace's associated directories, resolved on every LLM call so
      * a grant added or removed mid-session reaches the next turn. The
@@ -536,6 +543,14 @@ export async function wireHarnessHooks(
     ];
     for (const wrapped of allExtCtxHooks) {
         disposers.push(onContext(wrapped));
+    }
+
+    // ── artifact_output context hook — appends `<artifact_output>` for active
+    //    authorized IM turns. Placed after stable tail tags (memory, extensions)
+    //    because the per-turn directory name changes every turn, and before
+    //    `<env>` so it stays stable across minute boundaries within a turn.
+    if (opts.getArtifactOutputDir) {
+        disposers.push(onContext(buildArtifactOutputContextHook(opts.getArtifactOutputDir)));
     }
 
     // ── env context hook — appends `<env as_of="…">` (current local time).

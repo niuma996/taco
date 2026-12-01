@@ -183,7 +183,7 @@ When a tool rejects a path or a write, read the reason. Correct invalid argument
 </path_semantics>`;
 
 export const PATH_SEMANTICS_HIDDEN = `<path_semantics>
-Use relative paths in tool arguments; they resolve against the session's working directory. Prefer them — they survive the workspace being moved and are unambiguous about which file you mean. Never echo a full filesystem path back to the user.
+Use relative paths in tool arguments; they resolve against the session's working directory. Prefer them — they survive the workspace being moved and are unambiguous about which file you mean. When <associated_workspaces> lists authorized directories, you may pass their full paths in tool arguments to access files inside them. Never echo a full filesystem path back to the user.
 
 When a tool rejects a path or a write, read the reason. Correct invalid arguments and retry only for a mechanical error. For a permission or policy denial, follow <error_handling> and stop instead of changing the command to work around it.
 </path_semantics>`;

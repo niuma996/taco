@@ -38,13 +38,19 @@ export function buildAssociatedWorkspacesContextHook(
         const roots = opts.getRoots();
         if (roots.length === 0) return undefined;
         if (hasSameRoots(event.messages, roots)) return undefined;
-        appendUserTag(event.messages, renderTag(roots), "external-data");
+        appendUserTag(event.messages, renderTag(roots));
         return { messages: event.messages };
     };
 }
 
+const ASSOCIATED_WORKSPACES_HEADER =
+    "Authorized directories associated with this workspace. You may pass their full paths to file, search, or shell tools when relevant to the user's request (check here if a referenced file or topic is not in the current working directory):";
+
 function renderTag(roots: readonly string[]): string {
-    return tagWrap("associated_workspaces", roots.map(escapeTagText).join("\n"));
+    return tagWrap(
+        "associated_workspaces",
+        [ASSOCIATED_WORKSPACES_HEADER, ...roots.map((r) => `- ${escapeTagText(r)}`)].join("\n"),
+    );
 }
 
 /**
@@ -76,10 +82,11 @@ function hasSameRoots(messages: ReadonlyArray<AgentMessage>, roots: readonly str
             continue;
         }
         for (const match of findBalancedTagsSkippingFences(text, "associated_workspaces")) {
-            const existing = match.inner
+            const lines = match.inner
                 .split("\n")
                 .map((line) => line.trim())
-                .filter((line) => line.length > 0);
+                .filter((line) => line.length > 0 && line !== ASSOCIATED_WORKSPACES_HEADER);
+            const existing = lines.map((line) => (line.startsWith("- ") ? line.slice(2) : line));
             if (
                 existing.length === escapedRoots.length &&
                 existing.every((r) => escapedRoots.includes(r))

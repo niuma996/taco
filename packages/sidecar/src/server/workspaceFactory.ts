@@ -132,7 +132,7 @@ export class WorkspaceFactory {
         const exec = resolveImExecutionCwd({ sessionsRoot, route, policy: imPolicy });
         if (exec.warning) log.warn(exec.warning);
         if (
-            (imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools === "allow") &&
+            (imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools !== "deny") &&
             exec.shared
         ) {
             log.warn(
@@ -341,7 +341,7 @@ export class WorkspaceFactory {
         // workspaceKey (policy is per-chat), not sessionId, so a session switch
         // does not repeat the notice. Skipped for non-IM workspaces.
         if (imPolicy) {
-            const granted = imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools === "allow";
+            const granted = imPolicy.tools.shell === "allow" || imPolicy.tools.fsTools !== "deny";
             if (granted && !this.options.imPolicyStore.hasNotified(scope.key)) {
                 this.options.onImToolsEnabled?.(scope.key);
                 // A failed receipt write may repeat a notice after restart, but must not abort the build.

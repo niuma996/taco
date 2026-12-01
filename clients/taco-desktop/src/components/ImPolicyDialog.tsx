@@ -105,7 +105,7 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
 
     // Local drafts. `null` / empty string means "follow the parent"; the raw
     // layer patch tells us whether that means "omit" or "send null to clear".
-    const [fsTools, setFsTools] = useState<"deny" | "allow" | null>(null);
+    const [fsTools, setFsTools] = useState<"deny" | "read-only" | "allow" | null>(null);
     const [shell, setShell] = useState<"deny" | "allow" | null>(null);
     const [mode, setMode] = useState<"ask" | "auto" | null>(null);
     const [execDir, setExecDir] = useState<ImExecutionDir | null>(null);
@@ -454,15 +454,20 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
                             value={effectiveFsTools}
                             onValueChange={(value) => {
                                 markDirty();
-                                setFsTools(
-                                    pick(sources.fsTools, value === "allow" ? "allow" : "deny"),
-                                );
+                                const next =
+                                    value === "allow"
+                                        ? "allow"
+                                        : value === "read-only"
+                                          ? "read-only"
+                                          : "deny";
+                                setFsTools(pick(sources.fsTools, next));
                             }}
                             disabled={formDisabled}
                             label={t("imPolicy.fsTools")}
                             className="im-policy-select"
                             options={choiceOptions(sources.fsTools, [
                                 { value: "deny", label: t("imPolicy.deny") },
+                                { value: "read-only", label: t("imPolicy.readOnly") },
                                 { value: "allow", label: t("imPolicy.allow") },
                             ])}
                         />

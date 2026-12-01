@@ -238,8 +238,10 @@ export interface ImRoute {
     chatId: string;
 }
 
+export type ImFsToolsVerdict = "deny" | "read-only" | "allow";
+
 export interface ImToolPolicy {
-    fsTools: "deny" | "allow";
+    fsTools: ImFsToolsVerdict;
     shell: "deny" | "allow";
 }
 

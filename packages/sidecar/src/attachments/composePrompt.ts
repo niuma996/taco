@@ -19,6 +19,7 @@ import {
 import { buildMessageQuotesTag } from "../tags/messageQuotes.ts";
 import { AttachmentError, commitAttachments } from "./attachmentStore.ts";
 import { buildAttachmentsTag } from "./attachmentsTag.ts";
+import { buildMessageMetaTag, inboundMessageMeta } from "../tags/messageMeta.ts";
 
 export interface ComposedPrompt {
     /** Files committed from this call's staging IDs, independent of the rendered text. */
@@ -38,6 +39,10 @@ export interface ComposeOptions {
     sessionId: string;
     /** Whether the session's current model accepts image input. */
     modelSeesImages: boolean;
+    /** Optional inbound IM sender id stamped onto `message_meta`. */
+    sender?: string;
+    /** Optional message timestamp (e.g. WorkQueueEntry.enqueuedAt); defaults to now. */
+    sentAt?: Date | number;
 }
 
 function prependMessageQuotes(
@@ -51,6 +56,17 @@ function prependMessageQuotes(
 }
 
 /**
+ * The message's send time, as a hidden tag on the message itself. Stamped once
+ * here — the transcript keeps it, so a message read back days later still
+ * carries the moment it was written.
+ */
+function appendMessageMeta(text: string, sender?: string, sentAt?: Date | number): string {
+    const when = sentAt === undefined ? undefined : sentAt instanceof Date ? sentAt : new Date(sentAt);
+    const tag = buildMessageMetaTag(when, sender ? { sender } : undefined);
+    return text === "" ? tag : `${text}\n\n${tag}`;
+}
+
+/**
  * Returns the prompt unchanged when there are no ids or quotes, so every caller
  * can use it unconditionally.
  *
@@ -59,8 +75,11 @@ function prependMessageQuotes(
  */
 export async function composePrompt(opts: ComposeOptions): Promise<ComposedPrompt> {
     const { ids, images, quotes } = opts;
+    const inbound = inboundMessageMeta(opts.workspaceId, opts.sessionId);
+    const sender = opts.sender ?? inbound?.sender;
+    const sentAt = opts.sentAt ?? inbound?.sentAt;
     const text = prependMessageQuotes(opts.text, quotes);
-    if (!ids || ids.length === 0) return { text, images };
+    if (!ids || ids.length === 0) return { text: appendMessageMeta(text, sender, sentAt), images };
     if (ids.length > ATTACHMENT_MAX_COUNT) {
         throw new AttachmentError(
             "too_many",
@@ -92,7 +111,7 @@ export async function composePrompt(opts: ComposeOptions): Promise<ComposedPromp
     const withTag = text === "" ? tag : `${text}\n\n${tag}`;
     const merged = [...(images ?? []), ...inline];
     return {
-        text: withTag,
+        text: appendMessageMeta(withTag, sender, sentAt),
         images: merged.length > 0 ? merged : undefined,
         attachments: committed,
     };
@@ -124,8 +143,14 @@ export async function composeForSession(
     ids: readonly string[] | undefined,
     quotes?: readonly MessageQuoteInput[],
 ): Promise<ComposedPrompt> {
+    const inbound = inboundMessageMeta(workspace.workspaceKey, sessionId);
+    const sender = inbound?.sender;
+    const sentAt = inbound?.sentAt;
     if (!ids || ids.length === 0) {
-        return { text: prependMessageQuotes(text, quotes), images };
+        return {
+            text: appendMessageMeta(prependMessageQuotes(text, quotes), sender, sentAt),
+            images,
+        };
     }
     return composePrompt({
         ids,
@@ -136,5 +161,7 @@ export async function composeForSession(
         sessionsRoot: workspace.sessionsRoot,
         sessionId,
         modelSeesImages: await attached.modelSeesImages(),
+        sender,
+        sentAt,
     });
 }

@@ -7,7 +7,11 @@
  * allowlist would hide them.
  */
 
-import { isFsToolDenied, type ResolveExtensionFileAccess } from "../../tools/fileAccess.ts";
+import {
+    type FsToolsPolicy,
+    isFsToolDenied,
+    type ResolveExtensionFileAccess,
+} from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import { orderTools, toolNamesKey } from "../../tools/toolOrder.ts";
 import type { SessionToolState } from "./sessionToolState.ts";
@@ -175,13 +179,13 @@ export async function pruneUndefinedTools(toolState: SessionToolState): Promise<
  */
 export async function pruneDeniedFsTools(
     toolState: SessionToolState,
-    fsToolsDenied: boolean,
+    fsToolsPolicy: FsToolsPolicy,
     resolveExtension?: ResolveExtensionFileAccess,
 ): Promise<boolean> {
-    if (!fsToolsDenied) return false;
+    if (!fsToolsPolicy || fsToolsPolicy === "allow") return false;
     return toolState.update(({ activeNames }) => {
         const revoked = activeNames.filter((name) =>
-            isFsToolDenied(name, fsToolsDenied, resolveExtension),
+            isFsToolDenied(name, fsToolsPolicy, resolveExtension),
         );
         if (revoked.length === 0) return undefined;
         const removed = new Set(revoked);
