@@ -8,6 +8,58 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.4.6] — 2026-12-01
+
+This release lets the assistant hand you a finished file, delivers that file
+straight to the IM chat it came from, and lets a plugin bring its own chat
+channel.
+
+### Added
+
+- The assistant can hand you a file: a finished file or folder can be published
+  as a deliverable; in the desktop it shows up as a card with a preview, and you
+  can open or save it from there. — `desktop` + `sidecar`
+- Channels can send files back to you: every channel gets a "Send artifact
+  attachments" switch; once the channel's policy allows file tools and works in
+  a per-chat directory, a published artifact is attached to the original chat,
+  and the card tells you whether the attachment actually went out — a platform
+  that refuses the file says why instead of leaving the attachment unaccounted
+  for. — `desktop` + `sidecar`
+- Plugins can bring their own chat channel: a plugin can register an IM channel
+  type, and the channel's name, capabilities and credential form come from the
+  plugin instead of being hardcoded, so the desktop adapts to it. —
+  `sidecar` + `all`
+
+### Fixed
+
+- A long answer no longer looks like a hang: the desktop stops counting down
+  the request timeout once the daemon starts streaming, and still gives up on a
+  daemon that never answers. — `desktop`
+- Stale banners clear themselves: the "conversation synchronization is
+  incomplete" banner goes away once the chat catches up, and the "an input was
+  not sent" banner can be dismissed. — `desktop`
+- The session list comes back after a reconnect: reconnecting no longer leaves
+  the sidebar empty. — `desktop`
+- A slow machine no longer fails to start: the desktop waits longer for the
+  daemon launcher, and a development checkout gets a longer window for its cold
+  start, so the daemon comes up instead of timing out. — `desktop` + `cli`
+
+### Breaking changes
+
+- The sidecar protocol is now 2.29: 2.29 adds `artifact.inspect` and
+  `artifact.read`, `channels.setArtifactDelivery`, the channel-type fields
+  behind the new credential form, and a free-form credential payload on
+  `channels.bind`; a 2.28 daemon has none of them, so the desktop and the
+  sidecar have to be upgraded together. — `protocol`
+
+### Upgrade notes
+
+- Upgrade the desktop and the sidecar together (protocol 2.29). The desktop
+  replaces an outdated daemon on its own; if you registered the daemon as a
+  system service with `taco install` and run the npm packages separately,
+  upgrade it with `taco upgrade` or restart it — otherwise the desktop refuses
+  the connection.
+
 ## [0.4.5] — 2026-11-30
 
 This release adds quoting inside a chat, lets you pick what the app opens on
