@@ -39,6 +39,7 @@ export type GlobalConfigPatch = Partial<
         | "thinkingLevel"
         | "anthropicApiKey"
         | "openaiApiKey"
+        | "artifactRetentionDays"
         | "userAgent"
         | "productName"
     >
@@ -62,6 +63,7 @@ export type GlobalConfigPatch = Partial<
     openaiApiKey?: string | null;
     /** Custom outbound User-Agent; `null` clears it back to the default identity. */
     userAgent?: string | null;
+    artifactRetentionDays?: number | null;
     /**
      * Product name used in the assistant's system prompt identity line.
      * Requires sidecar protocol 2.26. `null` clears the override.

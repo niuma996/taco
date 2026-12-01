@@ -121,8 +121,10 @@ export type CompactionFailureReason =
  *  2.28 accepts structured `quotes` on `session.prompt` / `steer` / `followUp` and projects `role`/`messageId` on quote segments.
  *  2.29 adds `artifact.inspect` / `artifact.read` and `channels.setArtifactDelivery`;
  *  a 2.28 daemon lacks these methods and silently drops the `channels.bind`
- *  credential payload of a channel type registered by an extension. */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 29 } as const;
+ *  credential payload of a channel type registered by an extension.
+ *  2.30 adds the artifactRetentionDays global setting.
+ */
+export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 30 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but

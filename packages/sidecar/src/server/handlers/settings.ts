@@ -82,6 +82,7 @@ export function toView(raw: TacoGlobalConfigShape): TacoGlobalConfigView {
         channels: raw.channels?.map(channelInstanceToView),
         mcpServers: raw.mcpServers?.map(mcpServerToView),
         instructions: raw.instructions,
+        artifactRetentionDays: raw.artifactRetentionDays,
         userAgent: raw.userAgent,
         // A hand-edited file can hold anything; the view only carries a name
         // the runtime would actually use.

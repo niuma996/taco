@@ -83,6 +83,8 @@ export interface TacoGlobalConfigShape {
      * Defaults to true when unset.
      */
     memoryEnabled?: boolean;
+    /** Retention in days for published snapshots and managed IM output artifacts (default 60). */
+    artifactRetentionDays?: number;
     /**
      * User-defined providers (third-party OpenAI/Anthropic-compatible
      * endpoints). Registered alongside built-in providers. The id must

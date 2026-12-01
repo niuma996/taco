@@ -104,8 +104,16 @@ it("only reads and writes a file after a save destination is chosen", async () =
         entryCount: 0,
     };
     const artifactInspect = vi.fn(async () => ({ artifact: file }));
-    const artifactRead = vi.fn(async () => ({ data: btoa("abc") }));
-    vi.mocked(save).mockResolvedValueOnce(null).mockResolvedValueOnce("/saved/output.txt");
+    const artifactRead = vi
+        .fn()
+        .mockResolvedValueOnce({ data: btoa("ab") })
+        .mockResolvedValueOnce({ data: btoa("c") })
+        .mockResolvedValueOnce({ data: btoa("ab") })
+        .mockResolvedValueOnce({ data: null });
+    vi.mocked(save)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce("/saved/output.txt")
+        .mockResolvedValueOnce("/saved/partial.txt");
     render(
         <ArtifactViewContext.Provider
             value={{
@@ -136,7 +144,11 @@ it("only reads and writes a file after a save destination is chosen", async () =
         artifactId: file.id,
         offset: 0,
     });
+    expect(artifactRead).toHaveBeenNthCalledWith(2, expect.objectContaining({ offset: 2 }));
     expect(writeFile).toHaveBeenCalledWith("/saved/output.txt", Uint8Array.of(97, 98, 99));
+    await userEvent.click(screen.getByRole("button", { name: "artifact.save" }));
+    expect(await screen.findByText("artifact.saveFailed")).toBeTruthy();
+    expect(writeFile).toHaveBeenCalledTimes(1);
 });
 
 it("offers direct download on the card for non-previewable files", async () => {

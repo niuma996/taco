@@ -51,6 +51,14 @@ const USER_AGENT_MAX_LENGTH = 256;
 
 export { tacoHome };
 
+function validateRetentionDays(value: unknown): number | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+        throw new Error("artifactRetentionDays must be a positive integer");
+    }
+    return value;
+}
+
 export interface ResolvedCompaction {
     enabled: boolean;
     threshold: number;
@@ -78,6 +86,7 @@ export interface ResolvedTacoConfig {
     compaction: ResolvedCompaction;
     /** Enable user-level memory. `undefined` = default (enabled). */
     memoryEnabled?: boolean;
+    artifactRetentionDays?: number;
     /** Validated custom providers. Omitted when empty. */
     customProviders?: CustomProviderConfig[];
     /** User-added models for built-in providers, keyed by provider id. */
@@ -457,6 +466,7 @@ export function resolveConfig(
             "taco.json",
         ),
         mcpServers: validateMcpServers(global.mcpServers, "taco.json"),
+        artifactRetentionDays: validateRetentionDays(global.artifactRetentionDays),
         memoryEnabled: cliOverrides.memoryEnabled ?? global.memoryEnabled,
         userAgent: validateUserAgent(global.userAgent, "taco.json"),
         productName: resolveProductName(cliOverrides.productName, global.productName),
@@ -964,6 +974,8 @@ function mergeGlobalConfigPatch(
             "patch",
         );
     }
+    if ("artifactRetentionDays" in patch)
+        next.artifactRetentionDays = validateRetentionDays(cleared(patch.artifactRetentionDays));
     if ("memoryEnabled" in patch) next.memoryEnabled = patch.memoryEnabled;
     if ("userAgent" in patch) next.userAgent = validateUserAgent(cleared(patch.userAgent), "patch");
     // `undefined` means "not mentioned" (keep the saved value); `null` and a

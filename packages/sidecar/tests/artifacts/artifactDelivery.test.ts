@@ -89,8 +89,13 @@ for (const scenario of [
         );
         if (scenario === "unavailable")
             assert.equal((await recovered.scan())[0]?.delivery?.attempts, 3);
-        if (scenario === "missing ZIP entry" || scenario === "over channel limit")
+        if (["unknown response", "missing ZIP entry", "over channel limit"].includes(scenario)) {
             assert.equal(handle.sent.length, 1);
-        if (scenario === "no file capability") assert.equal(handle.sent.length, 0);
+            assert.equal(handle.sent[0]?.route.chatId, route.chatId);
+            assert.match(
+                handle.sent[0]?.text ?? "",
+                scenario === "unknown response" ? /不会自动重发/ : /仍保留在 Taco 会话/,
+            );
+        } else assert.equal(handle.sent.length, 0);
     });
 }

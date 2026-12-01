@@ -48,6 +48,7 @@ describe("saveGlobalConfig round-trip", () => {
         },
         { name: "extensions", value: ["@taco/ext-a", "@taco/ext-b"] },
         { name: "disabledExtensions", value: ["@taco/ext-b"] },
+        { name: "artifactRetentionDays", value: 90 },
         { name: "userAgent", value: "my-gateway/1.0" },
         { name: "productName", value: "Acme" },
     ];
@@ -62,6 +63,7 @@ describe("saveGlobalConfig round-trip", () => {
         "thinkingLevel",
         "anthropicApiKey",
         "openaiApiKey",
+        "artifactRetentionDays",
         "userAgent",
         "productName",
     ]);
@@ -89,6 +91,17 @@ describe("saveGlobalConfig round-trip", () => {
             assert.ok(!(name in after), `"${String(name)}" persisted as a key after a null clear`);
         });
     }
+
+    it("rejects invalid retention settings without overwriting the previous value", () => {
+        saveGlobalConfig({ artifactRetentionDays: 90 });
+        for (const days of [0, -1, 1.5]) {
+            assert.throws(
+                () => saveGlobalConfig({ artifactRetentionDays: days }),
+                /artifactRetentionDays/,
+            );
+        }
+        assert.equal(readGlobalConfig().artifactRetentionDays, 90);
+    });
 
     it("apiKeys is shallow-merged, not replaced", () => {
         saveGlobalConfig({ apiKeys: { a: "1", b: "2" } });

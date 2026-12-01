@@ -57,7 +57,7 @@ export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
                     : {}),
             });
             const status = record.delivery
-                ? " Channel delivery is tracked separately; do not claim the file was sent."
+                ? " Channel delivery is tracked separately. Stopping the turn does not recall a queued attachment; do not claim the file was sent."
                 : " Saved for local viewing only.";
             return {
                 content: [

@@ -56,6 +56,32 @@ describe("settings.write on a real server", () => {
         assert.equal(broadcasts.mock.callCount(), 1);
     });
 
+    it("applies and clears the shared artifact retention period without restarting", async (t) => {
+        const cwd = mkdtempSync(join(home, "outputs-"));
+        writeFileSync(join(cwd, "report.txt"), "history");
+        const record = await server.artifacts.publish({
+            cwd,
+            workspace: cwd,
+            sessionId: "s",
+            invocationId: "1",
+            path: "report.txt",
+            kind: "file",
+        });
+        const inspect = () => server.artifacts.inspect(cwd, "s", record.artifact.id);
+        const later = Date.now() + 61 * 86400000;
+        t.mock.method(Date, "now", () => later);
+        assert.equal(await inspect(), undefined);
+        await write({ artifactRetentionDays: 90 });
+        assert.ok(await inspect());
+        const saved = await callMethod<{ global: { artifactRetentionDays?: number } }>(
+            "settings.get",
+            { server, params: {} },
+        );
+        assert.equal(saved.global.artifactRetentionDays, 90);
+        await write({ artifactRetentionDays: null });
+        assert.equal(await inspect(), undefined);
+    });
+
     it("persists and reconciles custom providers in an existing and a future workspace", async () => {
         const existing = await workspace();
         await write({ customProviders: [CUSTOM_A] });

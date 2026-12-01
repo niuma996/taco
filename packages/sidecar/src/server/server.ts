@@ -34,7 +34,7 @@ import { Value } from "typebox/value";
 import { loadAgents } from "../agents/loadAgents.ts";
 import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
-import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { isActiveArtifactOutput, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
@@ -369,10 +369,14 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     constructor(options: SidecarServerOptions) {
-        this.artifacts = new ArtifactStore(join(tacoHome(), "artifacts"));
         this.configuration = new RuntimeConfiguration(options, {
             runtimes: () => this.workspaces.list(),
             onModelsChanged: () => this.broadcastModelsChanged(),
+        });
+        this.artifacts = new ArtifactStore(join(tacoHome(), "artifacts"), {
+            home: tacoHome(),
+            retentionDays: () => this.configuration.artifactRetentionDays,
+            isOutputActive: isActiveArtifactOutput,
         });
         this.startupTransport = options.transport;
         // WorkspaceFactory is wired below because it depends on Work, channel
@@ -524,7 +528,7 @@ export class SidecarServer implements ServerRpcSurface {
                 };
             },
             onArtifactDeliveryChanged: async (channel) => {
-                await this.invalidateImWorkspaces(channel.channelId);
+                // Main sessions rebuild their tools on the next turn; sending checks the live setting.
                 this.broadcastChannelStatus(channel);
                 void this.artifactDeliverer.drain();
             },
@@ -689,6 +693,7 @@ export class SidecarServer implements ServerRpcSurface {
         // when it is already connected. One that is not yet connected waits for
         // the status transition below instead of burning attempts.
         this.artifactDeliverer.start();
+        this.artifacts.startMaintenance();
         await this.work.start();
 
         this.idempotency.startSweeper();
@@ -738,6 +743,7 @@ export class SidecarServer implements ServerRpcSurface {
                 this.workPush.close();
                 this.work.stop();
             },
+            () => this.artifacts.stopMaintenance(),
             () => this.artifactDeliverer.stop(),
             () => this.channelRegistry.stopAll(),
             () => this.workspaces.stop(),

@@ -223,7 +223,7 @@ export function registerSessionTurnHandlers(): void {
                             },
                         );
                     } finally {
-                        // Use a nonrecursive cleanup here: unfinished work can still be recovered locally.
+                        // Only remove empty turn directories. Published items age independently; drafts stay local.
                         await rmdir(root).catch(() => undefined);
                     }
                 },

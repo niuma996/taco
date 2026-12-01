@@ -44,6 +44,11 @@ export async function withArtifactExecution<T>(
         active.delete(id);
     }
 }
+export function isActiveArtifactOutput(root: string): boolean {
+    return Array.from(active.values()).some((turn) => turn.root === root);
+}
+
+/** Stop registering outbound intents, not the delivery of previously committed snapshots. */
 export function revokeArtifactExecution(workspace: string, sessionId: string): void {
     const current = active.get(key(workspace, sessionId));
     if (current) current.revoked = true;
@@ -57,7 +62,7 @@ export function artifactExecution(
     return current?.workspace === workspace &&
         current.sessionId === sessionId &&
         current.operationId === operationId &&
-        !current.revoked
+        active.get(key(workspace, sessionId)) === current
         ? current
         : undefined;
 }

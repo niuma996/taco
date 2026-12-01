@@ -138,6 +138,7 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
   },
   "userAgent": "my-gateway/1.0",
   "productName": "Acme",
+  "artifactRetentionDays": 60,
   "mcpServers": [
     {
       "id": "dbx",
@@ -188,6 +189,7 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
 | `providerExtraModels`  | object | 内置 provider id → 追加模型列表，见下方「内置供应商的模型列表」 |
 | `providerHiddenModels` | object | 内置 provider id → 从静态列表移除的模型 id         |
 | `userAgent`        | string | 发往模型服务的自定义 User-Agent，见下方「自定义请求标识」  |
+| `artifactRetentionDays` | 正整数 | 产物快照及受管 IM 原件的保留天数，默认 60，详见下方「产物保留期限」 |
 | `productName`     | string | 助手在 system prompt 里自称的名字，见下方「助手身份」  |
 | `extra`           | object | 兜底，未来扩展用                                       |
 
@@ -400,3 +402,12 @@ Codex 定义中的通信 `tools`：`[]` 关闭 bridge 工具，省略则允许 `
 在桌面端「设置 → 渠道」中，可为每个支持附件的渠道开启「发送产出物附件」，设置立即保存并生效，无需重启。`TACO_ARTIFACT_CHANNELS=<channel-id>` 仍可作为启动时的默认开关（多个 ID 用逗号分隔），界面中的显式选择优先于环境变量。目标会话的 IM 策略还需启用 `tools.fsTools: "allow"` 和 `executionDir.mode: "per-chat"`。
 
 只有来自已核验渠道消息、且位于该请求专用输出目录的产出物才会发回原会话。目录发为 ZIP；从桌面发布、预览或另存不会触发外发。工具成功只表示已保存快照，不代表已发送。企业微信和个人微信附件均使用 Taco 侧的 48 MB 大小限制。开启个人微信附件时，将其渠道实例 ID（默认为 `wechat`）加入 `TACO_ARTIFACT_CHANNELS`；接收人需要先给机器人发过消息，以便 SDK 获取会话上下文。上线前请使用目标账号验证附件收发。
+
+停止或插话会阻止新的附件投递登记，但不会撤回已排队的附件。切换附件开关不会中断进行中的轮次；下轮刷新工具，真正发送前仍会核对开关和该聊天的有效策略。
+
+### 产物保留期限
+
+在全局 `taco.json` 中设置 `artifactRetentionDays`（正整数，默认 **60 天**）。通过 `settings.write` 修改无需重启，传 `null` 恢复默认值。Sidecar 启动时清理一次，之后每 24 小时清理一次。提高天数无法恢复旧版按 7 天期限已删除的快照；原有存储配额仍生效。
+
+- **历史快照**从发布时起算，预览、下载不会续期；等待投递或正在发送的快照，在投递结束前不清理。
+- **IM 本地原件**按已发布的产物分别计时。同一轮可共用一个外层目录，单文件看最后修改时间，目录型产物看整棵目录树中最新的修改时间。外层目录本身的年龄不参与判断，仅在空时移除。清理跳过进行中的轮次、未发布草稿、未登记的旧产物、链接或被替换的路径，不动项目文件和另存副本。编辑本地原件不延长历史快照的期限。

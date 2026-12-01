@@ -93,8 +93,10 @@ it("shows prerequisite warning and triggers one-click enable when policy is inco
         markConversationsSeen: vi.fn(),
     };
     render(<ChannelsPane {...props} />, { wrapper: queryWrapper().wrapper });
-    expect(screen.getByText("channels.artifactsMissingPerChat")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "channels.artifactsEnablePrerequisites" }));
+    expect(
+        screen.getByText(/channels.artifactsMissingPerChat.*channels.artifactsChannelScope/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "channels.artifactsEnablePerChat" }));
     expect(onEnableArtifactPrerequisites).toHaveBeenCalledWith("wechat", ["perChat"]);
 });
 
@@ -142,5 +144,9 @@ it("notes chat-override coverage when channel default is missing prerequisites",
         markConversationsSeen: vi.fn(),
     };
     render(<ChannelsPane {...props} />, { wrapper: queryWrapper().wrapper });
-    expect(screen.getByText("channels.artifactsMissingFsToolsChatOverride")).toBeTruthy();
+    expect(
+        screen.getByText(
+            /channels.artifactsMissingFsToolsChatOverride.*channels.artifactsChannelScope/,
+        ),
+    ).toBeTruthy();
 });

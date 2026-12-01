@@ -23,16 +23,28 @@ import type {
 } from "@taco-ai/protocol";
 import { detectMimeType, isModelImageMime } from "../attachments/mimeType.ts";
 
+import { createLogger } from "../lib/logger.ts";
+import {
+    ArtifactOutputRetention,
+    fileIdentity,
+    type ManagedItem,
+} from "./artifactOutputRetention.ts";
+
+const log = createLogger("artifacts");
 const MAX_BYTES = 48 * 1024 * 1024;
 const MAX_SESSION_BYTES = 256 * 1024 * 1024;
 const MAX_SESSION_ARTIFACTS = 100;
 const MAX_STORE_BYTES = 1024 * 1024 * 1024;
 const MAX_STORE_ARTIFACTS = 2048;
 const MAX_ENTRIES = 2048;
-const TTL = 7 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const STAGING_TTL = 7 * DAY;
+const DEFAULT_RETENTION_DAYS = 60;
 const ID = /^[a-f0-9]{64}$/;
 const SENSITIVE =
     /^(?:\.git|\.taco|\.ssh|\.gnupg|\.aws|\.kube|\.env(?:\..*)?|\.npmrc|\.netrc|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
+
+export const DIRECTORY_ARTIFACT = Symbol("directory artifact");
 
 export type ArtifactTarget = ImRoute & { bindingId: string };
 export interface ArtifactDelivery {
@@ -96,7 +108,7 @@ async function checkedPath(root: string, source: string) {
     }
     const actual = await realpath(source);
     if (actual !== source) throw new Error("Artifact path resolves through a link.");
-    return lstat(source);
+    return lstat(source, { bigint: true });
 }
 
 async function readBytes(path: string, length: number, offset = 0): Promise<Buffer> {
@@ -114,7 +126,55 @@ export class ArtifactStore {
     private chain = Promise.resolve();
     onPending?: () => void;
 
-    constructor(private readonly root: string) {}
+    private readonly outputs?: ArtifactOutputRetention;
+    private timer?: ReturnType<typeof setInterval>;
+    private sweeping?: Promise<void>;
+
+    constructor(
+        private readonly root: string,
+        private readonly options: {
+            home?: string;
+            retentionDays?: () => number | undefined;
+            isOutputActive?: (root: string) => boolean;
+        } = {},
+    ) {
+        if (options.home)
+            this.outputs = new ArtifactOutputRetention(
+                options.home,
+                join(root, "managed-outputs"),
+                options.isOutputActive,
+            );
+    }
+
+    private retentionMs(): number {
+        return (this.options.retentionDays?.() ?? DEFAULT_RETENTION_DAYS) * DAY;
+    }
+
+    sweep(): Promise<void> {
+        this.sweeping ??= (async () => {
+            await this.scan(true);
+            await this.outputs?.sweep(Date.now() - this.retentionMs());
+        })().finally(() => {
+            this.sweeping = undefined;
+        });
+        return this.sweeping;
+    }
+
+    startMaintenance(): void {
+        if (this.timer) return;
+        const run = () => {
+            void this.sweep().catch((e) => log.warn("artifact maintenance failed", String(e)));
+        };
+        this.timer = setInterval(run, DAY);
+        this.timer.unref();
+        run();
+    }
+
+    async stopMaintenance(): Promise<void> {
+        clearInterval(this.timer);
+        this.timer = undefined;
+        await this.sweeping?.catch(() => undefined);
+    }
 
     private exclusive<T>(operation: () => Promise<T>): Promise<T> {
         const run = this.chain.then(operation);
@@ -181,7 +241,7 @@ export class ArtifactStore {
         return (
             record.delivery?.status !== "pending" &&
             record.delivery?.status !== "sending" &&
-            Date.now() - record.createdAt >= TTL
+            Date.now() - record.createdAt >= this.retentionMs()
         );
     }
 
@@ -209,6 +269,11 @@ export class ArtifactStore {
                 throw new Error("Artifact storage cannot be published.");
             const outbound = input.outbound;
             const canDeliver = outbound && within(outbound.root, source);
+            const rootIdentity =
+                canDeliver && this.outputs
+                    ? fileIdentity(await lstat(outbound.root, { bigint: true }))
+                    : undefined;
+            const managed: ManagedItem[] = [];
             const scope = this.scope(workspace, sessionId);
             await mkdir(scope, { recursive: true, mode: 0o700 });
             let retained = 0;
@@ -255,6 +320,18 @@ export class ArtifactStore {
                 )
                     throw new Error("Artifact exceeds the directory entry limit.");
                 const desc = await checkedPath(root, from);
+                // If the turn wrapper itself was published, only its snapshotted top-level children are managed.
+                if (
+                    rootIdentity &&
+                    outbound &&
+                    (source === outbound.root ? depth === 1 : depth === 0)
+                ) {
+                    managed.push({
+                        path: relative(outbound.root, from),
+                        kind: desc.isDirectory() ? "directory" : "file",
+                        identity: fileIdentity(desc),
+                    });
+                }
                 if (desc.isDirectory()) {
                     if (relativeName) entries.push(`${relativeName}/`);
                     await mkdir(to, { mode: 0o700 });
@@ -276,17 +353,17 @@ export class ArtifactStore {
                     }
                     return;
                 }
-                if (!desc.isFile() || desc.nlink > 1)
+                if (!desc.isFile() || desc.nlink > 1n)
                     throw new Error("Artifact contains a special file or hard link.");
                 const handle = await open(
                     from,
                     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
                 );
                 try {
-                    const opened = await handle.stat();
+                    const opened = await handle.stat({ bigint: true });
                     if (
                         !opened.isFile() ||
-                        opened.nlink > 1 ||
+                        opened.nlink > 1n ||
                         opened.ino !== desc.ino ||
                         opened.dev !== desc.dev ||
                         (await realpath(from)) !== from
@@ -360,6 +437,13 @@ export class ArtifactStore {
                 }
                 signal?.throwIfAborted();
                 await rename(temporary, dir);
+                if (outbound && rootIdentity && this.outputs) {
+                    await this.outputs
+                        .register(outbound.target, outbound.root, rootIdentity, managed)
+                        .catch((e) =>
+                            log.warn("could not register managed output for cleanup", String(e)),
+                        );
+                }
                 return record;
             } finally {
                 await rm(temporary, { recursive: true, force: true });
@@ -403,20 +487,25 @@ export class ArtifactStore {
         sessionId: string,
         id: string,
         offset: number,
-    ): Promise<string | null | undefined> {
+    ): Promise<string | null | undefined | typeof DIRECTORY_ARTIFACT> {
         const record = await this.load(workspace, sessionId, id);
-        if (record?.artifact.kind !== "file") return undefined;
+        if (!record) return undefined;
+        if (record.artifact.kind !== "file") return DIRECTORY_ARTIFACT;
         if (offset >= record.artifact.size) return null;
-        return (
-            await readBytes(
+        try {
+            const bytes = await readBytes(
                 this.content(record),
                 Math.min(record.artifact.size - offset, 512 * 1024),
                 offset,
-            )
-        ).toString("base64");
+            );
+            return bytes.toString("base64");
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+            throw error;
+        }
     }
 
-    async scan(): Promise<Snapshot[]> {
+    async scan(cleanExpired = false): Promise<Snapshot[]> {
         return this.exclusive(async () => {
             const outstanding: Snapshot[] = [];
             for (const scope of await this.children(this.root)) {
@@ -425,7 +514,7 @@ export class ArtifactStore {
                 for (const id of await this.children(dir)) {
                     const path = join(dir, id);
                     if (id.startsWith(".staging-")) {
-                        if (Date.now() - (await stat(path)).mtimeMs >= TTL)
+                        if (cleanExpired && Date.now() - (await stat(path)).mtimeMs >= STAGING_TTL)
                             await rm(path, { recursive: true, force: true });
                         continue;
                     }
@@ -437,7 +526,8 @@ export class ArtifactStore {
                         record.artifact.id !== id
                     )
                         continue;
-                    if (this.expired(record)) await rm(path, { recursive: true, force: true });
+                    if (cleanExpired && this.expired(record))
+                        await rm(path, { recursive: true, force: true });
                     else if (
                         record.delivery?.status === "pending" ||
                         record.delivery?.status === "sending"

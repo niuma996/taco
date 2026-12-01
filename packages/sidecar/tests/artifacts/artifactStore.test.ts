@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 
@@ -69,4 +69,40 @@ test("retains empty directories, refuses the wrong kind and honors cancellation"
         (await f.store.inspect(f.workspace, f.sessionId, record.artifact.id))?.entries,
         [],
     );
+});
+
+test("enforces per-file, per-session and global byte budgets without leaving partial snapshots", async (t) => {
+    const f = await fixture(t),
+        path = "payload.txt",
+        request = { ...f, path, kind: "file" as const };
+    const file = join(f.cwd, path);
+    await writeFile(file, "x");
+    const first = await f.store.publish(request);
+    const dir = dirname(f.store.content(first));
+    const next = { ...request, invocationId: "next" };
+    const mb = 1024 * 1024;
+    await truncate(file, 48 * mb + 1);
+    await assert.rejects(f.store.publish(next), /storage limit/);
+    await writeFile(file, "x");
+    // The store budgets from committed metadata, so these fixtures don't need to allocate a GiB.
+    for (const [sessionId, size] of [
+        [f.sessionId, 256 * mb],
+        ["fresh-session", 1024 * mb],
+    ] as const) {
+        await writeFile(
+            join(dir, "record.json"),
+            JSON.stringify({ ...first, artifact: { ...first.artifact, size } }),
+        );
+        await assert.rejects(f.store.publish({ ...next, sessionId }), /storage limit/);
+    }
+    for (const scope of await readdir(f.storage))
+        assert.ok((await readdir(join(f.storage, scope))).every((id) => id === first.artifact.id));
+});
+
+test("a file missing from its snapshot reads as unavailable, not a filesystem error", async (t) => {
+    const f = await fixture(t);
+    await writeFile(join(f.cwd, "lost.txt"), "lost");
+    const record = await f.store.publish({ ...f, path: "lost.txt", kind: "file" });
+    await rm(f.store.content(record));
+    assert.equal(await f.store.read(f.workspace, f.sessionId, record.artifact.id, 0), undefined);
 });

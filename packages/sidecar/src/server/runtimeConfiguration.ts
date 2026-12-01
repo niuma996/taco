@@ -109,6 +109,10 @@ export class RuntimeConfiguration {
         );
     }
 
+    get artifactRetentionDays(): number | undefined {
+        return this.snapshot.artifactRetentionDays;
+    }
+
     get workspaceDefaults(): Readonly<WorkspaceDefaults> {
         return this.defaults;
     }

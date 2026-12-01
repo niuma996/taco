@@ -1,4 +1,5 @@
 import { ErrorCodes } from "@taco-ai/protocol";
+import { DIRECTORY_ARTIFACT } from "../../artifacts/artifactStore.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
 export function registerArtifactHandlers(): void {
@@ -19,6 +20,11 @@ export function registerArtifactHandlers(): void {
             params.artifactId,
             params.offset,
         );
+        if (data === DIRECTORY_ARTIFACT)
+            throw new RpcHandlerError(
+                ErrorCodes.InvalidParams,
+                "artifact.read only supports files; use artifact.inspect for a directory.",
+            );
         if (data === undefined)
             throw new RpcHandlerError(ErrorCodes.NotFound, "Artifact file is no longer available.");
         return { data };

@@ -176,11 +176,30 @@ for (const ingress of ["Work", "legacy"] as const) {
             }),
         );
         assert.equal(crossSession.ok ? undefined : crossSession.error.code, ErrorCodes.NotFound);
+        const dir = summaries.find(({ kind }) => kind === "directory");
+        assert.ok(dir);
+        const read = (artifactId: string, sid = sessionId, offset = 0) =>
+            server.dispatchRpc(
+                createRpcRequest("read", RPC.artifactRead, {
+                    workspace,
+                    sessionId: sid,
+                    artifactId,
+                    offset,
+                }),
+            );
+        const invalid = await read(dir.id);
+        assert.equal(invalid.ok ? undefined : invalid.error.code, ErrorCodes.InvalidParams);
+        const hidden = await read(dir.id, asSessionId("other"));
+        assert.equal(hidden.ok ? undefined : hidden.error.code, ErrorCodes.NotFound);
+        const eof = await read(artifact.id, sessionId, artifact.size);
+        assert.deepEqual(eof.ok && eof.result, { data: null });
         assert.equal(handle.sentFiles.length, 2);
     });
 }
 
-test("IM publishArtifact tool injection follows artifact delivery toggle and per-chat policy", async (t) => {
+test("IM publishArtifact tool injection follows artifact delivery toggle and per-chat policy", {
+    timeout: 20000,
+}, async (t) => {
     const original = process.env.TACO_ARTIFACT_CHANNELS;
     delete process.env.TACO_ARTIFACT_CHANNELS;
     const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
@@ -208,45 +227,58 @@ test("IM publishArtifact tool injection follows artifact delivery toggle and per
     const wsToggleOff = await server.ensureWorkspace(workspace);
     assert.ok(!wsToggleOff.tools.some((tool) => tool.name === "publishArtifact"));
 
-    // 3. Turn toggle on via RPC -> invalidates cached IM workspace -> tool injected.
-    const enableRes = await server.dispatchRpc(
-        createRpcRequest("enable-artifacts", RPC.channelsSetArtifactDelivery, {
-            channelId: "wechat",
-            enabled: true,
-        }),
-    );
-    assert.ok(enableRes.ok);
-    const wsEnabled = await server.ensureWorkspace(workspace);
-    assert.ok(wsEnabled.tools.some((tool) => tool.name === "publishArtifact"));
-
-    // 4. Switch executionDir back to shared -> tool removed even with toggle on.
-    await server.setImChannelDefault("wechat", {
-        tools: { fsTools: "allow" },
-        executionDir: { mode: "shared" },
+    const faux = fauxProvider({ provider: "faux", tokensPerSecond: 5000 });
+    wsToggleOff.models.setProvider(faux.provider);
+    wsToggleOff.setDefaultModel(faux.getModel().id, "faux");
+    const sid = asSessionId("live-chat");
+    await wsToggleOff.createSession(sid);
+    const attached = await wsToggleOff.attach(sid);
+    const controller = attached.toolController;
+    assert.ok(controller);
+    const hasPublish = async () => (await controller.activeToolNames()).includes("publishArtifact");
+    const toggle = (enabled: boolean) =>
+        server.dispatchRpc(
+            createRpcRequest("toggle", RPC.channelsSetArtifactDelivery, {
+                channelId: "wechat",
+                enabled,
+            }),
+        );
+    let entered!: () => void;
+    let resume!: () => void;
+    const started = new Promise<void>((resolve) => {
+        entered = resolve;
     });
-    const wsShared = await server.ensureWorkspace(workspace);
-    assert.ok(!wsShared.tools.some((tool) => tool.name === "publishArtifact"));
-
-    // 5. Restore per-chat, then turn toggle off via RPC -> tool removed.
-    await server.setImChannelDefault("wechat", {
-        tools: { fsTools: "allow" },
-        executionDir: { mode: "per-chat" },
+    const release = new Promise<void>((resolve) => {
+        resume = resolve;
     });
+    faux.setResponses([
+        async () => {
+            entered();
+            await release;
+            return fauxAssistantMessage([fauxText("first")]);
+        },
+        fauxAssistantMessage([fauxText("second")]),
+        fauxAssistantMessage([fauxText("third")]),
+    ]);
+    const running = attached.prompt("first");
+    await Promise.race([started, running.then(() => assert.fail("provider did not start"))]);
+    try {
+        assert.ok((await toggle(true)).ok);
+    } finally {
+        resume();
+    }
+    await running;
+    assert.ok((await server.ensureWorkspace(workspace)) === wsToggleOff);
+    assert.ok(wsToggleOff.getAttached(sid) === attached);
+    assert.equal(await hasPublish(), false);
+    await attached.prompt("second");
+    assert.equal(await hasPublish(), true);
+    assert.ok((await toggle(false)).ok);
+    await attached.prompt("third");
+    assert.equal(await hasPublish(), false);
+    await server.setImChannelDefault("wechat", { executionDir: { mode: "shared" } });
+    assert.ok((await toggle(true)).ok);
     assert.ok(
-        (await server.ensureWorkspace(workspace)).tools.some(
-            (tool) => tool.name === "publishArtifact",
-        ),
-    );
-    const disableRes = await server.dispatchRpc(
-        createRpcRequest("disable-artifacts", RPC.channelsSetArtifactDelivery, {
-            channelId: "wechat",
-            enabled: false,
-        }),
-    );
-    assert.ok(disableRes.ok);
-    assert.ok(
-        !(await server.ensureWorkspace(workspace)).tools.some(
-            (tool) => tool.name === "publishArtifact",
-        ),
+        !(await server.ensureWorkspace(workspace)).tools.some((t) => t.name === "publishArtifact"),
     );
 });

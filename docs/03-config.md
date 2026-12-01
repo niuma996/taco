@@ -143,6 +143,7 @@ below).
   },
   "userAgent": "my-gateway/1.0",
   "productName": "Acme",
+  "artifactRetentionDays": 60,
   "mcpServers": [
     {
       "id": "dbx",
@@ -407,3 +408,12 @@ review them before selectively moving notes to conversation partitions.
 In desktop Settings → Channels, enable “Send artifact attachments” for each supported channel. The choice is saved and takes effect immediately without a restart. `TACO_ARTIFACT_CHANNELS=<channel-id>` remains available as a startup default (comma-separated IDs); an explicit UI choice overrides the environment default. The target chat also needs an IM workspace policy with `tools.fsTools: "allow"` and `executionDir.mode: "per-chat"`.
 
 Only artifacts from a verified inbound chat request and inside that request's dedicated output folder are sent back to the original chat. Folders are sent as ZIPs. Publishing from desktop, opening a preview, and saving a copy do not trigger delivery. A successful tool call indicates a saved snapshot, not a sent attachment. WeCom and personal WeChat attachments use a Taco-side 48 MB size cap. To enable personal WeChat, add its channel instance ID (normally `wechat`) to `TACO_ARTIFACT_CHANNELS`; the recipient must have messaged the bot first so the SDK has a conversation context. Validate attachments with the intended accounts before rollout.
+
+Stopping or interrupting a turn prevents new delivery requests; it does not recall an attachment already queued. Turning delivery off does not interrupt a running turn. The next turn refreshes its tools, and the sender rechecks the channel setting and effective chat policy before sending.
+
+### Artifact retention
+
+Set `artifactRetentionDays` in global `taco.json` (positive integer; default **60**). `settings.write` applies changes without restarting; pass `null` to restore the default. The sidecar runs cleanup at startup and every 24 hours. This is not a backup: increasing retention cannot restore snapshots already removed under the previous seven-day policy. Existing storage quotas still apply.
+
+- **History snapshots:** age starts at publication. Opening or downloading does not renew it. Pending or sending snapshots are protected until delivery settles.
+- **Managed IM originals:** a turn can publish multiple items in one output folder. Each published file ages by its last modification, and each published directory by the newest modification anywhere in its tree. The turn folder's age never determines deletion; only empty wrappers are removed. Cleanup skips running turns, unpublished drafts, untracked older outputs, linked/replaced paths, project files and separately saved copies. Editing an original does not extend the life of its snapshot.

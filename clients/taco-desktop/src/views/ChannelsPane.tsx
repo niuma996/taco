@@ -632,7 +632,9 @@ function ConfiguredCard(props: {
                     </div>
                     {showPrereqWarning && (
                         <div className="channel-artifact-warning" role="status">
-                            <span>{t(prereqMessageKey)}</span>
+                            <span>
+                                {t(prereqMessageKey)} {t("channels.artifactsChannelScope")}
+                            </span>
                             <div className="channel-artifact-warning-actions">
                                 {onEnableArtifactPrerequisites && (
                                     <Button
@@ -643,7 +645,13 @@ function ConfiguredCard(props: {
                                             onEnableArtifactPrerequisites(missingPrereqs)
                                         }
                                     >
-                                        {t("channels.artifactsEnablePrerequisites")}
+                                        {t(
+                                            missingPrereqs.length === 2
+                                                ? "channels.artifactsEnableBoth"
+                                                : missingPrereqs.includes("fsTools")
+                                                  ? "channels.artifactsEnableFsTools"
+                                                  : "channels.artifactsEnablePerChat",
+                                        )}
                                     </Button>
                                 )}
                                 <Button

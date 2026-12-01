@@ -1,11 +1,19 @@
 import { strict as assert } from "node:assert";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type {
     ChannelExtensionContext,
     ChannelExtensionManifest,
     ChannelTypeDefinition,
 } from "@taco-ai/extension-api";
-import type { ChannelsBindCreds, ImRoute } from "@taco-ai/protocol";
+import {
+    type ChannelsBindCreds,
+    createRpcRequest,
+    ErrorCodes,
+    type ImRoute,
+    RPC,
+} from "@taco-ai/protocol";
 import {
     createBuiltinChannelTypeRegistry,
     registerExtensionChannelTypes,
@@ -17,7 +25,7 @@ import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
-useTempTacoHome("channel-extensions");
+const home = useTempTacoHome("channel-extensions");
 
 const silentLogger = {
     info: () => {},
@@ -212,10 +220,18 @@ describe("channel extensions", () => {
             .configured.find((entry) => entry.channelId === "mock-test");
         assert.ok(mockEntry);
         assert.equal(mockEntry.artifactDelivery, undefined);
-        await assert.rejects(
-            server.channels.setArtifactDelivery("mock-test", true),
-            /does not support artifact delivery/,
-        );
+        const changes = t.mock.method(server, "broadcastChannelStatus");
+        for (const channelId of ["mock-test", "unknown"]) {
+            const response = await server.dispatchRpc(
+                createRpcRequest("denied", RPC.channelsSetArtifactDelivery, {
+                    channelId,
+                    enabled: true,
+                }),
+            );
+            assert.equal(response.ok ? undefined : response.error.code, ErrorCodes.InvalidParams);
+        }
+        assert.equal(changes.mock.callCount(), 0);
+        assert.equal(existsSync(join(home, "artifact-delivery.json")), false);
     });
 
     it("advertises, creates, binds, and delivers through an extension-registered channel type", async (t) => {
