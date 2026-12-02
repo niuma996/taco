@@ -4,13 +4,14 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
     buildMessageMetaTag,
+    inboundMessageMeta,
     inboundSender,
     localTimestamp,
     MESSAGE_META_TAG,
     withInboundSender,
 } from "../../src/tags/messageMeta.ts";
-import { tagRegistry } from "../../src/tags/registry.ts";
 import { stripNonAuthorTags } from "../../src/tags/policy/visibility.ts";
+import { tagRegistry } from "../../src/tags/registry.ts";
 
 describe("message_meta tag", () => {
     it("is registered hidden + summarize so it reaches the model but not the chat", () => {
@@ -34,6 +35,11 @@ describe("message_meta tag", () => {
     it("stays out of the text the user sees", () => {
         const stored = `hello\n\n${buildMessageMetaTag(undefined, { sender: "zhangsan" })}`;
         assert.equal(stripNonAuthorTags(stored), "hello\n\n");
+    });
+
+    it("returns no metadata when no inbound context is active", () => {
+        // Handler stubs can omit workspaceKey at runtime; an empty store is a no-op.
+        assert.equal(inboundMessageMeta(undefined as unknown as string, "s1"), undefined);
     });
 
     it("includes sender attribute when supplied and propagates via withInboundSender", async () => {

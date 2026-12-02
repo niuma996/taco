@@ -46,7 +46,8 @@ export function inboundMessageMeta(
     sessionId: string,
 ): { readonly sender?: string; readonly sentAt?: number } | undefined {
     const current = inboundMetaStore.getStore();
-    return current?.workspace === workspace && current.sessionId === sessionId
+    if (!current) return undefined;
+    return current.workspace === workspace && current.sessionId === sessionId
         ? { sender: current.sender, sentAt: current.sentAt }
         : undefined;
 }
