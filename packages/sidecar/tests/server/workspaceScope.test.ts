@@ -32,6 +32,8 @@ test("server-built IM workspaces retain routing and hide paths in parent and chi
         assert.deepEqual(workspace.sessionRegistry.getImChannelContext?.(), {
             type: mockChannelManifest.name,
             channelId: "mock-scope",
+            chatId: "chat",
+            chatType: "group",
         });
         assert.ok(workspace.systemPrompt.includes("<channel_safety>"));
         assert.ok(!workspace.systemPrompt.includes("/Users/me/project/src/foo.ts"));

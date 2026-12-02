@@ -113,7 +113,7 @@ describe("ChatWorkspaceContext", () => {
                 onSelect={vi.fn()}
             />,
         );
-        expect(screen.getByText("wecom / chat-1")).toBeTruthy();
+        expect(screen.getByText("wecom · conversationNav.groupBadge / chat-1")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "session.switchWorkspace" })).toBeNull();
     });
 });

@@ -193,7 +193,11 @@ describe("methods.sessionCreate", () => {
             flagsOf(stub)._failPrompt = true;
             flagsOf(stub)._activityAt = Date.UTC(2026, 0, 1, 0, 5);
             const tail = await createWithInitialPrompt(stub, "boom");
-            assert.ok(tail.indexOf("attach(sess-1)") < tail.indexOf("prompt(hello)"));
+            // The prompt carries the message's `<message_meta>` send-time tag.
+            const attachIndex = tail.indexOf("attach(sess-1)");
+            const promptIndex = tail.findIndex((entry) => entry.startsWith("prompt(hello"));
+            assert.ok(attachIndex >= 0, "session.create must attach the session");
+            assert.ok(promptIndex > attachIndex, "the prompt must follow attach");
             assert.ok(tail.includes("workspace.deleteEmptySession(sess-1)"));
             assert.equal(stub.attached.size, 0);
         });
@@ -213,14 +217,21 @@ describe("methods.sessionCreate", () => {
             const stub = makeStub();
             const images = [{ type: "image", data: "AA", mimeType: "image/png" }];
             stub.attach = async () => ({
-                prompt: async (text) => {
+                prompt: async (promptText) => {
+                    // The handoff carries the user's own words; the prompt the
+                    // model sees is the same text plus the `<message_meta>`
+                    // send-time tag.
                     assert.deepEqual(getWorktreeTurn(), {
                         sourceSessionId: "sess-1",
-                        text,
+                        text: "inspect",
                         images,
                         attachments: undefined,
                     });
-                    return { role: "assistant", text };
+                    assert.match(
+                        promptText,
+                        /^inspect\n\n<message_meta sent_at="[^"]+">\n\n<\/message_meta>$/,
+                    );
+                    return { role: "assistant", text: promptText };
                 },
             });
             const handler = getRegisteredMethod("session.create");
@@ -245,11 +256,20 @@ describe("methods.sessionCreate", () => {
                     cwd: "/tmp/test-ws",
                     initialPrompt: "hi",
                 }),
-            )) as { sessionId: string; filePath: string; assistantMessage: { text: string } };
+            )) as {
+                sessionId: string;
+                filePath: string;
+                assistantMessage: { role: string; text: string };
+            };
             const tail = stub.calls.slice(before);
             assert.equal(result.sessionId, "sess-1");
             assert.equal(result.filePath, stub.meta.path);
-            assert.deepEqual(result.assistantMessage, { role: "assistant", text: "reply to hi" });
+            assert.equal(result.assistantMessage.role, "assistant");
+            // The prompt carries the message's local send time.
+            assert.match(
+                result.assistantMessage.text,
+                /^reply to hi\n\n<message_meta sent_at="[^"]+">\n\n<\/message_meta>$/,
+            );
             assert.ok(!tail.includes("detach(sess-1)"), "no detach on success");
             assert.ok(
                 !tail.includes("workspace.deleteEmptySession(sess-1)"),

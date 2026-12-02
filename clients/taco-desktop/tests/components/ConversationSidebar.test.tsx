@@ -287,7 +287,7 @@ describe("Sidebar conversation groups", () => {
         // The channel tag shares the time row, leaving the title and the
         // right-side actions menu with independent visual slots.
         const tag = chat.querySelector(".session-tag");
-        expect(tag?.textContent).toBe("wecom");
+        expect(tag?.textContent).toBe("wecom · conversationNav.groupBadge");
         expect(tag?.parentElement?.classList.contains("session-secondary")).toBe(true);
     });
 

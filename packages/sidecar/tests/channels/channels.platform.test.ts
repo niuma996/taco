@@ -1267,6 +1267,7 @@ describe("wecomChannel", () => {
                 channelId: "wecom",
                 peerId: "u1",
                 chatId: "u1",
+                chatType: "single",
                 kind: "text",
                 text: "hello",
             });
