@@ -1,0 +1,16 @@
+/* skillForm.css — the skill editor dialog. Feature styles only; the modal
+   shell, fields, inputs, select and switch come from ui.css. */
+
+.skill-form-modal .ui-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+/* The body is the longest field in the form: it earns the extra height
+   rather than shrinking into a scrollbar inside a scrollbar. */
+.skill-form-modal .ui-textarea {
+    min-height: 180px;
+    font-family: var(--mono);
+    resize: vertical;
+}

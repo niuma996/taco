@@ -90,7 +90,7 @@ describe("worktree runtime boundaries", () => {
             scope: createWorkspaceScope(asWorkspaceId(worktree), worktree, worktree, main),
             providerKeyStore: new ProviderKeyStore({}),
             tools: [],
-            resolveAssociatedRoots: () => roots,
+            resolveAssociations: () => ({ roots, entries: roots.map((path) => ({ path })) }),
         });
         try {
             assert.deepEqual(runtime.associatedRoots(), [
@@ -121,7 +121,7 @@ describe("worktree runtime boundaries", () => {
             cwd: asWorkspaceId(main),
             providerKeyStore: new ProviderKeyStore({}),
             tools: [],
-            resolveAssociatedRoots: () => roots,
+            resolveAssociations: () => ({ roots, entries: roots.map((path) => ({ path })) }),
         });
         try {
             assert.deepEqual(ordinary.associatedRoots(), roots);

@@ -127,6 +127,7 @@ because a registered system-service daemon can outlive a desktop upgrade.
 | 2.28 | `session.prompt`, `session.steer`, and `session.followUp` accept optional structured `quotes` referencing earlier session messages, projected onto `userSegments` with optional `role` and `messageId` metadata. |
 | 2.29 | `artifact.inspect` and `artifact.read` return a published artifact's metadata and its bytes; `channels.setArtifactDelivery` toggles per-channel attachment delivery; `channels.list` entries carry an optional `artifactDelivery` block. `channels.list` channel types add `bindMode`, `credentialsSchema`, `supportsRetry` and `optionalSdkPackage`. `channels.bind` accepts a free-form credential record for channel types registered by an extension — a 2.28 daemon keeps only the built-in `{ botId, secret }` shape. |
 | 2.30 | `settings.get` / `settings.write` support the global `artifactRetentionDays` policy; older daemons ignore this field. `artifact.read` returns `invalid_params` for a directory in the owning session (use `artifact.inspect` for its entries); unavailable or out-of-scope snapshots still return `not_found`. |
+| 2.31 | Per-directory configuration grants on associated directories: `workspace.associations.get` / `.set` / `.resolve` carry `entries[]` with per-directory `grants` (`agents` / `skills`) beside the existing `roots`. The `associated` scope joins `CatalogScope`; `skills.write` / `skills.delete` create and remove SKILL.md files; `skills.list` gains `editable` and `associatedDirs`; `agents.write` / `agents.delete` accept `dir` / `previousDir`. A 2.30 daemon ignores the grants and lacks the two new skill methods. |
 
 Adding a value to an existing response enum is potentially breaking: older clients
 may index exhaustive maps with it. Such values require connection-scoped capability
@@ -381,7 +382,9 @@ fields of `settings.get` or `settings.write`.
 | `settings.get` | settings.* |
 | `settings.write` | settings.* |
 | `skills.content` | skills.* |
+| `skills.delete` | skills.* |
 | `skills.list` | skills.* |
+| `skills.write` | skills.* |
 | `subagent.abort` | subagent.* |
 | `tools.list` | tools.* |
 | `work.cancel` | work.* |

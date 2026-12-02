@@ -97,7 +97,7 @@ test("local preview is read-only; cleanup removes owned trees and preserves proj
     assert.deepEqual(result.failed, []);
     for (const path of owned) assert.equal(existsSync(path), false, path);
     for (const path of [source, associated, global]) assert.ok(existsSync(path), path);
-    assert.deepEqual(f.associations.get({ scope: "workspace", id: f.cwd }), []);
+    assert.deepEqual(f.associations.get({ scope: "workspace", id: f.cwd }).roots, []);
 });
 
 test("cleanup accepts renamed JSONL transcripts supported by the repository", async () => {

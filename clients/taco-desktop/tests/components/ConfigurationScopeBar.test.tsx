@@ -22,7 +22,8 @@ describe("ConfigurationScopeBar", () => {
                 onTargetChange={() => {}}
             />,
         );
-        assert.equal(screen.getAllByRole("tab").length, 4);
+        // effective, global, builtin, workspace, associated
+        assert.equal(screen.getAllByRole("tab").length, 5);
         assert.equal(
             screen
                 .getByRole("tab", { name: /configScope.effective/ })
@@ -30,6 +31,7 @@ describe("ConfigurationScopeBar", () => {
             "true",
         );
         assert.ok(screen.getByRole("tab", { name: /configScope.builtin/ }));
+        assert.ok(screen.getByRole("tab", { name: /configScope.associated/ }));
         assert.equal(screen.queryByRole("tab", { name: /configScope.channel/ }), null);
         const picker = screen.getByRole("combobox", { name: "configScope.targetLabel" });
         assert.ok(

@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import type { AgentScope, CatalogScope, SkillDiagnosticEntry } from "@taco-ai/protocol";
 import { extensionSkillDirInputs } from "../config/config.ts";
 import {
+    resolveSkillDirs,
     resolveWorkspaceConfigSources,
     type WorkspaceConfigSources,
 } from "../config/workspaceConfigSources.ts";
@@ -34,23 +35,30 @@ export function skillScopeOf(
 ): AgentScope | undefined {
     if (skill.source === "builtin" || executionCwd === undefined) return undefined;
     const file = resolve(executionCwd, skill.filePath);
+    // The resolved list, not the static one: the associated layer is added by
+    // the resolver, so a static list would never contain it.
+    const dirs = resolveSkillDirs(sources ?? resolveWorkspaceConfigSources(executionCwd));
+    // The associated layer is checked first: it is more specific than the
+    // global default, and the `.pi/skills` compatibility root below must not
+    // capture a skill the user explicitly granted.
+    const associated = dirs.filter((dir) => dir.scope === "associated").map((dir) => dir.path);
+    if (associated.some((root) => isInsideRoot(root, file))) return "associated";
     // `.pi/skills` remains an implicit compatibility root. It is intentionally
     // excluded from scope-filtered scans so `scope=workspace` keeps its
     // historical meaning (project `.taco/skills` only).
     const roots = sources
         ? [
-              ...sources.skillDirs
-                  .filter((dir) => dir.scope === "workspace")
-                  .map((dir) => dir.path),
+              ...dirs.filter((dir) => dir.scope === "workspace").map((dir) => dir.path),
               resolve(executionCwd, ".pi", "skills"),
           ]
         : [".taco", ".pi"].map((dir) => resolve(executionCwd, dir, "skills"));
-    return roots.some((root) => {
-        const rel = relative(resolve(root), file);
-        return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-    })
-        ? "workspace"
-        : "global";
+    return roots.some((root) => isInsideRoot(root, file)) ? "workspace" : "global";
+}
+
+/** Whether `file` sits inside `root` (or is `root` itself). */
+function isInsideRoot(root: string, file: string): boolean {
+    const rel = relative(resolve(root), file);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /** Omitted scope preserves runtime aggregation; explicit scopes scan original source definitions. */
@@ -82,7 +90,7 @@ export async function loadSkillCatalog(
     // contributes nothing — its dirs are never collected (see
     // registerBuiltinExtensions).
     const inputs = [
-        ...(sources ?? resolveWorkspaceConfigSources(fsCwd)).skillDirs,
+        ...resolveSkillDirs(sources ?? resolveWorkspaceConfigSources(fsCwd)),
         ...extensionSkillDirInputs(extensionDirs),
     ];
     // Select roots before deduplication so shadowed definitions remain visible in their layer.

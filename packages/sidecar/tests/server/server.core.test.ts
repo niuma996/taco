@@ -145,7 +145,7 @@ describe("initialize", () => {
             assert.equal(result.serverCapabilities.pushes.includes("sidecar.hello"), false);
             assert.deepEqual(result.protocolVersion, SIDECAR_PROTOCOL_VERSION);
             // Pinned separately: a bump must be a deliberate edit here too.
-            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 30 });
+            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 31 });
             assert.equal(typeof result.instanceId, "string");
             assert.equal(typeof result.pid, "number");
         });
@@ -195,11 +195,32 @@ describe("initialize", () => {
         });
 
         it("refuses sidecars that do not support artifact retention settings", () => {
-            for (let minor = 0; minor <= 29; minor++) {
+            // The gate is "sidecar.minor >= client.minor", so everything below
+            // the current version is refused. The lower bound is pinned to the
+            // minor that introduced the artifact-retention setting.
+            const retentionMinor = 30;
+            for (let minor = 0; minor < retentionMinor; minor++) {
                 assert.equal(isCompatibleSidecarProtocol({ major: 2, minor }), false);
             }
-            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 30 }), true);
-            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 31 }), true);
+            assert.equal(
+                isCompatibleSidecarProtocol({ major: 2, minor: retentionMinor }),
+                false,
+                "a sidecar older than the current protocol cannot serve this client",
+            );
+            assert.equal(
+                isCompatibleSidecarProtocol({
+                    major: 2,
+                    minor: SIDECAR_PROTOCOL_VERSION.minor,
+                }),
+                true,
+            );
+            assert.equal(
+                isCompatibleSidecarProtocol({
+                    major: 2,
+                    minor: SIDECAR_PROTOCOL_VERSION.minor + 1,
+                }),
+                true,
+            );
         });
 
         it("still accepts a 2.25 client", async () => {

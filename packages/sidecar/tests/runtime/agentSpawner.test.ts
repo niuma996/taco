@@ -780,7 +780,10 @@ describe("AgentSpawner — runtime: claude-code", () => {
         ({ ws, cwd, cleanup } = createTestWorkspace({
             prefix: "cc",
             agents: defsClaudeCode,
-            resolveAssociatedRoots: () => associatedRoots,
+            resolveAssociations: () => ({
+                roots: associatedRoots,
+                entries: associatedRoots.map((path) => ({ path })),
+            }),
         }));
         const sdk: ClaudeAgentSdk = {
             query({ options }) {

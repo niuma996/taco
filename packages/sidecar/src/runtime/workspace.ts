@@ -11,6 +11,8 @@ import type {
     SessionId,
     SkillDiagnosticEntry,
     SupportedLocale,
+    WorkspaceAssociationEntry,
+    WorkspaceAssociationResolution,
     WorkspaceId,
 } from "@taco-ai/protocol";
 import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
@@ -242,8 +244,12 @@ interface WorkspaceRuntimeConfig {
      * MCP servers and subagent toolsets stay anchored to the workspace's
      * own root — an association is not a merge of another workspace's
      * configuration.
+     *
+     * The per-directory grants are part of the same resolution: the user can
+     * hand a directory the `agents` or `skills` layer, which is a different
+     * kind of grant than the command scope and is resolved separately.
      */
-    resolveAssociatedRoots?: () => readonly string[];
+    resolveAssociations?: () => WorkspaceAssociationResolution;
     /** Live filesystem identities from the server registry; never IM scratch paths. */
     resolveManagedGlobalMemoryRoots?: () => readonly string[];
     /** Whether a client can answer command approvals now. See PermissionBrokerOptions.hasApprover. */
@@ -276,6 +282,14 @@ interface WorkspaceRuntimeConfig {
      * `WorkspaceRuntime` directly without a live server.
      */
     skillDirs?: readonly string[];
+    /**
+     * The directories to watch, resolved NOW.
+     *
+     * A thunk, not a value: the watched set follows the configuration, and an
+     * associated directory can be granted the skills layer while the
+     * workspace is already live. Takes precedence over `skillDirs`.
+     */
+    resolveWatchDirs?: () => readonly string[];
     /**
      * Re-scan skill directories and return the fresh list plus its load
      * diagnostics. Invoked by the fs watcher (debounced) and by
@@ -338,9 +352,9 @@ export class WorkspaceRuntime extends EventEmitter {
     private readonly resolveImPolicy: () => ImWorkspacePolicy | undefined;
     /**
      * The workspace's associated directories, resolved per use — see
-     * `WorkspaceRuntimeOptions.resolveAssociatedRoots`.
+     * `WorkspaceRuntimeOptions.resolveAssociations`.
      */
-    private readonly resolveAssociatedRoots: () => readonly string[];
+    private readonly resolveAssociations: () => WorkspaceAssociationResolution;
     private readonly resolveManagedGlobalMemoryRoots: () => readonly string[];
     /** Per-session tool builder, retained so refreshToolset uses the same assembly. */
     private readonly toolsBuilder: (
@@ -464,7 +478,18 @@ export class WorkspaceRuntime extends EventEmitter {
 
     /** The workspace's associated directories, resolved now (they change while it lives). */
     associatedRoots(): readonly string[] {
-        return this.resolveAssociatedRoots();
+        return this.resolveAssociations().roots;
+    }
+
+    /**
+     * The workspace's associated directories with their per-directory grants.
+     *
+     * Same resolution as `associatedRoots` — the grants ride along with the
+     * paths, so a directory the user revoked cannot keep contributing
+     * configuration.
+     */
+    associatedEntries(): readonly WorkspaceAssociationEntry[] {
+        return this.resolveAssociations().entries;
     }
 
     /** Explicit filesystem sources shared by context builds and memory.list. */
@@ -549,20 +574,27 @@ export class WorkspaceRuntime extends EventEmitter {
         // constructor-time value is reused, which is what every non-IM
         // workspace and every test wants.
         this.resolveImPolicy = options.resolveImPolicy ?? (() => imPolicy);
-        this.resolveAssociatedRoots = () => {
-            const roots = options.resolveAssociatedRoots?.() ?? [];
-            if (isIm || resolve(this.executionCwd) === resolve(this.scope.projectRoot))
-                return roots;
+        this.resolveAssociations = () => {
+            const resolved = options.resolveAssociations?.() ?? { roots: [], entries: [] };
+            if (isIm || resolve(this.executionCwd) === resolve(this.scope.projectRoot)) {
+                return resolved;
+            }
             const main = workspaceAccessPath(this.scope.projectRoot);
             const worktree = workspaceAccessPath(this.executionCwd);
-            return roots.filter((root) => {
+            const keep = (root: string): boolean => {
                 const grant = workspaceAccessPath(root);
                 // A nested worktree is inside main, but granting that subtree is safe.
                 return (
                     containsWorkspacePath(worktree, grant) ||
                     (!containsWorkspacePath(main, grant) && !containsWorkspacePath(grant, main))
                 );
-            });
+            };
+            // Roots and entries are filtered together: an entry whose root is
+            // dropped must not keep its grants, or the directory would still
+            // contribute configuration.
+            const entries = resolved.entries.filter((e) => keep(e.path));
+            const roots = resolved.roots.filter(keep);
+            return { roots, entries };
         };
         this.resolveManagedGlobalMemoryRoots =
             options.resolveManagedGlobalMemoryRoots ?? (() => []);
@@ -572,7 +604,7 @@ export class WorkspaceRuntime extends EventEmitter {
                 this.sessionRegistry.resolveDisplayContext(asSessionId(sid)),
             resolveImPolicy: () => this.resolveImPolicy(),
             executionCwd: this.executionCwd,
-            resolveAssociatedRoots: () => this.resolveAssociatedRoots(),
+            resolveAssociatedRoots: () => this.associatedRoots(),
             hasApprover: options.hasApprover,
             refuseApprovals: isIm,
         });
@@ -654,7 +686,7 @@ export class WorkspaceRuntime extends EventEmitter {
         this.memoryContextStore = createWorkspaceMemoryContext({
             store: this.memoryStore,
             isIm,
-            resolveAssociatedRoots: () => this.resolveAssociatedRoots(),
+            resolveAssociatedRoots: () => this.associatedRoots(),
             inheritManagedGlobal: () => this.inheritsManagedGlobalMemory(),
             resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
         });
@@ -771,7 +803,7 @@ export class WorkspaceRuntime extends EventEmitter {
                         return [];
                     }
                 }
-                return this.resolveAssociatedRoots();
+                return this.associatedRoots();
             },
             // Plan mode is read-only except for the plan document. A write
             // outside it is put to the user through the same prompt channel
@@ -852,6 +884,7 @@ export class WorkspaceRuntime extends EventEmitter {
         // scan" means.
         this.skillHotReload = new SkillHotReloader({
             skillDirs: options.skillDirs,
+            resolveWatchDirs: options.resolveWatchDirs,
             reloadSkills: options.reloadSkills,
             initialDiagnostics: options.skillDiagnostics,
             applyScan: (skills) => {

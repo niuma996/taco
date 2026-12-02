@@ -123,8 +123,11 @@ export type CompactionFailureReason =
  *  a 2.28 daemon lacks these methods and silently drops the `channels.bind`
  *  credential payload of a channel type registered by an extension.
  *  2.30 adds the artifactRetentionDays global setting.
+ *  2.31 adds per-association configuration grants (`agents` / `skills`), the
+ *  `associated` catalog scope, and `skills.write` / `skills.delete`; a 2.30
+ *  daemon lacks the two new methods and ignores the grant fields.
  */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 30 } as const;
+export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 31 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but

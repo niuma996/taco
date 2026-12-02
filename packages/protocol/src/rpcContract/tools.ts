@@ -14,7 +14,9 @@ import {
     agentsRuntimeStatusSchema,
     agentsWriteSchema,
     skillContentSchema,
+    skillsDeleteSchema,
     skillsListSchema,
+    skillsWriteSchema,
     toolsListSchema,
 } from "../schemas/tools.js";
 import type {
@@ -25,7 +27,9 @@ import type {
     AgentsRuntimeStatusResult,
     AgentsWriteResult,
     SkillContentResult,
+    SkillsDeleteResult,
     SkillsListResult,
+    SkillsWriteResult,
     ToolsListResult,
 } from "../tools.js";
 import { domainContract, domainMethods, domainSchemas, row } from "./types.js";
@@ -48,6 +52,8 @@ const toolsRows = {
     ),
     skillsList: row<SkillsListResult>()("skills.list", "workspace", skillsListSchema),
     skillContent: row<SkillContentResult>()("skills.content", "workspace", skillContentSchema),
+    skillsWrite: row<SkillsWriteResult>()("skills.write", "workspace", skillsWriteSchema),
+    skillsDelete: row<SkillsDeleteResult>()("skills.delete", "workspace", skillsDeleteSchema),
 };
 
 export const toolsMethods = domainMethods(toolsRows);

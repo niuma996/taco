@@ -16,7 +16,9 @@ import type {
     agentsRuntimeStatusSchema,
     agentsWriteSchema,
     skillContentSchema,
+    skillsDeleteSchema,
     skillsListSchema,
+    skillsWriteSchema,
     toolsListSchema,
 } from "./schemas/tools.js";
 
@@ -101,6 +103,14 @@ export interface SkillEntry {
      * the constraint, not a confusing tool error on first try.
      */
     inlineOnly?: boolean;
+    /**
+     * Whether `skills.write` / `skills.delete` may modify this skill.
+     *
+     * True for skills living in a directory the editor owns: `$TACO_HOME/skills`,
+     * the workspace's own `.taco/skills`, or an associated directory the user
+     * granted the `skills` layer to.
+     */
+    editable?: boolean;
 }
 
 /**
@@ -153,6 +163,12 @@ export interface SkillsListResult {
      * field existed are unaffected.
      */
     diagnostics?: SkillDiagnosticEntry[];
+    /**
+     * Associated directories that carry the `skills` grant — the roots whose
+     * `.taco/skills` this workspace may read and write. Optional on the wire:
+     * a sidecar older than this field omits it.
+     */
+    associatedDirs?: string[];
 }
 
 // skills.content
@@ -163,6 +179,28 @@ export type SkillContentParams = ParamsOf<typeof skillContentSchema>;
 /** `skills.content` RPC result. */
 export interface SkillContentResult {
     content: string;
+}
+
+// skills.write / skills.delete
+
+/** `skills.write` RPC params. */
+export type SkillsWriteParams = ParamsOf<typeof skillsWriteSchema>;
+
+/** `skills.write` RPC result — the skill was written and re-parsed cleanly. */
+export interface SkillsWriteResult {
+    /** The skill's path relative to its skills directory (`<name>/SKILL.md`). */
+    filePath: string;
+    /** Absolute path of the written SKILL.md. */
+    absolutePath: string;
+}
+
+/** `skills.delete` RPC params. */
+export type SkillsDeleteParams = ParamsOf<typeof skillsDeleteSchema>;
+
+/** `skills.delete` RPC result. */
+export interface SkillsDeleteResult {
+    /** Absolute path of the removed skill directory. */
+    absolutePath: string;
 }
 
 // agents.list / subagent.spawned
@@ -210,11 +248,16 @@ export interface CodexAgentConfig {
 }
 
 /**
- * Where an editable agent definition lives: `global` is `$TACO_HOME/agents`
- * (every workspace sees it), `workspace` is `<workspace>/.taco/agents` (only
- * that workspace). Read-only sources (`~/.claude/agents`, builtins) have none.
+ * Where an editable definition lives:
+ *
+ *  - `global`     — `$TACO_HOME/agents` / `$TACO_HOME/skills` (every workspace sees it)
+ *  - `workspace`  — the workspace's own `.taco/agents` / `.taco/skills`
+ *  - `associated` — an associated directory's `.taco/agents` / `.taco/skills`,
+ *                   usable because the user granted that directory the layer
+ *
+ * Read-only sources (`~/.claude/agents`, builtins) have none.
  */
-export type AgentScope = "global" | "workspace";
+export type AgentScope = "global" | "workspace" | "associated";
 
 /** Read-only source selection; builtins are never editable scopes. */
 export type CatalogScope = AgentScope | "builtin";
@@ -244,6 +287,13 @@ export interface AgentEntry {
     source: "builtin" | "user";
     /** Absent for builtins and for hand-managed directories the editor cannot write. */
     scope?: AgentScope;
+    /**
+     * Where the definition lives on disk.
+     *
+     * The editor needs it to tell which granted associated directory a
+     * definition belongs to — the scope alone does not name the directory.
+     */
+    filePath?: string;
     /** Whether `agents.write` / `agents.delete` may modify this definition. */
     editable: boolean;
 }
@@ -258,6 +308,15 @@ export interface AgentsListResult {
      * omits it, and the desktop may be paired with one.
      */
     cwdChoices?: string[];
+    /**
+     * Associated directories that carry the `agents` grant — the roots whose
+     * `.taco/agents` this workspace may read and write. Optional on the wire:
+     * a sidecar older than this field omits it.
+     *
+     * Distinct from `cwdChoices`: that list is where a claude-code agent may
+     * *run*, this one is where a definition may be *stored*.
+     */
+    associatedDirs?: string[];
 }
 
 /** `agents.content` RPC params — only `agentType` is required. */

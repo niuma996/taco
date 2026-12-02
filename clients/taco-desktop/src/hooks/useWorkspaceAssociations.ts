@@ -3,14 +3,15 @@
  * reach beyond its own root.
  *
  * An association widens the COMMAND SCOPE of a workspace: the agent may
- * `cd` into an associated directory and run commands there. It is not a
- * merge of another workspace's configuration — tool configuration, MCP
- * servers and subagent toolsets stay anchored to the workspace's own root.
+ * `cd` into an associated directory and run commands there. Beyond that, the
+ * user can grant a directory the `agents` or `skills` layer, which makes its
+ * definitions part of this workspace's configuration. Both are per directory,
+ * so each row carries its own grants.
  *
  * The store lives on the sidecar and `workspace.associations_changed` pushes
  * invalidate the matching React Query cache entry directly.
  */
-import type { WorkspaceAssociationKey } from "@taco-ai/protocol";
+import type { WorkspaceAssociationEntry, WorkspaceAssociationKey } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -21,7 +22,7 @@ import {
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
 export interface UseWorkspaceAssociationsResult {
-    roots: string[] | undefined;
+    entries: WorkspaceAssociationEntry[] | undefined;
     loading: boolean;
     saving: boolean;
     error: string | null;
@@ -30,7 +31,10 @@ export interface UseWorkspaceAssociationsResult {
      * the store replaces rather than merges, so a partial update would need
      * a read-modify-write whose result could be stale by the time it lands.
      */
-    save: (key: WorkspaceAssociationKey, roots: string[]) => Promise<boolean>;
+    save: (
+        key: WorkspaceAssociationKey,
+        entries: readonly WorkspaceAssociationEntry[],
+    ) => Promise<boolean>;
 }
 
 export function useWorkspaceAssociations(
@@ -52,7 +56,10 @@ export function useWorkspaceAssociations(
             const result = await client.workspaceAssociationsGet({
                 key: key as WorkspaceAssociationKey,
             });
-            return [...result.roots];
+            // A sidecar older than the grants sends only `roots`; the entries
+            // then carry no grants, which is the default.
+            if (result.entries !== undefined) return [...result.entries];
+            return result.roots.map((path) => ({ path }));
         },
     });
 
@@ -61,10 +68,10 @@ export function useWorkspaceAssociations(
     }, [queryEnabled, associationsQuery.error, failWith]);
 
     const save = useCallback(
-        async (targetKey: WorkspaceAssociationKey, next: string[]) => {
+        async (targetKey: WorkspaceAssociationKey, next: readonly WorkspaceAssociationEntry[]) => {
             setSaving(true);
             try {
-                await client.workspaceAssociationsSet({ key: targetKey, roots: next });
+                await client.workspaceAssociationsSet({ key: targetKey, entries: next });
                 await invalidateWorkspaceAssociationsQueries(queryClient, client, targetKey);
                 return true;
             } catch (e) {
@@ -78,7 +85,7 @@ export function useWorkspaceAssociations(
     );
 
     return {
-        roots: queryEnabled ? associationsQuery.data : undefined,
+        entries: queryEnabled ? associationsQuery.data : undefined,
         loading: associationsQuery.isFetching,
         saving,
         error,

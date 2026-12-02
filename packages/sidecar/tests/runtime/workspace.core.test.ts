@@ -554,7 +554,7 @@ describe("IM workspace withholds the path from parent and children alike", () =>
             scope: createWorkspaceScope(asWorkspaceId("im://mock-1/u1/c2"), sessionsRoot),
             sessionsRoot,
             resolveImPolicy: () => policy,
-            resolveAssociatedRoots: () => [localCwd],
+            resolveAssociations: () => ({ roots: [localCwd], entries: [{ path: localCwd }] }),
         });
         const getSessionAssociatedRoots = (
             gated.sessionRegistry as unknown as {
@@ -788,7 +788,10 @@ describe("IM memory context", () => {
             providerKeyStore: new ProviderKeyStore({}),
             scope: createWorkspaceScope(asWorkspaceId("im://mock-1/u1/c1"), sessionsRoot),
             sessionsRoot,
-            resolveAssociatedRoots: () => [workspaceRoot],
+            resolveAssociations: () => ({
+                roots: [workspaceRoot],
+                entries: [{ path: workspaceRoot }],
+            }),
         });
         try {
             const block = await workspace.memoryContextStore.buildMemoryBlock();

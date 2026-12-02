@@ -41,6 +41,8 @@ export interface AgentsPaneProps {
     hasProjectDir: boolean;
     /** Directories a Claude Code agent may run in; the first is the default. */
     cwdChoices: ReadonlyArray<string>;
+    /** The associated directories the user granted the `agents` layer to. */
+    associatedDirs?: ReadonlyArray<string>;
     codexRuntimeStatus?: AgentsRuntimeStatusResult | null;
     codexStatusLoading?: boolean;
     codexInstalling?: boolean;
@@ -52,7 +54,21 @@ export interface AgentsPaneProps {
         previousAgentType?: string,
         previousScope?: AgentScope,
     ) => Promise<void>;
-    onDeleteAgent: (agentType: string, scope?: AgentScope) => Promise<void>;
+    onDeleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
+}
+
+/**
+ * The granted associated directory a definition lives in.
+ *
+ * The pane knows the definition's path, not the directory it was granted
+ * under; the directory is the one whose `.taco/agents` holds the file.
+ */
+function associatedDirOf(
+    filePath: string | undefined,
+    associatedDirs: ReadonlyArray<string> | undefined,
+): string | undefined {
+    if (!filePath) return undefined;
+    return associatedDirs?.find((dir) => filePath.startsWith(`${dir}/`));
 }
 
 export function AgentsPane({
@@ -68,6 +84,7 @@ export function AgentsPane({
     saving,
     hasProjectDir,
     cwdChoices,
+    associatedDirs,
     codexRuntimeStatus = null,
     codexStatusLoading = false,
     codexInstalling = false,
@@ -122,7 +139,11 @@ export function AgentsPane({
         if (!selectedAgent) return;
         setActionError(null);
         try {
-            await onDeleteAgent(selectedAgent.agentType, selectedAgent.scope);
+            await onDeleteAgent(
+                selectedAgent.agentType,
+                selectedAgent.scope,
+                associatedDirOf(selectedAgent.filePath, associatedDirs),
+            );
             setConfirmDelete(false);
         } catch (e) {
             setActionError(e instanceof Error ? e.message : String(e));
@@ -347,6 +368,7 @@ export function AgentsPane({
                                   permissionMode: content.permissionMode,
                                   cwd: content.cwd,
                                   codex: content.codex,
+                                  dir: associatedDirOf(selectedAgent.filePath, associatedDirs),
                               }
                             : undefined
                     }
@@ -354,6 +376,7 @@ export function AgentsPane({
                     hasProjectDir={hasProjectDir}
                     fixedScope={editorScope}
                     cwdChoices={cwdChoices}
+                    associatedDirs={associatedDirs}
                     codexRuntimeStatus={codexRuntimeStatus}
                     codexStatusLoading={codexStatusLoading}
                     codexInstalling={codexInstalling}

@@ -1,0 +1,206 @@
+import { strict as assert } from "node:assert";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { loadAgents } from "../../src/agents/loadAgents.ts";
+import {
+    resolveAgentDirs,
+    resolveSkillDirs,
+    resolveWorkspaceConfigSources,
+} from "../../src/config/workspaceConfigSources.ts";
+import { loadSkillCatalog, skillScopeOf } from "../../src/skills/skillCatalog.ts";
+import { resolveAssociatedConfigDirs } from "../../src/workspace/associatedConfigSources.ts";
+
+describe("associated configuration layers", () => {
+    let root: string;
+    let cwd: string;
+    let associated: string;
+    let other: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), "taco-assoc-config-"));
+        cwd = join(root, "project");
+        associated = join(root, "shared");
+        other = join(root, "other-shared");
+        for (const dir of [cwd, associated, other]) mkdirSync(dir, { recursive: true });
+    });
+
+    afterEach(() => {
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    it("contributes nothing when no directory carries a grant", () => {
+        const dirs = resolveAssociatedConfigDirs([{ path: associated }]);
+        assert.deepEqual(dirs.skillDirs, []);
+        assert.deepEqual(dirs.agentDirs, []);
+    });
+
+    it("contributes only the granted layer of each directory", () => {
+        const dirs = resolveAssociatedConfigDirs([
+            { path: associated, grants: { skills: true } },
+            { path: other, grants: { agents: true } },
+        ]);
+        assert.deepEqual(dirs.skillDirs, [
+            {
+                path: resolve(associated, ".taco", "skills"),
+                source: "user",
+                scope: "associated",
+            },
+        ]);
+        assert.deepEqual(dirs.agentDirs, [resolve(other, ".taco", "agents")]);
+    });
+
+    it("places the associated skill layer between the workspace and the global one", () => {
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants: { skills: true } }]),
+        );
+        const dirs = resolveSkillDirs(sources);
+        const index = dirs.findIndex((d) => d.scope === "associated");
+        assert.ok(index > 0);
+        // The workspace's own layer keeps the lead.
+        assert.equal(dirs[index - 1].scope, "workspace");
+        // The global default follows it.
+        assert.equal(dirs[index + 1].scope, "global");
+    });
+
+    it("places the associated agent layer between the global and the workspace one", () => {
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants: { agents: true } }]),
+        );
+        const dirs = resolveAgentDirs(sources);
+        const index = dirs.indexOf(resolve(associated, ".taco", "agents"));
+        assert.ok(index > 0);
+        // The global default keeps the lead; the workspace's own layer follows.
+        assert.ok(
+            dirs.slice(index + 1).every((dir) => sources.workspaceAgentDirs.includes(dir)),
+            "only the workspace's own agent dirs may follow the associated layer",
+        );
+    });
+
+    it("lets the first-listed associated directory win in both catalogs", () => {
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([
+                { path: associated, grants: { skills: true, agents: true } },
+                { path: other, grants: { skills: true, agents: true } },
+            ]),
+        );
+        // Skills merge first-wins: the first listed comes first.
+        const skillDirs = resolveSkillDirs(sources).filter((d) => d.scope === "associated");
+        assert.deepEqual(
+            skillDirs.map((d) => d.path),
+            [resolve(associated, ".taco", "skills"), resolve(other, ".taco", "skills")],
+        );
+        // Agents merge last-wins: the first listed must come last.
+        const agentDirs = resolveAgentDirs(sources).filter(
+            (dir) =>
+                dir === resolve(associated, ".taco", "agents") ||
+                dir === resolve(other, ".taco", "agents"),
+        );
+        assert.deepEqual(agentDirs, [
+            resolve(other, ".taco", "agents"),
+            resolve(associated, ".taco", "agents"),
+        ]);
+    });
+
+    it("changes the layers when the grant is revoked", () => {
+        let grants: { skills?: boolean } = { skills: true };
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants }]),
+        );
+        assert.equal(resolveSkillDirs(sources).filter((d) => d.scope === "associated").length, 1);
+        grants = {};
+        assert.equal(resolveSkillDirs(sources).filter((d) => d.scope === "associated").length, 0);
+    });
+
+    it("loads a granted directory's skills into the catalog", async () => {
+        const skillsDir = join(associated, ".taco", "skills", "shared");
+        mkdirSync(skillsDir, { recursive: true });
+        writeFileSync(
+            join(skillsDir, "SKILL.md"),
+            "---\nname: shared\ndescription: From the associated directory\n---\nBody",
+        );
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants: { skills: true } }]),
+        );
+
+        const scan = await loadSkillCatalog(cwd, [], undefined, sources);
+        const skill = scan.skills.find((s) => s.name === "shared");
+        assert.ok(skill, "the granted skill must be in the catalog");
+        assert.equal(skill.description, "From the associated directory");
+        assert.equal(
+            skillScopeOf(skill, cwd, sources),
+            "associated",
+            "a granted skill belongs to the associated layer",
+        );
+
+        // The associated scope selects exactly these skills.
+        const scoped = await loadSkillCatalog(cwd, [], "associated", sources);
+        assert.deepEqual(
+            scoped.skills.map((s) => s.name),
+            ["shared"],
+        );
+    });
+
+    it("keeps the workspace's own skill ahead of a granted directory's", async () => {
+        for (const [dir, description] of [
+            [join(cwd, ".taco", "skills"), "Project definition"],
+            [join(associated, ".taco", "skills"), "Associated definition"],
+        ] as const) {
+            const skillDir = join(dir, "shared");
+            mkdirSync(skillDir, { recursive: true });
+            writeFileSync(
+                join(skillDir, "SKILL.md"),
+                `---\nname: shared\ndescription: ${description}\n---\nBody`,
+            );
+        }
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants: { skills: true } }]),
+        );
+
+        const scan = await loadSkillCatalog(cwd, [], undefined, sources);
+        assert.equal(
+            scan.skills.find((s) => s.name === "shared")?.description,
+            "Project definition",
+        );
+    });
+
+    it("loads a granted directory's agents into the catalog", async () => {
+        const agentsDir = join(associated, ".taco", "agents");
+        mkdirSync(agentsDir, { recursive: true });
+        writeFileSync(
+            join(agentsDir, "shared.md"),
+            "---\nname: shared\ndescription: From the associated directory\n---\nBody",
+        );
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated, grants: { agents: true } }]),
+        );
+
+        const agents = await loadAgents({
+            builtinDir: join(root, "builtin-agents"),
+            userDirs: resolveAgentDirs(sources),
+        });
+        const agent = agents.find((a) => a.agentType === "shared");
+        assert.ok(agent, "the granted agent must be in the catalog");
+        assert.equal(agent.description, "From the associated directory");
+    });
+
+    it("does not load a directory that carries no grant", async () => {
+        const skillsDir = join(associated, ".taco", "skills", "hidden");
+        mkdirSync(skillsDir, { recursive: true });
+        writeFileSync(
+            join(skillsDir, "SKILL.md"),
+            "---\nname: hidden\ndescription: Must not load\n---\nBody",
+        );
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([{ path: associated }]),
+        );
+
+        const scan = await loadSkillCatalog(cwd, [], undefined, sources);
+        assert.equal(
+            scan.skills.find((s) => s.name === "hidden"),
+            undefined,
+            "an associated directory without the skills grant contributes nothing",
+        );
+    });
+});

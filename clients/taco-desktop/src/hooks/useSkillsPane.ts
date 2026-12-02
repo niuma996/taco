@@ -1,10 +1,24 @@
-import type { SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
+import type { AgentScope, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
 import { asWorkspaceId } from "@taco-ai/protocol";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { type ConfigurationScope, filterSkillScope } from "../lib/configurationScope";
 import { queryError, resourceQueryKey } from "../lib/queries/queryClient";
+
+export interface SkillSaveInput {
+    scope: AgentScope;
+    /** `associated` only: the granted directory the skill lives in. */
+    dir?: string;
+    name: string;
+    description: string;
+    whenToUse?: string;
+    runAs?: "inline" | "subagent";
+    inlineOnly?: boolean;
+    allowedTools?: string[];
+    model?: string;
+    body: string;
+}
 
 export interface UseSkillsPaneResult {
     /** Skills matching the current query (case-insensitive name/description substring). */
@@ -21,6 +35,11 @@ export interface UseSkillsPaneResult {
     skillContent: string;
     skillContentLoading: boolean;
     skillContentError: string | null;
+    /** The associated directories the user granted the skills layer to. */
+    associatedDirs: string[];
+    saving: boolean;
+    saveSkill: (input: SkillSaveInput) => Promise<void>;
+    deleteSkill: (name: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
 
 /** Cached remote data is independent from this pane's filter and selection. */
@@ -30,7 +49,11 @@ export function useSkillsPane(
     activeCwd: string | undefined,
     viewScope: ConfigurationScope = "effective",
 ): UseSkillsPaneResult {
+    const queryClient = useQueryClient();
     const [query, setQuery] = useState("");
+    const [saving, setSaving] = useState(false);
+    // A mutation must not revive an earlier target/layer.
+    const paneGeneration = useRef(0);
     const [selection, setSelection] = useState({
         client,
         activeCwd,
@@ -86,6 +109,72 @@ export function useSkillsPane(
               })
             : scopedSkills;
     }, [query, scopedSkills]);
+
+    // biome-ignore lint/correctness/useExhaustiveDependencies: each pane identity transition invalidates mutation ownership.
+    useEffect(() => {
+        paneGeneration.current += 1;
+        setSaving(false);
+    }, [active, activeCwd, viewScope, client]);
+
+    const reload = useCallback(
+        async (generation: number, names: string[]) => {
+            const prefix = resourceQueryKey(client, "skills");
+            const predicate = ({ queryKey: key }: { queryKey: readonly unknown[] }) => {
+                if (key[0] !== prefix[0] || key[1] !== prefix[1]) return false;
+                if (key[2] !== "skills" && key[2] !== "skill-content") return false;
+                if (key[3] !== activeCwd) return false;
+                return key[2] === "skills" || names.includes(key[4] as string);
+            };
+            const current = () => generation === paneGeneration.current;
+            await queryClient.cancelQueries({ predicate, type: current() ? "all" : "inactive" });
+            await queryClient.invalidateQueries(
+                { predicate, refetchType: current() ? "active" : "none" },
+                { cancelRefetch: false },
+            );
+        },
+        [activeCwd, client, queryClient],
+    );
+
+    const saveSkill = useCallback(
+        async (input: SkillSaveInput) => {
+            if (!activeCwd) return;
+            const generation = paneGeneration.current;
+            setSaving(true);
+            try {
+                await client.skillsWrite({
+                    workspace: asWorkspaceId(activeCwd),
+                    ...input,
+                });
+                await reload(generation, [input.name]);
+                if (generation === paneGeneration.current)
+                    setSelection({ client, activeCwd, viewScope, name: input.name });
+            } finally {
+                if (generation === paneGeneration.current) setSaving(false);
+            }
+        },
+        [activeCwd, client, reload, viewScope],
+    );
+
+    const deleteSkill = useCallback(
+        async (name: string, scope?: AgentScope, dir?: string) => {
+            if (!activeCwd) return;
+            const generation = paneGeneration.current;
+            setSaving(true);
+            try {
+                await client.skillsDelete({
+                    workspace: asWorkspaceId(activeCwd),
+                    name,
+                    ...(scope ? { scope } : {}),
+                    ...(dir ? { dir } : {}),
+                });
+                await reload(generation, [name]);
+            } finally {
+                if (generation === paneGeneration.current) setSaving(false);
+            }
+        },
+        [activeCwd, client, reload],
+    );
+
     return {
         skills,
         totalCount: scopedSkills.length,
@@ -98,5 +187,9 @@ export function useSkillsPane(
         skillContent: known ? (content.data?.content ?? "") : "",
         skillContentLoading: Boolean(known) && content.isFetching,
         skillContentError: queryError(content.error)?.message ?? null,
+        associatedDirs: list.data?.associatedDirs ?? [],
+        saving,
+        saveSkill,
+        deleteSkill,
     };
 }

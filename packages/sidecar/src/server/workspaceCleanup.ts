@@ -337,11 +337,11 @@ export class WorkspaceCleanupService {
                 );
         }
         const own = { scope: "workspace" as const, id: cwd };
-        if (associations.get(own).length)
+        if (associations.get(own).roots.length)
             record(
                 `${workspaceAssociationsPath(home)}#workspaces/${route ? cwd : localCwd}`,
                 async () => {
-                    await associations.set(own, []);
+                    await associations.set(own, { entries: [] });
                 },
                 workspaceAssociationsPath(home),
             );

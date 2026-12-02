@@ -280,6 +280,13 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.agentsInstallRuntime({ runtime: "codex" });
     await client.skillsList({ workspace });
     await client.skillContent({ workspace, filePath: "/w/SKILL.md" });
+    await client.skillsWrite({
+        workspace,
+        name: "review",
+        description: "Review",
+        body: "Body",
+    });
+    await client.skillsDelete({ workspace, name: "review" });
     await client.checkpointsList({ workspace });
     await client.checkpointsRestore({ workspace, checkpointId: "cp", sessionId: id });
     await client.memoryList({ workspace });

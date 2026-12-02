@@ -342,9 +342,14 @@ and compatible external definitions remain read-only. A workspace agent override
 an identically named global agent. Skills from compatible directories can appear
 in Effective without appearing in the Taco-owned source views.
 
-Associated directories grant execution/read/write access according to policy;
-they do not merge their agents, skills, MCP servers or other configuration into
-the target. IM conversations have no editable workspace Agent layer. See the
+Associated directories grant execution/read/write access according to policy; by
+default they do not merge their agents, skills, MCP servers or other configuration
+into the target. Each associated directory can be granted the agents layer, the
+skills layer, or both: once granted, that directory's `.taco/agents` /
+`.taco/skills` become a configuration layer of the current workspace — readable,
+usable, and editable in place. The precedence is workspace > associated >
+global > compatible > builtin. IM conversations have no editable workspace Agent
+layer. See the
 [protocol's source-layer contract](sidecar-protocol.md)
 for RPC scopes and memory inheritance.
 

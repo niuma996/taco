@@ -59,7 +59,10 @@ describe("skills.diagnostics", () => {
     function makeCtx(workspace: Partial<WorkspaceRuntime>) {
         return {
             id: "test-id",
-            workspace: workspace as WorkspaceRuntime,
+            workspace: {
+                associatedEntries: () => [],
+                ...workspace,
+            } as WorkspaceRuntime,
             cwd: "/tmp/ws",
             server: {},
             params: { workspace: "/tmp/ws" },
@@ -222,7 +225,10 @@ describe("skills.inlineOnly", () => {
     function makeCtx(workspace: Partial<WorkspaceRuntime>) {
         return {
             id: "test-id",
-            workspace: workspace as WorkspaceRuntime,
+            workspace: {
+                associatedEntries: () => [],
+                ...workspace,
+            } as WorkspaceRuntime,
             cwd: "/tmp/ws",
             server: {},
             params: { workspace: "/tmp/ws" },

@@ -2,7 +2,7 @@ import type { ImConversationEntry } from "@taco-ai/protocol";
 import type { ReactNode } from "react";
 import type { useConfigurationScope } from "../../hooks/useConfigurationScope";
 import type { TacoClient } from "../../lib/clients/tacoClient";
-import type { ConfigurationScopeVariant } from "../../lib/configurationScope";
+import type { ConfigurationScope, ConfigurationScopeVariant } from "../../lib/configurationScope";
 import type { WorkspaceMode } from "../../lib/conversationMode";
 import { ConfigurationScopeBar } from "../ConfigurationScopeBar";
 
@@ -16,6 +16,13 @@ export interface ConfigurationControllerProps {
     conversationsLoading: boolean;
     conversationsError: string | null;
     onRetryTargets: () => void;
+    /**
+     * A scope this pane should show.
+     *
+     * The associations dialog hands the pane a scope when the user opens a
+     * granted directory from there.
+     */
+    requestedScope?: ConfigurationScope;
 }
 
 interface ConfigurationPageLayoutProps

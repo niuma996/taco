@@ -3,10 +3,12 @@
  * beyond its own root.
  *
  * An association widens the workspace's COMMAND SCOPE: the agent may `cd`
- * into an associated directory and run commands there. It does not merge
- * another workspace's configuration — tool configuration, MCP servers and
- * subagent toolsets stay anchored to the workspace's own root. The dialog
- * says so, because "associated" invites the wrong reading.
+ * into an associated directory and run commands there. Beyond that, each
+ * directory can be granted the `agents` or `skills` layer, which makes its
+ * definitions part of this workspace's configuration. The grants are per
+ * directory and off by default — an association is a permission grant, not a
+ * merge of another workspace's configuration, and the dialog says so because
+ * "associated" invites the wrong reading.
  *
  * GRANULARITY. An IM conversation can be associated on its own, at its peer
  * directory, or across the whole channel. The most specific set wins:
@@ -19,7 +21,11 @@
  * lands.
  */
 
-import type { WorkspaceAssociationKey, WorkspaceAssociationScope } from "@taco-ai/protocol";
+import type {
+    WorkspaceAssociationEntry,
+    WorkspaceAssociationKey,
+    WorkspaceAssociationScope,
+} from "@taco-ai/protocol";
 import { makeImPeerAssociationId, parseImCwd } from "@taco-ai/protocol";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, FolderPlus, Trash } from "lucide-react";
@@ -33,7 +39,11 @@ import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { Modal } from "./ui/Modal";
 import { Select } from "./ui/Select";
+import { Switch } from "./ui/Switch";
 import { TextInput } from "./ui/TextInput";
+
+/** Which configuration layer a directory contributes. */
+type Grant = "agents" | "skills";
 
 export interface WorkspaceAssociationsDialogProps {
     open: boolean;
@@ -42,6 +52,13 @@ export interface WorkspaceAssociationsDialogProps {
     /** The workspace whose associations are being edited — a directory path
      *  or an `im://` conversation URL. */
     workspace: string;
+    /**
+     * Open the skills or agents pane on one associated directory.
+     *
+     * The pane needs to know which directory the definition belongs to, so
+     * the callback carries it alongside the view.
+     */
+    onOpenConfiguration?: (target: { view: "skills" | "agents"; dir: string }) => void;
 }
 
 export function WorkspaceAssociationsDialog({
@@ -49,11 +66,12 @@ export function WorkspaceAssociationsDialog({
     onClose,
     client,
     workspace,
+    onOpenConfiguration,
 }: WorkspaceAssociationsDialogProps) {
     const { t } = useT();
     // The list being edited. Seeded from the store on open, then owned by
     // the dialog until the user saves.
-    const [draft, setDraft] = useState<string[]>([]);
+    const [draft, setDraft] = useState<WorkspaceAssociationEntry[]>([]);
     const [adding, setAdding] = useState(false);
     const [newRoot, setNewRoot] = useState("");
     // Which level the edit applies to. An IM conversation offers both; a
@@ -80,7 +98,7 @@ export function WorkspaceAssociationsDialog({
         [scope, channelId, peerId, workspace],
     );
 
-    const { roots, loading, saving, error, save } = useWorkspaceAssociations(
+    const { entries, loading, saving, error, save } = useWorkspaceAssociations(
         client,
         open ? key : null,
         open,
@@ -99,13 +117,13 @@ export function WorkspaceAssociationsDialog({
 
     useEffect(() => {
         if (!open) return;
-        setDraft(roots ?? []);
-    }, [open, roots]);
+        setDraft(entries ?? []);
+    }, [open, entries]);
 
     const addRoot = useCallback(() => {
         const value = newRoot.trim();
         if (value.length === 0) return;
-        if (!draft.includes(value)) setDraft([...draft, value]);
+        if (!draft.some((e) => e.path === value)) setDraft([...draft, { path: value }]);
         setNewRoot("");
         setAdding(false);
     }, [draft, newRoot]);
@@ -113,7 +131,7 @@ export function WorkspaceAssociationsDialog({
     const browseRoot = useCallback(async () => {
         const selected = await openDialog({ directory: true });
         if (selected && !Array.isArray(selected)) {
-            if (!draft.includes(selected)) setDraft([...draft, selected]);
+            if (!draft.some((e) => e.path === selected)) setDraft([...draft, { path: selected }]);
             setNewRoot("");
             setAdding(false);
         }
@@ -121,7 +139,23 @@ export function WorkspaceAssociationsDialog({
 
     const removeRoot = useCallback(
         (root: string) => {
-            setDraft(draft.filter((r) => r !== root));
+            setDraft(draft.filter((e) => e.path !== root));
+        },
+        [draft],
+    );
+
+    const toggleGrant = useCallback(
+        (root: string, grant: Grant) => {
+            setDraft(
+                draft.map((e) =>
+                    e.path === root
+                        ? {
+                              path: e.path,
+                              grants: { ...e.grants, [grant]: e.grants?.[grant] !== true },
+                          }
+                        : e,
+                ),
+            );
         },
         [draft],
     );
@@ -185,23 +219,65 @@ export function WorkspaceAssociationsDialog({
                             {t("associations.empty")}
                         </div>
                     )}
-                    {draft.map((root) => (
+                    {draft.map((entry) => (
                         <div
-                            key={root}
+                            key={entry.path}
                             className="workspace-associations-row workspace-associations-entry"
                         >
-                            <span className="workspace-associations-path" title={root}>
-                                {root}
-                            </span>
-                            <IconButton
-                                size="sm"
-                                variant="ghost"
-                                tone="danger"
-                                aria-label={t("associations.remove")}
-                                onClick={() => removeRoot(root)}
-                            >
-                                <Trash size={12} aria-hidden="true" />
-                            </IconButton>
+                            <div className="workspace-associations-entry-main">
+                                <span className="workspace-associations-path" title={entry.path}>
+                                    {entry.path}
+                                </span>
+                                <IconButton
+                                    size="sm"
+                                    variant="ghost"
+                                    tone="danger"
+                                    aria-label={t("associations.remove")}
+                                    onClick={() => removeRoot(entry.path)}
+                                >
+                                    <Trash size={12} aria-hidden="true" />
+                                </IconButton>
+                            </div>
+                            <div className="workspace-associations-grants">
+                                <span className="workspace-associations-grant">
+                                    <Switch
+                                        checked={entry.grants?.agents === true}
+                                        onChange={() => toggleGrant(entry.path, "agents")}
+                                        label={t("associations.grantAgents")}
+                                    />
+                                    <span>{t("associations.grantAgents")}</span>
+                                </span>
+                                <span className="workspace-associations-grant">
+                                    <Switch
+                                        checked={entry.grants?.skills === true}
+                                        onChange={() => toggleGrant(entry.path, "skills")}
+                                        label={t("associations.grantSkills")}
+                                    />
+                                    <span>{t("associations.grantSkills")}</span>
+                                </span>
+                                {entry.grants?.skills === true && onOpenConfiguration && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                            onOpenConfiguration({ view: "skills", dir: entry.path })
+                                        }
+                                    >
+                                        {t("associations.openSkills")}
+                                    </Button>
+                                )}
+                                {entry.grants?.agents === true && onOpenConfiguration && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                            onOpenConfiguration({ view: "agents", dir: entry.path })
+                                        }
+                                    >
+                                        {t("associations.openAgents")}
+                                    </Button>
+                                )}
+                            </div>
                         </div>
                     ))}
                     {adding && (

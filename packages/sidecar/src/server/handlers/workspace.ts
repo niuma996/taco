@@ -8,7 +8,7 @@
  */
 
 import type { WorkspaceAssociationKey } from "@taco-ai/protocol";
-import { asWorkspaceId } from "@taco-ai/protocol";
+import { asWorkspaceId, WORKSPACE_ASSOCIATION_SCOPES } from "@taco-ai/protocol";
 import { AssociationValidationError } from "../../workspace/associationStore.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
@@ -18,6 +18,9 @@ import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
  * The typebox schema already checked the wire shape, but the handler's
  * params type is an assertion about untrusted input — `methodRegistry.ts`
  * says so explicitly — so the check repeats here.
+ *
+ * The accepted scopes come from the protocol's own list, so the handler
+ * cannot refuse a scope the schema accepts.
  */
 function requireKey(
     params: { key?: WorkspaceAssociationKey } | undefined,
@@ -26,7 +29,7 @@ function requireKey(
     if (!key || typeof key !== "object") {
         throw new RpcHandlerError("invalid_params", "key is required");
     }
-    if (key.scope !== "workspace" && key.scope !== "channel") {
+    if (!WORKSPACE_ASSOCIATION_SCOPES.includes(key.scope)) {
         throw new RpcHandlerError("invalid_params", `unknown key scope: ${String(key.scope)}`);
     }
     if (typeof key.id !== "string" || key.id.length === 0) {
@@ -89,18 +92,20 @@ export function registerWorkspaceHandlers(): void {
 
     registerMethod("workspaceAssociationsGet", false, async ({ server, params }) => {
         const key = requireKey(params);
-        return { roots: server.associations.get(key) };
+        const stored = server.associations.get(key);
+        return { roots: stored.roots, entries: stored.entries };
     });
 
     registerMethod("workspaceAssociationsSet", false, async ({ server, params }) => {
         const key = requireKey(params);
+        const entries = params?.entries;
         const roots = params?.roots;
-        if (!Array.isArray(roots)) {
-            throw new RpcHandlerError("invalid_params", "roots must be an array");
+        if (entries === undefined && roots === undefined) {
+            throw new RpcHandlerError("invalid_params", "roots or entries is required");
         }
         try {
-            const stored = await server.associations.set(key, roots);
-            return { roots: stored };
+            const stored = await server.associations.set(key, { entries, roots });
+            return { roots: stored.roots, entries: stored.entries };
         } catch (e) {
             mapValidationError(e);
         }
@@ -113,7 +118,7 @@ export function registerWorkspaceHandlers(): void {
         }
         const resolved = server.associations.resolve(asWorkspaceId(workspace));
         return resolved.source
-            ? { roots: resolved.roots, source: resolved.source }
-            : { roots: resolved.roots };
+            ? { roots: resolved.roots, entries: resolved.entries, source: resolved.source }
+            : { roots: resolved.roots, entries: resolved.entries };
     });
 }

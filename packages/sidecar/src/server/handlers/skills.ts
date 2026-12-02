@@ -10,9 +10,35 @@
 
 import * as nodeFs from "node:fs/promises";
 import * as nodePath from "node:path";
-import type { SkillContentResult, SkillEntry, SkillsListResult } from "@taco-ai/protocol";
+import type {
+    SkillContentResult,
+    SkillEntry,
+    SkillsDeleteResult,
+    SkillsListResult,
+    SkillsWriteResult,
+} from "@taco-ai/protocol";
 import { loadSkillCatalog, skillScopeOf } from "../../skills/skillCatalog.ts";
+import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
 import { type MethodCtx, registerMethod } from "../methodRegistry.ts";
+import {
+    deleteSkill,
+    isEditableSkillPath,
+    type SkillScopeContext,
+    writeSkill,
+} from "./skillsWrite.ts";
+
+/**
+ * Where a request's scopes resolve.
+ *
+ * The workspace layer is the execution cwd's `.taco/skills`; the associated
+ * layers are the roots the user granted the `skills` grant to.
+ */
+function scopeContext(workspace: MethodCtx<unknown>["workspace"]): SkillScopeContext {
+    return {
+        workspaceDir: workspace.executionCwd,
+        associatedSkillDirs: associatedRootsWithGrant(workspace.associatedEntries(), "skills"),
+    };
+}
 
 export function registerSkillsHandlers(): void {
     registerMethod(
@@ -28,10 +54,13 @@ export function registerSkillsHandlers(): void {
                   )
                 : undefined;
             const skills = scan?.skills ?? workspace.resources.skills ?? [];
+            const ctx = scopeContext(workspace);
             const entries: SkillEntry[] = skills.map((s) => {
                 // Explicit scans establish provenance even when both layers share a directory.
                 const scope =
-                    params.scope === "global" || params.scope === "workspace"
+                    params.scope === "global" ||
+                    params.scope === "workspace" ||
+                    params.scope === "associated"
                         ? params.scope
                         : skillScopeOf(s, workspace.executionCwd, workspace.configSources);
                 return {
@@ -42,15 +71,19 @@ export function registerSkillsHandlers(): void {
                     ...(scope !== undefined ? { scope } : {}),
                     disableModelInvocation: s.disableModelInvocation,
                     inlineOnly: s.inlineOnly,
+                    editable: isEditableSkillPath(s.filePath, ctx),
                 };
             });
             // Omit the key entirely when there is nothing wrong, rather than
             // sending `diagnostics: []`. Clients written before this field
             // existed then see a byte-identical result in the common case.
             const diagnostics = scan?.diagnostics ?? workspace.skillDiagnostics ?? [];
-            return diagnostics.length > 0
-                ? { skills: entries, diagnostics: [...diagnostics] }
-                : { skills: entries };
+            const associatedDirs = [...(ctx.associatedSkillDirs ?? [])];
+            return {
+                ...(diagnostics.length > 0 ? { diagnostics: [...diagnostics] } : {}),
+                ...(associatedDirs.length > 0 ? { associatedDirs } : {}),
+                skills: entries,
+            };
         },
     );
 
@@ -74,6 +107,31 @@ export function registerSkillsHandlers(): void {
             );
             const content = await nodeFs.readFile(absPath, "utf-8");
             return { content };
+        },
+    );
+
+    registerMethod(
+        "skillsWrite",
+        true,
+        async ({ workspace, params }): Promise<SkillsWriteResult> => {
+            await workspace.assertExecutionAvailable();
+            const written = await writeSkill(params, scopeContext(workspace));
+            // The catalog is the source of truth for what the model can
+            // invoke, so a new definition has to land in it before the editor
+            // reports success.
+            await workspace.reloadSkillsNow();
+            return written;
+        },
+    );
+
+    registerMethod(
+        "skillsDelete",
+        true,
+        async ({ workspace, params }): Promise<SkillsDeleteResult> => {
+            await workspace.assertExecutionAvailable();
+            const removed = await deleteSkill(params, scopeContext(workspace));
+            await workspace.reloadSkillsNow();
+            return removed;
         },
     );
 }

@@ -9,7 +9,10 @@ import {
 
 export function ConfigurationAgentsController(props: ConfigurationControllerProps) {
     const { active, client } = props;
-    const configuration = useConfigurationScope(props);
+    const configuration = useConfigurationScope({
+        ...props,
+        requestedScope: props.requestedScope,
+    });
     const agents = useAgentsPane(client, active, configuration.targetCwd, configuration.scope);
 
     if (!active) return null;
@@ -24,10 +27,12 @@ export function ConfigurationAgentsController(props: ConfigurationControllerProp
                         ? undefined
                         : configuration.scope === "global"
                           ? "global"
-                          : configuration.scope === "workspace" &&
-                              !configuration.targetCwd?.startsWith(IM_CWD_PREFIX)
-                            ? "workspace"
-                            : undefined
+                          : configuration.scope === "associated"
+                            ? "associated"
+                            : configuration.scope === "workspace" &&
+                                !configuration.targetCwd?.startsWith(IM_CWD_PREFIX)
+                              ? "workspace"
+                              : undefined
                 }
                 error={agents.agentsError}
                 selectedAgentType={agents.selectedAgentType ?? agents.agents[0]?.agentType ?? null}
@@ -41,6 +46,7 @@ export function ConfigurationAgentsController(props: ConfigurationControllerProp
                     !configuration.targetCwd.startsWith(IM_CWD_PREFIX)
                 }
                 cwdChoices={agents.cwdChoices}
+                associatedDirs={agents.associatedDirs}
                 codexRuntimeStatus={agents.codexRuntimeStatus}
                 codexStatusLoading={agents.codexStatusLoading}
                 codexInstalling={agents.codexInstalling}

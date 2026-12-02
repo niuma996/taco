@@ -58,7 +58,7 @@ const PERMISSION_MODES: ReadonlyArray<ClaudeCodePermissionMode> = [
     "inherit",
 ];
 
-const SCOPES: ReadonlyArray<AgentScope> = ["global", "workspace"];
+const SCOPES: ReadonlyArray<AgentScope> = ["global", "workspace", "associated"];
 const CODEX_SANDBOXES: ReadonlyArray<CodexSandboxMode> = [
     "read-only",
     "workspace-write",
@@ -90,6 +90,11 @@ export interface AgentFormProps {
      * existed), then its associated directories.
      */
     cwdChoices: ReadonlyArray<string>;
+    /**
+     * The associated directories the user granted the `agents` layer to —
+     * where an `associated`-scoped definition may be stored.
+     */
+    associatedDirs?: ReadonlyArray<string>;
     codexRuntimeStatus?: AgentsRuntimeStatusResult | null;
     codexStatusLoading?: boolean;
     codexInstalling?: boolean;
@@ -115,7 +120,12 @@ export function AgentForm(props: AgentFormProps) {
         handleSubmit,
         formState: { isValid, isSubmitting, errors },
     } = useForm<AgentFormDraft>({
-        defaultValues: agentFormDefaults(props.existing, props.fixedScope, props.cwdChoices),
+        defaultValues: agentFormDefaults(
+            props.existing,
+            props.fixedScope,
+            props.cwdChoices,
+            props.associatedDirs,
+        ),
         mode: "onChange",
     });
     const [scope, agentType, noRolePrompt, permissionMode, cwd, codexCwd, codexApprovalPolicy] =
@@ -133,6 +143,12 @@ export function AgentForm(props: AgentFormProps) {
     const maxTurnsField = register("maxTurns", {
         validate: (value) => isExactAgentInteger(value, 500) || t("agents.form.maxTurnsInvalid"),
     });
+
+    // The associated layer only exists when a directory was granted it.
+    const scopeOptions: ReadonlyArray<AgentScope> =
+        props.associatedDirs && props.associatedDirs.length > 0
+            ? SCOPES
+            : SCOPES.filter((value) => value !== "associated");
 
     // A directory saved from another workspace is kept as a choice so editing
     // other fields here does not silently move the agent.
@@ -236,18 +252,42 @@ export function AgentForm(props: AgentFormProps) {
                             hint={t(
                                 scope === "global"
                                     ? "agents.form.scopeGlobalHint"
-                                    : "agents.form.scopeWorkspaceHint",
+                                    : scope === "associated"
+                                      ? "agents.form.scopeAssociatedHint"
+                                      : "agents.form.scopeWorkspaceHint",
                             )}
                         >
                             <Select
                                 value={field.value}
                                 onValueChange={field.onChange}
-                                options={SCOPES.map((value) => ({
+                                options={scopeOptions.map((value) => ({
                                     value,
                                     label: t(`agents.scope.${value}`),
                                 }))}
                                 disabled={!props.hasProjectDir}
                                 label={t("agents.form.scope")}
+                            />
+                        </FormField>
+                    )}
+                />
+            )}
+            {scope === "associated" && (
+                <Controller
+                    control={control}
+                    name="dir"
+                    render={({ field }) => (
+                        <FormField
+                            label={t("agents.form.associatedDir")}
+                            hint={t("agents.form.associatedDirHint")}
+                        >
+                            <Select
+                                value={field.value}
+                                onValueChange={field.onChange}
+                                options={(props.associatedDirs ?? []).map((value) => ({
+                                    value,
+                                    label: value,
+                                }))}
+                                label={t("agents.form.associatedDir")}
                             />
                         </FormField>
                     )}

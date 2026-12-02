@@ -100,6 +100,7 @@ import {
 } from "./lib/clientSettings";
 import { TacoClient } from "./lib/clients/tacoClient.ts";
 import { writeToClipboard } from "./lib/clipboard";
+import type { ConfigurationScope } from "./lib/configurationScope";
 import type { WorkspaceMode } from "./lib/conversationMode";
 import { isOnboardingRequired, type OnboardingStatus } from "./lib/desktopConfig.js";
 import { defaultModelForNewSession, loadGlobalConfig } from "./lib/globalConfig";
@@ -681,6 +682,24 @@ export default function App() {
     const [associationsTarget, setAssociationsTarget] = useState<{
         workspace: string;
     } | null>(null);
+    /**
+     * The configuration pane the associations dialog wants opened, and the
+     * layer it should show.
+     *
+     * The request is consumed by the pane once; a later manual pick wins.
+     */
+    const [configurationFocus, setConfigurationFocus] = useState<{
+        view: "skills" | "agents";
+        scope: ConfigurationScope;
+    } | null>(null);
+    const openAssociatedConfiguration = useCallback(
+        (target: { view: "skills" | "agents"; dir: string }) => {
+            setConfigurationFocus({ view: target.view, scope: "associated" });
+            setMainView(target.view);
+            setAssociationsTarget(null);
+        },
+        [],
+    );
     const checkpoints = useCheckpointsPane(
         client,
         mainView === "checkpoints" || Boolean(activeSid),
@@ -829,10 +848,20 @@ export default function App() {
                     <ConfigurationAgentsController
                         {...configurationPageProps}
                         active={mainView === "agents"}
+                        requestedScope={
+                            configurationFocus?.view === "agents"
+                                ? configurationFocus.scope
+                                : undefined
+                        }
                     />
                     <ConfigurationSkillsController
                         {...configurationPageProps}
                         active={mainView === "skills"}
+                        requestedScope={
+                            configurationFocus?.view === "skills"
+                                ? configurationFocus.scope
+                                : undefined
+                        }
                     />
                     <ConfigurationMemoryController
                         {...configurationPageProps}
@@ -1327,6 +1356,7 @@ export default function App() {
                 key={associationsTarget?.workspace ?? "none"}
                 open={associationsTarget !== null}
                 onClose={() => setAssociationsTarget(null)}
+                onOpenConfiguration={openAssociatedConfiguration}
                 client={client}
                 workspace={associationsTarget?.workspace ?? ""}
             />

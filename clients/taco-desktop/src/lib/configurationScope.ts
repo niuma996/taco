@@ -9,7 +9,7 @@ export function filterAgentScope<T extends Pick<AgentEntry, "scope" | "source">>
     scope: ConfigurationScope,
 ): T[] {
     if (scope === "builtin") return agents.filter((agent) => agent.source === "builtin");
-    if (scope === "global" || scope === "workspace") {
+    if (scope === "global" || scope === "workspace" || scope === "associated") {
         return agents.filter((agent) => agent.scope === scope);
     }
     return [...agents];
@@ -20,7 +20,7 @@ export function filterSkillScope<T extends Pick<SkillEntry, "scope" | "source">>
     scope: ConfigurationScope,
 ): T[] {
     if (scope === "builtin") return skills.filter((skill) => skill.source === "builtin");
-    if (scope === "global" || scope === "workspace") {
+    if (scope === "global" || scope === "workspace" || scope === "associated") {
         return skills.filter((skill) => skill.scope === scope);
     }
     return [...skills];

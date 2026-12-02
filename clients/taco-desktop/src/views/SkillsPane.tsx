@@ -6,12 +6,15 @@
  * view — content fetching lives in ConfigurationSkillsController; header/search use PaneHeader.
  */
 
-import type { SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
-
+import type { AgentScope, CatalogScope, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
+import { useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { PaneHeader } from "../components/PaneHeader";
+import { SkillForm, type SkillFormValue } from "../components/skills/SkillForm";
 import { useT } from "../i18n/useI18n";
 import { stripFrontmatter } from "../lib/markdownHelpers";
+import { parseSkillFrontmatter } from "../lib/skillFrontmatter";
 
 export interface SkillsPaneProps {
     skills: SkillEntry[];
@@ -25,6 +28,13 @@ export interface SkillsPaneProps {
     content: string;
     contentLoading: boolean;
     contentError: string | null;
+    /** Direct-layer views fix writes to that layer; aggregate views allow any. */
+    editorScope?: CatalogScope;
+    /** The associated directories the user granted the skills layer to. */
+    associatedDirs?: ReadonlyArray<string>;
+    saving?: boolean;
+    onSaveSkill?: (value: SkillFormValue) => Promise<void>;
+    onDeleteSkill?: (name: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
 
 export function SkillsPane({
@@ -39,15 +49,59 @@ export function SkillsPane({
     content,
     contentLoading,
     contentError,
+    editorScope,
+    associatedDirs,
+    saving,
+    onSaveSkill,
+    onDeleteSkill,
 }: SkillsPaneProps) {
     const { t } = useT();
     const selected = selectedName ?? skills[0]?.name ?? null;
     const selectedSkill = skills.find((s) => s.name === selected) ?? null;
+    // Editing is driven from the pane; the form's state lives in the
+    // component that owns the mutation.
+    const [formMode, setFormMode] = useState<"new" | "edit" | null>(null);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [actionError, setActionError] = useState<string | null>(null);
 
     // `duplicate_name` is expected behavior (priority dir wins a same-name
     // collision), not a load failure — keep it out of the warning-styled box.
     const overrideDiagnostics = diagnostics.filter((d) => d.code === "duplicate_name");
     const problemDiagnostics = diagnostics.filter((d) => d.code !== "duplicate_name");
+
+    // The directory a granted skill lives in — the pane knows the file's
+    // path, not the directory it was granted under.
+    const selectedDir = associatedDirs?.find((dir) =>
+        selectedSkill?.filePath.startsWith(`${dir}/`),
+    );
+
+    const saveForm = async (value: SkillFormValue) => {
+        if (!onSaveSkill) return;
+        setFormError(null);
+        try {
+            await onSaveSkill(value);
+            setFormMode(null);
+        } catch (e) {
+            setFormError(e instanceof Error ? e.message : String(e));
+        }
+    };
+
+    const { frontmatter, body } = parseSkillFrontmatter(content);
+    const editable = selectedSkill?.editable === true;
+    // The builtin layer is read-only; every other layer accepts a new skill.
+    const canCreate = onSaveSkill !== undefined && editorScope !== "builtin";
+
+    const confirmDeleteSelected = async () => {
+        if (!selectedSkill || !onDeleteSkill) return;
+        setActionError(null);
+        try {
+            await onDeleteSkill(selectedSkill.name, selectedSkill.scope, selectedDir);
+            setConfirmDelete(false);
+        } catch (e) {
+            setActionError(e instanceof Error ? e.message : String(e));
+        }
+    };
 
     return (
         <div className="skills-pane catalog-pane">
@@ -139,6 +193,40 @@ export function SkillsPane({
                     <div className="skills-detail-placeholder">{t("tools.skillsSelectToView")}</div>
                 ) : (
                     <>
+                        <div className="skills-detail-actions">
+                            {canCreate && (
+                                <button
+                                    type="button"
+                                    className="skills-detail-action"
+                                    onClick={() => setFormMode("new")}
+                                >
+                                    {t("skills.form.newTitle")}
+                                </button>
+                            )}
+                            {editable && (
+                                <button
+                                    type="button"
+                                    className="skills-detail-action"
+                                    onClick={() => setFormMode("edit")}
+                                >
+                                    {t("skills.form.editTitle")}
+                                </button>
+                            )}
+                            {editable && onDeleteSkill && (
+                                <button
+                                    type="button"
+                                    className="skills-detail-action"
+                                    onClick={() => setConfirmDelete(true)}
+                                >
+                                    {t("skills.form.delete")}
+                                </button>
+                            )}
+                        </div>
+                        {actionError && (
+                            <p className="skills-detail-content-error" role="alert">
+                                {actionError}
+                            </p>
+                        )}
                         <h2 className="skills-detail-name">{selectedSkill.name}</h2>
                         {selectedSkill.disableModelInvocation && (
                             <p className="skills-detail-meta">
@@ -177,6 +265,43 @@ export function SkillsPane({
                     </>
                 )}
             </div>
+            {formMode !== null && onSaveSkill && (
+                <SkillForm
+                    existing={
+                        formMode === "edit" && editable
+                            ? {
+                                  scope: selectedSkill?.scope ?? "workspace",
+                                  ...(selectedDir !== undefined ? { dir: selectedDir } : {}),
+                                  name: selectedSkill?.name ?? "",
+                                  description: selectedSkill?.description ?? "",
+                                  whenToUse: frontmatter.whenToUse,
+                                  runAs: frontmatter.runAs ?? "inline",
+                                  inlineOnly: frontmatter.inlineOnly ?? false,
+                                  allowedTools: frontmatter.allowedTools,
+                                  model: frontmatter.model,
+                                  body,
+                              }
+                            : undefined
+                    }
+                    saving={saving}
+                    fixedScope={editorScope === "builtin" ? undefined : editorScope}
+                    associatedDirs={associatedDirs}
+                    error={formError}
+                    onSave={saveForm}
+                    onCancel={() => setFormMode(null)}
+                />
+            )}
+            <ConfirmModal
+                open={confirmDelete}
+                title={t("skills.form.deleteTitle")}
+                message={t("skills.form.deleteBody")}
+                confirmLabel={t("skills.form.delete")}
+                tone="danger"
+                error={actionError}
+                busy={saving}
+                onConfirm={() => void confirmDeleteSelected()}
+                onCancel={() => setConfirmDelete(false)}
+            />
         </div>
     );
 }

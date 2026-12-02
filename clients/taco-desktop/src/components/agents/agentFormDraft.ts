@@ -24,6 +24,8 @@ export interface AgentFormValue {
     cwd?: string;
     /** `codex` only: SDK engine settings. */
     codex?: CodexAgentConfig;
+    /** `associated` only: the granted directory the definition lives in. */
+    dir?: string;
 }
 
 export interface AgentFormDraft {
@@ -42,6 +44,8 @@ export interface AgentFormDraft {
     codexModel: string;
     codexSandbox: CodexSandboxMode;
     codexApprovalPolicy: CodexApprovalPolicy;
+    /** `associated` only: the granted directory the definition lives in. */
+    dir: string;
 }
 
 /** Codex retains the schema's turn budget even though its adapter uses SDK turns. */
@@ -53,6 +57,7 @@ export function agentFormDefaults(
     existing: AgentFormValue | undefined,
     fixedScope: AgentScope | undefined,
     cwdChoices: ReadonlyArray<string>,
+    associatedDirs: ReadonlyArray<string> = [],
 ): AgentFormDraft {
     return {
         scope: existing?.scope ?? fixedScope ?? "global",
@@ -72,6 +77,9 @@ export function agentFormDefaults(
         codexModel: existing?.codex?.model ?? "",
         codexSandbox: existing?.codex?.sandbox ?? "read-only",
         codexApprovalPolicy: existing?.codex?.approvalPolicy ?? "never",
+        // A granted associated directory: the one the definition already
+        // lives in, else the first the user granted.
+        dir: existing?.dir ?? associatedDirs[0] ?? "",
     };
 }
 
@@ -104,6 +112,9 @@ export function agentDraftToValue(
         maxTurns: Number(draft.maxTurns.trim()),
         ...(timeout !== "" ? { timeoutMinutes: Number(timeout) } : {}),
         systemPrompt: draft.noRolePrompt ? "" : draft.systemPrompt,
+        // The associated layer names the directory the definition lives in;
+        // every other scope ignores it.
+        ...(draft.scope === "associated" && draft.dir !== "" ? { dir: draft.dir } : {}),
         ...(runtime === "claude-code"
             ? {
                   tools: parseAgentTools(draft.tools),

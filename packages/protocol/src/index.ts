@@ -467,8 +467,12 @@ export type {
     SkillDiagnosticCode,
     SkillDiagnosticEntry,
     SkillEntry,
+    SkillsDeleteParams,
+    SkillsDeleteResult,
     SkillsListParams,
     SkillsListResult,
+    SkillsWriteParams,
+    SkillsWriteResult,
     SubagentProgressDetails,
     SubagentSettledPayload,
     SubagentSpawnedPayload,
@@ -522,7 +526,11 @@ export {
 } from "./work.js";
 // Workspace association types — directories a workspace may reach beyond its root.
 export type {
+    WorkspaceAssociationEntry,
+    WorkspaceAssociationEntryList,
+    WorkspaceAssociationGrants,
     WorkspaceAssociationKey,
+    WorkspaceAssociationResolution,
     WorkspaceAssociationScope,
     WorkspaceAssociationsGetParams,
     WorkspaceAssociationsGetResult,
@@ -530,8 +538,9 @@ export type {
     WorkspaceAssociationsResolveResult,
     WorkspaceAssociationsSetParams,
     WorkspaceAssociationsSetResult,
+    WorkspaceAssociationWrite,
     WorkspaceCleanupParams,
     WorkspaceCleanupPreviewParams,
     WorkspaceCleanupResult,
 } from "./workspace.js";
-export { makeImPeerAssociationId } from "./workspace.js";
+export { makeImPeerAssociationId, WORKSPACE_ASSOCIATION_SCOPES } from "./workspace.js";

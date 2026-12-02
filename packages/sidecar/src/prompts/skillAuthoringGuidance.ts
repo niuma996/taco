@@ -5,6 +5,7 @@
  */
 
 import {
+    resolveSkillDirs,
     resolveWorkspaceConfigSources,
     type WorkspaceConfigSources,
 } from "../config/workspaceConfigSources.ts";
@@ -25,13 +26,18 @@ export function formatSkillAuthoringGuidance(
     cwd: string,
     sources?: WorkspaceConfigSources,
 ): string {
-    const dirs = (sources ?? resolveWorkspaceConfigSources(cwd)).skillDirs;
+    const dirs = resolveSkillDirs(sources ?? resolveWorkspaceConfigSources(cwd));
     const userLocations: string[] = [];
+    const associatedLocations: string[] = [];
     let builtin: string | undefined;
     for (const dir of dirs) {
         switch (dir.source) {
             case "user":
-                userLocations.push(dir.path);
+                // The associated layer is listed separately: it is a directory
+                // the user explicitly granted this workspace, not a generic
+                // search location.
+                if (dir.scope === "associated") associatedLocations.push(dir.path);
+                else userLocations.push(dir.path);
                 break;
             case "builtin":
                 builtin = dir.path;
@@ -56,6 +62,12 @@ export function formatSkillAuthoringGuidance(
             "Other user search locations are writable only when already within the workspace or its associated directories. " +
             "IM and subagent sessions do not receive the global authoring grant. Follow plan-mode restrictions and runtime refusals.",
     ];
+    if (associatedLocations.length > 0) {
+        lines.push(
+            "This workspace was granted these directories, so their skills and agents are part of its configuration:",
+            ...associatedLocations.map((p) => `  - ${escapeTagText(p)}`),
+        );
+    }
     if (builtin) {
         lines.push(
             `Do not write to ${escapeTagText(builtin)} — it ships with the runtime and is read-only (upgrades overwrite it).`,

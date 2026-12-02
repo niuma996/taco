@@ -69,6 +69,7 @@ describe("workspace configuration sources", () => {
                 { path: fwd(join(root, "injected-builtin")), source: "builtin" },
             ],
             agentDirs: [],
+            workspaceAgentDirs: [],
             instructionDirs: [
                 { dir: join(root, "injected-project"), label: "project-taco" },
                 { dir: join(root, "injected-user"), label: "user-taco" },

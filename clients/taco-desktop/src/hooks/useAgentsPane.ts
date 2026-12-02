@@ -28,12 +28,16 @@ export interface AgentSaveInput {
     permissionMode?: ClaudeCodePermissionMode;
     cwd?: string;
     codex?: CodexAgentConfig;
+    /** `associated` only: the granted directory the definition lives in. */
+    dir?: string;
 }
 
 export interface UseAgentsPaneResult {
     agents: AgentEntry[];
     globalAgentTypes: string[];
     cwdChoices: string[];
+    /** The associated directories the user granted the `agents` layer to. */
+    associatedDirs: string[];
     agentsError: string | null;
     selectedAgentType: string | null;
     setSelectedAgentType: (type: string | null) => void;
@@ -52,7 +56,7 @@ export interface UseAgentsPaneResult {
         previousAgentType?: string,
         previousScope?: AgentScope,
     ) => Promise<void>;
-    deleteAgent: (agentType: string, scope?: AgentScope) => Promise<void>;
+    deleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
 
 /** Loads the selected target/layer and owns scope-correct agent mutations. */
@@ -220,7 +224,7 @@ export function useAgentsPane(
     );
 
     const deleteAgent = useCallback(
-        async (agentType: string, scope?: AgentScope) => {
+        async (agentType: string, scope?: AgentScope, dir?: string) => {
             if (!activeCwd) return;
             const generation = paneGeneration.current;
             setAgentSaving(true);
@@ -229,6 +233,7 @@ export function useAgentsPane(
                     workspace: asWorkspaceId(activeCwd),
                     agentType,
                     ...(scope ? { scope } : {}),
+                    ...(dir ? { dir } : {}),
                 });
                 await reload(generation, [agentType], scope !== "workspace");
             } finally {
@@ -244,6 +249,7 @@ export function useAgentsPane(
             .filter((agent) => agent.scope === "global")
             .map((agent) => agent.agentType),
         cwdChoices: catalog.data?.cwdChoices ?? [],
+        associatedDirs: catalog.data?.associatedDirs ?? [],
         agentsError,
         selectedAgentType,
         setSelectedAgentType,

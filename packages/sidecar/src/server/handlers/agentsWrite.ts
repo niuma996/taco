@@ -45,15 +45,40 @@ export interface AgentScopeContext {
     /** Project agent roots in runtime override order, including read-only fallback layers. */
     readonly workspaceAgentDirs?: readonly string[];
     /**
+     * Associated directories that carry the `agents` grant, and the agent
+     * directory each one contributes.
+     *
+     * `root` is the associated directory itself — the path the client names
+     * in `dir` — and `dir` is its `.taco/agents`.
+     */
+    readonly associatedAgentDirs?: readonly { root: string; dir: string }[];
+    /**
      * Directories a claude-code agent may be fixed to: the workspace's
      * execution cwd plus its associated directories, as they are at save time.
      */
     readonly allowedCwds?: readonly string[];
 }
 
-/** Directory holding the definitions of one editable layer. */
-function agentsDirFor(scope: AgentScope, ctx: AgentScopeContext): string {
+/**
+ * Directory holding the definitions of one editable layer.
+ *
+ * `dir` names the associated root for the `associated` scope; the layer
+ * directory is derived from it, so a client cannot point the writer at a
+ * directory the user never granted.
+ */
+function agentsDirFor(scope: AgentScope, ctx: AgentScopeContext, dir?: string): string {
     if (scope === "global") return userAgentsDir();
+    if (scope === "associated") {
+        const entry = findAssociatedAgentDir(dir, ctx);
+        if (entry === undefined) {
+            throw new AgentWriteError(
+                dir === undefined
+                    ? "associated-scoped agents need the associated directory they live in"
+                    : `not an associated directory with the agents grant: ${dir}`,
+            );
+        }
+        return entry.dir;
+    }
     if (ctx.workspaceDir === undefined) {
         throw new AgentWriteError(
             "workspace-scoped agents need a project directory; this conversation has none",
@@ -62,14 +87,44 @@ function agentsDirFor(scope: AgentScope, ctx: AgentScopeContext): string {
     return join(ctx.workspaceDir, ".taco", "agents");
 }
 
+/** The granted associated directory matching `root`, compared by resolved path. */
+function findAssociatedAgentDir(
+    root: string | undefined,
+    ctx: AgentScopeContext,
+): { root: string; dir: string } | undefined {
+    if (root === undefined) return undefined;
+    const target = resolve(root);
+    return ctx.associatedAgentDirs?.find((entry) => resolve(entry.root) === target);
+}
+
 /** Read project definitions with the runtime's last-definition-wins priority. */
 export async function readWorkspaceAgents(ctx: AgentScopeContext): Promise<AgentDefinition[]> {
-    if (ctx.workspaceDir === undefined) return [];
-    const localDir = agentsDirFor("workspace", ctx);
-    const dirs = ctx.workspaceAgentDirs ?? [localDir];
+    if (ctx.workspaceDir === undefined && ctx.associatedAgentDirs === undefined) return [];
+    const localDir = ctx.workspaceDir === undefined ? undefined : agentsDirFor("workspace", ctx);
+    const dirs = [
+        ...(ctx.workspaceAgentDirs ?? (localDir === undefined ? [] : [localDir])),
+        // The associated layer sits below the workspace's own directories:
+        // a later directory overrides an earlier one by agentType.
+        ...(ctx.associatedAgentDirs ?? []).map((entry) => entry.dir).reverse(),
+    ];
     const agents = new Map<string, AgentDefinition>();
     for (const dir of dirs) {
         for (const def of await loadAgentDir(dir, "user")) agents.set(def.agentType, def);
+    }
+    return [...agents.values()];
+}
+
+/**
+ * Read the definitions of the associated layer.
+ *
+ * The associated directories only — the project's own definitions are a
+ * different layer, and mixing them would hide which directory a definition
+ * came from.
+ */
+export async function readAssociatedAgents(ctx: AgentScopeContext): Promise<AgentDefinition[]> {
+    const agents = new Map<string, AgentDefinition>();
+    for (const entry of ctx.associatedAgentDirs ?? []) {
+        for (const def of await loadAgentDir(entry.dir, "user")) agents.set(def.agentType, def);
     }
     return [...agents.values()];
 }
@@ -79,6 +134,11 @@ export function agentReadScopeOf(
     def: AgentDefinition,
     ctx: AgentScopeContext,
 ): AgentScope | undefined {
+    // The associated layer is checked first: a granted directory is more
+    // specific than the project's own fallback layers.
+    if (ctx.associatedAgentDirs?.some((entry) => isInside(entry.dir, def.filePath))) {
+        return "associated";
+    }
     if (ctx.workspaceAgentDirs?.some((dir) => isInside(dir, def.filePath))) return "workspace";
     return agentScopeOf(def, ctx);
 }
@@ -102,6 +162,11 @@ export function agentScopeOf(
     ctx: AgentScopeContext = {},
 ): AgentScope | undefined {
     if (isInside(userAgentsDir(), def.filePath)) return "global";
+    // A granted associated directory is editable: the user handed this
+    // workspace the directory's agent layer.
+    if (ctx.associatedAgentDirs?.some((entry) => isInside(entry.dir, def.filePath))) {
+        return "associated";
+    }
     if (ctx.workspaceDir !== undefined && isInside(agentsDirFor("workspace", ctx), def.filePath)) {
         return "workspace";
     }
@@ -113,10 +178,15 @@ export function isEditableAgent(def: AgentDefinition, ctx: AgentScopeContext = {
     return agentScopeOf(def, ctx) !== undefined;
 }
 
-function pathFor(scope: AgentScope, agentType: string, ctx: AgentScopeContext): string {
-    const dir = resolve(agentsDirFor(scope, ctx));
-    const p = resolve(dir, `${agentType}.md`);
-    if (dirname(p) !== dir) {
+function pathFor(
+    scope: AgentScope,
+    agentType: string,
+    ctx: AgentScopeContext,
+    dir?: string,
+): string {
+    const target = resolve(agentsDirFor(scope, ctx, dir));
+    const p = resolve(target, `${agentType}.md`);
+    if (dirname(p) !== target) {
         throw new AgentWriteError(`invalid agentType: ${agentType}`);
     }
     return p;
@@ -285,9 +355,13 @@ export async function writeUserAgent(
                   previousType,
                   ctx,
               ));
+    // The directory the replaced definition lives in. It defaults to the
+    // target's directory — the common case is an in-place edit — but a move
+    // between associated directories names the old one explicitly.
+    const previousDir = params.previousDir ?? params.dir;
     const previousDef =
         previousType !== undefined && previousScope !== undefined
-            ? await readUserAgent(previousType, previousScope, ctx)
+            ? await readUserAgent(previousType, previousScope, ctx, previousDir)
             : undefined;
     // An unchanged directory is not re-checked: a global agent fixed to
     // another workspace's directory must stay editable from here without
@@ -306,7 +380,7 @@ export async function writeUserAgent(
     const targetPath =
         previousPath !== undefined && scope === previousScope && target === previousType
             ? previousPath
-            : pathFor(scope, target, ctx);
+            : pathFor(scope, target, ctx, params.dir);
 
     // `existing` is the entry in effect for the target name. When the target
     // name is the one being edited it is the definition being replaced.
@@ -323,9 +397,11 @@ export async function writeUserAgent(
             );
         }
     }
-    const targetDefinition = (await loadAgentDir(agentsDirFor(scope, ctx), "user")).find(
-        (agent) => agent.agentType === target && agent.filePath !== previousPath,
-    );
+    // The "already exists" check scans the *target* directory: a definition of
+    // the same name in a different layer is a shadow, not a collision.
+    const targetDefinition = (
+        await loadAgentDir(agentsDirFor(scope, ctx, params.dir), "user")
+    ).find((agent) => agent.agentType === target && agent.filePath !== previousPath);
     if (targetDefinition || (targetPath !== previousPath && existsSync(targetPath))) {
         throw new AgentWriteError(
             `agent type "${target}" already exists in the ${scope} directory — pick another name`,
@@ -357,12 +433,23 @@ export async function readUserAgent(
     agentType: string,
     scope: AgentScope,
     ctx: AgentScopeContext = {},
+    dir?: string,
 ): Promise<AgentDefinition> {
     if (!AGENT_TYPE_PATTERN.test(agentType)) {
         throw new AgentWriteError(`invalid agentType: ${agentType}`);
     }
     // Match loadAgents' last-definition-wins rule without assuming a filename.
-    const definition = (await loadAgentDir(agentsDirFor(scope, ctx), "user"))
+    // The associated layer is searched across every granted directory when
+    // the caller does not name one — the definition's own path identifies it.
+    const dirs =
+        scope === "associated" && dir === undefined
+            ? // Reversed, so `.at(-1)` picks the same winner the catalog does:
+              // the agent catalog lets a later directory override an earlier
+              // one, and the user's first-listed directory must win.
+              (ctx.associatedAgentDirs ?? []).map((entry) => entry.dir).reverse()
+            : [agentsDirFor(scope, ctx, dir)];
+    const definition = (await Promise.all(dirs.map((d) => loadAgentDir(d, "user"))))
+        .flat()
         .filter((agent) => agent.agentType === agentType)
         .at(-1);
     if (!definition) throw new AgentWriteError(`agent not found: ${agentType}`);
@@ -375,12 +462,13 @@ export async function deleteUserAgent(
     currentAgents: readonly AgentDefinition[],
     ctx: AgentScopeContext = {},
     requestedScope?: AgentScope,
+    dir?: string,
 ): Promise<void> {
     if (requestedScope !== undefined) {
         if (!AGENT_TYPE_PATTERN.test(agentType)) {
             throw new AgentWriteError(`invalid agentType: ${agentType}`);
         }
-        const definition = await readUserAgent(agentType, requestedScope, ctx);
+        const definition = await readUserAgent(agentType, requestedScope, ctx, dir);
         await rm(definition.filePath, { force: true });
         return;
     }
@@ -389,6 +477,6 @@ export async function deleteUserAgent(
         agentType,
         ctx,
     );
-    const definition = await readUserAgent(agentType, scope, ctx);
+    const definition = await readUserAgent(agentType, scope, ctx, dir);
     await rm(definition.filePath, { force: true });
 }

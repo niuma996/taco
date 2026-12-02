@@ -1,4 +1,4 @@
-import { Box, Folder, Globe2, Layers3, MessagesSquare } from "lucide-react";
+import { Box, Folder, FolderSymlink, Globe2, Layers3, MessagesSquare } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import type { ConfigurationTargetOption } from "../hooks/useConfigurationScope";
 import { useT } from "../i18n/useI18n";
@@ -21,7 +21,13 @@ export interface ConfigurationScopeBarProps {
     onTargetChange: (cwd: string) => void;
 }
 
-const ICONS = { global: Globe2, workspace: Folder, builtin: Box, effective: Layers3 };
+const ICONS = {
+    global: Globe2,
+    workspace: Folder,
+    associated: FolderSymlink,
+    builtin: Box,
+    effective: Layers3,
+};
 
 /** The selected chat directory and its configuration layers are independent controls. */
 export function ConfigurationScopeBar({
@@ -42,7 +48,7 @@ export function ConfigurationScopeBar({
         variant === "target"
             ? []
             : variant === "catalog"
-              ? ["effective", "global", "builtin", "workspace"]
+              ? ["effective", "global", "builtin", "workspace", "associated"]
               : ["effective"];
     const selectedTarget = targetOptions.find((option) => option.value === targetCwd);
     const TargetIcon = mode === "im" ? MessagesSquare : Folder;

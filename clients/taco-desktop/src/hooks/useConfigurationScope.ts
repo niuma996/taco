@@ -1,5 +1,5 @@
 import { type ImConversationEntry, makeImCwd, parseImCwd } from "@taco-ai/protocol";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ConfigurationScope } from "../lib/configurationScope";
 import type { WorkspaceMode } from "../lib/conversationMode";
 import { lastSegment } from "../lib/workspaceStorage";
@@ -18,6 +18,14 @@ export interface UseConfigurationScopeInput {
     activeCwd: string | undefined;
     workspaces: Record<string, unknown>;
     conversations: readonly ImConversationEntry[] | null;
+    /**
+     * A scope the caller wants this pane to show.
+     *
+     * The associations dialog hands the pane a scope when the user opens a
+     * granted directory from there; the pane adopts it instead of keeping
+     * whatever layer it was on.
+     */
+    requestedScope?: ConfigurationScope;
 }
 
 /** Starts on the main chat target; manual configuration choices never switch chats. */
@@ -27,6 +35,7 @@ export function useConfigurationScope({
     activeCwd,
     workspaces,
     conversations,
+    requestedScope,
 }: UseConfigurationScopeInput) {
     const targetOptions = useMemo<ConfigurationTargetOption[]>(() => {
         const options = new Map<string, ConfigurationTargetOption>();
@@ -63,6 +72,16 @@ export function useConfigurationScope({
         targets: { [mode]: initialTarget } as Partial<Record<WorkspaceMode, string>>,
         scope: "effective" as ConfigurationScope,
     });
+    // The last request this pane applied. A ref, not state: the request is
+    // applied once, and a manual pick afterwards must not be undone by the
+    // next render.
+    const appliedRequest = useRef<ConfigurationScope | undefined>(undefined);
+    if (appliedRequest.current !== requestedScope) {
+        appliedRequest.current = requestedScope;
+        if (requestedScope !== undefined) {
+            setSelection((current) => ({ ...current, scope: requestedScope }));
+        }
+    }
     const remembered = targetOptions.find(
         (option) => option.value === selection.targets[mode],
     )?.value;
@@ -89,7 +108,9 @@ export function useConfigurationScope({
     return {
         mode,
         scope: selection.scope,
-        setScope: (scope: ConfigurationScope) => setSelection((current) => ({ ...current, scope })),
+        setScope: (scope: ConfigurationScope) =>
+            // A manual pick ends the request: the user chose the layer.
+            setSelection((current) => ({ ...current, scope, requestedScope: undefined })),
         targetCwd,
         targetOptions,
         setTargetCwd: (targetCwd: string) =>

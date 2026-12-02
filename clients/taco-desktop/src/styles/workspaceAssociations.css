@@ -41,6 +41,10 @@
 /* A saved entry reads as a card: subtle surface, one line, remove on the
    right. The add-row (input + buttons) stays borderless. */
 .workspace-associations-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1-5);
     padding: var(--space-1-5) var(--space-2);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius-sm);
@@ -49,6 +53,32 @@
 
 .workspace-associations-entry:hover {
     background: var(--hover-overlay);
+}
+
+/* The path line: the identity of the row, with the remove button on the
+   right. */
+.workspace-associations-entry-main {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* The grant switches sit under the path — they are a second concern, and
+   putting them on the same line would crowd the path into an ellipsis. */
+.workspace-associations-grants {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.workspace-associations-grant {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    font-size: var(--text-sm);
+    color: var(--fg-dim);
+    cursor: pointer;
 }
 
 /* The path is the identity of the row — it must not wrap into an

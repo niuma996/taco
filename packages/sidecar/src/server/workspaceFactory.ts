@@ -7,6 +7,7 @@ import {
     parseImCwd,
     type SessionId,
     type SkillDiagnosticEntry,
+    type WorkspaceAssociationResolution,
     type WorkspaceId,
 } from "@taco-ai/protocol";
 import { loadAgents } from "../agents/loadAgents.ts";
@@ -16,6 +17,9 @@ import type { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.
 import { makeImSessionsRoot } from "../channels/virtualWorkspace.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 import {
+    type AssociatedConfigDirs,
+    resolveAgentDirs,
+    resolveSkillDirs,
     resolveWorkspaceConfigSources,
     type WorkspaceConfigSources,
 } from "../config/workspaceConfigSources.ts";
@@ -34,6 +38,7 @@ import { loadSkillCatalog } from "../skills/skillCatalog.ts";
 import type { TacoSkill } from "../skills/tacoSkill.ts";
 import { TaskPushAdapter } from "../tasks/taskPushAdapter.ts";
 import { builtinToolCandidates } from "../tools/builtinCandidates.ts";
+import { resolveAssociatedConfigDirs } from "../workspace/associatedConfigSources.ts";
 import { createExecutionValidator } from "../workspace/executionAvailability.ts";
 import {
     createWorkspaceStores,
@@ -83,7 +88,7 @@ interface WorkspaceFactoryOptions {
     mcpScope: Pick<McpScope, "acquire">;
     extensionRegistry?: ExtensionRegistry;
     runtimeHooks?: RuntimeHooks;
-    resolveAssociatedRoots?(key: WorkspaceId): string[];
+    resolveAssociations?(key: WorkspaceId): WorkspaceAssociationResolution;
     isImArtifactDeliveryEnabled?(channelId: string): boolean;
     trackImWorkspace?(channelId: string, key: WorkspaceId): void;
     onMemoryChanged?(dirKey?: string): void;
@@ -178,7 +183,7 @@ export class WorkspaceFactory {
         const builtinDir = join(resourceRoot(), "agents", "builtin");
         const agents = await loadAgents({
             builtinDir,
-            userDirs: sources.agentDirs,
+            userDirs: resolveAgentDirs(sources),
         });
 
         const extensions = await activateExtensions(this.options.extensionRegistry, {
@@ -193,9 +198,14 @@ export class WorkspaceFactory {
         const { scope, sessionsRoot, imPolicy } = await this.resolveWorkspacePaths(cwd);
         const validateExecution = await createExecutionValidator(scope);
         const resourceOwners = resolveWorkspaceResourceOwners(scope);
+        // The associated-directory layers are resolved per use: the grants are
+        // user configuration that changes while the workspace lives.
+        const resolveAssociatedDirs = (): AssociatedConfigDirs =>
+            resolveAssociatedConfigDirs(this.options.resolveAssociations?.(scope.key)?.entries);
         const configSources = resolveWorkspaceConfigSources(
             scope.executionCwd,
             resourceOwners.configCwd,
+            resolveAssociatedDirs,
         );
         const { skills, skillDiagnostics, agents, extensions } = await this.loadWorkspaceAssets(
             scope,
@@ -302,8 +312,11 @@ export class WorkspaceFactory {
                 // root. Resolved per use (the store is uncached), so a grant
                 // added or removed reaches a live conversation on its next
                 // message without rebuilding the workspace.
-                resolveAssociatedRoots: () =>
-                    this.options.resolveAssociatedRoots?.(scope.key) ?? [],
+                resolveAssociations: () =>
+                    this.options.resolveAssociations?.(scope.key) ?? {
+                        roots: [],
+                        entries: [],
+                    },
                 toolRegistry,
                 // Hot-reload wiring: only the user-writable dirs are watched —
                 // the builtin dir ships with the binary and only changes via
@@ -313,6 +326,15 @@ export class WorkspaceFactory {
                 // construct WorkspaceRuntime directly without a live server).
                 skillDirs: workspaceCwdUsable
                     ? configSources.skillDirs.filter((d) => d.source === "user").map((d) => d.path)
+                    : undefined,
+                // The watched set is resolved per use: a directory granted the
+                // skills layer after the workspace was built must be watched
+                // too, or a skill written there would never be picked up.
+                resolveWatchDirs: workspaceCwdUsable
+                    ? () =>
+                          resolveSkillDirs(configSources)
+                              .filter((d) => d.source === "user")
+                              .map((d) => d.path)
                     : undefined,
                 reloadSkills: workspaceCwdUsable
                     ? () => this.loadSkills(scope.executionCwd, configSources)

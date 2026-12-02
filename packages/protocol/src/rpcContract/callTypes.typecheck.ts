@@ -32,12 +32,20 @@ function checkAssociationReadonly(
     get.key = { scope: "workspace", id: "other" };
     // @ts-expect-error the nested id is readonly
     get.key.id = "other";
-    // @ts-expect-error the roots property is readonly
-    set.roots = [];
+    // @ts-expect-error the entries property is readonly
+    get.entries = [];
+    // @ts-expect-error the entries array itself is readonly
+    get.entries?.push({ path: "/other" });
+    // @ts-expect-error the nested path is readonly
+    get.entries?.[0].path = "/other";
     // @ts-expect-error the roots array itself is readonly
-    set.roots.push("/other");
+    set.roots?.push("/other");
+    // @ts-expect-error the entries array itself is readonly
+    set.entries?.push({ path: "/other" });
     // @ts-expect-error the workspace property is readonly
     resolve.workspace = asWorkspaceId("/other");
+    // @ts-expect-error the resolve entries array itself is readonly
+    resolve.entries?.push({ path: "/other" });
 }
 void checkAssociationReadonly;
 

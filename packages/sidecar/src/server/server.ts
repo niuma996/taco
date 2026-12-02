@@ -68,6 +68,7 @@ import {
     validateCommandPermissions,
 } from "../config/config.ts";
 import { tacoHome } from "../config/tacoHome.ts";
+import { resolveAgentDirs } from "../config/workspaceConfigSources.ts";
 import { activateExtensions } from "../extensions/activation.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
 import { InboxStore } from "../inbox/inboxStore.ts";
@@ -552,7 +553,7 @@ export class SidecarServer implements ServerRpcSurface {
                 worktreeStart: this.worktreeHandoff,
                 artifactStore: this.artifacts,
             },
-            resolveAssociatedRoots: (key) => this.associationStore.resolve(key).roots,
+            resolveAssociations: (key) => this.associationStore.resolve(key),
             isImArtifactDeliveryEnabled: (channelId) => this.canQueueArtifactDelivery(channelId),
             trackImWorkspace: (channelId, key) =>
                 this.channelRegistry.trackWorkspace(channelId, key),
@@ -1258,7 +1259,10 @@ export class SidecarServer implements ServerRpcSurface {
         const builtinDir = join(resourceRoot(), "agents", "builtin");
         for (const ws of this.workspaces.list()) {
             ws.reloadAgentsNow(
-                await loadAgents({ builtinDir, userDirs: ws.configSources.agentDirs }),
+                await loadAgents({
+                    builtinDir,
+                    userDirs: resolveAgentDirs(ws.configSources),
+                }),
             );
         }
     }
@@ -1376,14 +1380,40 @@ export class SidecarServer implements ServerRpcSurface {
      */
     readonly associations: WorkspaceAssociationsControl = {
         get: (key) => this.associationStore.get(key),
-        set: async (key, roots) => {
-            const stored = await this.associationStore.set(key, roots);
+        set: async (key, write) => {
+            const stored = await this.associationStore.set(key, write);
             this.broadcastAssociationsChanged(key);
+            await this.refreshAssociationsFor(key);
             return stored;
         },
         resolve: (workspace) => this.associationStore.resolve(workspace),
         broadcastChanged: (key) => this.broadcastAssociationsChanged(key),
     };
+
+    /**
+     * Re-scan the catalogs of every workspace whose associations changed.
+     *
+     * The store is uncached, so the next scan already sees the new grants;
+     * what the server owns is the *trigger* — a live workspace holds a
+     * frozen skill catalog and a frozen agent catalog, and only the server
+     * knows which workspaces a key affects (conversation / peer / channel
+     * inheritance).
+     */
+    private async refreshAssociationsFor(key: WorkspaceAssociationKey): Promise<void> {
+        const builtinDir = join(resourceRoot(), "agents", "builtin");
+        for (const cwd of this.workspaces.keys()) {
+            if (!associationAffectsWorkspace(cwd, key)) continue;
+            const ws = this.workspaces.get(cwd);
+            if (!ws) continue;
+            await ws.reloadSkillsNow();
+            ws.reloadAgentsNow(
+                await loadAgents({
+                    builtinDir,
+                    userDirs: resolveAgentDirs(ws.configSources),
+                }),
+            );
+        }
+    }
 
     /** Fans a channel binding transition out to every workspace. Binding is
      *  process-level, but push frames are workspace-routed, so each open

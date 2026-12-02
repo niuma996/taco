@@ -213,7 +213,15 @@ describe("associationsFanout", () => {
             assert.fail("must not build a workspace"),
         );
         for (const cwd of cwds)
-            registry.publish(asWorkspaceId(cwd), { dispose: async () => {} } as never);
+            registry.publish(asWorkspaceId(cwd), {
+                dispose: async () => {},
+                // The association refresh re-scans the catalogs of every
+                // affected workspace; the stub records the calls instead of
+                // rescanning.
+                reloadSkillsNow: async () => {},
+                reloadAgentsNow: () => {},
+                configSources: { agentDirs: [], skillDirs: [], workspaceAgentDirs: [] },
+            } as never);
         const pushes: CapturedPush[] = [];
         const sinks = new ClientSinkRegistry();
         const transport = new InMemoryTransport();

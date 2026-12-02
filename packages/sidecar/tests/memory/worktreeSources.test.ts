@@ -139,7 +139,7 @@ describe("associated worktree memory", () => {
             scope: createWorkspaceScope(asWorkspaceId("im://mock/peer/includes"), execution),
             providerKeyStore: new ProviderKeyStore({}),
             tools: [],
-            resolveAssociatedRoots: () => [tree],
+            resolveAssociations: () => ({ roots: [tree], entries: [{ path: tree }] }),
         });
         try {
             for (const extra of [
@@ -167,7 +167,7 @@ describe("associated worktree memory", () => {
             scope: createWorkspaceScope(asWorkspaceId("im://mock/peer/migration"), execution),
             providerKeyStore: new ProviderKeyStore({}),
             tools: [],
-            resolveAssociatedRoots: () => roots,
+            resolveAssociations: () => ({ roots, entries: roots.map((path) => ({ path })) }),
         });
         try {
             assert.match(await runtime.memoryContextStore.buildMemoryBlock(), /Shared/);
@@ -299,7 +299,7 @@ describe("associated worktree memory", () => {
             scope: createWorkspaceScope(asWorkspaceId("im://mock/peer/runtime"), execution),
             providerKeyStore: new ProviderKeyStore({}),
             tools: [],
-            resolveAssociatedRoots: () => roots,
+            resolveAssociations: () => ({ roots, entries: roots.map((path) => ({ path })) }),
         });
         try {
             const block = await runtime.memoryContextStore.buildMemoryBlock();

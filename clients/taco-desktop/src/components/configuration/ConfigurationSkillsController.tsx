@@ -8,7 +8,10 @@ import {
 
 export function ConfigurationSkillsController(props: ConfigurationControllerProps) {
     const { active, client } = props;
-    const configuration = useConfigurationScope(props);
+    const configuration = useConfigurationScope({
+        ...props,
+        requestedScope: props.requestedScope,
+    });
     const skills = useSkillsPane(client, active, configuration.targetCwd, configuration.scope);
 
     if (!active) return null;
@@ -26,6 +29,19 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
                 content={skills.skillContent}
                 contentLoading={skills.skillContentLoading}
                 contentError={skills.skillContentError}
+                editorScope={
+                    configuration.scope === "global"
+                        ? "global"
+                        : configuration.scope === "workspace"
+                          ? "workspace"
+                          : configuration.scope === "associated"
+                            ? "associated"
+                            : undefined
+                }
+                associatedDirs={skills.associatedDirs}
+                saving={skills.saving}
+                onSaveSkill={skills.saveSkill}
+                onDeleteSkill={skills.deleteSkill}
             />
         </ConfigurationPageLayout>
     );

@@ -8,6 +8,38 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+### Added
+
+- An associated directory can hand over its agents and skills: the
+  associated-directories dialog gains two switches per directory, both off by
+  default; turn on "Allow agents" or "Allow skills" and that directory's
+  `.taco/agents` / `.taco/skills` become a configuration layer of the current
+  workspace, so the model can use them and you can edit them in place. The
+  skills and subagents panes list them under a new "Associated" layer, and the
+  dialog opens straight into it. — `desktop` + `sidecar`
+- Skills can be edited in the app: the skills pane gains a skill editor for
+  the name, description, when-to-use hint, inline/subagent mode, tool
+  whitelist, model and body. The name is the skill's folder name, so it is
+  also how a skill is addressed. — `desktop` + `sidecar`
+
+### Fixed
+
+- A channel-directory association can be saved again: the desktop offered
+  "This channel directory" as the scope for an associated directory, but the
+  daemon refused that scope, so saving it always failed. — `desktop` + `sidecar`
+
+### Breaking changes
+
+- Wire protocol 2.30 → 2.31: a 2.31 client refuses a 2.30 daemon at handshake
+  instead of failing later on one particular RPC. The association results gain
+  an `entries` list carrying the per-directory grants beside the existing
+  `roots`; `associated` joins the catalog scopes; `skills.write` and
+  `skills.delete` are new; `skills.list` reports which skills are editable and
+  which associated directories are granted; `agents.write` / `agents.delete`
+  take the directory to write into. A 2.30 daemon still accepts the handshake
+  but ignores the grants and lacks the two new skill methods — keep the
+  desktop and the sidecar on the same release line. — `sidecar` + `desktop`
+
 ## [0.4.7] — 2026-12-02
 
 This release makes the assistant aware of where it is and who it is talking to,

@@ -32,6 +32,17 @@ export interface SkillHotReloadOptions {
     /** Directories to watch; empty or absent disables the watcher entirely. */
     readonly skillDirs?: readonly string[];
     /**
+     * The directories to watch, resolved NOW.
+     *
+     * A thunk, not a value: the watched set follows the configuration, and
+     * an associated directory can be granted the skills layer while the
+     * workspace is already live. A captured list would leave that directory
+     * unwatched — a skill written there would never be picked up.
+     *
+     * Takes precedence over `skillDirs` when both are given.
+     */
+    readonly resolveWatchDirs?: () => readonly string[];
+    /**
      * Rescan callback injected by `SidecarServer`. Absent in direct-construction
      * tests, where reloads are deliberately a no-op.
      */
@@ -50,7 +61,11 @@ export class SkillHotReloader {
     /** Built only when a scanner was injected, so its factory never faces an
      *  absent callback — the gate and the flight are the same field. */
     private readonly flight?: SingleFlight<"skills", SkillScanResult>;
+    /** The live watch list; absent when the set is fixed for the workspace's life. */
+    private readonly resolveWatchDirs?: () => readonly string[];
     private watcher?: FSWatcher;
+    /** The directories the watcher currently covers. */
+    private watchedDirs: string[] = [];
     private debounce?: NodeJS.Timeout;
     /** Resolves once chokidar has completed its initial scan; undefined when no
      *  watcher was created. Tests await this before creating a file; production
@@ -61,6 +76,7 @@ export class SkillHotReloader {
     constructor(options: SkillHotReloadOptions) {
         this.diagnostics = options.initialDiagnostics ?? [];
         this.applyScan = options.applyScan;
+        this.resolveWatchDirs = options.resolveWatchDirs;
         // Only set up a scan flight (and a watcher) when a scanner is given.
         // `SidecarServer.buildWorkspace` always passes both, but direct
         // construction (unit tests, and any future non-fs caller) getting
@@ -69,9 +85,11 @@ export class SkillHotReloader {
         const reload = options.reloadSkills;
         if (reload) {
             this.flight = new SingleFlight<"skills", SkillScanResult>(() => reload());
-            if (options.skillDirs && options.skillDirs.length > 0) {
-                const { watcher, ready } = this.startWatcher(options.skillDirs);
+            const initial = options.resolveWatchDirs?.() ?? options.skillDirs ?? [];
+            if (initial.length > 0) {
+                const { watcher, ready } = this.startWatcher(initial);
                 this.watcher = watcher;
+                this.watchedDirs = [...initial];
                 this.ready = ready;
             }
         }
@@ -86,6 +104,10 @@ export class SkillHotReloader {
     async reloadNow(): Promise<void> {
         const flight = this.flight;
         if (!flight) return;
+        // Align the watcher with the set the scan is about to read, so a
+        // directory that just entered the configuration is watched from now
+        // on — not from the next grant.
+        this.reconcileWatcher();
         const { skills, diagnostics } = await flight.run("skills");
         this.diagnostics = diagnostics;
         this.applyScan(skills);
@@ -94,6 +116,47 @@ export class SkillHotReloader {
     async dispose(): Promise<void> {
         if (this.debounce) clearTimeout(this.debounce);
         await this.watcher?.close();
+    }
+
+    /**
+     * Make the watcher cover exactly the current watch list.
+     *
+     * Chokidar watches a fixed set of paths, so a directory that enters the
+     * configuration later has to be added explicitly — and one that leaves
+     * has to be unwatched, or its edits keep triggering rescans of a
+     * configuration that no longer includes it.
+     */
+    private reconcileWatcher(): void {
+        const watcher = this.watcher;
+        const resolve = this.resolveWatchDirs;
+        if (!watcher || !resolve) return;
+        const next = [...new Set(resolve())];
+        const current = new Set(this.watchedDirs);
+        const added = next.filter((dir) => !current.has(dir));
+        const removed = this.watchedDirs.filter((dir) => !next.includes(dir));
+        if (added.length === 0 && removed.length === 0) return;
+        for (const dir of added) this.ensureWatchableDir(dir);
+        if (added.length > 0) watcher.add(added);
+        if (removed.length > 0) void watcher.unwatch(removed);
+        this.watchedDirs = next;
+    }
+
+    /**
+     * Ensure a directory chokidar can watch actually exists.
+     *
+     * Same rule as the constructor: chokidar watches the nearest existing
+     * ancestor, so a missing path whose whole parent chain is absent is
+     * watched as nothing.
+     */
+    private ensureWatchableDir(dir: string): void {
+        if (!dir.includes("/.taco/")) return;
+        try {
+            if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+        } catch (e) {
+            log.warn(
+                `could not create skill dir ${dir} for watching: ${e instanceof Error ? e.message : String(e)}`,
+            );
+        }
     }
 
     private startWatcher(skillDirs: readonly string[]): {
@@ -115,14 +178,7 @@ export class SkillHotReloader {
         // — never created here; for those the parent dir already exists, so
         // the nearest-ancestor fallback works.
         for (const dir of skillDirs) {
-            if (!dir.includes("/.taco/")) continue;
-            try {
-                if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-            } catch (e) {
-                log.warn(
-                    `could not create skill dir ${dir} for watching: ${e instanceof Error ? e.message : String(e)}`,
-                );
-            }
+            this.ensureWatchableDir(dir);
         }
         // Only SKILL.md matters for hot reload: skill metadata/instructions
         // live there, while every other file under a skill dir (helper

@@ -26,12 +26,14 @@ import {
     installCodexRuntime,
 } from "../../runtime/subagent/codex/codexRuntimeInstall.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
+import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
 import { registerMethod } from "../methodRegistry.ts";
 import {
     type AgentScopeContext,
     agentReadScopeOf,
     agentScopeOf,
     deleteUserAgent,
+    readAssociatedAgents,
     readUserAgent,
     readWorkspaceAgents,
     userAgentsDir,
@@ -55,15 +57,18 @@ async function reloadAgents(server: ServerRpcSurface): Promise<void> {
  */
 function scopeContext(workspace: WorkspaceRuntime): AgentScopeContext {
     const allowedCwds = [workspace.executionCwd, ...workspace.associatedRoots()];
+    // The associated directories that carry the `agents` grant — the ones
+    // whose `.taco/agents` this workspace may read and write.
+    const associatedAgentDirs = associatedRootsWithGrant(
+        workspace.associatedEntries(),
+        "agents",
+    ).map((root) => ({ root, dir: join(root, ".taco", "agents") }));
     return workspace.imRouting !== undefined
-        ? { allowedCwds }
+        ? { allowedCwds, associatedAgentDirs }
         : {
               workspaceDir: workspace.executionCwd,
-              workspaceAgentDirs: workspace.configSources.agentDirs.filter((dir) =>
-                  [workspace.executionCwd, workspace.scope.projectRoot].some(
-                      (root) => dir === join(root, ".taco", "agents"),
-                  ),
-              ),
+              workspaceAgentDirs: workspace.configSources.workspaceAgentDirs,
+              associatedAgentDirs,
               allowedCwds,
           };
 }
@@ -76,9 +81,11 @@ export function registerAgentsHandlers(): void {
                 ? await loadAgentDir(join(resourceRoot(), "agents", "builtin"), "builtin")
                 : params.scope === "global"
                   ? await loadAgentDir(userAgentsDir(), "user")
-                  : params.scope === "workspace"
-                    ? await readWorkspaceAgents(ctx)
-                    : workspace.agents;
+                  : params.scope === "associated"
+                    ? await readAssociatedAgents(ctx)
+                    : params.scope === "workspace"
+                      ? await readWorkspaceAgents(ctx)
+                      : workspace.agents;
         const agents = scopedAgents.map((a: AgentDefinition) => {
             const scope = agentReadScopeOf(a, ctx);
             return {
@@ -88,11 +95,16 @@ export function registerAgentsHandlers(): void {
                 context: a.context,
                 runtime: a.runtime,
                 source: a.source,
+                filePath: a.filePath,
                 ...(scope !== undefined ? { scope } : {}),
                 editable: agentScopeOf(a, ctx) !== undefined,
             };
         });
-        return { agents, cwdChoices: [...(ctx.allowedCwds ?? [])] };
+        return {
+            agents,
+            cwdChoices: [...(ctx.allowedCwds ?? [])],
+            associatedDirs: (ctx.associatedAgentDirs ?? []).map((entry) => entry.root),
+        };
     });
 
     registerMethod(
@@ -108,13 +120,17 @@ export function registerAgentsHandlers(): void {
                       ? (await readWorkspaceAgents(scopeContext(workspace))).find(
                             (agent) => agent.agentType === params.agentType,
                         )
-                      : params.scope
-                        ? await readUserAgent(
-                              params.agentType,
-                              params.scope,
-                              scopeContext(workspace),
+                      : params.scope === "associated"
+                        ? (await readAssociatedAgents(scopeContext(workspace))).find(
+                              (agent) => agent.agentType === params.agentType,
                           )
-                        : workspace.findAgent(params.agentType);
+                        : params.scope
+                          ? await readUserAgent(
+                                params.agentType,
+                                params.scope,
+                                scopeContext(workspace),
+                            )
+                          : workspace.findAgent(params.agentType);
             if (!def) {
                 throw new Error(`agent not found: ${params.agentType}`);
             }
@@ -149,7 +165,11 @@ export function registerAgentsHandlers(): void {
                 (agent) => agent.agentType === params.previousAgentType,
             );
             const previousScope = params.previousScope ?? (previous && agentScopeOf(previous, ctx));
-            if ((params.scope ?? previousScope) === "workspace" || previousScope === "workspace") {
+            // A write into a project directory — the workspace's own or a
+            // granted associated one — is a filesystem write, so an IM
+            // conversation whose filesystem is denied must not make one.
+            const targetScope = params.scope ?? previousScope;
+            if (targetScope === "workspace" || targetScope === "associated") {
                 await workspace.assertExecutionAvailable();
             }
             await writeUserAgent(params, workspace.agents, ctx);
@@ -164,7 +184,8 @@ export function registerAgentsHandlers(): void {
         async ({ server, workspace, params }): Promise<AgentsDeleteResult> => {
             const ctx = scopeContext(workspace);
             const existing = workspace.agents.find((agent) => agent.agentType === params.agentType);
-            if ((params.scope ?? (existing && agentScopeOf(existing, ctx))) === "workspace") {
+            const targetScope = params.scope ?? (existing && agentScopeOf(existing, ctx));
+            if (targetScope === "workspace" || targetScope === "associated") {
                 await workspace.assertExecutionAvailable();
             }
             await deleteUserAgent(
@@ -172,6 +193,7 @@ export function registerAgentsHandlers(): void {
                 workspace.agents,
                 scopeContext(workspace),
                 params.scope,
+                params.dir,
             );
             await reloadAgents(server);
             return { ok: true };

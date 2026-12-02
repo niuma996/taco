@@ -147,20 +147,20 @@ describe("associationStore", () => {
 
         it("stores and reads a workspace-scoped set", async () => {
             await store.set({ scope: "workspace", id: workspaceDir }, [otherDir]);
-            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }), [otherDir]);
+            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }).roots, [otherDir]);
         });
 
         it("normalizes the key so the same directory is one entry", async () => {
             await store.set({ scope: "workspace", id: workspaceDir }, [otherDir]);
             // A trailing separator is the same directory.
             const withSlash = workspaceDir.endsWith("/") ? workspaceDir : `${workspaceDir}/`;
-            assert.deepEqual(store.get({ scope: "workspace", id: withSlash }), [otherDir]);
+            assert.deepEqual(store.get({ scope: "workspace", id: withSlash }).roots, [otherDir]);
         });
 
         it("removes the entry when the set becomes empty", async () => {
             await store.set({ scope: "workspace", id: workspaceDir }, [otherDir]);
             await store.set({ scope: "workspace", id: workspaceDir }, []);
-            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }), []);
+            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }).roots, []);
         });
 
         it("reads a version-1 association file and upgrades it additively", async () => {
@@ -174,7 +174,7 @@ describe("associationStore", () => {
                 }),
             );
 
-            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }), [otherDir]);
+            assert.deepEqual(store.get({ scope: "workspace", id: workspaceDir }).roots, [otherDir]);
             await store.set(
                 {
                     scope: "peer",
@@ -189,12 +189,114 @@ describe("associationStore", () => {
                 channels?: Record<string, string[]>;
                 peers?: Record<string, string[]>;
             };
-            assert.equal(upgraded.version, 2);
+            assert.equal(upgraded.version, 3);
             assert.deepEqual(upgraded.workspaces?.[workspaceDir], [otherDir]);
             assert.deepEqual(upgraded.channels?.legacy, [otherDir]);
             assert.deepEqual(upgraded.peers?.[makeImPeerAssociationId("legacy", "peer")], [
                 workspaceDir,
             ]);
+        });
+
+        it("gives a version-2 file's roots no grants", async () => {
+            const file = join(home, "workspace-associations.json");
+            writeFileSync(
+                file,
+                JSON.stringify({
+                    version: 2,
+                    workspaces: { [workspaceDir]: [otherDir] },
+                }),
+            );
+
+            const stored = store.get({ scope: "workspace", id: workspaceDir });
+            assert.deepEqual(stored.roots, [otherDir]);
+            assert.deepEqual(stored.entries, [{ path: otherDir }]);
+        });
+
+        it("stores the grants of each root beside the roots", async () => {
+            await store.set(
+                { scope: "workspace", id: workspaceDir },
+                { entries: [{ path: otherDir, grants: { agents: true, skills: true } }] },
+            );
+
+            const stored = store.get({ scope: "workspace", id: workspaceDir });
+            assert.deepEqual(stored.entries, [
+                { path: otherDir, grants: { agents: true, skills: true } },
+            ]);
+            const persisted = JSON.parse(
+                readFileSync(join(home, "workspace-associations.json"), "utf8"),
+            ) as {
+                workspaces?: Record<string, string[]>;
+                grants?: { workspaces?: Record<string, Record<string, unknown>> };
+            };
+            // The roots stay a plain string array: a sidecar that predates the
+            // grants must still be able to read them.
+            assert.deepEqual(persisted.workspaces?.[workspaceDir], [otherDir]);
+            assert.deepEqual(persisted.grants?.workspaces?.[workspaceDir], {
+                [otherDir]: { agents: true, skills: true },
+            });
+        });
+
+        it("keeps the grants of the paths a legacy roots-only write keeps", async () => {
+            await store.set(
+                { scope: "workspace", id: workspaceDir },
+                { entries: [{ path: otherDir, grants: { skills: true } }] },
+            );
+
+            // A client that does not know about grants replaces the path set.
+            // It must not be able to strip the grants of the paths it keeps.
+            await store.set({ scope: "workspace", id: workspaceDir }, { roots: [otherDir] });
+
+            const stored = store.get({ scope: "workspace", id: workspaceDir });
+            assert.deepEqual(stored.entries, [{ path: otherDir, grants: { skills: true } }]);
+        });
+
+        it("removes the grants of a path a legacy roots-only write drops", async () => {
+            await store.set(
+                { scope: "workspace", id: workspaceDir },
+                { entries: [{ path: otherDir, grants: { skills: true } }] },
+            );
+
+            await store.set({ scope: "workspace", id: workspaceDir }, { roots: [] });
+
+            const stored = store.get({ scope: "workspace", id: workspaceDir });
+            assert.deepEqual(stored.roots, []);
+            assert.deepEqual(stored.entries, []);
+        });
+
+        it("carries the grants down the scope fallback", async () => {
+            const channel = "grant-test-channel";
+            const conversation = `im://${channel}/peer/chat`;
+            await store.set(
+                { scope: "channel", id: channel },
+                { entries: [{ path: otherDir, grants: { agents: true } }] },
+            );
+
+            const resolved = store.resolve(conversation as never);
+            assert.deepEqual(resolved.roots, [otherDir]);
+            assert.deepEqual(resolved.entries, [{ path: otherDir, grants: { agents: true } }]);
+            assert.deepEqual(resolved.source, { scope: "channel", id: channel });
+        });
+
+        it("does not inherit a lower scope's grants when a conversation has its own set", async () => {
+            const channel = "grant-own-test-channel";
+            const conversation = `im://${channel}/peer/chat`;
+            const own = mkdtempSync(join(tmpdir(), "taco-assoc-own-"));
+            try {
+                await store.set(
+                    { scope: "channel", id: channel },
+                    { entries: [{ path: otherDir, grants: { agents: true } }] },
+                );
+                await store.set(
+                    { scope: "workspace", id: conversation },
+                    { entries: [{ path: own }] },
+                );
+
+                const resolved = store.resolve(conversation as never);
+                assert.deepEqual(resolved.roots, [own]);
+                assert.deepEqual(resolved.entries, [{ path: own }]);
+            } finally {
+                rmSync(own, { recursive: true, force: true });
+            }
         });
 
         it("falls back from a conversation to its channel", async () => {
@@ -359,7 +461,7 @@ describe("associationStore", () => {
                 otherDir,
                 otherDir,
             ]);
-            assert.deepEqual(stored, [otherDir]);
+            assert.deepEqual(stored.roots, [otherDir]);
         });
 
         it("serializes read-modify-write across store instances", async () => {
@@ -371,8 +473,8 @@ describe("associationStore", () => {
                 second.set({ scope: "channel", id: "shared-channel" }, [workspaceDir]),
             ]);
 
-            assert.deepEqual(first.get({ scope: "workspace", id: workspaceDir }), [otherDir]);
-            assert.deepEqual(second.get({ scope: "channel", id: "shared-channel" }), [
+            assert.deepEqual(first.get({ scope: "workspace", id: workspaceDir }).roots, [otherDir]);
+            assert.deepEqual(second.get({ scope: "channel", id: "shared-channel" }).roots, [
                 workspaceDir,
             ]);
         });
@@ -380,7 +482,7 @@ describe("associationStore", () => {
         it("survives a corrupt document without throwing", () => {
             writeFileSync(join(home, "workspace-associations.json"), "{ not json");
             const fresh = new WorkspaceAssociationStore({ home });
-            assert.deepEqual(fresh.get({ scope: "workspace", id: workspaceDir }), []);
+            assert.deepEqual(fresh.get({ scope: "workspace", id: workspaceDir }).roots, []);
         });
     });
 });

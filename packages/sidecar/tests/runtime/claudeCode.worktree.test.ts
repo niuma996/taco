@@ -59,7 +59,10 @@ describe("Claude Code worktree isolation", () => {
             sessionsRoot: join(home, "sessions"),
             agents,
             tools: [],
-            resolveAssociatedRoots: () => roots,
+            resolveAssociations: () => ({
+                roots,
+                entries: roots.map((path) => ({ path })),
+            }),
         });
         t.after(() => runtime.dispose());
         const queries: SdkQueryOptions[] = [];

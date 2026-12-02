@@ -39,6 +39,10 @@ import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
 import type { Actor, Job, JobHistoryEntry, JobRunResult } from "../scheduler/types.ts";
 import type { WorkControl } from "../work/workService.ts";
+import type {
+    WorkspaceAssociationResolution,
+    WorkspaceAssociationWrite,
+} from "../workspace/associationStore.ts";
 import type { QueuedWatch } from "./harness/queuedWatch.ts";
 import type { ProviderKeyStore } from "./models/providerKeyStore.ts";
 import type { WorkspaceRuntime } from "./workspace.ts";
@@ -82,9 +86,12 @@ export interface ChannelControl {
  * connection server that received the request.
  */
 export interface WorkspaceAssociationsControl {
-    get(key: WorkspaceAssociationKey): string[];
-    set(key: WorkspaceAssociationKey, roots: readonly string[]): Promise<string[]>;
-    resolve(workspace: WorkspaceId): { roots: string[]; source?: WorkspaceAssociationKey };
+    get(key: WorkspaceAssociationKey): WorkspaceAssociationResolution;
+    set(
+        key: WorkspaceAssociationKey,
+        write: WorkspaceAssociationWrite | readonly string[],
+    ): Promise<WorkspaceAssociationResolution>;
+    resolve(workspace: WorkspaceId): WorkspaceAssociationResolution;
     /** Announce that a set changed, to every workspace it affects. */
     broadcastChanged(key: WorkspaceAssociationKey): void;
 }
