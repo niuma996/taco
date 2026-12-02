@@ -1,6 +1,6 @@
 {
   "name": "@taco-ai/extension-api",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "TypeScript contracts for Taco extensions",
   "type": "module",
   "types": "./dist/index.d.ts",

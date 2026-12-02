@@ -8,6 +8,65 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.4.7] — 2026-12-02
+
+This release makes the assistant aware of where it is and who it is talking to,
+lets a chat read files without writing them, and caps how long delivered files
+stay on disk.
+
+### Added
+
+- Delivered files age out on their own: a new `artifactRetentionDays` setting
+  (default 60 days) bounds how long published snapshots and the files a chat
+  handed you stay on disk; cleanup runs when the daemon starts and every 24
+  hours after that, and it skips running turns, unpublished drafts and the
+  copies you saved elsewhere. — `sidecar` + `all`
+- A chat can read files without writing them: the file-tools policy gains a
+  read-only choice, so a group chat can look at a document and hand you an
+  answer without gaining the right to change your files; the desktop policy
+  dialog offers it as "Read-only". — `desktop` + `sidecar`
+- Group chats are labelled as group chats: a conversation now carries whether
+  it is one-to-one or a group from the channel all the way to the desktop, so
+  the sidebar, the channel list and the chat header show a "Group" badge
+  instead of passing a group chat off as a private one. — `desktop` + `sidecar`
+- The assistant knows where it is: the model is told which chat it is
+  answering, whether that chat is a group, the local time with its timezone,
+  and when each message was actually sent. — `sidecar` + `all`
+
+### Changed
+
+- The MCP list stops showing problems that are already gone: a check started
+  before a restart no longer paints the list red when its late answer arrives,
+  and the list re-checks the restarted service on its own. — `desktop`
+- A stopped turn no longer takes back a queued file: interrupting a turn stops
+  new files from being registered for delivery, but a file already queued for
+  the chat still goes out. — `sidecar` + `all`
+- Channel warnings say what they apply to: the artifact prerequisite warning
+  now names the scope it changes and offers a button for each missing
+  prerequisite. — `desktop`
+
+### Fixed
+
+- The memory file stays editable: MEMORY.md can be opened, edited and saved
+  even when the workspace has no memory topics yet. — `desktop`
+
+### Breaking changes
+
+- The sidecar protocol is now 2.30: 2.30 adds the `artifactRetentionDays`
+  global setting and reports `invalid_params` when a published folder is read
+  as a file; a 2.29 daemon has neither, so the desktop and the sidecar have to
+  be upgraded together. — `protocol`
+
+### Upgrade notes
+
+- Upgrade the desktop and the sidecar together (protocol 2.30). The desktop
+  replaces an outdated daemon on its own; if you registered the daemon as a
+  system service with `taco install` and run the npm packages separately,
+  upgrade it with `taco upgrade` or restart it — otherwise the desktop refuses
+  the connection.
+- Raising `artifactRetentionDays` does not bring back files that the previous
+  seven-day policy already deleted.
+
 ## [0.4.6] — 2026-12-01
 
 This release lets the assistant hand you a finished file, delivers that file

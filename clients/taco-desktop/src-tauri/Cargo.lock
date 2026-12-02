@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "taco-desktop"
-version = "0.4.2"
+version = "0.4.7"
 dependencies = [
  "objc2",
  "objc2-app-kit",
