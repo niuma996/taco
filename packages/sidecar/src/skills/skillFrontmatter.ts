@@ -37,6 +37,21 @@ export function parseYamlFrontmatter(content: string): Record<string, unknown> {
     return matter(content).data ?? {};
 }
 
+/**
+ * Split a markdown file into its full frontmatter and its body.
+ *
+ * The editor needs both: the structured frontmatter to prefill fields a
+ * hand-rolled parser would mangle (block scalars, block sequences), and the
+ * body to edit without its frontmatter.
+ */
+export function parseSkillDocument(content: string): {
+    frontmatter: Record<string, unknown>;
+    body: string;
+} {
+    const parsed = matter(content);
+    return { frontmatter: parsed.data ?? {}, body: parsed.content };
+}
+
 // ── cache ─────────────────────────────────────────────────────────────────────
 
 const frontmatterCache = new Map<string, SkillFrontmatter>();

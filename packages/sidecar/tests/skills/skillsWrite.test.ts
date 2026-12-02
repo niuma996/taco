@@ -8,7 +8,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -116,6 +116,42 @@ describe("skills write", () => {
             () => writeSkill(params({ allowedTools: [] }), { workspaceDir: workspace }),
             /allowedTools/,
         );
+    });
+
+    it("keeps frontmatter keys the editor does not model", async () => {
+        const first = await writeSkill(params({ allowedTools: ["Read"], model: "sonnet" }), {
+            workspaceDir: workspace,
+        });
+        // Simulate a hand-written key the form has no field for.
+        const raw = readFileSync(first.absolutePath, "utf8").replace(
+            "---\n",
+            "---\nlicense: MIT\n",
+        );
+        writeFileSync(first.absolutePath, raw);
+
+        await writeSkill(params({ allowedTools: ["Read", "Grep"] }), {
+            workspaceDir: workspace,
+        });
+
+        const frontmatter = parseYamlFrontmatter(readFileSync(first.absolutePath, "utf8"));
+        assert.equal(frontmatter.license, "MIT", "an unmodeled key must survive an edit");
+        assert.deepEqual(frontmatter.allowedTools, ["Read", "Grep"]);
+        // A field the form cleared is removed rather than left stale.
+        assert.equal(frontmatter.model, undefined);
+    });
+
+    it("reads a block-sequence allowedTools and rewrites it", async () => {
+        const written = await writeSkill(params(), { workspaceDir: workspace });
+        const blockList = readFileSync(written.absolutePath, "utf8").replace(
+            "---\n",
+            "---\nallowedTools:\n  - Read\n  - Grep\n",
+        );
+        writeFileSync(written.absolutePath, blockList);
+
+        await writeSkill(params({ allowedTools: ["Read"] }), { workspaceDir: workspace });
+
+        const frontmatter = parseYamlFrontmatter(readFileSync(written.absolutePath, "utf8"));
+        assert.deepEqual(frontmatter.allowedTools, ["Read"]);
     });
 
     it("refuses a write into a directory the user never granted", async () => {

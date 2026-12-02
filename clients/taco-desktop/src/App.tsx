@@ -691,10 +691,17 @@ export default function App() {
     const [configurationFocus, setConfigurationFocus] = useState<{
         view: "skills" | "agents";
         scope: ConfigurationScope;
+        /** Monotonic token: the same request re-issued must still apply. */
+        seq: number;
     } | null>(null);
+    const configurationFocusSeq = useRef(0);
     const openAssociatedConfiguration = useCallback(
         (target: { view: "skills" | "agents"; dir: string }) => {
-            setConfigurationFocus({ view: target.view, scope: "associated" });
+            setConfigurationFocus({
+                view: target.view,
+                scope: "associated",
+                seq: ++configurationFocusSeq.current,
+            });
             setMainView(target.view);
             setAssociationsTarget(null);
         },
@@ -853,6 +860,11 @@ export default function App() {
                                 ? configurationFocus.scope
                                 : undefined
                         }
+                        requestedScopeKey={
+                            configurationFocus?.view === "agents"
+                                ? configurationFocus.seq
+                                : undefined
+                        }
                     />
                     <ConfigurationSkillsController
                         {...configurationPageProps}
@@ -860,6 +872,11 @@ export default function App() {
                         requestedScope={
                             configurationFocus?.view === "skills"
                                 ? configurationFocus.scope
+                                : undefined
+                        }
+                        requestedScopeKey={
+                            configurationFocus?.view === "skills"
+                                ? configurationFocus.seq
                                 : undefined
                         }
                     />

@@ -33,6 +33,10 @@ export interface UseSkillsPaneResult {
     selectedSkillName: string | null;
     setSelectedSkillName: (name: string | null) => void;
     skillContent: string;
+    /** The selected skill's parsed frontmatter — the editor prefills from it. */
+    skillFrontmatter: Record<string, unknown>;
+    /** The selected skill's body, frontmatter excluded. */
+    skillBody: string;
     skillContentLoading: boolean;
     skillContentError: string | null;
     /** The associated directories the user granted the skills layer to. */
@@ -117,13 +121,15 @@ export function useSkillsPane(
     }, [active, activeCwd, viewScope, client]);
 
     const reload = useCallback(
-        async (generation: number, names: string[]) => {
+        async (generation: number) => {
             const prefix = resourceQueryKey(client, "skills");
+            // Invalidate every skill list and every loaded skill body for this
+            // target: a write can change both, and the body's key carries the
+            // file path rather than the name, so name-matching would miss it.
             const predicate = ({ queryKey: key }: { queryKey: readonly unknown[] }) => {
                 if (key[0] !== prefix[0] || key[1] !== prefix[1]) return false;
                 if (key[2] !== "skills" && key[2] !== "skill-content") return false;
-                if (key[3] !== activeCwd) return false;
-                return key[2] === "skills" || names.includes(key[4] as string);
+                return key[3] === activeCwd;
             };
             const current = () => generation === paneGeneration.current;
             await queryClient.cancelQueries({ predicate, type: current() ? "all" : "inactive" });
@@ -145,7 +151,7 @@ export function useSkillsPane(
                     workspace: asWorkspaceId(activeCwd),
                     ...input,
                 });
-                await reload(generation, [input.name]);
+                await reload(generation);
                 if (generation === paneGeneration.current)
                     setSelection({ client, activeCwd, viewScope, name: input.name });
             } finally {
@@ -167,7 +173,7 @@ export function useSkillsPane(
                     ...(scope ? { scope } : {}),
                     ...(dir ? { dir } : {}),
                 });
-                await reload(generation, [name]);
+                await reload(generation);
             } finally {
                 if (generation === paneGeneration.current) setSaving(false);
             }
@@ -185,6 +191,9 @@ export function useSkillsPane(
         selectedSkillName,
         setSelectedSkillName: (name) => setSelection({ client, activeCwd, viewScope, name }),
         skillContent: known ? (content.data?.content ?? "") : "",
+        skillFrontmatter: known ? (content.data?.frontmatter ?? {}) : {},
+        // Older daemons do not send `body`; the raw content is the fallback.
+        skillBody: known ? (content.data?.body ?? content.data?.content ?? "") : "",
         skillContentLoading: Boolean(known) && content.isFetching,
         skillContentError: queryError(content.error)?.message ?? null,
         associatedDirs: list.data?.associatedDirs ?? [],

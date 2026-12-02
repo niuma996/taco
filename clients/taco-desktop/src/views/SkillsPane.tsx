@@ -14,7 +14,6 @@ import { PaneHeader } from "../components/PaneHeader";
 import { SkillForm, type SkillFormValue } from "../components/skills/SkillForm";
 import { useT } from "../i18n/useI18n";
 import { stripFrontmatter } from "../lib/markdownHelpers";
-import { parseSkillFrontmatter } from "../lib/skillFrontmatter";
 
 export interface SkillsPaneProps {
     skills: SkillEntry[];
@@ -26,6 +25,10 @@ export interface SkillsPaneProps {
     selectedName: string | null;
     onSelect: (name: string) => void;
     content: string;
+    /** The selected skill's parsed frontmatter, from `skills.content`. */
+    frontmatter?: Record<string, unknown>;
+    /** The selected skill's body, from `skills.content`. */
+    body?: string;
     contentLoading: boolean;
     contentError: string | null;
     /** Direct-layer views fix writes to that layer; aggregate views allow any. */
@@ -47,6 +50,8 @@ export function SkillsPane({
     selectedName,
     onSelect,
     content,
+    frontmatter,
+    body: contentBody,
     contentLoading,
     contentError,
     editorScope,
@@ -87,7 +92,11 @@ export function SkillsPane({
         }
     };
 
-    const { frontmatter, body } = parseSkillFrontmatter(content);
+    // The server parses the frontmatter with the loader's own YAML engine, so
+    // block scalars and block lists survive an edit. An older daemon omits the
+    // structured fields; then the raw content is all we have.
+    const fm = frontmatter ?? {};
+    const body = contentBody ?? stripFrontmatter(content);
     const editable = selectedSkill?.editable === true;
     // The builtin layer is read-only; every other layer accepts a new skill.
     const canCreate = onSaveSkill !== undefined && editorScope !== "builtin";
@@ -189,44 +198,46 @@ export function SkillsPane({
                 </div>
             </div>
             <div className="skills-detail catalog-detail">
+                {(canCreate || (selectedSkill !== null && editable)) && (
+                    <div className="skills-detail-actions">
+                        {canCreate && (
+                            <button
+                                type="button"
+                                className="skills-detail-action"
+                                onClick={() => setFormMode("new")}
+                            >
+                                {t("skills.form.newTitle")}
+                            </button>
+                        )}
+                        {selectedSkill !== null && editable && (
+                            <button
+                                type="button"
+                                className="skills-detail-action"
+                                onClick={() => setFormMode("edit")}
+                            >
+                                {t("skills.form.editTitle")}
+                            </button>
+                        )}
+                        {selectedSkill !== null && editable && onDeleteSkill && (
+                            <button
+                                type="button"
+                                className="skills-detail-action"
+                                onClick={() => setConfirmDelete(true)}
+                            >
+                                {t("skills.form.delete")}
+                            </button>
+                        )}
+                    </div>
+                )}
+                {actionError && (
+                    <p className="skills-detail-content-error" role="alert">
+                        {actionError}
+                    </p>
+                )}
                 {!selectedSkill ? (
                     <div className="skills-detail-placeholder">{t("tools.skillsSelectToView")}</div>
                 ) : (
                     <>
-                        <div className="skills-detail-actions">
-                            {canCreate && (
-                                <button
-                                    type="button"
-                                    className="skills-detail-action"
-                                    onClick={() => setFormMode("new")}
-                                >
-                                    {t("skills.form.newTitle")}
-                                </button>
-                            )}
-                            {editable && (
-                                <button
-                                    type="button"
-                                    className="skills-detail-action"
-                                    onClick={() => setFormMode("edit")}
-                                >
-                                    {t("skills.form.editTitle")}
-                                </button>
-                            )}
-                            {editable && onDeleteSkill && (
-                                <button
-                                    type="button"
-                                    className="skills-detail-action"
-                                    onClick={() => setConfirmDelete(true)}
-                                >
-                                    {t("skills.form.delete")}
-                                </button>
-                            )}
-                        </div>
-                        {actionError && (
-                            <p className="skills-detail-content-error" role="alert">
-                                {actionError}
-                            </p>
-                        )}
                         <h2 className="skills-detail-name">{selectedSkill.name}</h2>
                         {selectedSkill.disableModelInvocation && (
                             <p className="skills-detail-meta">
@@ -274,11 +285,16 @@ export function SkillsPane({
                                   ...(selectedDir !== undefined ? { dir: selectedDir } : {}),
                                   name: selectedSkill?.name ?? "",
                                   description: selectedSkill?.description ?? "",
-                                  whenToUse: frontmatter.whenToUse,
-                                  runAs: frontmatter.runAs ?? "inline",
-                                  inlineOnly: frontmatter.inlineOnly ?? false,
-                                  allowedTools: frontmatter.allowedTools,
-                                  model: frontmatter.model,
+                                  whenToUse:
+                                      typeof fm.whenToUse === "string" ? fm.whenToUse : undefined,
+                                  runAs: fm.runAs === "subagent" ? "subagent" : "inline",
+                                  inlineOnly: fm.inlineOnly === true,
+                                  allowedTools: Array.isArray(fm.allowedTools)
+                                      ? fm.allowedTools.filter(
+                                            (v): v is string => typeof v === "string",
+                                        )
+                                      : undefined,
+                                  model: typeof fm.model === "string" ? fm.model : undefined,
                                   body,
                               }
                             : undefined

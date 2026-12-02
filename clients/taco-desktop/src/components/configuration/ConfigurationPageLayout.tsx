@@ -23,6 +23,11 @@ export interface ConfigurationControllerProps {
      * granted directory from there.
      */
     requestedScope?: ConfigurationScope;
+    /**
+     * Identity of the request, so the pane can apply the same scope again when
+     * the user re-opens it after picking another layer by hand.
+     */
+    requestedScopeKey?: number;
 }
 
 interface ConfigurationPageLayoutProps

@@ -11,6 +11,7 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
     const configuration = useConfigurationScope({
         ...props,
         requestedScope: props.requestedScope,
+        requestedScopeKey: props.requestedScopeKey,
     });
     const skills = useSkillsPane(client, active, configuration.targetCwd, configuration.scope);
 
@@ -27,6 +28,8 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
                 selectedName={skills.selectedSkillName ?? skills.skills[0]?.name ?? null}
                 onSelect={skills.setSelectedSkillName}
                 content={skills.skillContent}
+                frontmatter={skills.skillFrontmatter}
+                body={skills.skillBody}
                 contentLoading={skills.skillContentLoading}
                 contentError={skills.skillContentError}
                 editorScope={

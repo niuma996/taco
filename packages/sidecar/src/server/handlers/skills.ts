@@ -18,6 +18,7 @@ import type {
     SkillsWriteResult,
 } from "@taco-ai/protocol";
 import { loadSkillCatalog, skillScopeOf } from "../../skills/skillCatalog.ts";
+import { parseSkillDocument } from "../../skills/skillFrontmatter.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
 import { type MethodCtx, registerMethod } from "../methodRegistry.ts";
 import {
@@ -106,7 +107,10 @@ export function registerSkillsHandlers(): void {
                 scan?.skills,
             );
             const content = await nodeFs.readFile(absPath, "utf-8");
-            return { content };
+            // The editor edits structure, not text: hand it the parsed
+            // frontmatter and body so block scalars and block lists survive.
+            const { frontmatter, body } = parseSkillDocument(content);
+            return { content, frontmatter, body };
         },
     );
 

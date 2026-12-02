@@ -9,6 +9,10 @@ import {
     resolveSkillDirs,
     resolveWorkspaceConfigSources,
 } from "../../src/config/workspaceConfigSources.ts";
+import {
+    readAssociatedAgents,
+    readWorkspaceAgents,
+} from "../../src/server/handlers/agentsWrite.ts";
 import { loadSkillCatalog, skillScopeOf } from "../../src/skills/skillCatalog.ts";
 import { resolveAssociatedConfigDirs } from "../../src/workspace/associatedConfigSources.ts";
 
@@ -183,6 +187,50 @@ describe("associated configuration layers", () => {
         const agent = agents.find((a) => a.agentType === "shared");
         assert.ok(agent, "the granted agent must be in the catalog");
         assert.equal(agent.description, "From the associated directory");
+    });
+
+    it("keeps the workspace's own agent ahead of a granted directory's in the editor", async () => {
+        for (const [dir, description] of [
+            [join(cwd, ".taco", "agents"), "Project definition"],
+            [join(associated, ".taco", "agents"), "Associated definition"],
+        ] as const) {
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(
+                join(dir, "shared.md"),
+                `---\nname: shared\ndescription: ${description}\n---\nBody`,
+            );
+        }
+        const ctx = {
+            workspaceDir: cwd,
+            workspaceAgentDirs: [join(cwd, ".taco", "agents")],
+            associatedAgentDirs: [{ root: associated, dir: join(associated, ".taco", "agents") }],
+        };
+        const agents = await readWorkspaceAgents(ctx);
+        assert.equal(
+            agents.find((a) => a.agentType === "shared")?.description,
+            "Project definition",
+            "the editor must show the definition the model actually runs",
+        );
+    });
+
+    it("lets the first-listed associated directory win in the editor", async () => {
+        for (const [dir, description] of [
+            [associated, "First associated"],
+            [other, "Second associated"],
+        ] as const) {
+            mkdirSync(join(dir, ".taco", "agents"), { recursive: true });
+            writeFileSync(
+                join(dir, ".taco", "agents", "shared.md"),
+                `---\nname: shared\ndescription: ${description}\n---\nBody`,
+            );
+        }
+        const agents = await readAssociatedAgents({
+            associatedAgentDirs: [
+                { root: associated, dir: join(associated, ".taco", "agents") },
+                { root: other, dir: join(other, ".taco", "agents") },
+            ],
+        });
+        assert.equal(agents.find((a) => a.agentType === "shared")?.description, "First associated");
     });
 
     it("does not load a directory that carries no grant", async () => {

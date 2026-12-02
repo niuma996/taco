@@ -102,10 +102,13 @@ export async function readWorkspaceAgents(ctx: AgentScopeContext): Promise<Agent
     if (ctx.workspaceDir === undefined && ctx.associatedAgentDirs === undefined) return [];
     const localDir = ctx.workspaceDir === undefined ? undefined : agentsDirFor("workspace", ctx);
     const dirs = [
-        ...(ctx.workspaceAgentDirs ?? (localDir === undefined ? [] : [localDir])),
-        // The associated layer sits below the workspace's own directories:
-        // a later directory overrides an earlier one by agentType.
+        // The catalog lets a later directory override an earlier one, so the
+        // associated layer goes first and the workspace's own directories
+        // after it — the documented workspace > associated precedence.
+        // Reversed within the associated layer so the user's first-listed
+        // directory wins, matching `resolveAgentDirs` and the runtime catalog.
         ...(ctx.associatedAgentDirs ?? []).map((entry) => entry.dir).reverse(),
+        ...(ctx.workspaceAgentDirs ?? (localDir === undefined ? [] : [localDir])),
     ];
     const agents = new Map<string, AgentDefinition>();
     for (const dir of dirs) {
@@ -123,7 +126,9 @@ export async function readWorkspaceAgents(ctx: AgentScopeContext): Promise<Agent
  */
 export async function readAssociatedAgents(ctx: AgentScopeContext): Promise<AgentDefinition[]> {
     const agents = new Map<string, AgentDefinition>();
-    for (const entry of ctx.associatedAgentDirs ?? []) {
+    // Reversed, so the user's first-listed directory wins under last-definition-
+    // wins — the same winner the runtime catalog picks.
+    for (const entry of [...(ctx.associatedAgentDirs ?? [])].reverse()) {
         for (const def of await loadAgentDir(entry.dir, "user")) agents.set(def.agentType, def);
     }
     return [...agents.values()];

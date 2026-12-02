@@ -196,6 +196,9 @@ export function SkillForm(props: SkillFormProps) {
                 <TextInput
                     value={name}
                     aria-label={t("skills.form.name")}
+                    // The name is the skill's directory, so changing it would
+                    // create a second skill instead of renaming this one.
+                    disabled={isEdit}
                     onChange={(e) => setName(e.target.value)}
                 />
             </FormField>

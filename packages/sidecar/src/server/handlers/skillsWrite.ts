@@ -27,6 +27,7 @@ import {
     type SkillsDeleteParams,
     type SkillsWriteParams,
 } from "@taco-ai/protocol";
+import matter from "gray-matter";
 import { tacoHome } from "../../config/tacoHome.ts";
 import { parseYamlFrontmatter } from "../../skills/skillFrontmatter.ts";
 import { writeTextAtomic } from "../../store/atomicFile.ts";
@@ -107,34 +108,38 @@ function validateName(name: string): void {
 /**
  * Render the SKILL.md file.
  *
- * JSON-quoted scalars are valid YAML double-quoted strings, so a value with
- * a colon, quote or newline cannot break the frontmatter.
+ * The known fields are applied over the file's existing frontmatter rather
+ * than replacing it, so a hand-written key the editor does not model (a
+ * `license`, a tooling block) survives an edit. Serialization goes through
+ * the same YAML engine the loader reads, so a value with a colon, quote or
+ * newline cannot break the document.
  */
-function renderSkillMarkdown(params: SkillsWriteParams): string {
-    const lines = [
-        "---",
-        `name: ${JSON.stringify(params.name)}`,
-        `description: ${JSON.stringify(params.description)}`,
-    ];
-    if (params.whenToUse !== undefined && params.whenToUse !== "") {
-        lines.push(`whenToUse: ${JSON.stringify(params.whenToUse)}`);
-    }
+function renderSkillMarkdown(
+    params: SkillsWriteParams,
+    existing: Record<string, unknown> = {},
+): string {
+    const data: Record<string, unknown> = { ...existing };
+    data.name = params.name;
+    data.description = params.description;
+    setOrDelete(data, "whenToUse", params.whenToUse?.trim() || undefined);
     // The default runtime is left implicit so the file reads like a
     // hand-written skill and follows the default if it ever changes.
-    if (params.runAs !== undefined && params.runAs !== "inline") {
-        lines.push(`runAs: ${params.runAs}`);
-    }
-    if (params.inlineOnly === true) {
-        lines.push("inlineOnly: true");
-    }
-    if (params.allowedTools !== undefined && params.allowedTools.length > 0) {
-        lines.push(`allowedTools: ${JSON.stringify(params.allowedTools)}`);
-    }
-    if (params.model !== undefined && params.model !== "") {
-        lines.push(`model: ${JSON.stringify(params.model)}`);
-    }
-    lines.push("---", "");
-    return `${lines.join("\n")}${params.body.trimEnd()}\n`;
+    setOrDelete(data, "runAs", params.runAs === "subagent" ? "subagent" : undefined);
+    setOrDelete(data, "inlineOnly", params.inlineOnly === true ? true : undefined);
+    setOrDelete(
+        data,
+        "allowedTools",
+        params.allowedTools !== undefined && params.allowedTools.length > 0
+            ? [...params.allowedTools]
+            : undefined,
+    );
+    setOrDelete(data, "model", params.model);
+    return matter.stringify(`${params.body.trimEnd()}\n`, data);
+}
+
+function setOrDelete(target: Record<string, unknown>, key: string, value: unknown): void {
+    if (value === undefined) delete target[key];
+    else target[key] = value;
 }
 
 /**
@@ -200,7 +205,11 @@ export async function writeSkill(
         throw new SkillWriteError(`invalid skill name: ${params.name}`);
     }
     await mkdir(skillDir, { recursive: true });
-    await writeTextAtomic(filePath, renderSkillMarkdown(params));
+    // Read the current definition first: an in-place edit keeps the keys the
+    // editor does not model instead of rewriting the file from scratch.
+    const previous = await readFile(filePath, "utf-8").catch(() => undefined);
+    const existing = previous === undefined ? {} : parseYamlFrontmatter(previous);
+    await writeTextAtomic(filePath, renderSkillMarkdown(params, existing));
     const landed = await readFile(filePath, "utf-8").catch(() => undefined);
     if (landed === undefined || !isLoadableSkill(landed, params.name)) {
         await rm(filePath, { force: true });

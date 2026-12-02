@@ -26,6 +26,8 @@ export interface UseConfigurationScopeInput {
      * whatever layer it was on.
      */
     requestedScope?: ConfigurationScope;
+    /** Identity of the request; a new value re-applies `requestedScope`. */
+    requestedScopeKey?: number;
 }
 
 /** Starts on the main chat target; manual configuration choices never switch chats. */
@@ -36,6 +38,7 @@ export function useConfigurationScope({
     workspaces,
     conversations,
     requestedScope,
+    requestedScopeKey,
 }: UseConfigurationScopeInput) {
     const targetOptions = useMemo<ConfigurationTargetOption[]>(() => {
         const options = new Map<string, ConfigurationTargetOption>();
@@ -74,13 +77,16 @@ export function useConfigurationScope({
     });
     // The last request this pane applied. A ref, not state: the request is
     // applied once, and a manual pick afterwards must not be undone by the
-    // next render.
-    const appliedRequest = useRef<ConfigurationScope | undefined>(undefined);
-    if (appliedRequest.current !== requestedScope) {
-        appliedRequest.current = requestedScope;
-        if (requestedScope !== undefined) {
-            setSelection((current) => ({ ...current, scope: requestedScope }));
-        }
+    // next render. The key, not the scope, identifies a request — re-opening
+    // the same layer after a manual pick must apply it again.
+    const appliedRequest = useRef<number | undefined>(undefined);
+    if (
+        requestedScopeKey !== undefined &&
+        requestedScope !== undefined &&
+        appliedRequest.current !== requestedScopeKey
+    ) {
+        appliedRequest.current = requestedScopeKey;
+        setSelection((current) => ({ ...current, scope: requestedScope }));
     }
     const remembered = targetOptions.find(
         (option) => option.value === selection.targets[mode],
@@ -108,9 +114,7 @@ export function useConfigurationScope({
     return {
         mode,
         scope: selection.scope,
-        setScope: (scope: ConfigurationScope) =>
-            // A manual pick ends the request: the user chose the layer.
-            setSelection((current) => ({ ...current, scope, requestedScope: undefined })),
+        setScope: (scope: ConfigurationScope) => setSelection((current) => ({ ...current, scope })),
         targetCwd,
         targetOptions,
         setTargetCwd: (targetCwd: string) =>

@@ -178,7 +178,18 @@ export type SkillContentParams = ParamsOf<typeof skillContentSchema>;
 
 /** `skills.content` RPC result. */
 export interface SkillContentResult {
+    /** The whole file, frontmatter included — what the viewer displays. */
     content: string;
+    /**
+     * The parsed top-level frontmatter.
+     *
+     * Optional on the wire: a sidecar older than this field omits it. The
+     * editor reads the structured values instead of parsing the raw file,
+     * so block scalars and block sequences round-trip correctly.
+     */
+    frontmatter?: Record<string, unknown>;
+    /** The body after the frontmatter — what the editor puts in its body field. */
+    body?: string;
 }
 
 // skills.write / skills.delete

@@ -12,6 +12,7 @@ export function ConfigurationAgentsController(props: ConfigurationControllerProp
     const configuration = useConfigurationScope({
         ...props,
         requestedScope: props.requestedScope,
+        requestedScopeKey: props.requestedScopeKey,
     });
     const agents = useAgentsPane(client, active, configuration.targetCwd, configuration.scope);
 
