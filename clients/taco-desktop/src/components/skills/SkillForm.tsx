@@ -66,6 +66,7 @@ function parseTools(raw: string): string[] | undefined {
 export function SkillForm(props: SkillFormProps) {
     const { t } = useT();
     const isEdit = props.existing !== undefined;
+    const locationLocked = isEdit || props.fixedScope !== undefined;
     const [scope, setScope] = useState<AgentScope>(
         props.existing?.scope ?? props.fixedScope ?? "workspace",
     );
@@ -158,7 +159,7 @@ export function SkillForm(props: SkillFormProps) {
                     {props.error}
                 </div>
             )}
-            {props.fixedScope === undefined && (
+            {(!locationLocked || isEdit) && (
                 <FormField label={t("skills.form.scope")} hint={t("skills.form.scopeHint")}>
                     <Select
                         value={scope}
@@ -168,6 +169,7 @@ export function SkillForm(props: SkillFormProps) {
                             label: t(`agents.scope.${value}`),
                         }))}
                         label={t("skills.form.scope")}
+                        disabled={isEdit}
                     />
                 </FormField>
             )}
@@ -185,6 +187,7 @@ export function SkillForm(props: SkillFormProps) {
                             label: value,
                         }))}
                         label={t("skills.form.associatedDir")}
+                        disabled={isEdit}
                     />
                 </FormField>
             )}

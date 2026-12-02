@@ -691,6 +691,8 @@ export default function App() {
     const [configurationFocus, setConfigurationFocus] = useState<{
         view: "skills" | "agents";
         scope: ConfigurationScope;
+        /** The associated root selected from the dialog, when scope is associated. */
+        dir?: string;
         /** Monotonic token: the same request re-issued must still apply. */
         seq: number;
     } | null>(null);
@@ -700,6 +702,7 @@ export default function App() {
             setConfigurationFocus({
                 view: target.view,
                 scope: "associated",
+                dir: target.dir,
                 seq: ++configurationFocusSeq.current,
             });
             setMainView(target.view);
@@ -865,6 +868,11 @@ export default function App() {
                                 ? configurationFocus.seq
                                 : undefined
                         }
+                        requestedDir={
+                            configurationFocus?.view === "agents"
+                                ? configurationFocus.dir
+                                : undefined
+                        }
                     />
                     <ConfigurationSkillsController
                         {...configurationPageProps}
@@ -877,6 +885,11 @@ export default function App() {
                         requestedScopeKey={
                             configurationFocus?.view === "skills"
                                 ? configurationFocus.seq
+                                : undefined
+                        }
+                        requestedDir={
+                            configurationFocus?.view === "skills"
+                                ? configurationFocus.dir
                                 : undefined
                         }
                     />

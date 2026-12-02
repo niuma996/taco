@@ -65,6 +65,7 @@ export function useAgentsPane(
     active: boolean,
     activeCwd: string | undefined,
     viewScope: ConfigurationScope = "effective",
+    associatedDir?: string,
 ): UseAgentsPaneResult {
     const queryClient = useQueryClient();
     const enabled = active && !!activeCwd;
@@ -79,8 +80,18 @@ export function useAgentsPane(
     } = useAutoClearError();
     // A mutation must not revive an earlier target/layer, even after navigating back to it.
     const paneGeneration = useRef(0);
-    const listQuery = (scope: ConfigurationScope, enabled: boolean) => ({
-        queryKey: resourceQueryKey(client, "agents", activeCwd, scope),
+    const listQuery = (
+        scope: ConfigurationScope,
+        enabled: boolean,
+        dir: string | undefined = undefined,
+    ) => ({
+        queryKey: resourceQueryKey(
+            client,
+            "agents",
+            activeCwd,
+            scope,
+            ...(dir === undefined ? [] : [dir]),
+        ),
         enabled,
         retry: false,
         queryFn: ({ signal }: { signal: AbortSignal }) => {
@@ -88,14 +99,17 @@ export function useAgentsPane(
             return client.agentsList({
                 workspace: asWorkspaceId(activeCwd as string),
                 ...(scope === "effective" ? {} : { scope }),
+                ...(scope === "associated" && dir ? { dir } : {}),
             });
         },
     });
-    const catalog = useQuery(listQuery(viewScope, enabled));
+    const catalog = useQuery(
+        listQuery(viewScope, enabled, viewScope === "associated" ? associatedDir : undefined),
+    );
     const global = useQuery(listQuery("global", enabled && viewScope === "workspace"));
     const agents = useMemo(
-        () => filterAgentScope(catalog.data?.agents ?? [], viewScope),
-        [catalog.data, viewScope],
+        () => filterAgentScope(catalog.data?.agents ?? [], viewScope, associatedDir),
+        [catalog.data, viewScope, associatedDir],
     );
     const selected = agents.find((agent) => agent.agentType === selectedAgentType);
     const contentScope = viewScope === "builtin" ? "builtin" : selected?.scope;
@@ -108,6 +122,7 @@ export function useAgentsPane(
             selected?.agentType,
             contentScope,
             selected?.source,
+            ...(associatedDir === undefined ? [] : [associatedDir]),
         ),
         enabled: enabled && !!selected,
         retry: false,
@@ -117,6 +132,7 @@ export function useAgentsPane(
                 workspace: asWorkspaceId(activeCwd as string),
                 agentType: selected?.agentType as string,
                 ...(contentScope ? { scope: contentScope } : {}),
+                ...(contentScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
             });
         },
     });
@@ -139,7 +155,7 @@ export function useAgentsPane(
         return () => {
             paneGeneration.current += 1;
         };
-    }, [active, activeCwd, viewScope, client, clearAgentsError]);
+    }, [active, activeCwd, viewScope, associatedDir, client, clearAgentsError]);
 
     useEffect(() => {
         if (!enabled) return;

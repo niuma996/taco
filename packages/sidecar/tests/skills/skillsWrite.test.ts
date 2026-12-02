@@ -8,7 +8,15 @@
  */
 
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -118,26 +126,20 @@ describe("skills write", () => {
         );
     });
 
-    it("keeps frontmatter keys the editor does not model", async () => {
-        const first = await writeSkill(params({ allowedTools: ["Read"], model: "sonnet" }), {
-            workspaceDir: workspace,
-        });
-        // Simulate a hand-written key the form has no field for.
-        const raw = readFileSync(first.absolutePath, "utf8").replace(
-            "---\n",
-            "---\nlicense: MIT\n",
+    it("overwrites malformed existing frontmatter instead of failing to edit", async () => {
+        const first = await writeSkill(params(), { workspaceDir: workspace });
+        writeFileSync(
+            first.absolutePath,
+            "---\nname: review\nname: duplicated\ndescription: old\n---\nold body\n",
         );
-        writeFileSync(first.absolutePath, raw);
 
-        await writeSkill(params({ allowedTools: ["Read", "Grep"] }), {
+        await writeSkill(params({ description: "Repaired description" }), {
             workspaceDir: workspace,
         });
 
         const frontmatter = parseYamlFrontmatter(readFileSync(first.absolutePath, "utf8"));
-        assert.equal(frontmatter.license, "MIT", "an unmodeled key must survive an edit");
-        assert.deepEqual(frontmatter.allowedTools, ["Read", "Grep"]);
-        // A field the form cleared is removed rather than left stale.
-        assert.equal(frontmatter.model, undefined);
+        assert.equal(frontmatter.name, "review");
+        assert.equal(frontmatter.description, "Repaired description");
     });
 
     it("reads a block-sequence allowedTools and rewrites it", async () => {
@@ -163,6 +165,29 @@ describe("skills write", () => {
                 }),
             /skills grant/,
         );
+    });
+
+    it("refuses a skill directory symlinked outside its writable layer", async () => {
+        if (process.platform === "win32") return;
+        const skillsDir = join(workspace, ".taco", "skills");
+        const outside = join(root, "outside");
+        mkdirSync(skillsDir, { recursive: true });
+        mkdirSync(outside, { recursive: true });
+        symlinkSync(outside, join(skillsDir, "review"), "dir");
+
+        await assert.rejects(
+            () => writeSkill(params(), { workspaceDir: workspace }),
+            /resolves outside/,
+        );
+        await assert.rejects(
+            () =>
+                deleteSkill(
+                    { workspace: asWorkspaceId("/w"), name: "review" },
+                    { workspaceDir: workspace },
+                ),
+            /resolves outside/,
+        );
+        assert.equal(existsSync(join(outside, "SKILL.md")), false);
     });
 
     it("writes into a granted associated directory", async () => {

@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, before, beforeEach, describe, it } from "node:test";
+import { type AgentsListResult, asWorkspaceId, type SkillsListResult } from "@taco-ai/protocol";
 import { loadAgents } from "../../src/agents/loadAgents.ts";
 import {
     resolveAgentDirs,
@@ -13,8 +14,13 @@ import {
     readAssociatedAgents,
     readWorkspaceAgents,
 } from "../../src/server/handlers/agentsWrite.ts";
+import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { loadSkillCatalog, skillScopeOf } from "../../src/skills/skillCatalog.ts";
 import { resolveAssociatedConfigDirs } from "../../src/workspace/associatedConfigSources.ts";
+import { findContainingWorkspaceRoot } from "../../src/workspace/pathIdentity.ts";
+import { callMethod } from "../_helpers/handlerCall.ts";
+
+before(registerBuiltinMethods);
 
 describe("associated configuration layers", () => {
     let root: string;
@@ -53,6 +59,15 @@ describe("associated configuration layers", () => {
             },
         ]);
         assert.deepEqual(dirs.agentDirs, [resolve(other, ".taco", "agents")]);
+    });
+
+    it("resolves provenance from either native or forward-slash paths", () => {
+        const filePath = join(associated, ".taco", "skills", "shared", "SKILL.md");
+        assert.equal(findContainingWorkspaceRoot(filePath, [other, associated]), associated);
+        assert.equal(
+            findContainingWorkspaceRoot(filePath.replaceAll("\\", "/"), [other, associated]),
+            associated,
+        );
     });
 
     it("places the associated skill layer between the workspace and the global one", () => {
@@ -231,6 +246,82 @@ describe("associated configuration layers", () => {
             ],
         });
         assert.equal(agents.find((a) => a.agentType === "shared")?.description, "First associated");
+    });
+
+    it("lets a requested directory expose its shadowed skill and agent definitions", async () => {
+        for (const [dir, suffix] of [
+            [associated, "first"],
+            [other, "second"],
+        ] as const) {
+            const skillDir = join(dir, ".taco", "skills", "shared");
+            mkdirSync(skillDir, { recursive: true });
+            writeFileSync(
+                join(skillDir, "SKILL.md"),
+                `---\nname: shared\ndescription: ${suffix} skill\ncustom: !example value\n---\n${suffix} body\n`,
+            );
+            const agentDir = join(dir, ".taco", "agents");
+            mkdirSync(agentDir, { recursive: true });
+            writeFileSync(
+                join(agentDir, "shared.md"),
+                `---\nname: shared\ndescription: ${suffix} agent\n---\n${suffix} prompt\n`,
+            );
+        }
+        const sources = resolveWorkspaceConfigSources(cwd, cwd, () =>
+            resolveAssociatedConfigDirs([
+                { path: associated, grants: { skills: true, agents: true } },
+                { path: other, grants: { skills: true, agents: true } },
+            ]),
+        );
+        const workspace = {
+            executionCwd: cwd,
+            resources: { skills: [] },
+            skillDiagnostics: [],
+            configSources: sources,
+            associatedEntries: () => [
+                { path: associated, grants: { skills: true, agents: true } },
+                { path: other, grants: { skills: true, agents: true } },
+            ],
+            associatedRoots: () => [associated, other],
+            agents: [],
+            imRouting: undefined,
+        };
+        const workspaceId = asWorkspaceId(cwd);
+
+        const skills = await callMethod<SkillsListResult>("skills.list", {
+            workspace,
+            params: { workspace: workspaceId, scope: "associated", dir: other },
+        });
+        assert.equal(skills.skills.length, 1);
+        assert.equal(skills.skills[0]?.description, "second skill");
+        assert.equal(skills.skills[0]?.associatedDir, other);
+        const skillContent = await callMethod<{ body: string }>("skills.content", {
+            workspace,
+            params: {
+                workspace: workspaceId,
+                scope: "associated",
+                dir: other,
+                filePath: skills.skills[0]?.filePath,
+            },
+        });
+        assert.equal(skillContent.body, "second body");
+
+        const agents = await callMethod<AgentsListResult>("agents.list", {
+            workspace,
+            params: { workspace: workspaceId, scope: "associated", dir: other },
+        });
+        assert.equal(agents.agents.length, 1);
+        assert.equal(agents.agents[0]?.description, "second agent");
+        assert.equal(agents.agents[0]?.associatedDir, other);
+        const agentContent = await callMethod<{ description: string }>("agents.content", {
+            workspace,
+            params: {
+                workspace: workspaceId,
+                scope: "associated",
+                dir: other,
+                agentType: "shared",
+            },
+        });
+        assert.equal(agentContent.description, "second agent");
     });
 
     it("does not load a directory that carries no grant", async () => {

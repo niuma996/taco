@@ -127,7 +127,7 @@ because a registered system-service daemon can outlive a desktop upgrade.
 | 2.28 | `session.prompt`, `session.steer`, and `session.followUp` accept optional structured `quotes` referencing earlier session messages, projected onto `userSegments` with optional `role` and `messageId` metadata. |
 | 2.29 | `artifact.inspect` and `artifact.read` return a published artifact's metadata and its bytes; `channels.setArtifactDelivery` toggles per-channel attachment delivery; `channels.list` entries carry an optional `artifactDelivery` block. `channels.list` channel types add `bindMode`, `credentialsSchema`, `supportsRetry` and `optionalSdkPackage`. `channels.bind` accepts a free-form credential record for channel types registered by an extension — a 2.28 daemon keeps only the built-in `{ botId, secret }` shape. |
 | 2.30 | `settings.get` / `settings.write` support the global `artifactRetentionDays` policy; older daemons ignore this field. `artifact.read` returns `invalid_params` for a directory in the owning session (use `artifact.inspect` for its entries); unavailable or out-of-scope snapshots still return `not_found`. |
-| 2.31 | Per-directory configuration grants on associated directories: `workspace.associations.get` / `.set` / `.resolve` carry `entries[]` with per-directory `grants` (`agents` / `skills`) beside the existing `roots`. The `associated` scope joins `CatalogScope`; `skills.write` / `skills.delete` create and remove SKILL.md files; `skills.list` gains `editable` and `associatedDirs`; `agents.write` / `agents.delete` accept `dir` / `previousDir`. A 2.30 daemon ignores the grants and lacks the two new skill methods. |
+| 2.31 | Per-directory configuration grants on associated directories: `workspace.associations.get` / `.set` / `.resolve` carry `entries[]` with per-directory `grants` (`agents` / `skills`) beside the existing `roots`. The `associated` scope joins `CatalogScope`; `skills.write` / `skills.delete` create and remove SKILL.md files; `skills.list` gains `editable`, `associatedDirs` and per-entry `associatedDir`; `skills.list` / `skills.content` / `agents.list` / `agents.content` accept `dir` to select one granted root; `agents.write` / `agents.delete` accept `dir` / `previousDir`. A 2.30 daemon ignores the grants and lacks the two new skill methods. |
 
 Adding a value to an existing response enum is potentially breaking: older clients
 may index exhaustive maps with it. Such values require connection-scoped capability
@@ -141,11 +141,16 @@ configuration target when the main chat belongs to the other category.
 Source tabs are independent of this target: `global`
 reads `$TACO_HOME/skills` or `$TACO_HOME/agents`, `builtin` reads bundled
 definitions (including enabled extension skills), and `workspace` reads the
-selected execution directory's `.taco` definitions. Associated directories are
-not additional configuration roots. IM Agent layer reads retain the existing
-rule that there is no editable workspace Agent layer. Effective catalogs still
-include compatible user sources such as `~/.claude` and `~/.pi` according to
-runtime precedence; these are not part of the `.taco` global source tab.
+selected execution directory's `.taco` definitions. A granted associated
+directory contributes its `.taco/skills` or `.taco/agents` to the `associated`
+scope; `skills.list`, `skills.content`, `agents.list` and `agents.content`
+accept an optional `dir` to select one granted root when another directory
+defines the same name. Associated entries expose the resolved
+`associatedDir` so clients do not infer provenance from paths. IM Agent layer
+reads retain the existing rule that there is no editable workspace Agent layer.
+Effective catalogs still include compatible user sources such as `~/.claude`
+and `~/.pi` according to runtime precedence; these are not part of the `.taco`
+global source tab.
 
 A layered `skills.content` call must carry the same `scope` used by `skills.list`;
 the file must belong to that scanned layer. This allows reading a shadowed skill

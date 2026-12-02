@@ -301,11 +301,8 @@ describe("parseYamlFrontmatter", () => {
         assert.deepEqual(parseYamlFrontmatter("just markdown body\n"), {});
     });
 
-    it("parses the block as YAML even when not terminated by a closing fence", () => {
-        // gray-matter treats an unterminated `---` block as the full YAML
-        // document; documenting that behavior so future changes do not regress
-        // it silently.
-        assert.deepEqual(parseYamlFrontmatter("---\nfoo: bar\n"), { foo: "bar" });
+    it("treats an unterminated fence as body, matching pi's loader", () => {
+        assert.deepEqual(parseYamlFrontmatter("---\nfoo: bar\n"), {});
     });
 
     it("parses top-level scalar values", () => {
@@ -322,6 +319,14 @@ model: opus
 allowedTools: [read, write, bash]
 ---`);
         assert.deepEqual(out.allowedTools, ["read", "write", "bash"]);
+    });
+
+    it("uses pi's yaml parser for tags the runtime accepts", () => {
+        const out = parseYamlFrontmatter(`---
+name: my-skill
+custom: !example value
+---`);
+        assert.equal(out.custom, "value");
     });
 
     it("ignores comments and blank lines inside the block", () => {

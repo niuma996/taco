@@ -20,17 +20,17 @@
  */
 
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
     type AgentScope,
     SKILL_NAME_PATTERN,
     type SkillsDeleteParams,
     type SkillsWriteParams,
 } from "@taco-ai/protocol";
-import matter from "gray-matter";
 import { tacoHome } from "../../config/tacoHome.ts";
-import { parseYamlFrontmatter } from "../../skills/skillFrontmatter.ts";
+import { parseYamlFrontmatter, stringifySkillDocument } from "../../skills/skillFrontmatter.ts";
 import { writeTextAtomic } from "../../store/atomicFile.ts";
+import { containsWorkspacePath, workspaceAccessPath } from "../../workspace/pathIdentity.ts";
 
 export class SkillWriteError extends Error {
     constructor(message: string) {
@@ -108,17 +108,14 @@ function validateName(name: string): void {
 /**
  * Render the SKILL.md file.
  *
- * The known fields are applied over the file's existing frontmatter rather
- * than replacing it, so a hand-written key the editor does not model (a
- * `license`, a tooling block) survives an edit. Serialization goes through
- * the same YAML engine the loader reads, so a value with a colon, quote or
- * newline cannot break the document.
+ * The editor owns the whole frontmatter it writes. Reading and merging the
+ * previous file would make a malformed hand-written definition impossible to
+ * repair from the app, and the form has no way to edit keys it does not model.
+ * Serialization uses pi's `yaml` parser, so values with colons, quotes or
+ * newlines cannot break the document.
  */
-function renderSkillMarkdown(
-    params: SkillsWriteParams,
-    existing: Record<string, unknown> = {},
-): string {
-    const data: Record<string, unknown> = { ...existing };
+function renderSkillMarkdown(params: SkillsWriteParams): string {
+    const data: Record<string, unknown> = {};
     data.name = params.name;
     data.description = params.description;
     setOrDelete(data, "whenToUse", params.whenToUse?.trim() || undefined);
@@ -134,7 +131,7 @@ function renderSkillMarkdown(
             : undefined,
     );
     setOrDelete(data, "model", params.model);
-    return matter.stringify(`${params.body.trimEnd()}\n`, data);
+    return stringifySkillDocument(data, params.body);
 }
 
 function setOrDelete(target: Record<string, unknown>, key: string, value: unknown): void {
@@ -204,12 +201,12 @@ export async function writeSkill(
     if (dirname(filePath) !== skillDir) {
         throw new SkillWriteError(`invalid skill name: ${params.name}`);
     }
+    assertInsideLayer(skillsDir, skillDir);
     await mkdir(skillDir, { recursive: true });
-    // Read the current definition first: an in-place edit keeps the keys the
-    // editor does not model instead of rewriting the file from scratch.
-    const previous = await readFile(filePath, "utf-8").catch(() => undefined);
-    const existing = previous === undefined ? {} : parseYamlFrontmatter(previous);
-    await writeTextAtomic(filePath, renderSkillMarkdown(params, existing));
+    // Re-check after mkdir: an existing skill directory may be a symlink, and
+    // the target must remain beneath the layer the user granted.
+    assertInsideLayer(skillsDir, skillDir);
+    await writeTextAtomic(filePath, renderSkillMarkdown(params));
     const landed = await readFile(filePath, "utf-8").catch(() => undefined);
     if (landed === undefined || !isLoadableSkill(landed, params.name)) {
         await rm(filePath, { force: true });
@@ -248,6 +245,7 @@ export async function deleteSkill(
     if (dirname(skillDir) !== skillsDir) {
         throw new SkillWriteError(`invalid skill name: ${params.name}`);
     }
+    assertInsideLayer(skillsDir, skillDir);
     await rm(skillDir, { recursive: true, force: true });
     return { absolutePath: skillDir };
 }
@@ -270,7 +268,13 @@ export function isEditableSkillPath(filePath: string, ctx: SkillScopeContext = {
 }
 
 function isInside(dir: string, file: string): boolean {
-    const rel = relative(resolve(dir), resolve(file));
-    // `relative` across Windows drives returns an absolute path, not `..`.
-    return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
+    return containsWorkspacePath(workspaceAccessPath(dir), workspaceAccessPath(file));
+}
+
+/** Reject a skill directory whose existing symlinks resolve outside its layer. */
+function assertInsideLayer(layerDir: string, skillDir: string): void {
+    if (isInside(layerDir, skillDir)) return;
+    throw new SkillWriteError(
+        `skill directory resolves outside the ${layerDir} layer: ${skillDir}`,
+    );
 }

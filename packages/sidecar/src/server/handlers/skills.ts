@@ -20,7 +20,8 @@ import type {
 import { loadSkillCatalog, skillScopeOf } from "../../skills/skillCatalog.ts";
 import { parseSkillDocument } from "../../skills/skillFrontmatter.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
-import { type MethodCtx, registerMethod } from "../methodRegistry.ts";
+import { findContainingWorkspaceRoot } from "../../workspace/pathIdentity.ts";
+import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import {
     deleteSkill,
     isEditableSkillPath,
@@ -41,17 +42,57 @@ function scopeContext(workspace: MethodCtx<unknown>["workspace"]): SkillScopeCon
     };
 }
 
+/**
+ * Restrict an associated scan to the one granted root the user opened.
+ *
+ * Filtering after the catalog scan is too late: same-name skills are already
+ * deduped across associated directories, so the selected directory's version
+ * could be missing from the result. Restrict the scan itself instead.
+ */
+function sourcesForRequest(
+    workspace: MethodCtx<unknown>["workspace"],
+    scope: "global" | "workspace" | "associated" | "builtin" | undefined,
+    dir: string | undefined,
+) {
+    if (scope !== "associated" || dir === undefined) return workspace.configSources;
+    const granted = workspace.configSources
+        .resolveAssociatedDirs?.()
+        .skillDirs.some(
+            (entry) => nodePath.resolve(entry.path) === nodePath.resolve(dir, ".taco", "skills"),
+        );
+    if (!granted) {
+        throw new RpcHandlerError(
+            "invalid_params",
+            `not an associated directory with the skills grant: ${dir}`,
+        );
+    }
+    return {
+        ...workspace.configSources,
+        resolveAssociatedDirs: () => ({
+            skillDirs: [
+                {
+                    path: nodePath.resolve(dir, ".taco", "skills"),
+                    source: "user" as const,
+                    scope: "associated" as const,
+                },
+            ],
+            agentDirs: [],
+        }),
+    };
+}
+
 export function registerSkillsHandlers(): void {
     registerMethod(
         "skillsList",
         true,
         async ({ server, workspace, params }): Promise<SkillsListResult> => {
+            const sources = sourcesForRequest(workspace, params.scope, params.dir);
             const scan = params.scope
                 ? await loadSkillCatalog(
                       workspace.executionCwd,
                       server.extensionRegistry?.extensionSkillDirs() ?? [],
                       params.scope,
-                      workspace.configSources,
+                      sources,
                   )
                 : undefined;
             const skills = scan?.skills ?? workspace.resources.skills ?? [];
@@ -63,13 +104,18 @@ export function registerSkillsHandlers(): void {
                     params.scope === "workspace" ||
                     params.scope === "associated"
                         ? params.scope
-                        : skillScopeOf(s, workspace.executionCwd, workspace.configSources);
+                        : skillScopeOf(s, workspace.executionCwd, sources);
+                const associatedDir =
+                    scope === "associated"
+                        ? findContainingWorkspaceRoot(s.filePath, ctx.associatedSkillDirs ?? [])
+                        : undefined;
                 return {
                     name: s.name,
                     description: s.description,
                     filePath: s.filePath,
                     source: s.source,
                     ...(scope !== undefined ? { scope } : {}),
+                    ...(associatedDir !== undefined ? { associatedDir } : {}),
                     disableModelInvocation: s.disableModelInvocation,
                     inlineOnly: s.inlineOnly,
                     editable: isEditableSkillPath(s.filePath, ctx),
@@ -92,12 +138,13 @@ export function registerSkillsHandlers(): void {
         "skillContent",
         true,
         async ({ server, workspace, params }): Promise<SkillContentResult> => {
+            const sources = sourcesForRequest(workspace, params.scope, params.dir);
             const scan = params.scope
                 ? await loadSkillCatalog(
                       workspace.executionCwd,
                       server.extensionRegistry?.extensionSkillDirs() ?? [],
                       params.scope,
-                      workspace.configSources,
+                      sources,
                   )
                 : undefined;
             const absPath = resolveLoadedSkillPath(

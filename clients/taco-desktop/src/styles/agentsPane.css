@@ -76,6 +76,10 @@
 
 .agents-list-item-source {
     flex: 0 0 auto;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--text-2xs);
     padding: var(--space-px) var(--space-1-5);
     border-radius: var(--radius-pill);

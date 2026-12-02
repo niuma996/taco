@@ -57,20 +57,6 @@ export interface AgentsPaneProps {
     onDeleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
 
-/**
- * The granted associated directory a definition lives in.
- *
- * The pane knows the definition's path, not the directory it was granted
- * under; the directory is the one whose `.taco/agents` holds the file.
- */
-function associatedDirOf(
-    filePath: string | undefined,
-    associatedDirs: ReadonlyArray<string> | undefined,
-): string | undefined {
-    if (!filePath) return undefined;
-    return associatedDirs?.find((dir) => filePath.startsWith(`${dir}/`));
-}
-
 export function AgentsPane({
     agents,
     globalAgentTypes,
@@ -142,7 +128,7 @@ export function AgentsPane({
             await onDeleteAgent(
                 selectedAgent.agentType,
                 selectedAgent.scope,
-                associatedDirOf(selectedAgent.filePath, associatedDirs),
+                selectedAgent.associatedDir,
             );
             setConfirmDelete(false);
         } catch (e) {
@@ -223,6 +209,14 @@ export function AgentsPane({
                                         {a.scope && (
                                             <span className="agents-list-item-source">
                                                 {t(`configScope.${a.scope}`)}
+                                            </span>
+                                        )}
+                                        {a.associatedDir && (
+                                            <span
+                                                className="agents-list-item-source"
+                                                title={a.associatedDir}
+                                            >
+                                                {a.associatedDir}
                                             </span>
                                         )}
                                     </span>
@@ -368,7 +362,7 @@ export function AgentsPane({
                                   permissionMode: content.permissionMode,
                                   cwd: content.cwd,
                                   codex: content.codex,
-                                  dir: associatedDirOf(selectedAgent.filePath, associatedDirs),
+                                  dir: selectedAgent.associatedDir,
                               }
                             : undefined
                     }

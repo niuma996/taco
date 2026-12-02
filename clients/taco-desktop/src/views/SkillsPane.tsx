@@ -26,9 +26,9 @@ export interface SkillsPaneProps {
     onSelect: (name: string) => void;
     content: string;
     /** The selected skill's parsed frontmatter, from `skills.content`. */
-    frontmatter?: Record<string, unknown>;
+    frontmatter: Record<string, unknown>;
     /** The selected skill's body, from `skills.content`. */
-    body?: string;
+    body: string;
     contentLoading: boolean;
     contentError: string | null;
     /** Direct-layer views fix writes to that layer; aggregate views allow any. */
@@ -75,11 +75,7 @@ export function SkillsPane({
     const overrideDiagnostics = diagnostics.filter((d) => d.code === "duplicate_name");
     const problemDiagnostics = diagnostics.filter((d) => d.code !== "duplicate_name");
 
-    // The directory a granted skill lives in — the pane knows the file's
-    // path, not the directory it was granted under.
-    const selectedDir = associatedDirs?.find((dir) =>
-        selectedSkill?.filePath.startsWith(`${dir}/`),
-    );
+    const selectedDir = selectedSkill?.associatedDir;
 
     const saveForm = async (value: SkillFormValue) => {
         if (!onSaveSkill) return;
@@ -92,11 +88,10 @@ export function SkillsPane({
         }
     };
 
-    // The server parses the frontmatter with the loader's own YAML engine, so
-    // block scalars and block lists survive an edit. An older daemon omits the
-    // structured fields; then the raw content is all we have.
-    const fm = frontmatter ?? {};
-    const body = contentBody ?? stripFrontmatter(content);
+    // The server parses with pi's YAML engine, so block scalars and block
+    // lists survive an edit.
+    const fm = frontmatter;
+    const body = contentBody;
     const editable = selectedSkill?.editable === true;
     // The builtin layer is read-only; every other layer accepts a new skill.
     const canCreate = onSaveSkill !== undefined && editorScope !== "builtin";
@@ -188,6 +183,14 @@ export function SkillsPane({
                                         {skill.scope && (
                                             <span className="skills-list-item-source">
                                                 {t(`configScope.${skill.scope}`)}
+                                            </span>
+                                        )}
+                                        {skill.associatedDir && (
+                                            <span
+                                                className="skills-list-item-source"
+                                                title={skill.associatedDir}
+                                            >
+                                                {skill.associatedDir}
                                             </span>
                                         )}
                                     </span>

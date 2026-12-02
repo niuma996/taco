@@ -1,5 +1,6 @@
 import { useConfigurationScope } from "../../hooks/useConfigurationScope";
 import { useSkillsPane } from "../../hooks/useSkillsPane";
+import { prioritizeAssociatedDir } from "../../lib/configurationScope";
 import { SkillsPane } from "../../views/SkillsPane";
 import {
     type ConfigurationControllerProps,
@@ -12,8 +13,15 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
         ...props,
         requestedScope: props.requestedScope,
         requestedScopeKey: props.requestedScopeKey,
+        requestedDir: props.requestedDir,
     });
-    const skills = useSkillsPane(client, active, configuration.targetCwd, configuration.scope);
+    const skills = useSkillsPane(
+        client,
+        active,
+        configuration.targetCwd,
+        configuration.scope,
+        configuration.associatedDir,
+    );
 
     if (!active) return null;
     return (
@@ -41,7 +49,10 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
                             ? "associated"
                             : undefined
                 }
-                associatedDirs={skills.associatedDirs}
+                associatedDirs={prioritizeAssociatedDir(
+                    skills.associatedDirs,
+                    configuration.associatedDir,
+                )}
                 saving={skills.saving}
                 onSaveSkill={skills.saveSkill}
                 onDeleteSkill={skills.deleteSkill}

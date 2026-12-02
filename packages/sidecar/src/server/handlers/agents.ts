@@ -7,7 +7,7 @@
  * agents.delete  — remove one editable definition
  */
 
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type {
     AgentsContentResult,
     AgentsDeleteResult,
@@ -27,7 +27,8 @@ import {
 } from "../../runtime/subagent/codex/codexRuntimeInstall.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
-import { registerMethod } from "../methodRegistry.ts";
+import { findContainingWorkspaceRoot } from "../../workspace/pathIdentity.ts";
+import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import {
     type AgentScopeContext,
     agentReadScopeOf,
@@ -76,18 +77,44 @@ function scopeContext(workspace: WorkspaceRuntime): AgentScopeContext {
 export function registerAgentsHandlers(): void {
     registerMethod("agentsList", true, async ({ workspace, params }): Promise<AgentsListResult> => {
         const ctx = scopeContext(workspace);
+        const requestedDir = params.dir;
+        const requestedAssociatedDir =
+            params.scope === "associated" && requestedDir !== undefined
+                ? ctx.associatedAgentDirs?.find(
+                      (entry) => resolve(entry.root) === resolve(requestedDir),
+                  )
+                : undefined;
+        if (
+            params.scope === "associated" &&
+            requestedDir !== undefined &&
+            !requestedAssociatedDir
+        ) {
+            throw new RpcHandlerError(
+                "invalid_params",
+                `not an associated directory with the agents grant: ${requestedDir}`,
+            );
+        }
         const scopedAgents =
             params.scope === "builtin"
                 ? await loadAgentDir(join(resourceRoot(), "agents", "builtin"), "builtin")
                 : params.scope === "global"
                   ? await loadAgentDir(userAgentsDir(), "user")
                   : params.scope === "associated"
-                    ? await readAssociatedAgents(ctx)
+                    ? requestedAssociatedDir
+                        ? await loadAgentDir(requestedAssociatedDir.dir, "user")
+                        : await readAssociatedAgents(ctx)
                     : params.scope === "workspace"
                       ? await readWorkspaceAgents(ctx)
                       : workspace.agents;
         const agents = scopedAgents.map((a: AgentDefinition) => {
             const scope = agentReadScopeOf(a, ctx);
+            const associatedDir =
+                scope === "associated"
+                    ? findContainingWorkspaceRoot(
+                          a.filePath,
+                          (ctx.associatedAgentDirs ?? []).map((entry) => entry.root),
+                      )
+                    : undefined;
             return {
                 agentType: a.agentType,
                 description: a.description,
@@ -97,6 +124,7 @@ export function registerAgentsHandlers(): void {
                 source: a.source,
                 filePath: a.filePath,
                 ...(scope !== undefined ? { scope } : {}),
+                ...(associatedDir !== undefined ? { associatedDir } : {}),
                 editable: agentScopeOf(a, ctx) !== undefined,
             };
         });
@@ -121,9 +149,16 @@ export function registerAgentsHandlers(): void {
                             (agent) => agent.agentType === params.agentType,
                         )
                       : params.scope === "associated"
-                        ? (await readAssociatedAgents(scopeContext(workspace))).find(
-                              (agent) => agent.agentType === params.agentType,
-                          )
+                        ? params.dir
+                            ? await readUserAgent(
+                                  params.agentType,
+                                  "associated",
+                                  scopeContext(workspace),
+                                  params.dir,
+                              )
+                            : (await readAssociatedAgents(scopeContext(workspace))).find(
+                                  (agent) => agent.agentType === params.agentType,
+                              )
                         : params.scope
                           ? await readUserAgent(
                                 params.agentType,

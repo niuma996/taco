@@ -341,6 +341,9 @@ importers:
       web-tree-sitter:
         specifier: 0.25.10
         version: 0.25.10
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
       yazl:
         specifier: 3.3.1
         version: 3.3.1

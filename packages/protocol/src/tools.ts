@@ -90,6 +90,13 @@ export interface SkillEntry {
     /** Configuration layer for user skills. Optional for backward compatibility and builtins. */
     scope?: AgentScope;
     /**
+     * The granted associated root containing this skill.
+     *
+     * Present only for `scope: "associated"`. The server resolves it from the
+     * loaded file path, so clients never have to compare paths themselves.
+     */
+    associatedDir?: string;
+    /**
      * When true, `formatSkillsForSystemPrompt` filters this skill out of
      * the system prompt, but the skill is still invokable explicitly.
      * UI uses this to flag "invisible to the model" so users aren't
@@ -180,16 +187,10 @@ export type SkillContentParams = ParamsOf<typeof skillContentSchema>;
 export interface SkillContentResult {
     /** The whole file, frontmatter included — what the viewer displays. */
     content: string;
-    /**
-     * The parsed top-level frontmatter.
-     *
-     * Optional on the wire: a sidecar older than this field omits it. The
-     * editor reads the structured values instead of parsing the raw file,
-     * so block scalars and block sequences round-trip correctly.
-     */
-    frontmatter?: Record<string, unknown>;
+    /** The parsed top-level frontmatter, using pi's YAML parser. */
+    frontmatter: Record<string, unknown>;
     /** The body after the frontmatter — what the editor puts in its body field. */
-    body?: string;
+    body: string;
 }
 
 // skills.write / skills.delete
@@ -298,6 +299,13 @@ export interface AgentEntry {
     source: "builtin" | "user";
     /** Absent for builtins and for hand-managed directories the editor cannot write. */
     scope?: AgentScope;
+    /**
+     * The granted associated root containing this definition.
+     *
+     * Present only for `scope: "associated"`. The server resolves it from the
+     * loaded file path, so clients never have to compare paths themselves.
+     */
+    associatedDir?: string;
     /**
      * Where the definition lives on disk.
      *

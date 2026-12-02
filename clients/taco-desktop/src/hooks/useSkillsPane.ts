@@ -52,6 +52,7 @@ export function useSkillsPane(
     active: boolean,
     activeCwd: string | undefined,
     viewScope: ConfigurationScope = "effective",
+    associatedDir?: string,
 ): UseSkillsPaneResult {
     const queryClient = useQueryClient();
     const [query, setQuery] = useState("");
@@ -62,28 +63,31 @@ export function useSkillsPane(
         client,
         activeCwd,
         viewScope,
+        associatedDir,
         name: null as string | null,
     });
     const list = useQuery({
         retry: false,
-        queryKey: resourceQueryKey(client, "skills", activeCwd, viewScope),
+        queryKey: resourceQueryKey(client, "skills", activeCwd, viewScope, associatedDir),
         enabled: active && Boolean(activeCwd),
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
             return client.skillsList({
                 workspace: asWorkspaceId(activeCwd as string),
                 ...(viewScope === "effective" ? {} : { scope: viewScope }),
+                ...(viewScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
             });
         },
     });
     const scopedSkills = useMemo(
-        () => filterSkillScope(list.data?.skills ?? [], viewScope),
-        [list.data, viewScope],
+        () => filterSkillScope(list.data?.skills ?? [], viewScope, associatedDir),
+        [list.data, viewScope, associatedDir],
     );
     const currentSelection =
         selection.client === client &&
         selection.activeCwd === activeCwd &&
-        selection.viewScope === viewScope
+        selection.viewScope === viewScope &&
+        selection.associatedDir === associatedDir
             ? selection.name
             : null;
     const selectedSkillName =
@@ -93,7 +97,14 @@ export function useSkillsPane(
     const known = scopedSkills.find((skill) => skill.name === selectedSkillName);
     const content = useQuery({
         retry: false,
-        queryKey: resourceQueryKey(client, "skill-content", activeCwd, viewScope, known?.filePath),
+        queryKey: resourceQueryKey(
+            client,
+            "skill-content",
+            activeCwd,
+            viewScope,
+            associatedDir,
+            known?.filePath,
+        ),
         enabled: active && Boolean(activeCwd && known),
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
@@ -101,6 +112,7 @@ export function useSkillsPane(
                 workspace: asWorkspaceId(activeCwd as string),
                 filePath: known?.filePath ?? "",
                 ...(viewScope === "effective" ? {} : { scope: viewScope }),
+                ...(viewScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
             });
         },
     });
@@ -118,7 +130,7 @@ export function useSkillsPane(
     useEffect(() => {
         paneGeneration.current += 1;
         setSaving(false);
-    }, [active, activeCwd, viewScope, client]);
+    }, [active, activeCwd, viewScope, associatedDir, client]);
 
     const reload = useCallback(
         async (generation: number) => {
@@ -153,12 +165,18 @@ export function useSkillsPane(
                 });
                 await reload(generation);
                 if (generation === paneGeneration.current)
-                    setSelection({ client, activeCwd, viewScope, name: input.name });
+                    setSelection({
+                        client,
+                        activeCwd,
+                        viewScope,
+                        associatedDir,
+                        name: input.name,
+                    });
             } finally {
                 if (generation === paneGeneration.current) setSaving(false);
             }
         },
-        [activeCwd, client, reload, viewScope],
+        [activeCwd, client, reload, viewScope, associatedDir],
     );
 
     const deleteSkill = useCallback(
@@ -189,11 +207,11 @@ export function useSkillsPane(
         diagnostics: list.data?.diagnostics ?? [],
         skillsError: queryError(list.error)?.message ?? null,
         selectedSkillName,
-        setSelectedSkillName: (name) => setSelection({ client, activeCwd, viewScope, name }),
+        setSelectedSkillName: (name) =>
+            setSelection({ client, activeCwd, viewScope, associatedDir, name }),
         skillContent: known ? (content.data?.content ?? "") : "",
         skillFrontmatter: known ? (content.data?.frontmatter ?? {}) : {},
-        // Older daemons do not send `body`; the raw content is the fallback.
-        skillBody: known ? (content.data?.body ?? content.data?.content ?? "") : "",
+        skillBody: known ? (content.data?.body ?? "") : "",
         skillContentLoading: Boolean(known) && content.isFetching,
         skillContentError: queryError(content.error)?.message ?? null,
         associatedDirs: list.data?.associatedDirs ?? [],

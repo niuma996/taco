@@ -27,3 +27,18 @@ export function containsWorkspacePath(root: string, path: string): boolean {
 export function workspacePathsOverlap(a: string, b: string): boolean {
     return containsWorkspacePath(a, b) || containsWorkspacePath(b, a);
 }
+
+/**
+ * Find the root containing `target`, using real paths when they exist.
+ *
+ * Loaders may return either native separators or the forward-slash form used
+ * by pi's execution environment. Resolving both sides here keeps provenance
+ * independent of the client's platform and spelling.
+ */
+export function findContainingWorkspaceRoot(
+    target: string,
+    roots: readonly string[],
+): string | undefined {
+    const accessTarget = workspaceAccessPath(target);
+    return roots.find((root) => containsWorkspacePath(workspaceAccessPath(root), accessTarget));
+}

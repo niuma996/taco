@@ -16,6 +16,7 @@ const base: SkillsPaneProps = {
             description: "Review changes carefully",
             source: "user",
             scope: "associated",
+            associatedDir: "/shared",
             filePath: "/shared/.taco/skills/review/SKILL.md",
             editable: true,
         },
@@ -34,6 +35,11 @@ const base: SkillsPaneProps = {
     selectedName: "review",
     onSelect: () => {},
     content: "---\nname: review\ndescription: Review changes carefully\n---\nBody",
+    frontmatter: {
+        name: "review",
+        description: "Review changes carefully",
+    },
+    body: "Body",
     contentLoading: false,
     contentError: null,
 };
@@ -56,6 +62,24 @@ describe("SkillsPane editing", () => {
         assert.equal(name.value, "review");
         const body = screen.getByLabelText("skills.form.body") as HTMLTextAreaElement;
         assert.match(body.value, /Body/);
+    });
+
+    it("locks an existing skill's scope and associated directory", () => {
+        render(<SkillsPane {...base} onSaveSkill={async () => {}} />);
+        fireEvent.click(screen.getByText("skills.form.editTitle"));
+
+        const scope = screen.getByLabelText("skills.form.scope") as HTMLButtonElement;
+        const dir = screen.getByLabelText("skills.form.associatedDir") as HTMLButtonElement;
+        assert.equal(scope.disabled, true);
+        assert.equal(dir.disabled, true);
+    });
+
+    it("still lets a new skill choose its location", () => {
+        render(<SkillsPane {...base} onSaveSkill={async () => {}} />);
+        fireEvent.click(screen.getByText("skills.form.newTitle"));
+
+        const scope = screen.getByLabelText("skills.form.scope") as HTMLButtonElement;
+        assert.equal(scope.disabled, false);
     });
 
     it("saves the edited skill with the associated directory it lives in", async () => {
@@ -85,7 +109,7 @@ describe("SkillsPane editing", () => {
     });
 
     it("refuses to save a skill whose body is empty", () => {
-        render(<SkillsPane {...base} content="" onSaveSkill={async () => {}} />);
+        render(<SkillsPane {...base} content="" body="" onSaveSkill={async () => {}} />);
         fireEvent.click(screen.getByText("skills.form.editTitle"));
         const save = screen.getByText("skills.form.save") as HTMLButtonElement;
         assert.equal(save.disabled, true);

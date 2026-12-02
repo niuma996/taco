@@ -28,6 +28,8 @@ export interface UseConfigurationScopeInput {
     requestedScope?: ConfigurationScope;
     /** Identity of the request; a new value re-applies `requestedScope`. */
     requestedScopeKey?: number;
+    /** The associated root the request selected, when opening that layer. */
+    requestedDir?: string;
 }
 
 /** Starts on the main chat target; manual configuration choices never switch chats. */
@@ -39,6 +41,7 @@ export function useConfigurationScope({
     conversations,
     requestedScope,
     requestedScopeKey,
+    requestedDir,
 }: UseConfigurationScopeInput) {
     const targetOptions = useMemo<ConfigurationTargetOption[]>(() => {
         const options = new Map<string, ConfigurationTargetOption>();
@@ -74,6 +77,7 @@ export function useConfigurationScope({
         mode,
         targets: { [mode]: initialTarget } as Partial<Record<WorkspaceMode, string>>,
         scope: "effective" as ConfigurationScope,
+        associatedDir: undefined as string | undefined,
     });
     // The last request this pane applied. A ref, not state: the request is
     // applied once, and a manual pick afterwards must not be undone by the
@@ -86,7 +90,11 @@ export function useConfigurationScope({
         appliedRequest.current !== requestedScopeKey
     ) {
         appliedRequest.current = requestedScopeKey;
-        setSelection((current) => ({ ...current, scope: requestedScope }));
+        setSelection((current) => ({
+            ...current,
+            scope: requestedScope,
+            associatedDir: requestedScope === "associated" ? requestedDir : undefined,
+        }));
     }
     const remembered = targetOptions.find(
         (option) => option.value === selection.targets[mode],
@@ -105,6 +113,7 @@ export function useConfigurationScope({
             activeCwd,
             mode,
             scope: "effective",
+            associatedDir: undefined,
             targets: { ...selection.targets, [mode]: target },
         });
     } else if (selection.targets[mode] !== targetCwd) {
@@ -114,13 +123,16 @@ export function useConfigurationScope({
     return {
         mode,
         scope: selection.scope,
-        setScope: (scope: ConfigurationScope) => setSelection((current) => ({ ...current, scope })),
+        setScope: (scope: ConfigurationScope) =>
+            setSelection((current) => ({ ...current, scope, associatedDir: undefined })),
         targetCwd,
+        associatedDir: selection.scope === "associated" ? selection.associatedDir : undefined,
         targetOptions,
         setTargetCwd: (targetCwd: string) =>
             setSelection((current) => ({
                 ...current,
                 targets: { ...current.targets, [mode]: targetCwd },
+                associatedDir: undefined,
             })),
         hasTarget: targetCwd !== undefined,
     };

@@ -260,7 +260,6 @@ export class WorkspaceAssociationStore {
      * inherit the channel's directories, so it cannot inherit their grants
      * either; merging the levels would turn the whole-list save into a
      * per-path deny list, which is a different model than the store's.
-     *
      * An empty set is stored as "no entry" (see `set`), so it falls back
      * rather than denying: saving an empty list for one conversation means
      * "this conversation has no associations of its own", not "this

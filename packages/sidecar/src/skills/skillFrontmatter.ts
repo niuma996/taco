@@ -1,12 +1,14 @@
 /**
  * skillFrontmatter — sync YAML frontmatter parser for skill files.
+ *
  * pi-agent-core's loadSourcedSkills discards extra frontmatter fields, so we
- * re-parse here. preloadSkillFrontmatter caches per filePath so the hot path
- * avoids I/O.
+ * re-parse here. This deliberately uses the same `yaml` package and the same
+ * fence/body rules as pi's loader; a document the runtime accepts must not
+ * fail merely because the sidecar or editor reads it through another parser.
  */
 
 import { readFileSync } from "node:fs";
-import matter from "gray-matter";
+import { parse, stringify } from "yaml";
 import type { Skill } from "../runtime/pi/types.ts";
 
 export interface SkillFrontmatter {
@@ -30,26 +32,42 @@ export interface SkillFrontmatter {
 }
 
 /**
- * Parse top-level YAML frontmatter from a markdown file.
- * Returns an empty object when no `---` block is present.
- */
-export function parseYamlFrontmatter(content: string): Record<string, unknown> {
-    return matter(content).data ?? {};
-}
-
-/**
- * Split a markdown file into its full frontmatter and its body.
+ * Split a skill document the same way pi's loader does.
  *
- * The editor needs both: the structured frontmatter to prefill fields a
- * hand-rolled parser would mangle (block scalars, block sequences), and the
- * body to edit without its frontmatter.
+ * The editor needs both halves: structured frontmatter for values a
+ * line-oriented parser would mangle, and the body without its fence.
  */
 export function parseSkillDocument(content: string): {
     frontmatter: Record<string, unknown>;
     body: string;
 } {
-    const parsed = matter(content);
-    return { frontmatter: parsed.data ?? {}, body: parsed.content };
+    const normalized = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    if (!normalized.startsWith("---")) {
+        return { frontmatter: {}, body: normalized };
+    }
+    const endIndex = normalized.indexOf("\n---", 3);
+    if (endIndex === -1) {
+        return { frontmatter: {}, body: normalized };
+    }
+    const parsed = parse(normalized.slice(4, endIndex));
+    return {
+        frontmatter: (parsed ?? {}) as Record<string, unknown>,
+        body: normalized.slice(endIndex + 4).trim(),
+    };
+}
+
+/**
+ * Parse top-level YAML frontmatter from a markdown file.
+ * Returns an empty object when no `---` block is present.
+ */
+export function parseYamlFrontmatter(content: string): Record<string, unknown> {
+    return parseSkillDocument(content).frontmatter;
+}
+
+/** Render frontmatter and body in the format pi's loader reads. */
+export function stringifySkillDocument(frontmatter: Record<string, unknown>, body: string): string {
+    const yaml = stringify(frontmatter, { lineWidth: 0 }).trimEnd();
+    return `---\n${yaml}\n---\n\n${body.trimEnd()}\n`;
 }
 
 // ── cache ─────────────────────────────────────────────────────────────────────

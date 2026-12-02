@@ -33,6 +33,8 @@ const props: SkillsPaneProps = {
     onSelect: () => {},
     content:
         "---\nname: review\ndescription: metadata only\n---\n# Instructions\n\nKeep this **body** intact.",
+    frontmatter: { name: "review", description: "metadata only" },
+    body: "# Instructions\n\nKeep this **body** intact.",
     contentLoading: false,
     contentError: null,
 };

@@ -28,6 +28,8 @@ export interface ConfigurationControllerProps {
      * the user re-opens it after picking another layer by hand.
      */
     requestedScopeKey?: number;
+    /** The associated root the request selected, when opening that layer. */
+    requestedDir?: string;
 }
 
 interface ConfigurationPageLayoutProps

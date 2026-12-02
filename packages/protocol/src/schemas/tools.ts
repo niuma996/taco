@@ -47,6 +47,7 @@ const associatedDir = Type.Optional(Type.String({ minLength: 1, maxLength: 4096 
 export const agentsListSchema = Type.Object({
     workspace,
     scope: Type.Optional(catalogScope),
+    dir: associatedDir,
 });
 
 export const agentsContentSchema = Type.Object({
@@ -54,6 +55,8 @@ export const agentsContentSchema = Type.Object({
     agentType: Type.String({ minLength: 1 }),
     // Select a specific layer when a workspace definition shadows a global one.
     scope: Type.Optional(catalogScope),
+    // Select one associated directory when two granted roots define the same type.
+    dir: associatedDir,
 });
 
 const agentType = Type.String({
@@ -172,12 +175,17 @@ export const agentsInstallRuntimeSchema = Type.Object(
     { additionalProperties: false },
 );
 
-export const skillsListSchema = Type.Object({ workspace, scope: Type.Optional(catalogScope) });
+export const skillsListSchema = Type.Object({
+    workspace,
+    scope: Type.Optional(catalogScope),
+    dir: associatedDir,
+});
 
 export const skillContentSchema = Type.Object({
     workspace,
     filePath: Type.String({ minLength: 1 }),
     scope: Type.Optional(catalogScope),
+    dir: associatedDir,
 });
 
 /**

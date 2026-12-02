@@ -1,6 +1,7 @@
 import { IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { useAgentsPane } from "../../hooks/useAgentsPane";
 import { useConfigurationScope } from "../../hooks/useConfigurationScope";
+import { prioritizeAssociatedDir } from "../../lib/configurationScope";
 import { AgentsPane } from "../../views/AgentsPane";
 import {
     type ConfigurationControllerProps,
@@ -13,14 +14,21 @@ export function ConfigurationAgentsController(props: ConfigurationControllerProp
         ...props,
         requestedScope: props.requestedScope,
         requestedScopeKey: props.requestedScopeKey,
+        requestedDir: props.requestedDir,
     });
-    const agents = useAgentsPane(client, active, configuration.targetCwd, configuration.scope);
+    const agents = useAgentsPane(
+        client,
+        active,
+        configuration.targetCwd,
+        configuration.scope,
+        configuration.associatedDir,
+    );
 
     if (!active) return null;
     return (
         <ConfigurationPageLayout {...props} variant="catalog" configuration={configuration}>
             <AgentsPane
-                key={`${configuration.targetCwd}:${configuration.scope}`}
+                key={`${configuration.targetCwd}:${configuration.scope}:${configuration.associatedDir ?? "*"}`}
                 agents={agents.agents}
                 globalAgentTypes={agents.globalAgentTypes}
                 editorScope={
@@ -47,7 +55,10 @@ export function ConfigurationAgentsController(props: ConfigurationControllerProp
                     !configuration.targetCwd.startsWith(IM_CWD_PREFIX)
                 }
                 cwdChoices={agents.cwdChoices}
-                associatedDirs={agents.associatedDirs}
+                associatedDirs={prioritizeAssociatedDir(
+                    agents.associatedDirs,
+                    configuration.associatedDir,
+                )}
                 codexRuntimeStatus={agents.codexRuntimeStatus}
                 codexStatusLoading={agents.codexStatusLoading}
                 codexInstalling={agents.codexInstalling}

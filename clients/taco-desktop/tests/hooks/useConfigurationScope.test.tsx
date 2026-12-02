@@ -152,4 +152,30 @@ describe("useConfigurationScope", () => {
         rerender({ active: true });
         assert.equal(result.current.targetCwd, "im://wecom/Product/chat-2");
     });
+
+    it("applies the requested associated directory and clears it on a manual scope pick", () => {
+        const { result, rerender } = renderHook(
+            ({ key, dir }: { key: number; dir: string }) =>
+                useConfigurationScope({
+                    mode: "workspace",
+                    active: true,
+                    activeCwd: "/repo-a",
+                    workspaces,
+                    conversations: [],
+                    requestedScope: "associated",
+                    requestedScopeKey: key,
+                    requestedDir: dir,
+                }),
+            { initialProps: { key: 1, dir: "/shared-a" } },
+        );
+        assert.equal(result.current.scope, "associated");
+        assert.equal(result.current.associatedDir, "/shared-a");
+
+        rerender({ key: 2, dir: "/shared-b" });
+        assert.equal(result.current.associatedDir, "/shared-b");
+
+        act(() => result.current.setScope("associated"));
+        assert.equal(result.current.scope, "associated");
+        assert.equal(result.current.associatedDir, undefined);
+    });
 });
