@@ -5,6 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import {
+    activeArtifactOutput,
+    revokeArtifactExecution,
+    withArtifactExecution,
+} from "../../src/artifacts/artifactOrigin.ts";
 import type {
     AgentMessage,
     CompactionPreparation,
@@ -13,11 +18,6 @@ import type {
     Models,
 } from "../../src/runtime/pi/types.ts";
 import { Result } from "../../src/runtime/pi/values.ts";
-import {
-    activeArtifactOutput,
-    revokeArtifactExecution,
-    withArtifactExecution,
-} from "../../src/artifacts/artifactOrigin.ts";
 import { appendUserTag, buildCoalesceTailTagsContextHook } from "../../src/tags/appendUserTag.ts";
 import { buildArtifactOutputContextHook } from "../../src/tags/artifactOutputContext.ts";
 import { tagWrap } from "../../src/tags/builder.ts";

@@ -15,11 +15,10 @@ import {
     type MessageAttachment,
     type MessageQuoteInput,
 } from "@taco-ai/protocol";
-
+import { buildMessageMetaTag, inboundMessageMeta } from "../tags/messageMeta.ts";
 import { buildMessageQuotesTag } from "../tags/messageQuotes.ts";
 import { AttachmentError, commitAttachments } from "./attachmentStore.ts";
 import { buildAttachmentsTag } from "./attachmentsTag.ts";
-import { buildMessageMetaTag, inboundMessageMeta } from "../tags/messageMeta.ts";
 
 export interface ComposedPrompt {
     /** Files committed from this call's staging IDs, independent of the rendered text. */
@@ -61,7 +60,8 @@ function prependMessageQuotes(
  * carries the moment it was written.
  */
 function appendMessageMeta(text: string, sender?: string, sentAt?: Date | number): string {
-    const when = sentAt === undefined ? undefined : sentAt instanceof Date ? sentAt : new Date(sentAt);
+    const when =
+        sentAt === undefined ? undefined : sentAt instanceof Date ? sentAt : new Date(sentAt);
     const tag = buildMessageMetaTag(when, sender ? { sender } : undefined);
     return text === "" ? tag : `${text}\n\n${tag}`;
 }

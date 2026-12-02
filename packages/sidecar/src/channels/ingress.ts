@@ -11,13 +11,13 @@ import {
     type SteerResult,
 } from "@taco-ai/protocol";
 import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
-import { withInboundSender } from "../tags/messageMeta.ts";
 import { stageFromData } from "../attachments/attachmentStore.ts";
 import { extensionForMime, isModelImageMime, sniffImageMime } from "../attachments/mimeType.ts";
 import type { InboxStore } from "../inbox/inboxStore.ts";
 import type { InboxBatch } from "../inbox/inboxTypes.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
 import { resolveQuoteMedia, type StagedQuoteFile } from "../tags/imQuotes.ts";
+import { withInboundSender } from "../tags/messageMeta.ts";
 import type { ConversationRouter } from "./conversationRouter.ts";
 import { combineInbound, InboxIngress } from "./inboxIngress.ts";
 import type {

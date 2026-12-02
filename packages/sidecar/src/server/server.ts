@@ -35,7 +35,6 @@ import { loadAgents } from "../agents/loadAgents.ts";
 import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
 import { isActiveArtifactOutput, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
-import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
@@ -87,6 +86,7 @@ import type {
     WorkspaceAssociationsControl,
 } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
+import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import { promptTitle } from "../tags/policy/visibility.ts";
 import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
 import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
@@ -545,7 +545,8 @@ export class SidecarServer implements ServerRpcSurface {
                 resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
                 hasApprover: () => this.clientSinkRegistry.hasClient(),
                 resolveImChannel: (channelId) => this.channelControl.resolveImChannel(channelId),
-                resolveImChatType: (workspace) => this.conversationRouter?.lookupChatType(workspace),
+                resolveImChatType: (workspace) =>
+                    this.conversationRouter?.lookupChatType(workspace),
                 workHooks: this.work,
                 dispatchRpc: (req) => this.handleRpcRequest(req),
                 worktreeStart: this.worktreeHandoff,

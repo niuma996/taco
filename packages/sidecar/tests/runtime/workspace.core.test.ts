@@ -597,13 +597,19 @@ describe("IM workspace withholds the path from parent and children alike", () =>
         const resolveImChannel = (channelId: string) => ({ type: "wecom", channelId });
         const groupWs = new WorkspaceRuntime({
             providerKeyStore: new ProviderKeyStore({}),
-            scope: createWorkspaceScope(asWorkspaceId("im://wecom-1/zhangsan/wrGroup9"), sessionsRoot),
+            scope: createWorkspaceScope(
+                asWorkspaceId("im://wecom-1/zhangsan/wrGroup9"),
+                sessionsRoot,
+            ),
             sessionsRoot,
             resolveImChannel,
         });
         const singleWs = new WorkspaceRuntime({
             providerKeyStore: new ProviderKeyStore({}),
-            scope: createWorkspaceScope(asWorkspaceId("im://wecom-1/zhangsan/zhangsan"), sessionsRoot),
+            scope: createWorkspaceScope(
+                asWorkspaceId("im://wecom-1/zhangsan/zhangsan"),
+                sessionsRoot,
+            ),
             sessionsRoot,
             resolveImChannel,
         });

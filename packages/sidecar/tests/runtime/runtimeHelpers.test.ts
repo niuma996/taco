@@ -205,10 +205,7 @@ describe("imToolFilter", () => {
                 commands: { mode: "ask" },
                 executionDir: { mode: "shared" },
             };
-            const tools = [
-                ...makeTools(false),
-                { name: "publishArtifact" } as unknown as TacoTool,
-            ];
+            const tools = [...makeTools(false), { name: "publishArtifact" } as unknown as TacoTool];
             const out = filterToolsForImPolicy(tools, policy);
             const n = names(out);
             for (const tool of ["read", "grep", "glob"]) {

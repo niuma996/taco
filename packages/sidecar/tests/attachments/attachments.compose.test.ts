@@ -15,7 +15,6 @@ import { Value } from "typebox/value";
 
 import { stageFromData } from "../../src/attachments/attachmentStore.ts";
 import { buildAttachmentsTag, parseAttachmentsTags } from "../../src/attachments/attachmentsTag.ts";
-import { buildMessageMetaTag } from "../../src/tags/messageMeta.ts";
 import { composeForSession, composePrompt } from "../../src/attachments/composePrompt.ts";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import {
@@ -25,6 +24,7 @@ import {
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { tagRegistry } from "../../src/tags/index.ts";
+import { buildMessageMetaTag } from "../../src/tags/messageMeta.ts";
 import { callMethod } from "../_helpers/handlerCall.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
@@ -190,7 +190,10 @@ describe("message send time", () => {
             sessionId: "s1",
             modelSeesImages: true,
         });
-        assert.match(composed.text, /<message_meta sent_at="\d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}">/);
+        assert.match(
+            composed.text,
+            /<message_meta sent_at="\d{4}-\d{2}-\d{2}T[\d:]{8}[+-]\d{2}:\d{2}">/,
+        );
         assert.ok(composed.text.startsWith("hello"));
     });
 

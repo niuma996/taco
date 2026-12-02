@@ -24,10 +24,7 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
-import {
-    activeArtifactOutput,
-    revokeArtifactExecution,
-} from "../../artifacts/artifactOrigin.ts";
+import { activeArtifactOutput, revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";

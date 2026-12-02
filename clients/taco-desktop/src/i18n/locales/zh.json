@@ -557,8 +557,6 @@
     "cacheHitTurns": "仅聊天回合: {{pct}}"
   },
   "tools": {
-    "builtinHeader": "内置工具({{count}})",
-    "extensionHeader": "扩展工具({{count}})",
     "categoryBuiltin": "内置",
     "categoryExtension": "扩展",
     "categorySession": "会话",
@@ -574,7 +572,6 @@
     "noSchema": "此工具无参数",
     "selectToView": "选择一个工具查看详情",
     "skillsSelectToView": "选择一个技能查看详情",
-    "searchPlaceholder": "搜索工具…",
     "filterAll": "全部",
     "filterSource": "来源",
     "filterSubagent": "子代理",

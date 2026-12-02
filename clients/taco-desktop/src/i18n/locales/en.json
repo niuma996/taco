@@ -557,8 +557,6 @@
     "cacheHitTurns": "Turns only: {{pct}}"
   },
   "tools": {
-    "builtinHeader": "Built-in tools ({{count}})",
-    "extensionHeader": "Extensions ({{count}})",
     "categoryBuiltin": "Built-in",
     "categoryExtension": "Extension",
     "categorySession": "Session",
@@ -574,7 +572,6 @@
     "noSchema": "This tool takes no parameters",
     "selectToView": "Select a tool to view details",
     "skillsSelectToView": "Select a skill to view details",
-    "searchPlaceholder": "Search tools…",
     "filterAll": "All",
     "filterSource": "Source",
     "filterSubagent": "Subagent",
