@@ -287,41 +287,46 @@ describe("associated configuration layers", () => {
         };
         const workspaceId = asWorkspaceId(cwd);
 
-        const skills = await callMethod<SkillsListResult>("skills.list", {
-            workspace,
-            params: { workspace: workspaceId, scope: "associated", dir: other },
-        });
-        assert.equal(skills.skills.length, 1);
-        assert.equal(skills.skills[0]?.description, "second skill");
-        assert.equal(skills.skills[0]?.associatedDir, other);
-        const skillContent = await callMethod<{ body: string }>("skills.content", {
-            workspace,
-            params: {
-                workspace: workspaceId,
-                scope: "associated",
-                dir: other,
-                filePath: skills.skills[0]?.filePath,
-            },
-        });
-        assert.equal(skillContent.body, "second body");
+        for (const [dir, suffix] of [
+            [associated, "first"],
+            [other, "second"],
+        ] as const) {
+            const skills = await callMethod<SkillsListResult>("skills.list", {
+                workspace,
+                params: { workspace: workspaceId, scope: "associated", dir },
+            });
+            assert.equal(skills.skills.length, 1);
+            assert.equal(skills.skills[0]?.description, `${suffix} skill`);
+            assert.equal(skills.skills[0]?.associatedDir, dir);
+            const skillContent = await callMethod<{ body: string }>("skills.content", {
+                workspace,
+                params: {
+                    workspace: workspaceId,
+                    scope: "associated",
+                    dir,
+                    filePath: skills.skills[0]?.filePath,
+                },
+            });
+            assert.equal(skillContent.body, `${suffix} body`);
 
-        const agents = await callMethod<AgentsListResult>("agents.list", {
-            workspace,
-            params: { workspace: workspaceId, scope: "associated", dir: other },
-        });
-        assert.equal(agents.agents.length, 1);
-        assert.equal(agents.agents[0]?.description, "second agent");
-        assert.equal(agents.agents[0]?.associatedDir, other);
-        const agentContent = await callMethod<{ description: string }>("agents.content", {
-            workspace,
-            params: {
-                workspace: workspaceId,
-                scope: "associated",
-                dir: other,
-                agentType: "shared",
-            },
-        });
-        assert.equal(agentContent.description, "second agent");
+            const agents = await callMethod<AgentsListResult>("agents.list", {
+                workspace,
+                params: { workspace: workspaceId, scope: "associated", dir },
+            });
+            assert.equal(agents.agents.length, 1);
+            assert.equal(agents.agents[0]?.description, `${suffix} agent`);
+            assert.equal(agents.agents[0]?.associatedDir, dir);
+            const agentContent = await callMethod<{ description: string }>("agents.content", {
+                workspace,
+                params: {
+                    workspace: workspaceId,
+                    scope: "associated",
+                    dir,
+                    agentType: "shared",
+                },
+            });
+            assert.equal(agentContent.description, `${suffix} agent`);
+        }
     });
 
     it("does not load a directory that carries no grant", async () => {

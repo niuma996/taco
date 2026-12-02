@@ -11,6 +11,8 @@ import { ErrorCodes, type RpcResponse } from "@taco-ai/protocol";
 import { isAbortedTurn } from "../runtime/harness/harnessErrors.ts";
 import { SessionNotFoundError } from "../runtime/session/sessionLookup.ts";
 import { WorkspaceUnavailableError } from "../workspace/executionAvailability.ts";
+import { AgentWriteError } from "./handlers/agentsWrite.ts";
+import { SkillWriteError } from "./handlers/skillsWrite.ts";
 import { RpcHandlerError } from "./methodRegistry.ts";
 
 /**
@@ -82,6 +84,12 @@ export function normalizeError(id: string, e: unknown): RpcResponse {
         return err(id, "queue_recovery_required", "accepted Work operation needs recovery");
     if (e instanceof RpcHandlerError) {
         return err(id, e.code, e.message, e.data);
+    }
+    // These are semantic validation/permission errors raised after the wire
+    // schema has accepted the request. They are still caller-fixable input
+    // errors, not unexpected upstream failures.
+    if (e instanceof SkillWriteError || e instanceof AgentWriteError) {
+        return err(id, ErrorCodes.InvalidParams, e.message);
     }
     if (e instanceof WorkspaceUnavailableError) {
         return err(id, ErrorCodes.InvalidState, e.message);

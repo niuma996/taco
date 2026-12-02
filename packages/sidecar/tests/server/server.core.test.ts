@@ -954,6 +954,20 @@ describe("normalizeError.redaction", () => {
             assert.equal(r.message, "settings.write: baseUrl is required");
         });
 
+        it("maps skill and agent write validation errors to invalid_params", async () => {
+            const { SkillWriteError } = await import("../../src/server/handlers/skillsWrite.ts");
+            const { AgentWriteError } = await import("../../src/server/handlers/agentsWrite.ts");
+
+            assert.deepEqual(callWith(new SkillWriteError("skill body must not be empty")), {
+                code: "invalid_params",
+                message: "skill body must not be empty",
+            });
+            assert.deepEqual(callWith(new AgentWriteError("agent type is invalid")), {
+                code: "invalid_params",
+                message: "agent type is invalid",
+            });
+        });
+
         it("a stopped turn keeps its own code and text", async () => {
             const { toTerminalError } = await import("../../src/runtime/harness/harnessErrors.ts");
             const e = toTerminalError("session.prompt", { status: "aborted" });
