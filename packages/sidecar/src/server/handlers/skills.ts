@@ -11,23 +11,26 @@
 import * as nodeFs from "node:fs/promises";
 import * as nodePath from "node:path";
 import type {
+    CatalogScope,
     SkillContentResult,
     SkillEntry,
     SkillsDeleteResult,
     SkillsListResult,
     SkillsWriteResult,
 } from "@taco-ai/protocol";
+import { resolveSkillDirs } from "../../config/workspaceConfigSources.ts";
 import { loadSkillCatalog, skillScopeOf } from "../../skills/skillCatalog.ts";
 import { parseSkillDocument } from "../../skills/skillFrontmatter.ts";
+import type { TacoSkill } from "../../skills/tacoSkill.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
-import { findContainingWorkspaceRoot } from "../../workspace/pathIdentity.ts";
-import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
+import { containsWorkspacePath, workspaceAccessPath } from "../../workspace/pathIdentity.ts";
 import {
-    deleteSkill,
-    isEditableSkillPath,
-    type SkillScopeContext,
-    writeSkill,
-} from "./skillsWrite.ts";
+    type ConfigurationLayerRoot,
+    catalogSelection,
+    resolveConfigurationLayer,
+} from "../configurationLayer.ts";
+import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
+import { deleteSkill, type SkillScopeContext, skillsDirFor, writeSkill } from "./skillsWrite.ts";
 
 /**
  * Where a request's scopes resolve.
@@ -42,6 +45,47 @@ function scopeContext(workspace: MethodCtx<unknown>["workspace"]): SkillScopeCon
     };
 }
 
+function skillProvenance(
+    workspace: MethodCtx<unknown>["workspace"],
+    sources: ReturnType<typeof sourcesForRequest>,
+    scope: CatalogScope | undefined,
+    ctx: SkillScopeContext,
+) {
+    const associated = new Map(
+        (ctx.associatedSkillDirs ?? []).map((dir) => [
+            nodePath.resolve(skillsDirFor("associated", ctx, dir)),
+            dir,
+        ]),
+    );
+    const roots = resolveSkillDirs(sources).flatMap<ConfigurationLayerRoot>(
+        ({ path, scope: layer }) => {
+            if (!layer) return [];
+            if (layer === "associated") {
+                const associatedDir = associated.get(nodePath.resolve(path));
+                return associatedDir === undefined
+                    ? []
+                    : [{ path, layer: { layer, associatedDir }, editable: true }];
+            }
+            return [
+                {
+                    path,
+                    layer: { layer },
+                    editable: nodePath.resolve(path) === nodePath.resolve(skillsDirFor(layer, ctx)),
+                },
+            ];
+        },
+    );
+    return (skill: Pick<TacoSkill, "source" | "filePath">) => {
+        const provenance = resolveConfigurationLayer(skill, roots, scope, (filePath, root) =>
+            containsWorkspacePath(workspaceAccessPath(root), workspaceAccessPath(filePath)),
+        );
+        if (provenance.layer) return provenance;
+        // Compatibility-only imports are not addressable through a scoped scan.
+        const legacyScope = skillScopeOf(skill, workspace.executionCwd, sources);
+        return { ...provenance, ...(legacyScope ? { scope: legacyScope } : {}) };
+    };
+}
+
 /**
  * Restrict an associated scan to the one granted root the user opened.
  *
@@ -51,13 +95,13 @@ function scopeContext(workspace: MethodCtx<unknown>["workspace"]): SkillScopeCon
  */
 function sourcesForRequest(
     workspace: MethodCtx<unknown>["workspace"],
-    scope: "global" | "workspace" | "associated" | "builtin" | undefined,
+    scope: CatalogScope | undefined,
     dir: string | undefined,
 ) {
     if (scope !== "associated" || dir === undefined) return workspace.configSources;
     const granted = workspace.configSources
         .resolveAssociatedDirs?.()
-        .skillDirs.some(
+        .skillDirs.find(
             (entry) => nodePath.resolve(entry.path) === nodePath.resolve(dir, ".taco", "skills"),
         );
     if (!granted) {
@@ -69,13 +113,7 @@ function sourcesForRequest(
     return {
         ...workspace.configSources,
         resolveAssociatedDirs: () => ({
-            skillDirs: [
-                {
-                    path: nodePath.resolve(dir, ".taco", "skills"),
-                    source: "user" as const,
-                    scope: "associated" as const,
-                },
-            ],
+            skillDirs: [granted],
             agentDirs: [],
         }),
     };
@@ -97,30 +135,16 @@ export function registerSkillsHandlers(): void {
                 : undefined;
             const skills = scan?.skills ?? workspace.resources.skills ?? [];
             const ctx = scopeContext(workspace);
-            const entries: SkillEntry[] = skills.map((s) => {
-                // Explicit scans establish provenance even when both layers share a directory.
-                const scope =
-                    params.scope === "global" ||
-                    params.scope === "workspace" ||
-                    params.scope === "associated"
-                        ? params.scope
-                        : skillScopeOf(s, workspace.executionCwd, sources);
-                const associatedDir =
-                    scope === "associated"
-                        ? findContainingWorkspaceRoot(s.filePath, ctx.associatedSkillDirs ?? [])
-                        : undefined;
-                return {
-                    name: s.name,
-                    description: s.description,
-                    filePath: s.filePath,
-                    source: s.source,
-                    ...(scope !== undefined ? { scope } : {}),
-                    ...(associatedDir !== undefined ? { associatedDir } : {}),
-                    disableModelInvocation: s.disableModelInvocation,
-                    inlineOnly: s.inlineOnly,
-                    editable: isEditableSkillPath(s.filePath, ctx),
-                };
-            });
+            const provenance = skillProvenance(workspace, sources, params.scope, ctx);
+            const entries: SkillEntry[] = skills.map((s) => ({
+                name: s.name,
+                description: s.description,
+                filePath: s.filePath,
+                source: s.source,
+                disableModelInvocation: s.disableModelInvocation,
+                inlineOnly: s.inlineOnly,
+                ...provenance(s),
+            }));
             // Omit the key entirely when there is nothing wrong, rather than
             // sending `diagnostics: []`. Clients written before this field
             // existed then see a byte-identical result in the common case.
@@ -138,16 +162,17 @@ export function registerSkillsHandlers(): void {
         "skillContent",
         true,
         async ({ server, workspace, params }): Promise<SkillContentResult> => {
-            const sources = sourcesForRequest(workspace, params.scope, params.dir);
-            const scan = params.scope
+            const { scope: requestedScope, dir: requestedDir } = catalogSelection(params);
+            const sources = sourcesForRequest(workspace, requestedScope, requestedDir);
+            const scan = requestedScope
                 ? await loadSkillCatalog(
                       workspace.executionCwd,
                       server.extensionRegistry?.extensionSkillDirs() ?? [],
-                      params.scope,
+                      requestedScope,
                       sources,
                   )
                 : undefined;
-            const absPath = resolveLoadedSkillPath(
+            const { absPath, skill } = resolveLoadedSkill(
                 workspace,
                 params.filePath,
                 "skill content",
@@ -157,7 +182,13 @@ export function registerSkillsHandlers(): void {
             // The editor edits structure, not text: hand it the parsed
             // frontmatter and body so block scalars and block lists survive.
             const { frontmatter, body } = parseSkillDocument(content);
-            return { content, frontmatter, body };
+            const { layer, editable } = skillProvenance(
+                workspace,
+                sources,
+                requestedScope,
+                scopeContext(workspace),
+            )(skill);
+            return { content, frontmatter, body, ...(layer ? { layer } : {}), editable };
         },
     );
 
@@ -206,18 +237,17 @@ export function registerSkillsHandlers(): void {
  * forward-slash (normalized via SlashNormalizedExecutionEnv / resolveWorkspaceConfigSources)
  * separators.
  */
-function resolveLoadedSkillPath(
+function resolveLoadedSkill(
     workspace: MethodCtx<unknown>["workspace"],
     filePath: string,
     what: string,
     skills = workspace.resources.skills ?? [],
-): string {
-    const allowed = new Set(skills.map((s) => s.filePath));
+) {
     const absPath = nodePath.resolve(workspace.executionCwd, filePath);
     const fwd = (p: string) => p.replace(/\\/g, "/");
-    const normalizedAllowed = new Set([...allowed].map(fwd));
-    if (!normalizedAllowed.has(fwd(absPath))) {
+    const skill = skills.find((entry) => fwd(entry.filePath) === fwd(absPath));
+    if (!skill) {
         throw new Error(`${what} not available: ${filePath}`);
     }
-    return absPath;
+    return { absPath, skill };
 }

@@ -461,6 +461,8 @@ export type {
     CodexAgentConfig,
     CodexApprovalPolicy,
     CodexSandboxMode,
+    ConfigurationLayer,
+    LayerRef,
     QuestionOption,
     SkillContentParams,
     SkillContentResult,

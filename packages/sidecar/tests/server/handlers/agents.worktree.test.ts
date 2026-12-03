@@ -81,6 +81,8 @@ describe("worktree agent scopes", () => {
             });
             assert.equal(effective.scope, "workspace");
             assert.equal(effective.editable, false);
+            assert.deepEqual(effective.layer, { layer: "workspace" });
+            assert.deepEqual((await content()).layer, effective.layer);
             const global = await callMethod<AgentsContentResult>("agents.content", {
                 server,
                 workspace: runtime,

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { SkillDiagnosticEntry } from "@taco-ai/protocol";
+import { resolveWorkspaceConfigSources } from "../../../src/config/workspaceConfigSources.ts";
 import { harnessContext } from "../../../src/lib/harnessContext.ts";
 import { SlashNormalizedExecutionEnv } from "../../../src/runtime/harness/slashNormalizedEnv.ts";
 import type { WorkspaceRuntime } from "../../../src/runtime/workspace.ts";
@@ -61,6 +62,8 @@ describe("skills.diagnostics", () => {
             id: "test-id",
             workspace: {
                 associatedEntries: () => [],
+                executionCwd: "/tmp/ws",
+                configSources: resolveWorkspaceConfigSources("/tmp/ws"),
                 ...workspace,
             } as WorkspaceRuntime,
             cwd: "/tmp/ws",
@@ -77,9 +80,6 @@ describe("skills.diagnostics", () => {
         diagnostics: SkillDiagnosticEntry[];
     }> {
         const { loadSourcedSkills } = await import("@taco-ai/pi-harness");
-        const { resolveWorkspaceConfigSources } = await import(
-            "../../../src/config/workspaceConfigSources.ts"
-        );
         const skillEnv = new SlashNormalizedExecutionEnv({ cwd: tmpCwd });
         const loaded = await loadSourcedSkills<TacoSkill["source"], TacoSkill>(
             skillEnv,
@@ -227,6 +227,8 @@ describe("skills.inlineOnly", () => {
             id: "test-id",
             workspace: {
                 associatedEntries: () => [],
+                executionCwd: "/tmp/ws",
+                configSources: resolveWorkspaceConfigSources("/tmp/ws"),
                 ...workspace,
             } as WorkspaceRuntime,
             cwd: "/tmp/ws",

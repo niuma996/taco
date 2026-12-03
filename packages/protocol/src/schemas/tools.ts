@@ -18,6 +18,26 @@ const catalogScope = Type.Union([
     Type.Literal("builtin"),
 ]);
 
+export const layerRefSchema = Type.Union([
+    Type.Object(
+        {
+            layer: Type.Literal("associated"),
+            associatedDir: Type.String({ minLength: 1, maxLength: 4096 }),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            layer: Type.Union([
+                Type.Literal("global"),
+                Type.Literal("workspace"),
+                Type.Literal("builtin"),
+            ]),
+        },
+        { additionalProperties: false },
+    ),
+]);
+
 const editableAgentScope = Type.Union([
     Type.Literal("global"),
     Type.Literal("workspace"),
@@ -57,6 +77,7 @@ export const agentsContentSchema = Type.Object({
     scope: Type.Optional(catalogScope),
     // Select one associated directory when two granted roots define the same type.
     dir: associatedDir,
+    layer: Type.Optional(layerRefSchema),
 });
 
 const agentType = Type.String({
@@ -186,6 +207,7 @@ export const skillContentSchema = Type.Object({
     filePath: Type.String({ minLength: 1 }),
     scope: Type.Optional(catalogScope),
     dir: associatedDir,
+    layer: Type.Optional(layerRefSchema),
 });
 
 /**

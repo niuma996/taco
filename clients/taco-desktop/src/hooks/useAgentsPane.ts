@@ -11,7 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
-import { type ConfigurationScope, filterAgentScope } from "../lib/configurationScope";
+import { type ConfigurationScope, entryLayer, filterAgentScope } from "../lib/configurationScope";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
@@ -55,6 +55,7 @@ export interface UseAgentsPaneResult {
         input: AgentSaveInput,
         previousAgentType?: string,
         previousScope?: AgentScope,
+        previousDir?: string,
     ) => Promise<void>;
     deleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
@@ -112,7 +113,9 @@ export function useAgentsPane(
         [catalog.data, viewScope, associatedDir],
     );
     const selected = agents.find((agent) => agent.agentType === selectedAgentType);
-    const contentScope = viewScope === "builtin" ? "builtin" : selected?.scope;
+    const layer = entryLayer(selected);
+    const contentScope = layer?.layer ?? selected?.scope;
+    const contentDir = layer?.layer === "associated" ? layer.associatedDir : associatedDir;
     const content = useQuery({
         queryKey: resourceQueryKey(
             client,
@@ -122,7 +125,7 @@ export function useAgentsPane(
             selected?.agentType,
             contentScope,
             selected?.source,
-            ...(associatedDir === undefined ? [] : [associatedDir]),
+            contentDir,
         ),
         enabled: enabled && !!selected,
         retry: false,
@@ -131,8 +134,9 @@ export function useAgentsPane(
             return client.agentsContent({
                 workspace: asWorkspaceId(activeCwd as string),
                 agentType: selected?.agentType as string,
+                ...(selected?.layer ? { layer: selected.layer } : {}),
                 ...(contentScope ? { scope: contentScope } : {}),
-                ...(contentScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
+                ...(contentScope === "associated" && contentDir ? { dir: contentDir } : {}),
             });
         },
     });
@@ -215,7 +219,12 @@ export function useAgentsPane(
     );
 
     const saveAgent = useCallback(
-        async (input: AgentSaveInput, previousAgentType?: string, previousScope?: AgentScope) => {
+        async (
+            input: AgentSaveInput,
+            previousAgentType?: string,
+            previousScope?: AgentScope,
+            previousDir?: string,
+        ) => {
             if (!activeCwd) return;
             const generation = paneGeneration.current;
             setAgentSaving(true);
@@ -225,6 +234,7 @@ export function useAgentsPane(
                     ...input,
                     ...(previousAgentType !== undefined ? { previousAgentType } : {}),
                     ...(previousScope !== undefined ? { previousScope } : {}),
+                    ...(previousDir !== undefined ? { previousDir } : {}),
                 });
                 await reload(
                     generation,
@@ -262,7 +272,7 @@ export function useAgentsPane(
     return {
         agents,
         globalAgentTypes: ((viewScope === "workspace" ? global.data : catalog.data)?.agents ?? [])
-            .filter((agent) => agent.scope === "global")
+            .filter((agent) => entryLayer(agent)?.layer === "global")
             .map((agent) => agent.agentType),
         cwdChoices: catalog.data?.cwdChoices ?? [],
         associatedDirs: catalog.data?.associatedDirs ?? [],

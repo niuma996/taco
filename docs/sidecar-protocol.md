@@ -145,16 +145,19 @@ selected execution directory's `.taco` definitions. A granted associated
 directory contributes its `.taco/skills` or `.taco/agents` to the `associated`
 scope; `skills.list`, `skills.content`, `agents.list` and `agents.content`
 accept an optional `dir` to select one granted root when another directory
-defines the same name. Associated entries expose the resolved
-`associatedDir` so clients do not infer provenance from paths. IM Agent layer
+defines the same name. Skill and Agent list/detail results return the resolved
+`layer` reference alongside `editable`. An associated reference includes the
+granted `associatedDir`; a workspace reference can be read-only (for example,
+an inherited definition). Legacy list fields remain available. IM Agent layer
 reads retain the existing rule that there is no editable workspace Agent layer.
 Effective catalogs still include compatible user sources such as `~/.claude`
 and `~/.pi` according to runtime precedence; these are not part of the `.taco`
 global source tab.
 
-A layered `skills.content` call must carry the same `scope` used by `skills.list`;
-the file must belong to that scanned layer. This allows reading a shadowed skill
-without opening arbitrary filesystem paths. Memory follows the same connection
+Pass the returned `layer` to `skills.content` or `agents.content` to read the
+selected source instead of the current effective winner. Legacy `scope` and
+`dir` remain accepted. For skills, `filePath` must still match a loaded skill in
+the selected catalog. Memory follows the same connection
 rule: the current target remains writable; associated workspace memory is read
 only and automatically inherited; Taco system memory is read only and available
 to an IM chat only after `memory.inheritManagedGlobal`. Its sources are the local

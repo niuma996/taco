@@ -27,6 +27,7 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
     return (
         <ConfigurationPageLayout {...props} variant="catalog" configuration={configuration}>
             <SkillsPane
+                key={`${configuration.targetCwd}:${configuration.scope}:${configuration.associatedDir ?? "*"}`}
                 skills={skills.skills}
                 totalCount={skills.totalCount}
                 skillsError={skills.skillsError}
@@ -38,17 +39,11 @@ export function ConfigurationSkillsController(props: ConfigurationControllerProp
                 content={skills.skillContent}
                 frontmatter={skills.skillFrontmatter}
                 body={skills.skillBody}
+                layer={skills.skillLayer}
+                contentEditable={skills.skillEditable}
                 contentLoading={skills.skillContentLoading}
                 contentError={skills.skillContentError}
-                editorScope={
-                    configuration.scope === "global"
-                        ? "global"
-                        : configuration.scope === "workspace"
-                          ? "workspace"
-                          : configuration.scope === "associated"
-                            ? "associated"
-                            : undefined
-                }
+                editorScope={configuration.scope === "effective" ? undefined : configuration.scope}
                 associatedDirs={prioritizeAssociatedDir(
                     skills.associatedDirs,
                     configuration.associatedDir,

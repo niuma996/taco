@@ -21,8 +21,7 @@ function skillFor(dir: string): SkillEntry {
         name: "shared",
         description: `definition from ${dir}`,
         source: "user",
-        scope: "associated",
-        associatedDir: dir,
+        layer: { layer: "associated", associatedDir: dir },
         filePath: `${dir}/.taco/skills/shared/SKILL.md`,
         editable: true,
     };
@@ -78,7 +77,7 @@ describe("useSkillsPane associated directory identity", () => {
             expect.objectContaining({ scope: "associated", dir: associatedB }),
         );
         expect(fixture.skillContent).toHaveBeenCalledWith(
-            expect.objectContaining({ scope: "associated", dir: associatedB }),
+            expect.objectContaining({ layer: { layer: "associated", associatedDir: associatedB } }),
         );
     });
 });

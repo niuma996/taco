@@ -8,12 +8,20 @@ import {
 } from "../../src/lib/configurationScope";
 
 const agents: AgentEntry[] = [
-    { agentType: "shared", description: "global", source: "user", scope: "global", editable: true },
+    {
+        agentType: "shared",
+        description: "global",
+        source: "user",
+        scope: "global",
+        layer: { layer: "global" },
+        editable: true,
+    },
     {
         agentType: "shared",
         description: "workspace",
         source: "user",
         scope: "workspace",
+        layer: { layer: "workspace" },
         editable: true,
     },
     {
@@ -21,6 +29,7 @@ const agents: AgentEntry[] = [
         description: "associated-a",
         source: "user",
         scope: "associated",
+        layer: { layer: "associated", associatedDir: "/a" },
         associatedDir: "/a",
         editable: true,
     },
@@ -29,20 +38,42 @@ const agents: AgentEntry[] = [
         description: "associated-b",
         source: "user",
         scope: "associated",
+        layer: { layer: "associated", associatedDir: "/b" },
         associatedDir: "/b",
         editable: true,
     },
-    { agentType: "builtin", description: "built in", source: "builtin", editable: false },
+    {
+        agentType: "builtin",
+        description: "built in",
+        source: "builtin",
+        layer: { layer: "builtin" },
+        editable: false,
+    },
 ];
 
 const skills: SkillEntry[] = [
-    { name: "shared", description: "global", source: "user", scope: "global", filePath: "/g" },
-    { name: "local", description: "workspace", source: "user", scope: "workspace", filePath: "/w" },
+    {
+        name: "shared",
+        description: "global",
+        source: "user",
+        scope: "global",
+        layer: { layer: "global" },
+        filePath: "/g",
+    },
+    {
+        name: "local",
+        description: "workspace",
+        source: "user",
+        scope: "workspace",
+        layer: { layer: "workspace" },
+        filePath: "/w",
+    },
     {
         name: "shared",
         description: "associated-a",
         source: "user",
         scope: "associated",
+        layer: { layer: "associated", associatedDir: "/a" },
         associatedDir: "/a",
         filePath: "/a/SKILL.md",
     },
@@ -51,10 +82,17 @@ const skills: SkillEntry[] = [
         description: "associated-b",
         source: "user",
         scope: "associated",
+        layer: { layer: "associated", associatedDir: "/b" },
         associatedDir: "/b",
         filePath: "/b/SKILL.md",
     },
-    { name: "builtin", description: "built in", source: "builtin", filePath: "/b" },
+    {
+        name: "builtin",
+        description: "built in",
+        source: "builtin",
+        layer: { layer: "builtin" },
+        filePath: "/b",
+    },
 ];
 
 describe("configuration scope filtering", () => {

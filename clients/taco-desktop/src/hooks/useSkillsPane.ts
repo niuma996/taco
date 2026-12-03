@@ -1,4 +1,4 @@
-import type { AgentScope, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
+import type { AgentScope, LayerRef, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
 import { asWorkspaceId } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +37,8 @@ export interface UseSkillsPaneResult {
     skillFrontmatter: Record<string, unknown>;
     /** The selected skill's body, frontmatter excluded. */
     skillBody: string;
+    skillLayer?: LayerRef;
+    skillEditable?: boolean;
     skillContentLoading: boolean;
     skillContentError: string | null;
     /** The associated directories the user granted the skills layer to. */
@@ -104,6 +106,8 @@ export function useSkillsPane(
             viewScope,
             associatedDir,
             known?.filePath,
+            known?.layer?.layer,
+            known?.layer?.layer === "associated" ? known.layer.associatedDir : undefined,
         ),
         enabled: active && Boolean(activeCwd && known),
         queryFn: ({ signal }) => {
@@ -111,6 +115,7 @@ export function useSkillsPane(
             return client.skillContent({
                 workspace: asWorkspaceId(activeCwd as string),
                 filePath: known?.filePath ?? "",
+                ...(known?.layer ? { layer: known.layer } : {}),
                 ...(viewScope === "effective" ? {} : { scope: viewScope }),
                 ...(viewScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
             });
@@ -212,6 +217,8 @@ export function useSkillsPane(
         skillContent: known ? (content.data?.content ?? "") : "",
         skillFrontmatter: known ? (content.data?.frontmatter ?? {}) : {},
         skillBody: known ? (content.data?.body ?? "") : "",
+        skillLayer: known ? content.data?.layer : undefined,
+        skillEditable: known ? content.data?.editable : undefined,
         skillContentLoading: Boolean(known) && content.isFetching,
         skillContentError: queryError(content.error)?.message ?? null,
         associatedDirs: list.data?.associatedDirs ?? [],

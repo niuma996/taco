@@ -1,9 +1,15 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "node:test";
-import { type AgentsListResult, asWorkspaceId, type SkillsListResult } from "@taco-ai/protocol";
+import {
+    type AgentsContentResult,
+    type AgentsListResult,
+    asWorkspaceId,
+    type SkillContentResult,
+    type SkillsListResult,
+} from "@taco-ai/protocol";
 import { loadAgents } from "../../src/agents/loadAgents.ts";
 import {
     resolveAgentDirs,
@@ -13,6 +19,7 @@ import {
 import {
     readAssociatedAgents,
     readWorkspaceAgents,
+    writeUserAgent,
 } from "../../src/server/handlers/agentsWrite.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { loadSkillCatalog, skillScopeOf } from "../../src/skills/skillCatalog.ts";
@@ -248,6 +255,38 @@ describe("associated configuration layers", () => {
         assert.equal(agents.find((a) => a.agentType === "shared")?.description, "First associated");
     });
 
+    it("moves an agent from its original associated layer without treating the move as an in-place edit", async () => {
+        const sourceDir = join(associated, ".taco", "agents");
+        const source = join(sourceDir, "hand-written.md");
+        const targetDir = join(other, ".taco", "agents");
+        mkdirSync(sourceDir, { recursive: true });
+        writeFileSync(source, "---\nname: shared\ndescription: Shared\n---\nOriginal\n");
+        const ctx = {
+            associatedAgentDirs: [
+                { root: associated, dir: sourceDir },
+                { root: other, dir: targetDir },
+            ],
+        };
+        await writeUserAgent(
+            {
+                workspace: asWorkspaceId(cwd),
+                agentType: "shared",
+                description: "Moved",
+                maxTurns: 10,
+                systemPrompt: "Updated",
+                scope: "associated",
+                dir: other,
+                previousAgentType: "shared",
+                previousScope: "associated",
+                previousDir: associated,
+            },
+            await readAssociatedAgents(ctx),
+            ctx,
+        );
+        assert.equal(existsSync(source), false);
+        assert.match(readFileSync(join(targetDir, "shared.md"), "utf-8"), /Updated/);
+    });
+
     it("lets a requested directory expose its shadowed skill and agent definitions", async () => {
         for (const [dir, suffix] of [
             [associated, "first"],
@@ -298,16 +337,18 @@ describe("associated configuration layers", () => {
             assert.equal(skills.skills.length, 1);
             assert.equal(skills.skills[0]?.description, `${suffix} skill`);
             assert.equal(skills.skills[0]?.associatedDir, dir);
-            const skillContent = await callMethod<{ body: string }>("skills.content", {
+            assert.deepEqual(skills.skills[0]?.layer, { layer: "associated", associatedDir: dir });
+            const skillContent = await callMethod<SkillContentResult>("skills.content", {
                 workspace,
                 params: {
                     workspace: workspaceId,
-                    scope: "associated",
-                    dir,
+                    layer: skills.skills[0]?.layer,
                     filePath: skills.skills[0]?.filePath,
                 },
             });
             assert.equal(skillContent.body, `${suffix} body`);
+            assert.deepEqual(skillContent.layer, { layer: "associated", associatedDir: dir });
+            assert.equal(skillContent.editable, skills.skills[0]?.editable);
 
             const agents = await callMethod<AgentsListResult>("agents.list", {
                 workspace,
@@ -316,16 +357,38 @@ describe("associated configuration layers", () => {
             assert.equal(agents.agents.length, 1);
             assert.equal(agents.agents[0]?.description, `${suffix} agent`);
             assert.equal(agents.agents[0]?.associatedDir, dir);
-            const agentContent = await callMethod<{ description: string }>("agents.content", {
+            assert.deepEqual(agents.agents[0]?.layer, { layer: "associated", associatedDir: dir });
+            const agentContent = await callMethod<AgentsContentResult>("agents.content", {
                 workspace,
                 params: {
                     workspace: workspaceId,
-                    scope: "associated",
-                    dir,
+                    layer: agents.agents[0]?.layer,
                     agentType: "shared",
                 },
             });
             assert.equal(agentContent.description, `${suffix} agent`);
+            assert.deepEqual(agentContent.layer, { layer: "associated", associatedDir: dir });
+            assert.equal(agentContent.editable, agents.agents[0]?.editable);
+        }
+        const layer = { layer: "associated", associatedDir: cwd };
+        for (const [method, params] of [
+            ["skills.content", { filePath: join(cwd, "SKILL.md") }],
+            ["agents.content", { agentType: "shared" }],
+        ] as const) {
+            await assert.rejects(
+                callMethod(method, {
+                    workspace,
+                    params: { ...params, workspace: workspaceId, layer },
+                }),
+                /not an associated directory/,
+            );
+            await assert.rejects(
+                callMethod(method, {
+                    workspace,
+                    params: { ...params, workspace: workspaceId, layer: { layer: "associated" } },
+                }),
+                /parameter validation failed/,
+            );
         }
     });
 

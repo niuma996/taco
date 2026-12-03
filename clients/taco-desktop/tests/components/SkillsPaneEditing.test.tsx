@@ -87,7 +87,9 @@ describe("SkillsPane editing", () => {
         render(
             <SkillsPane
                 {...base}
-                associatedDirs={["/shared"]}
+                layer={{ layer: "associated", associatedDir: "/server-root" }}
+                contentEditable
+                associatedDirs={["/shared", "/server-root"]}
                 onSaveSkill={async (value) => {
                     saved.push(value);
                 }}
@@ -104,7 +106,7 @@ describe("SkillsPane editing", () => {
         assert.equal(saved.length, 1);
         const value = saved[0] as { scope: string; dir?: string; description: string };
         assert.equal(value.scope, "associated");
-        assert.equal(value.dir, "/shared");
+        assert.equal(value.dir, "/server-root");
         assert.equal(value.description, "Updated description");
     });
 

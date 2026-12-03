@@ -44,14 +44,16 @@ it("preserves explicit skill layer identities when global and workspace roots ov
             const skill = listed.skills.find((entry) => entry.name === "overlap-example");
             assert.ok(skill);
             assert.equal(skill.scope, scope);
+            assert.deepEqual(skill.layer, { layer: scope });
             const content = await callMethod<SkillContentResult>("skills.content", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, scope, filePath: skill.filePath },
+                params: { workspace: workspaceId, layer: skill.layer, filePath: skill.filePath },
             });
             assert.match(content.content, /shared body/);
             assert.equal(content.frontmatter.name, "overlap-example");
             assert.equal(content.body, "shared body");
+            assert.deepEqual(content.layer, skill.layer);
         }
         const effective = await callMethod<SkillsListResult>("skills.list", {
             server,
@@ -107,6 +109,7 @@ it("reads shadowed skill definitions from their source layer while retaining con
             "global body",
         );
         assert.ok(global.skills.every((skill) => skill.scope === "global"));
+        assert.ok(global.skills.every((skill) => skill.layer?.layer === "global"));
         const local = await list("workspace");
         assert.equal(
             readSkillFrontmatter(runtimeFile).runAs,
@@ -114,6 +117,7 @@ it("reads shadowed skill definitions from their source layer while retaining con
             "browsing source layers must not update runtime frontmatter",
         );
         assert.ok(local.skills.every((skill) => skill.scope === "workspace"));
+        assert.ok(local.skills.every((skill) => skill.layer?.layer === "workspace"));
         assert.equal(
             local.skills.find((skill) => skill.name === "layer-example")?.description,
             "local body",
@@ -170,6 +174,7 @@ it("lists and reads original builtin agents even when an on-disk user definition
         });
         assert.equal(content.systemPrompt, builtin.systemPrompt);
         assert.equal(content.editable, false);
+        assert.deepEqual(content.layer, { layer: "builtin" });
     } finally {
         await server.stop();
         rmSync(project, { recursive: true, force: true });
@@ -213,6 +218,8 @@ it("reads a shadowed bundled skill's original content and keeps builtin sources 
         });
         assert.ok(content.content.length > 0);
         assert.doesNotMatch(content.content, /local body/);
+        assert.deepEqual(content.layer, { layer: "builtin" });
+        assert.equal(content.editable, false);
         await assert.rejects(
             callMethod("agents.delete", {
                 ...base,
@@ -278,12 +285,16 @@ it("scoped skill RPCs read injected configuration roots instead of execution roo
             const skill = result.skills.find((entry) => entry.name === "injected-example");
             assert.ok(skill, `injected skill visible for ${scope ?? "effective"} catalog`);
             assert.equal(skill.scope, "workspace");
+            assert.deepEqual(skill.layer, { layer: "workspace" });
+            assert.equal(skill.editable, false);
             const content = await callMethod<SkillContentResult>("skills.content", {
                 server,
                 workspace,
                 params: { workspace: workspaceId, filePath, ...(scope ? { scope } : {}) },
             });
             assert.match(content.content, /injected body/);
+            assert.deepEqual(content.layer, skill.layer);
+            assert.equal(content.editable, false);
         }
         const global = await callMethod<SkillsListResult>("skills.list", {
             server,
@@ -297,6 +308,8 @@ it("scoped skill RPCs read injected configuration roots instead of execution roo
             params: { workspace: workspaceId, filePath: globalPath, scope: "global" },
         });
         assert.match(globalContent.content, /global body/);
+        assert.deepEqual(globalContent.layer, { layer: "global" });
+        assert.equal(globalContent.editable, false);
         await assert.rejects(
             callMethod("skills.content", {
                 server,

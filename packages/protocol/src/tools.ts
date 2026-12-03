@@ -15,6 +15,7 @@ import type {
     agentsListSchema,
     agentsRuntimeStatusSchema,
     agentsWriteSchema,
+    layerRefSchema,
     skillContentSchema,
     skillsDeleteSchema,
     skillsListSchema,
@@ -79,6 +80,12 @@ export interface ToolsListResult {
 /** `skills.list` RPC params. */
 export type SkillsListParams = ParamsOf<typeof skillsListSchema>;
 
+/** Identity of the configuration layer that supplied a catalog entry. */
+export type LayerRef = Static<typeof layerRefSchema>;
+
+/** Named configuration layers, independent of the effective catalog view. */
+export type ConfigurationLayer = LayerRef["layer"];
+
 /** One skill entry in the `skills.list` result. */
 export interface SkillEntry {
     name: string;
@@ -89,6 +96,8 @@ export interface SkillEntry {
     source: "builtin" | "user";
     /** Configuration layer for user skills. Optional for backward compatibility and builtins. */
     scope?: AgentScope;
+    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
+    layer?: LayerRef;
     /**
      * The granted associated root containing this skill.
      *
@@ -191,6 +200,9 @@ export interface SkillContentResult {
     frontmatter: Record<string, unknown>;
     /** The body after the frontmatter — what the editor puts in its body field. */
     body: string;
+    /** Server-resolved source layer and editor provenance. */
+    layer?: LayerRef;
+    editable?: boolean;
 }
 
 // skills.write / skills.delete
@@ -269,10 +281,10 @@ export interface CodexAgentConfig {
  *
  * Read-only sources (`~/.claude/agents`, builtins) have none.
  */
-export type AgentScope = "global" | "workspace" | "associated";
+export type AgentScope = Exclude<ConfigurationLayer, "builtin">;
 
 /** Read-only source selection; builtins are never editable scopes. */
-export type CatalogScope = AgentScope | "builtin";
+export type CatalogScope = ConfigurationLayer;
 
 /**
  * Claude Code permission mode of a `claude-code` agent. `inherit` = pass none
@@ -299,6 +311,8 @@ export interface AgentEntry {
     source: "builtin" | "user";
     /** Absent for builtins and for hand-managed directories the editor cannot write. */
     scope?: AgentScope;
+    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
+    layer?: LayerRef;
     /**
      * The granted associated root containing this definition.
      *
@@ -306,12 +320,7 @@ export interface AgentEntry {
      * loaded file path, so clients never have to compare paths themselves.
      */
     associatedDir?: string;
-    /**
-     * Where the definition lives on disk.
-     *
-     * The editor needs it to tell which granted associated directory a
-     * definition belongs to — the scope alone does not name the directory.
-     */
+    /** Where the definition lives on disk. Layer identity comes from `layer`. */
     filePath?: string;
     /** Whether `agents.write` / `agents.delete` may modify this definition. */
     editable: boolean;
@@ -366,6 +375,8 @@ export interface AgentsContentResult {
     codex?: CodexAgentConfig;
     source: "builtin" | "user";
     scope?: AgentScope;
+    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
+    layer?: LayerRef;
     editable: boolean;
 }
 

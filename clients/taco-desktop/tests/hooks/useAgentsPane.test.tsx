@@ -109,6 +109,42 @@ async function loaded(
 }
 
 const operations = ["save", "delete"] as const;
+
+it("uses the effective entry's associated layer and separates same-name detail cache entries", async () => {
+    const fixture = makeClient();
+    const workspace = "/repo-a";
+    const result = (dir: string): AgentsListResult => ({
+        agents: [
+            {
+                agentType: "demo",
+                description: dir,
+                source: "user",
+                layer: { layer: "associated", associatedDir: dir },
+                editable: true,
+            },
+        ],
+    });
+    fixture.agentsList.mockResolvedValue(result("/shared-a"));
+    fixture.agentsContent.mockImplementation(async (params) => ({
+        ...result(params.dir ?? "wrong layer").agents[0],
+        agentType: params.agentType,
+        systemPrompt: params.dir ?? "wrong layer",
+    }));
+    const options = queryWrapper();
+    const view = renderHook(() => useAgentsPane(fixture.client, true, workspace), options);
+    await waitFor(() => expect(view.result.current.agentContent?.systemPrompt).toBe("/shared-a"));
+    act(() => {
+        options.queryClient.setQueryData(
+            resourceQueryKey(fixture.client, "agents", workspace, "effective"),
+            result("/shared-b"),
+        );
+    });
+    await waitFor(() => expect(view.result.current.agentContent?.systemPrompt).toBe("/shared-b"));
+    expect(fixture.agentsContent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ layer: { layer: "associated", associatedDir: "/shared-b" } }),
+    );
+});
+
 const transitions = [
     { name: "target", cwd: "/repo-b", scope: "workspace", roundTrip: false },
     { name: "scope", cwd: "/repo-a", scope: "global", roundTrip: false },

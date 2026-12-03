@@ -6,13 +6,20 @@
  * view — content fetching lives in ConfigurationSkillsController; header/search use PaneHeader.
  */
 
-import type { AgentScope, CatalogScope, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
+import type {
+    AgentScope,
+    CatalogScope,
+    LayerRef,
+    SkillDiagnosticEntry,
+    SkillEntry,
+} from "@taco-ai/protocol";
 import { useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PaneHeader } from "../components/PaneHeader";
 import { SkillForm, type SkillFormValue } from "../components/skills/SkillForm";
 import { useT } from "../i18n/useI18n";
+import { editorLocation, entryLayer } from "../lib/configurationScope";
 import { stripFrontmatter } from "../lib/markdownHelpers";
 
 export interface SkillsPaneProps {
@@ -29,6 +36,8 @@ export interface SkillsPaneProps {
     frontmatter: Record<string, unknown>;
     /** The selected skill's body, from `skills.content`. */
     body: string;
+    layer?: LayerRef;
+    contentEditable?: boolean;
     contentLoading: boolean;
     contentError: string | null;
     /** Direct-layer views fix writes to that layer; aggregate views allow any. */
@@ -52,6 +61,8 @@ export function SkillsPane({
     content,
     frontmatter,
     body: contentBody,
+    layer,
+    contentEditable,
     contentLoading,
     contentError,
     editorScope,
@@ -65,7 +76,9 @@ export function SkillsPane({
     const selectedSkill = skills.find((s) => s.name === selected) ?? null;
     // Editing is driven from the pane; the form's state lives in the
     // component that owns the mutation.
-    const [formMode, setFormMode] = useState<"new" | "edit" | null>(null);
+    const [form, setForm] = useState<
+        { mode: "new" } | { mode: "edit"; existing: SkillFormValue } | null
+    >(null);
     const [formError, setFormError] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -75,32 +88,30 @@ export function SkillsPane({
     const overrideDiagnostics = diagnostics.filter((d) => d.code === "duplicate_name");
     const problemDiagnostics = diagnostics.filter((d) => d.code !== "duplicate_name");
 
-    const selectedDir = selectedSkill?.associatedDir;
+    const listedLocation = editorLocation(entryLayer(selectedSkill ?? undefined));
+    const editLocation = layer ? editorLocation(layer) : listedLocation;
 
     const saveForm = async (value: SkillFormValue) => {
         if (!onSaveSkill) return;
         setFormError(null);
         try {
             await onSaveSkill(value);
-            setFormMode(null);
+            setForm(null);
         } catch (e) {
             setFormError(e instanceof Error ? e.message : String(e));
         }
     };
 
-    // The server parses with pi's YAML engine, so block scalars and block
-    // lists survive an edit.
-    const fm = frontmatter;
-    const body = contentBody;
-    const editable = selectedSkill?.editable === true;
+    const editable = selectedSkill?.editable === true && listedLocation !== undefined;
+    const canEdit = editable && editLocation !== undefined && contentEditable !== false;
     // The builtin layer is read-only; every other layer accepts a new skill.
     const canCreate = onSaveSkill !== undefined && editorScope !== "builtin";
 
     const confirmDeleteSelected = async () => {
-        if (!selectedSkill || !onDeleteSkill) return;
+        if (!selectedSkill || !onDeleteSkill || !listedLocation) return;
         setActionError(null);
         try {
-            await onDeleteSkill(selectedSkill.name, selectedSkill.scope, selectedDir);
+            await onDeleteSkill(selectedSkill.name, listedLocation.scope, listedLocation.dir);
             setConfirmDelete(false);
         } catch (e) {
             setActionError(e instanceof Error ? e.message : String(e));
@@ -162,40 +173,45 @@ export function SkillsPane({
                         </div>
                     ) : (
                         <div className="skills-card-grid catalog-grid">
-                            {skills.map((skill) => (
-                                <button
-                                    key={skill.name}
-                                    type="button"
-                                    className={`skills-list-item${selected === skill.name ? " active" : ""}`}
-                                    aria-current={selected === skill.name ? "true" : undefined}
-                                    onClick={() => onSelect(skill.name)}
-                                >
-                                    <span className="skills-list-item-name">{skill.name}</span>
-                                    <span className="skills-list-item-description">
-                                        {skill.description || t("tools.noDescription")}
-                                    </span>
-                                    <span className="skills-list-item-meta">
-                                        <span className="skills-list-item-source">
-                                            {skill.source === "builtin"
-                                                ? t("activity.skillsSourceBuiltin")
-                                                : t("activity.skillsSourceUser")}
+                            {skills.map((skill) => {
+                                const ref = entryLayer(skill);
+                                const dir =
+                                    ref?.layer === "associated" ? ref.associatedDir : undefined;
+                                return (
+                                    <button
+                                        key={skill.name}
+                                        type="button"
+                                        className={`skills-list-item${selected === skill.name ? " active" : ""}`}
+                                        aria-current={selected === skill.name ? "true" : undefined}
+                                        onClick={() => onSelect(skill.name)}
+                                    >
+                                        <span className="skills-list-item-name">{skill.name}</span>
+                                        <span className="skills-list-item-description">
+                                            {skill.description || t("tools.noDescription")}
                                         </span>
-                                        {skill.scope && (
+                                        <span className="skills-list-item-meta">
                                             <span className="skills-list-item-source">
-                                                {t(`configScope.${skill.scope}`)}
+                                                {skill.source === "builtin"
+                                                    ? t("activity.skillsSourceBuiltin")
+                                                    : t("activity.skillsSourceUser")}
                                             </span>
-                                        )}
-                                        {skill.associatedDir && (
-                                            <span
-                                                className="skills-list-item-source"
-                                                title={skill.associatedDir}
-                                            >
-                                                {skill.associatedDir}
-                                            </span>
-                                        )}
-                                    </span>
-                                </button>
-                            ))}
+                                            {ref && ref.layer !== "builtin" && (
+                                                <span className="skills-list-item-source">
+                                                    {t(`configScope.${ref.layer}`)}
+                                                </span>
+                                            )}
+                                            {dir && (
+                                                <span
+                                                    className="skills-list-item-source"
+                                                    title={dir}
+                                                >
+                                                    {dir}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </button>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
@@ -207,16 +223,45 @@ export function SkillsPane({
                             <button
                                 type="button"
                                 className="skills-detail-action"
-                                onClick={() => setFormMode("new")}
+                                onClick={() => setForm({ mode: "new" })}
                             >
                                 {t("skills.form.newTitle")}
                             </button>
                         )}
-                        {selectedSkill !== null && editable && (
+                        {selectedSkill !== null && canEdit && (
                             <button
                                 type="button"
                                 className="skills-detail-action"
-                                onClick={() => setFormMode("edit")}
+                                disabled={contentLoading || contentError !== null}
+                                onClick={() => {
+                                    if (!editLocation) return;
+                                    const fm = frontmatter;
+                                    setForm({
+                                        mode: "edit",
+                                        existing: {
+                                            ...editLocation,
+                                            name: selectedSkill.name,
+                                            description:
+                                                typeof fm.description === "string"
+                                                    ? fm.description
+                                                    : selectedSkill.description,
+                                            whenToUse:
+                                                typeof fm.whenToUse === "string"
+                                                    ? fm.whenToUse
+                                                    : undefined,
+                                            runAs: fm.runAs === "subagent" ? "subagent" : "inline",
+                                            inlineOnly: fm.inlineOnly === true,
+                                            allowedTools: Array.isArray(fm.allowedTools)
+                                                ? fm.allowedTools.filter(
+                                                      (v): v is string => typeof v === "string",
+                                                  )
+                                                : undefined,
+                                            model:
+                                                typeof fm.model === "string" ? fm.model : undefined,
+                                            body: contentBody,
+                                        },
+                                    });
+                                }}
                             >
                                 {t("skills.form.editTitle")}
                             </button>
@@ -279,35 +324,15 @@ export function SkillsPane({
                     </>
                 )}
             </div>
-            {formMode !== null && onSaveSkill && (
+            {onSaveSkill && form && (
                 <SkillForm
-                    existing={
-                        formMode === "edit" && editable
-                            ? {
-                                  scope: selectedSkill?.scope ?? "workspace",
-                                  ...(selectedDir !== undefined ? { dir: selectedDir } : {}),
-                                  name: selectedSkill?.name ?? "",
-                                  description: selectedSkill?.description ?? "",
-                                  whenToUse:
-                                      typeof fm.whenToUse === "string" ? fm.whenToUse : undefined,
-                                  runAs: fm.runAs === "subagent" ? "subagent" : "inline",
-                                  inlineOnly: fm.inlineOnly === true,
-                                  allowedTools: Array.isArray(fm.allowedTools)
-                                      ? fm.allowedTools.filter(
-                                            (v): v is string => typeof v === "string",
-                                        )
-                                      : undefined,
-                                  model: typeof fm.model === "string" ? fm.model : undefined,
-                                  body,
-                              }
-                            : undefined
-                    }
+                    existing={form.mode === "edit" ? form.existing : undefined}
                     saving={saving}
                     fixedScope={editorScope === "builtin" ? undefined : editorScope}
                     associatedDirs={associatedDirs}
                     error={formError}
                     onSave={saveForm}
-                    onCancel={() => setFormMode(null)}
+                    onCancel={() => setForm(null)}
                 />
             )}
             <ConfirmModal

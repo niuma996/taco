@@ -24,6 +24,7 @@ import { PaneHeader } from "../components/PaneHeader";
 import { Button } from "../components/ui/Button";
 import type { AgentSaveInput } from "../hooks/useAgentsPane";
 import { useT } from "../i18n/useI18n";
+import { editorLocation, entryLayer } from "../lib/configurationScope";
 
 export interface AgentsPaneProps {
     agents: AgentEntry[];
@@ -53,6 +54,7 @@ export interface AgentsPaneProps {
         input: AgentSaveInput,
         previousAgentType?: string,
         previousScope?: AgentScope,
+        previousDir?: string,
     ) => Promise<void>;
     onDeleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
 }
@@ -82,10 +84,9 @@ export function AgentsPane({
 }: AgentsPaneProps): ReactElement {
     const { t } = useT();
     const [query, setQuery] = useState("");
-    // `new` carries the runtime picked from the add menu; edit reads it off
-    // the selected agent, since a definition's runtime is fixed once created.
+    // Keep the original editor target even if the effective catalog changes while editing.
     const [formOpen, setFormOpen] = useState<
-        false | { mode: "new"; runtime: AgentRuntime } | { mode: "edit" }
+        false | { mode: "new"; runtime: AgentRuntime } | { mode: "edit"; existing: AgentFormValue }
     >(false);
     const [formError, setFormError] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -104,17 +105,18 @@ export function AgentsPane({
     const selected = selectedAgentType ?? filtered[0]?.agentType ?? null;
     const selectedAgent = agents.find((a) => a.agentType === selected) ?? null;
     const selectedEditable = selectedAgent?.editable === true;
+    const listedLayer = entryLayer(selectedAgent ?? undefined);
+    const listedLocation = editorLocation(listedLayer);
+    const editLocation =
+        content?.editable && content.agentType === selectedAgent?.agentType
+            ? editorLocation(content.layer ?? listedLayer)
+            : undefined;
 
     const saveForm = async (value: AgentFormValue) => {
         setFormError(null);
+        const original = formOpen && formOpen.mode === "edit" ? formOpen.existing : undefined;
         try {
-            await onSaveAgent(
-                value,
-                formOpen !== false && formOpen.mode === "edit" && selectedAgent
-                    ? selectedAgent.agentType
-                    : undefined,
-                formOpen !== false && formOpen.mode === "edit" ? selectedAgent?.scope : undefined,
-            );
+            await onSaveAgent(value, original?.agentType, original?.scope, original?.dir);
             setFormOpen(false);
         } catch (e) {
             setFormError(e instanceof Error ? e.message : String(e));
@@ -127,8 +129,8 @@ export function AgentsPane({
         try {
             await onDeleteAgent(
                 selectedAgent.agentType,
-                selectedAgent.scope,
-                selectedAgent.associatedDir,
+                listedLocation?.scope,
+                listedLocation?.dir,
             );
             setConfirmDelete(false);
         } catch (e) {
@@ -185,43 +187,48 @@ export function AgentsPane({
                         </div>
                     ) : (
                         <div className="agents-card-grid catalog-grid">
-                            {filtered.map((a) => (
-                                <button
-                                    key={a.agentType}
-                                    type="button"
-                                    className={`agents-list-item${selected === a.agentType ? " active" : ""}`}
-                                    onClick={() => onSelect(a.agentType)}
-                                >
-                                    <span className="agents-list-item-name">{a.agentType}</span>
-                                    {a.description && (
-                                        <span className="agents-list-item-description">
-                                            {a.description}
-                                        </span>
-                                    )}
-                                    <span className="agents-list-item-meta">
-                                        <span className="agents-list-item-source">
-                                            {a.runtime === "claude-code"
-                                                ? t("agents.runtimeCc")
-                                                : a.runtime === "codex"
-                                                  ? t("agents.runtimeCodex")
-                                                  : a.source}
-                                        </span>
-                                        {a.scope && (
+                            {filtered.map((a) => {
+                                const ref = entryLayer(a);
+                                const dir =
+                                    ref?.layer === "associated" ? ref.associatedDir : undefined;
+                                return (
+                                    <button
+                                        key={a.agentType}
+                                        type="button"
+                                        className={`agents-list-item${selected === a.agentType ? " active" : ""}`}
+                                        onClick={() => onSelect(a.agentType)}
+                                    >
+                                        <span className="agents-list-item-name">{a.agentType}</span>
+                                        {a.description && (
+                                            <span className="agents-list-item-description">
+                                                {a.description}
+                                            </span>
+                                        )}
+                                        <span className="agents-list-item-meta">
                                             <span className="agents-list-item-source">
-                                                {t(`configScope.${a.scope}`)}
+                                                {a.runtime === "claude-code"
+                                                    ? t("agents.runtimeCc")
+                                                    : a.runtime === "codex"
+                                                      ? t("agents.runtimeCodex")
+                                                      : a.source}
                                             </span>
-                                        )}
-                                        {a.associatedDir && (
-                                            <span
-                                                className="agents-list-item-source"
-                                                title={a.associatedDir}
-                                            >
-                                                {a.associatedDir}
-                                            </span>
-                                        )}
-                                    </span>
-                                </button>
-                            ))}
+                                            {ref && ref.layer !== "builtin" && (
+                                                <span className="agents-list-item-source">
+                                                    {t(`configScope.${ref.layer}`)}
+                                                </span>
+                                            )}
+                                            {dir && (
+                                                <span
+                                                    className="agents-list-item-source"
+                                                    title={dir}
+                                                >
+                                                    {dir}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </button>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
@@ -237,13 +244,36 @@ export function AgentsPane({
                                         <Button
                                             variant="ghost"
                                             size="sm"
-                                            disabled={saving || contentLoading || !content}
+                                            disabled={
+                                                saving ||
+                                                contentLoading ||
+                                                !!contentError ||
+                                                !editLocation
+                                            }
                                             onClick={() => {
+                                                if (!content || !editLocation) return;
                                                 setFormError(null);
-                                                if (selectedAgent?.runtime === "codex") {
+                                                if (content.runtime === "codex") {
                                                     onRefreshCodexRuntime();
                                                 }
-                                                setFormOpen({ mode: "edit" });
+                                                setFormOpen({
+                                                    mode: "edit",
+                                                    existing: {
+                                                        ...editLocation,
+                                                        agentType: content.agentType,
+                                                        description: content.description,
+                                                        whenToUse: content.whenToUse,
+                                                        runtime: content.runtime ?? "standard",
+                                                        maxTurns:
+                                                            content.maxTurns ?? defaultMaxTurns(),
+                                                        timeoutMinutes: content.timeoutMinutes,
+                                                        systemPrompt: content.systemPrompt,
+                                                        tools: content.tools,
+                                                        permissionMode: content.permissionMode,
+                                                        cwd: content.cwd,
+                                                        codex: content.codex,
+                                                    },
+                                                });
                                             }}
                                         >
                                             {t("agents.edit")}
@@ -271,8 +301,8 @@ export function AgentsPane({
                                           : t("agents.runtimeStandard")}
                                 </span>
                                 <span className="agents-detail-tag">
-                                    {selectedAgent.scope !== undefined
-                                        ? t(`agents.scope.${selectedAgent.scope}`)
+                                    {listedLocation !== undefined
+                                        ? t(`agents.scope.${listedLocation.scope}`)
                                         : selectedAgent.source}
                                 </span>
                                 {selectedAgent.runtime === "claude-code" &&
@@ -342,30 +372,8 @@ export function AgentsPane({
             </div>
             {formOpen !== false && (
                 <AgentForm
-                    runtime={
-                        formOpen.mode === "new"
-                            ? formOpen.runtime
-                            : (selectedAgent?.runtime ?? "standard")
-                    }
-                    existing={
-                        formOpen.mode === "edit" && content && selectedAgent
-                            ? {
-                                  scope: selectedAgent.scope ?? "global",
-                                  agentType: selectedAgent.agentType,
-                                  description: selectedAgent.description,
-                                  whenToUse: selectedAgent.whenToUse,
-                                  runtime: selectedAgent.runtime ?? "standard",
-                                  maxTurns: content.maxTurns ?? defaultMaxTurns(),
-                                  timeoutMinutes: content.timeoutMinutes,
-                                  systemPrompt: content.systemPrompt,
-                                  tools: content.tools,
-                                  permissionMode: content.permissionMode,
-                                  cwd: content.cwd,
-                                  codex: content.codex,
-                                  dir: selectedAgent.associatedDir,
-                              }
-                            : undefined
-                    }
+                    runtime={formOpen.mode === "new" ? formOpen.runtime : formOpen.existing.runtime}
+                    existing={formOpen.mode === "edit" ? formOpen.existing : undefined}
                     saving={saving}
                     hasProjectDir={hasProjectDir}
                     fixedScope={editorScope}
@@ -379,7 +387,9 @@ export function AgentsPane({
                     onRefreshCodexRuntime={onRefreshCodexRuntime}
                     shadowedTypes={
                         globalAgentTypes ??
-                        agents.filter((a) => a.scope === "global").map((a) => a.agentType)
+                        agents
+                            .filter((a) => entryLayer(a)?.layer === "global")
+                            .map((a) => a.agentType)
                     }
                     error={formError}
                     onSave={saveForm}
