@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-import { tacoHome } from "../config/tacoHome.ts";
+import { vendorPackageRoot, vendorPrefix } from "../lib/vendorPackage.ts";
 
 /** Must match `optionalDependencies` in package.json. */
 const CANVAS_PACKAGE = "@napi-rs/canvas";
@@ -28,7 +28,7 @@ type CanvasModule = Awaited<ReturnType<CanvasLoader>>;
 
 /** Install command for a release, which has no node_modules beside the bundle. */
 export function canvasInstallCommand(): string {
-    return `npm install --prefix "${join(tacoHome(), "vendor")}" ${CANVAS_PACKAGE}@${CANVAS_VERSION}`;
+    return `npm install --prefix "${vendorPrefix()}" ${CANVAS_PACKAGE}@${CANVAS_VERSION}`;
 }
 
 async function importInstalledCanvas(): Promise<unknown> {
@@ -56,8 +56,8 @@ export async function loadCanvas(
 }
 
 function loadCanvasFromVendor(): CanvasModule | undefined {
-    const root = join(tacoHome(), "vendor");
-    const entry = join(root, "node_modules", "@napi-rs", "canvas", "index.js");
+    const root = vendorPrefix();
+    const entry = join(vendorPackageRoot(CANVAS_PACKAGE, root), "index.js");
     if (!existsSync(entry)) return undefined;
     try {
         // createRequire resolves from this file's directory even when the

@@ -9,7 +9,8 @@
     ".": "./dist/tacoClient.js",
     "./node": "./dist/tacoClientNode.js",
     "./spawn": "./dist/spawn.js",
-    "./controlNode": "./dist/controlNode.js"
+    "./controlNode": "./dist/controlNode.js",
+    "./daemonPaths": "./dist/daemonPaths.js"
   },
   "files": [
     "dist"

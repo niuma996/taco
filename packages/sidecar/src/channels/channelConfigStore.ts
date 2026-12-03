@@ -14,6 +14,7 @@ import { CREDENTIALS_KEY } from "@taco-ai/builtin-channels/contract";
 import { tacoHome } from "../config/tacoHome.ts";
 import { restrictOwner } from "../lib/fsPermissions.ts";
 import { writeTextAtomic } from "../store/atomicFile.ts";
+import { SerialChain } from "../store/serial.ts";
 import { isValidChannelId } from "./configValidator.ts";
 import type { ChannelConfigStore } from "./types.ts";
 
@@ -85,7 +86,7 @@ export function hasStoredCredentials(channelId: string, home: string = tacoHome(
 export class FileChannelConfigStore implements ChannelConfigStore {
     private readonly filePath: string;
     private cache?: Record<string, unknown>;
-    private chain: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialChain();
     private readonly seed: Record<string, unknown>;
 
     constructor(channelId: string, seed: Record<string, unknown> = {}, home: string = tacoHome()) {
@@ -111,21 +112,19 @@ export class FileChannelConfigStore implements ChannelConfigStore {
     }
 
     async ensureDeliveryBinding(): Promise<void> {
-        const run = this.chain.then(async () => {
+        return this.writes.run(async () => {
             const current = this.load();
             if (current[CREDENTIALS_KEY] == null || this.getDeliveryBinding()) return;
             const next = { ...current, [DELIVERY_BINDING_KEY]: randomUUID() };
             await this.persist(next);
             this.cache = next;
         });
-        this.chain = run.catch(() => {});
-        return run;
     }
 
     async set<T>(name: string, value: T): Promise<void> {
         if (name === DELIVERY_BINDING_KEY)
             throw new Error("delivery binding is managed by the store");
-        const run = this.chain.then(async () => {
+        return this.writes.run(async () => {
             const next = { ...this.load() };
             if (value === undefined || (name === CREDENTIALS_KEY && value === null))
                 delete next[name];
@@ -142,15 +141,11 @@ export class FileChannelConfigStore implements ChannelConfigStore {
             await this.persist(next);
             this.cache = next;
         });
-        // Keep the chain alive on failure so a rejected write does not poison
-        // every subsequent set() on this store.
-        this.chain = run.catch(() => {});
-        return run;
     }
 
     /** Drops runtime state and masks any credentials still present in config defaults. */
     async clear(): Promise<void> {
-        const run = this.chain.then(async () => {
+        return this.writes.run(async () => {
             const next = { ...this.seed };
             delete next[CREDENTIALS_KEY];
             // A deletion marker masks credentials still present in taco.json defaults.
@@ -158,8 +153,6 @@ export class FileChannelConfigStore implements ChannelConfigStore {
             else await fs.promises.rm(this.filePath, { force: true });
             this.cache = next;
         });
-        this.chain = run.catch(() => {});
-        return run;
     }
 
     private load(): Record<string, unknown> {

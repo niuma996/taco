@@ -35,6 +35,7 @@ import {
     realpathBestEffort,
 } from "../permissions/grantRootSafety.ts";
 import { writeTextAtomic } from "../store/atomicFile.ts";
+import { SerialChain } from "../store/serial.ts";
 
 const log = createLogger("workspace:associations");
 
@@ -226,7 +227,7 @@ function entriesOf(
 export class WorkspaceAssociationStore {
     private readonly filePath: string;
     /** Serializes writes; a rejected write must not poison the chain. */
-    private chain: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialChain();
 
     constructor(options: AssociationStoreOptions = {}) {
         this.filePath = workspaceAssociationsPath(options.home);
@@ -326,7 +327,7 @@ export class WorkspaceAssociationStore {
         key: WorkspaceAssociationKey,
         write: WorkspaceAssociationWrite | readonly string[],
     ): Promise<WorkspaceAssociationResolution> {
-        const run = this.chain.then(async () => {
+        const prepared = await this.writes.run(async () => {
             const release = await this.acquireFileLock();
             try {
                 const prepared = this.prepare(key, isRootList(write) ? { roots: write } : write);
@@ -367,11 +368,6 @@ export class WorkspaceAssociationStore {
                 await release();
             }
         });
-        this.chain = run.then(
-            () => undefined,
-            () => undefined,
-        );
-        const prepared = await run;
         return { roots: prepared.roots, entries: prepared.entries };
     }
 

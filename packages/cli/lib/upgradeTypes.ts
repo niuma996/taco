@@ -1,19 +1,9 @@
 /**
- * Shared types for the upgrade flow. The on-disk shape MUST match what
- * the sidecar's `packages/sidecar/src/upgrader/types.ts` expects —
- * the marker is the contract between the two packages.
+ * Shared types for the upgrade flow. `UpgradeMarker` is defined in
+ * `@taco-ai/shared/daemonPaths` so CLI and sidecar share the on-disk contract.
  */
 
-export interface UpgradeMarker {
-    /** Target version (e.g. "0.2.0"). Surfaces in the UI's "daemon upgrading" notice. */
-    version: string;
-    /** Absolute path to the staging dir holding the new bundle contents. */
-    staging_dir: string;
-    /** Absolute path to the live dir the staging should replace. */
-    live_dir: string;
-    /** Wall-clock ISO when the marker was written; used for diagnostics only. */
-    written_at: string;
-}
+export type { UpgradeMarker } from "@taco-ai/shared/daemonPaths";
 
 export interface PackageMetadata {
     name: string;

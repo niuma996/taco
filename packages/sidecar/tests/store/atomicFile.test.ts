@@ -1,9 +1,14 @@
-import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { writeJsonAtomic, writeTextAtomic } from "../../src/store/atomicFile.ts";
+import {
+    writeJsonAtomic,
+    writeJsonAtomicSync,
+    writeTextAtomic,
+    writeTextAtomicSync,
+} from "../../src/store/atomicFile.ts";
 
 describe("atomicFile", () => {
     async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
@@ -68,6 +73,23 @@ describe("atomicFile", () => {
         await withTmp(async (dir) => {
             const path = join(dir, "missing", "doc.json");
             await rejects(writeTextAtomic(path, "x"), /ENOENT/);
+        });
+    });
+
+    test("writeJsonAtomicSync round-trips with indent, trailing newline, and no leftover tmp", async () => {
+        await withTmp(async (dir) => {
+            const path = join(dir, "sync.json");
+            writeJsonAtomicSync(path, { ok: true }, { indent: 2, trailingNewline: true });
+            strictEqual(await readFile(path, "utf8"), '{\n  "ok": true\n}\n');
+            deepStrictEqual(await readdir(dir), ["sync.json"]);
+        });
+    });
+
+    test("writeTextAtomicSync throws on missing directory and leaves no tmp", async () => {
+        await withTmp(async (dir) => {
+            const path = join(dir, "missing", "sync.txt");
+            throws(() => writeTextAtomicSync(path, "hello"), /ENOENT/);
+            deepStrictEqual(await readdir(dir), []);
         });
     });
 });

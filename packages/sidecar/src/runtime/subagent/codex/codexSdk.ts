@@ -12,13 +12,13 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CodexApprovalPolicy, CodexSandboxMode } from "../../../agents/types.ts";
-import { tacoHome } from "../../../config/tacoHome.ts";
+import { vendorPackageRoot, vendorPrefix } from "../../../lib/vendorPackage.ts";
 
 export const CODEX_SDK_PACKAGE = "@openai/codex-sdk";
 export const CODEX_SDK_VERSION = "0.167.2";
 
 export function codexSdkPrefix(): string {
-    return join(tacoHome(), "vendor");
+    return vendorPrefix();
 }
 
 export type CodexAuthState = "signed-in" | "signed-out" | "unknown";
@@ -166,7 +166,7 @@ export async function loadCodexSdk(): Promise<LoadedCodexSdk> {
         const packageRoot = packageRootFromEntry(entryPath);
         return await loadCodexSdkEntry(entryPath, packageRoot);
     } catch (firstError) {
-        const packageRoot = join(codexSdkPrefix(), "node_modules", ...specifier.split("/"));
+        const packageRoot = vendorPackageRoot(specifier, codexSdkPrefix());
         const entryPath = join(packageRoot, "dist", "index.js");
         if (!existsSync(entryPath)) throw missingSdkError(firstError);
         try {

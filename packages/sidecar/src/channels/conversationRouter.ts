@@ -16,6 +16,7 @@ import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
 import { writeTextAtomic } from "../store/atomicFile.ts";
+import { SerialChain } from "../store/serial.ts";
 
 const log = createLogger("channel:router");
 
@@ -44,7 +45,7 @@ export class ConversationRouter extends EventEmitter {
     private persistTimer: ReturnType<typeof setTimeout> | undefined;
     /** Serializes persist() so a debounced write and a direct write cannot
      *  interleave their read-modify-write cycle. See persist(). */
-    private chain: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialChain();
 
     private constructor(tacoHome: string) {
         super();
@@ -367,16 +368,12 @@ export class ConversationRouter extends EventEmitter {
      * route table from `this.routes`.
      */
     private persist(): Promise<void> {
-        const run = this.chain.then(async () => {
+        return this.writes.run(async () => {
             const data = Object.fromEntries(this.routes);
             await fs.promises.mkdir(path.dirname(this.persistPath), { recursive: true });
             await writeTextAtomic(this.persistPath, JSON.stringify(data, null, 2), {
                 secure: true,
             });
         });
-        // Keep the chain alive on failure so one rejected write does not poison
-        // every subsequent persist.
-        this.chain = run.catch(() => {});
-        return run;
     }
 }

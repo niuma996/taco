@@ -24,6 +24,8 @@ import type {
 import { detectMimeType, isModelImageMime } from "../attachments/mimeType.ts";
 
 import { createLogger } from "../lib/logger.ts";
+import { writeJsonAtomic } from "../store/atomicFile.ts";
+import { SerialChain } from "../store/serial.ts";
 import {
     ArtifactOutputRetention,
     fileIdentity,
@@ -123,7 +125,7 @@ async function readBytes(path: string, length: number, offset = 0): Promise<Buff
 }
 
 export class ArtifactStore {
-    private chain = Promise.resolve();
+    private readonly writes = new SerialChain();
     onPending?: () => void;
 
     private readonly outputs?: ArtifactOutputRetention;
@@ -177,12 +179,7 @@ export class ArtifactStore {
     }
 
     private exclusive<T>(operation: () => Promise<T>): Promise<T> {
-        const run = this.chain.then(operation);
-        this.chain = run.then(
-            () => undefined,
-            () => undefined,
-        );
-        return run;
+        return this.writes.run(operation);
     }
 
     private scope(workspace: string, sessionId: string): string {
@@ -554,9 +551,7 @@ export class ArtifactStore {
             if (!current?.delivery || current.delivery.status !== snapshot.delivery?.status)
                 return false;
             const next = { ...current, delivery: { ...current.delivery, ...fields, status } };
-            const temporary = join(dir, "delivery.tmp");
-            await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
-            await rename(temporary, join(dir, "record.json"));
+            await writeJsonAtomic(join(dir, "record.json"), next, { secure: true });
             snapshot.delivery = next.delivery;
             return true;
         });

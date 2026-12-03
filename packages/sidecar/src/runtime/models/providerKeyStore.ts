@@ -5,6 +5,7 @@
  */
 
 import { injectApiKeysToEnv } from "../../config/config.ts";
+import { KeyedQueue } from "../../store/serial.ts";
 import type { Credential, CredentialInfo, CredentialStore } from "../pi/types.ts";
 
 /**
@@ -45,8 +46,8 @@ export function scrubbedProcessEnv(): Record<string, string> {
 
 export class ProviderKeyStore implements CredentialStore {
     private apiKeys: Record<string, string>;
-    /** Per-provider promise chain, satisfying CredentialStore.modify's serialization contract. */
-    private readonly chains = new Map<string, Promise<unknown>>();
+    /** Per-provider promise queue, satisfying CredentialStore.modify's serialization contract. */
+    private readonly queue = new KeyedQueue();
 
     constructor(initialApiKeys: Record<string, string> = {}) {
         this.apiKeys = { ...initialApiKeys };
@@ -105,34 +106,18 @@ export class ProviderKeyStore implements CredentialStore {
      * fn sees the current value and returns the new credential (undefined
      * means no change). On completion syncs internal map + env.
      */
-    async modify(
+    modify(
         providerId: string,
         fn: (current: Credential | undefined) => Promise<Credential | undefined>,
     ): Promise<Credential | undefined> {
-        const prev = this.chains.get(providerId) ?? Promise.resolve();
-        const run = prev
-            .catch(() => {})
-            .then(async () => {
-                const current = await this.read(providerId);
-                const nextCred = await fn(current);
-                if (nextCred === undefined) return current;
-                const key = nextCred.type === "api_key" ? (nextCred.key ?? "") : "";
-                this.update({ [providerId]: key });
-                return nextCred;
-            });
-        // Chain tail: swallow completion (prevent rejection propagation) and
-        // finally clean up entries to prevent Map growth. === check ensures we
-        // only clear our own chain — a later modify that already overwrote
-        // the entry must not be wiped.
-        const entry = run.then(
-            () => undefined,
-            () => undefined,
-        );
-        this.chains.set(providerId, entry);
-        entry.finally(() => {
-            if (this.chains.get(providerId) === entry) this.chains.delete(providerId);
+        return this.queue.run(providerId, async () => {
+            const current = await this.read(providerId);
+            const nextCred = await fn(current);
+            if (nextCred === undefined) return current;
+            const key = nextCred.type === "api_key" ? (nextCred.key ?? "") : "";
+            this.update({ [providerId]: key });
+            return nextCred;
         });
-        return run;
     }
 
     /** Delete a provider's credential (logout). Serialized with modify. */

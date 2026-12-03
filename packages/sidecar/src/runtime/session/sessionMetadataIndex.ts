@@ -17,10 +17,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SessionId } from "@taco-ai/protocol";
 import { createLogger } from "../../lib/logger.ts";
+import { writeJsonAtomic } from "../../store/atomicFile.ts";
 import type { SessionFacts } from "./sessionFacts.ts";
 import type { TitleSource } from "./sessionTitleSource.ts";
 
@@ -117,7 +118,5 @@ export async function saveSessionMetadataIndex(
     }
     const doc: IndexFile = { version: INDEX_VERSION, entries: out };
     await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp.${process.pid}.${Math.random().toString(36).slice(2)}`;
-    await writeFile(tmp, JSON.stringify(doc), "utf8");
-    await rename(tmp, path);
+    await writeJsonAtomic(path, doc);
 }

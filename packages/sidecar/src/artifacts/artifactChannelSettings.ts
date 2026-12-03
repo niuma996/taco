@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { tacoHome } from "../config/tacoHome.ts";
 import { restrictOwnerSync } from "../lib/fsPermissions.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
+import { SerialChain } from "../store/serial.ts";
 
 interface Preferences {
     channels?: Record<string, boolean>;
@@ -11,7 +12,7 @@ interface Preferences {
 /** Per-channel artifact opt-in. Explicit UI choices override the legacy env default. */
 export class ArtifactChannelSettings {
     private readonly filePath: string;
-    private writes: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialChain();
 
     constructor(
         home: string = tacoHome(),
@@ -27,15 +28,13 @@ export class ArtifactChannelSettings {
     }
 
     set(channelId: string, enabled: boolean): Promise<void> {
-        const operation = this.writes.then(async () => {
+        return this.writes.run(async () => {
             const current = this.read();
             const next = { version: 1, channels: { ...current.channels, [channelId]: enabled } };
             fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
             restrictOwnerSync(path.dirname(this.filePath), 0o700);
             await writeJsonAtomic(this.filePath, next, { secure: true, indent: 2 });
         });
-        this.writes = operation.catch(() => undefined);
-        return operation;
     }
 
     private read(): Preferences {

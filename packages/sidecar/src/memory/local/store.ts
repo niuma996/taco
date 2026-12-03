@@ -16,10 +16,10 @@ import {
     renameSync,
     statSync,
     unlinkSync,
-    writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve as resolveTacoHome } from "node:path";
 import { MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
+import { writeTextAtomicSync } from "../../store/atomicFile.ts";
 import {
     memoryPartitionKey,
     memoryProjectDir,
@@ -120,19 +120,8 @@ export function hashOf(content: string): string {
 
 /** Write content to `path` atomically via temp-file + rename. */
 function atomicWrite(path: string, content: string): void {
-    const tmp = `${path}.tmp-${process.pid}-${Date.now()}-${randomUUID().slice(0, 8)}`;
-    try {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(tmp, content, "utf8");
-        renameSync(tmp, path);
-    } catch (e) {
-        try {
-            unlinkSync(tmp);
-        } catch {
-            // ignore cleanup failure
-        }
-        throw e;
-    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeTextAtomicSync(path, content);
 }
 
 // ─── helper: compare-and-swap guard ───────────────────────────────────────────

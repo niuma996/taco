@@ -9,6 +9,7 @@
  * tool `addTools` installed a moment earlier.
  */
 
+import { SerialChain } from "../../store/serial.ts";
 import type { AgentHarnessTool, ExecutionToolContext } from "../pi/types.ts";
 
 type Tool = AgentHarnessTool<ExecutionToolContext>;
@@ -40,7 +41,7 @@ export interface ToolStateChange {
 }
 
 export class SessionToolState {
-    private pending = Promise.resolve();
+    private readonly writes = new SerialChain();
 
     constructor(private readonly target: ToolCollection) {}
 
@@ -66,18 +67,13 @@ export class SessionToolState {
         ) => Promise<ToolStateChange | undefined> | ToolStateChange | undefined,
         committed?: () => void,
     ): Promise<boolean> {
-        const run = this.pending.then(async () => {
+        return this.writes.run(async () => {
             const current = await this.read();
             const change = await plan(current);
             const wrote = change ? await this.commit(current, change) : false;
             committed?.();
             return wrote;
         });
-        this.pending = run.then(
-            () => undefined,
-            () => undefined,
-        );
-        return run;
     }
 
     /**

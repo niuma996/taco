@@ -14,6 +14,7 @@ import type {
     WorktreeRemoveResult,
 } from "@taco-ai/protocol";
 import { HIDDEN_WINDOWS_SPAWN } from "../lib/hiddenWindowsSpawn.ts";
+import { KeyedQueue } from "../store/serial.ts";
 import { gitDirectoryIdentity } from "../workspace/gitIdentity.ts";
 import {
     WorktreeLockError,
@@ -31,7 +32,7 @@ import { gitArguments, gitEnvironment } from "./gitProcess.ts";
 const exec = promisify(execFile);
 const COMMAND_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 10_000;
-const worktreeMutations = new Map<string, Promise<unknown>>();
+const worktreeMutations = new KeyedQueue();
 interface GitReadOptions {
     signal?: AbortSignal;
 }
@@ -460,19 +461,12 @@ export async function resolveGitProjectRoot(cwd: string): Promise<string | undef
 }
 
 async function withWorktreeMutation<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = worktreeMutations.get(key) ?? Promise.resolve();
-    const next = previous
-        .catch(() => undefined)
-        .then(() => withWorktreeMutationLock(key, operation));
-    worktreeMutations.set(key, next);
     try {
-        return await next;
+        return await worktreeMutations.run(key, () => withWorktreeMutationLock(key, operation));
     } catch (error) {
         if (error instanceof WorktreeLockError)
             throw new GitServiceError("command_failed", error.message);
         throw error;
-    } finally {
-        if (worktreeMutations.get(key) === next) worktreeMutations.delete(key);
     }
 }
 

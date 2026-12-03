@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { connect, type Socket } from "node:net";
 import * as path from "node:path";
 import { join } from "node:path";
+import { isPidAlive } from "@taco-ai/shared/daemonPaths";
 import { findPlatformPkg } from "./installHelpers.ts";
 import { computeInstallId, parsePidFile, pidRecordIsStale } from "./installId.ts";
 import {
@@ -128,15 +129,6 @@ function probeDaemonInitialize(path: string, timeoutMs = 5_000): Promise<DaemonP
     });
 }
 
-function pidAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (err) {
-        return (err as NodeJS.ErrnoException)?.code === "EPERM";
-    }
-}
-
 /** Reap a daemon that accepts connections but won't serve them.
  *
  *  Order matters:
@@ -179,10 +171,10 @@ async function killWedgedDaemon(
             /* already dead */
         }
         const deadline = Date.now() + KILL_GRACE_MS;
-        while (Date.now() < deadline && pidAlive(pid)) {
+        while (Date.now() < deadline && isPidAlive(pid)) {
             await new Promise((r) => setTimeout(r, 100));
         }
-        if (pidAlive(pid)) {
+        if (isPidAlive(pid)) {
             try {
                 process.kill(pid, "SIGKILL");
             } catch {
@@ -225,7 +217,7 @@ function assertDaemonOwned(runtimeDir: string, ownInstallId: string): void {
     if (parsed === null || parsed.installId === null || parsed.installId === ownInstallId) {
         return;
     }
-    if (!pidAlive(parsed.pid)) return;
+    if (!isPidAlive(parsed.pid)) return;
     throw new ForeignDaemonError(parsed.pid, parsed.installId, ownInstallId);
 }
 

@@ -18,19 +18,19 @@
  * the next gate. A failed run leaves the stamp alone and records a backoff.
  */
 
-import { randomUUID } from "node:crypto";
 import {
     existsSync,
     mkdirSync,
     readdirSync,
     readFileSync,
-    renameSync,
     statSync,
     unlinkSync,
     utimesSync,
     writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { isPidAlive } from "@taco-ai/shared/daemonPaths";
+import { writeJsonAtomicSync } from "../../store/atomicFile.ts";
 
 const DREAM_DIR = ".dream";
 const LOCK_FILE = "lock";
@@ -54,18 +54,7 @@ function dreamDir(topicDir: string): string {
 
 function atomicWriteJson(path: string, value: unknown): void {
     mkdirSync(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
-    try {
-        writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-        renameSync(tmp, path);
-    } catch (error) {
-        try {
-            unlinkSync(tmp);
-        } catch {
-            // ignore cleanup failure
-        }
-        throw error;
-    }
+    writeJsonAtomicSync(path, value, { indent: 2, trailingNewline: true });
 }
 
 function readJson<T>(path: string): T | undefined {
@@ -73,16 +62,6 @@ function readJson<T>(path: string): T | undefined {
         return JSON.parse(readFileSync(path, "utf8")) as T;
     } catch {
         return undefined;
-    }
-}
-
-function isPidAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        // EPERM: the pid exists but belongs to someone else — still a live holder.
-        return (error as NodeJS.ErrnoException).code === "EPERM";
     }
 }
 

@@ -1,9 +1,15 @@
 /** Managed installation and non-paid status probing for the Codex SDK. */
 
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
 import type { AgentsInstallRuntimeResult, AgentsRuntimeStatusResult } from "@taco-ai/protocol";
+import {
+    type NpmInvocation,
+    resolveNpm,
+    runVendorNpm,
+    serializeVendorInstall,
+    windowsNpmFallback,
+} from "../../../lib/vendorPackage.ts";
 import { scrubbedProcessEnv } from "../../models/providerKeyStore.ts";
 import { type CodexUserConfig, codexAuthState, readCodexUserConfig } from "./codexConfig.ts";
 import {
@@ -175,17 +181,14 @@ export async function getCodexRuntimeStatus(
     }
 }
 
-let installChain: Promise<void> = Promise.resolve();
-const installing = new Map<string, Promise<AgentsInstallRuntimeResult>>();
+export { windowsNpmFallback };
 
 /** Install exactly the pinned SDK; concurrent callers share one install. */
 export function installCodexRuntime(
     deps: CodexRuntimeInstallDeps = {},
 ): Promise<AgentsInstallRuntimeResult> {
     const prefix = codexSdkPrefix();
-    const pending = installing.get(prefix);
-    if (pending) return pending;
-    const next = installChain.then(async () => {
+    return serializeVendorInstall(`${prefix}:codex`, async () => {
         mkdirSync(prefix, { recursive: true });
         const npm = findNpm();
         await (deps.runNpm ?? runNpm)(
@@ -205,59 +208,14 @@ export function installCodexRuntime(
             version: status.version ?? CODEX_SDK_VERSION,
         };
     });
-    installing.set(prefix, next);
-    installChain = next.then(
-        () => undefined,
-        () => undefined,
-    );
-    void next.finally(() => installing.delete(prefix)).catch(() => undefined);
-    return next;
 }
 
-function resolveNpm(): { command: string; argsPrefix: string[] } | undefined {
-    const paths = [dirname(process.execPath), ...(process.env.PATH ?? "").split(delimiter)];
-    const candidates = paths.flatMap((path) => [
-        join(path, "node_modules/npm/bin/npm-cli.js"),
-        join(path, "../lib/node_modules/npm/bin/npm-cli.js"),
-        join(path, "../node_modules/npm/bin/npm-cli.js"),
-    ]);
-    for (const path of paths) {
-        const npm = join(path, "npm");
-        if (!existsSync(npm)) continue;
-        const actual = realpathSync(npm);
-        if (actual.endsWith("npm-cli.js")) candidates.push(actual);
-    }
-    const npmCli = candidates.find(existsSync);
-    if (npmCli) return { command: process.execPath, argsPrefix: [npmCli] };
-    if (process.platform === "win32") {
-        const npmCmd = paths.map((path) => join(path, "npm.cmd")).find(existsSync);
-        if (npmCmd) return windowsNpmFallback(undefined, npmCmd);
-    }
-    const npmShim = paths.map((path) => join(path, "npm")).find(existsSync);
-    if (!npmShim) return undefined;
-    return { command: npmShim, argsPrefix: [] };
-}
-
-function findNpm(): { command: string; argsPrefix: string[] } {
+function findNpm(): NpmInvocation {
     const npm = resolveNpm();
     if (!npm) {
         throw new Error(codexRuntimeUnavailableMessage());
     }
     return npm;
-}
-
-/** Node cannot execFile a `.cmd` shim directly; route it through ComSpec. */
-export function windowsNpmFallback(
-    comspec: string | undefined = process.env.ComSpec,
-    npmCommand = "npm",
-): {
-    command: string;
-    argsPrefix: string[];
-} {
-    return {
-        command: comspec?.trim() || "cmd.exe",
-        argsPrefix: ["/d", "/s", "/c", npmCommand],
-    };
 }
 
 export function codexNpmInstallArgs(prefix: string): string[] {
@@ -273,30 +231,15 @@ export function codexNpmInstallArgs(prefix: string): string[] {
     ];
 }
 
-async function runNpm(
+function runNpm(
     command: string,
     args: string[],
     options: { cwd: string; env: Record<string, string> },
 ): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-        execFile(
-            command,
-            args,
-            {
-                ...options,
-                windowsHide: true,
-                timeout: 30 * 60_000,
-                maxBuffer: 4 * 1024 * 1024,
-            },
-            (error, _stdout, stderr) => {
-                if (error) {
-                    reject(
-                        new Error(
-                            `Codex runtime installation failed: ${stderr.trim() || error.message}`,
-                        ),
-                    );
-                } else resolve();
-            },
-        );
+    return runVendorNpm(command, args, {
+        ...options,
+        timeoutMs: 30 * 60_000,
+        maxBuffer: 4 * 1024 * 1024,
+        errorPrefix: "Codex runtime installation failed",
     });
 }

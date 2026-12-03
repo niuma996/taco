@@ -13,14 +13,9 @@ import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { tacoHome } from "../../../config/tacoHome.ts";
+import { vendorPackageRoot, vendorPrefix } from "../../../lib/vendorPackage.ts";
 
 const CLAUDE_CODE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
-
-/** Install prefix the desktop runtime looks in; it ships no node_modules of its own. */
-function claudeCodeSdkPrefix(): string {
-    return join(tacoHome(), "vendor");
-}
 
 /** One content block of an SDK assistant/user message (Anthropic Messages API shape). */
 export interface SdkContentBlock {
@@ -113,7 +108,7 @@ class ClaudeCodeSdkMissingError extends Error {
     constructor(cause: unknown) {
         super(
             `Claude Code subagents need the optional ${CLAUDE_CODE_SDK_PACKAGE} package. ` +
-                `Install it with: npm install --prefix "${claudeCodeSdkPrefix()}" --omit=optional ${CLAUDE_CODE_SDK_PACKAGE}`,
+                `Install it with: npm install --prefix "${vendorPrefix()}" --omit=optional ${CLAUDE_CODE_SDK_PACKAGE}`,
             { cause },
         );
         this.name = "ClaudeCodeSdkMissingError";
@@ -146,12 +141,7 @@ export async function loadClaudeAgentSdk(): Promise<ClaudeAgentSdk> {
     } catch {
         // fall through to the TACO_HOME install
     }
-    const fallback = join(
-        claudeCodeSdkPrefix(),
-        "node_modules",
-        ...specifier.split("/"),
-        "sdk.mjs",
-    );
+    const fallback = join(vendorPackageRoot(specifier), "sdk.mjs");
     try {
         return (await import(pathToFileURL(fallback).href)) as ClaudeAgentSdk;
     } catch (e) {

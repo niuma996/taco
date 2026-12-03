@@ -15,6 +15,7 @@ import { completeSimpleWithLiteFallback } from "../../runtime/models/liteModel.t
 import type { AgentMessage, Api, Model, Models } from "../../runtime/pi/types.ts";
 import { buildRequestHeaders } from "../../runtime/requestIdentity.ts";
 import { backgroundThinkingLevel } from "../../runtime/runtimeResources.ts";
+import { SerialChain } from "../../store/serial.ts";
 import { serializeMessagesForFacts } from "../../tags/factExtractor.ts";
 import { readMemorySubmission } from "../submission.ts";
 import {
@@ -294,7 +295,7 @@ export class MemoryExtractorImpl implements MemoryExtractor {
      * call; without the chain a slow earlier run could return after a later one
      * and replace its newer content with an update built from a stale snapshot.
      */
-    private chain: Promise<void> = Promise.resolve();
+    private readonly extractions = new SerialChain();
     private readonly processedUserIds = new Set<string>();
     private progressLoaded = false;
     private partialEntry: { id: string; offset: number } | undefined;
@@ -319,7 +320,7 @@ export class MemoryExtractorImpl implements MemoryExtractor {
         messages: readonly AgentMessage[],
         options?: { skipThroughEntryId?: string },
     ): Promise<void> {
-        const next = this.chain.then(async () => {
+        return this.extractions.run(async () => {
             try {
                 await this.extract(messages, options);
             } catch (err) {
@@ -327,8 +328,6 @@ export class MemoryExtractorImpl implements MemoryExtractor {
                 log.error("extraction failed:", err);
             }
         });
-        this.chain = next;
-        return next;
     }
 
     private async extract(

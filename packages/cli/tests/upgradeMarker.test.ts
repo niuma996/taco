@@ -1,13 +1,11 @@
 /**
- * Upgrade-marker round-trip tests for the CLI side. The on-disk JSON shape
- * MUST match what the sidecar's `packages/sidecar/src/upgrader/marker.ts`
- * reads — drift here would break the daemon's orchestrator. These mirror
- * the sidecar's marker test, plus a cross-implementation sanity check
- * that the CLI-written file is parseable by the sidecar's reader.
+ * Upgrade-marker round-trip tests for the CLI side. Both CLI and sidecar
+ * delegate to `@taco-ai/shared/daemonPaths`; these tests verify the CLI
+ * wrapper surface and end-to-end compatibility with the sidecar reader.
  */
 
-import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -87,8 +85,7 @@ test("writeUpgradeMarker persists valid JSON (no leftover .tmp)", async () => {
         const raw = await readFile(path, "utf8");
         const parsed = JSON.parse(raw) as UpgradeMarker;
         strictEqual(parsed.version, "0.2.0");
-        const tmpPath = `${path}.tmp`;
-        await rejects(stat(tmpPath), /ENOENT/);
+        deepStrictEqual(await readdir(dir), ["marker.json"]);
     });
 });
 
@@ -108,9 +105,8 @@ test("markerTargetsInstall matches only the marker's own live_dir", () => {
 });
 
 test("the sidecar's reader parses a marker the CLI wrote", async () => {
-    // The two marker implementations are deliberately duplicated (the CLI
-    // ships without the sidecar's TS source), so nothing but this test stops
-    // the on-disk shape from drifting apart.
+    // Both sides share `@taco-ai/shared/daemonPaths`; keep this smoke check
+    // to verify the CLI and sidecar wrappers remain compatible end-to-end.
     const { readUpgradeMarker: readSidecarMarker } = await import(
         "@taco-ai/sidecar/src/upgrader/marker.ts"
     );
