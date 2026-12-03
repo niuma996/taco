@@ -142,12 +142,12 @@ export function installStderrTee(
     process.stderr.on("error", onStderrError);
     const origWrite = process.stderr.write.bind(process.stderr);
     const tee: StderrWrite = (chunk, encodingOrCallback, callback) => {
+        mirror(chunk);
         if (origBroken) {
             if (typeof encodingOrCallback === "function") encodingOrCallback();
             else if (typeof callback === "function") callback();
             return true;
         }
-        mirror(chunk);
         try {
             return (origWrite as StderrWrite)(chunk, encodingOrCallback, callback);
         } catch {

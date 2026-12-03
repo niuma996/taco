@@ -54,6 +54,28 @@ export class ConfigStore {
     ): TacoGlobalConfigShape {
         mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
         const release = this.lock(path);
+        return this.commitUnderLock(path, mutate, release);
+    }
+
+    /**
+     * Non-blocking variant of {@link update} for async RPC handlers: polls the
+     * lock with `setTimeout` instead of `Atomics.wait` so contended config
+     * writes never freeze the Node event loop.
+     */
+    async updateAsync(
+        path: string,
+        mutate: (current: TacoGlobalConfigShape) => TacoGlobalConfigShape,
+    ): Promise<TacoGlobalConfigShape> {
+        mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+        const release = await this.lockAsync(path);
+        return this.commitUnderLock(path, mutate, release);
+    }
+
+    private commitUnderLock(
+        path: string,
+        mutate: (current: TacoGlobalConfigShape) => TacoGlobalConfigShape,
+        release: () => void,
+    ): TacoGlobalConfigShape {
         const tmp = `${path}.tmp-${process.pid}-${randomUUID()}`;
         try {
             // Always read inside the lock; a process-local cache is not a transaction snapshot.
@@ -113,6 +135,47 @@ export class ConfigStore {
     }
 
     private lock(path: string): () => void {
+        const ctx = this.prepareLock(path);
+        let acquired = false;
+        try {
+            const deadline = performance.now() + LOCK_TIMEOUT_MS;
+            for (;;) {
+                const outcome = this.tryAcquireStep(ctx.lock, ctx.candidate, ctx.token, deadline);
+                if (outcome.acquired) {
+                    acquired = true;
+                    return outcome.release;
+                }
+                if (outcome.shouldWait) {
+                    // The synchronous API keeps main-thread contention bounded.
+                    Atomics.wait(waitBuffer, 0, 0, 10);
+                }
+            }
+        } finally {
+            if (!acquired) this.cleanupUnacquired(ctx.candidate, ctx.token);
+        }
+    }
+
+    private async lockAsync(path: string): Promise<() => void> {
+        const ctx = this.prepareLock(path);
+        let acquired = false;
+        try {
+            const deadline = performance.now() + LOCK_TIMEOUT_MS;
+            for (;;) {
+                const outcome = this.tryAcquireStep(ctx.lock, ctx.candidate, ctx.token, deadline);
+                if (outcome.acquired) {
+                    acquired = true;
+                    return outcome.release;
+                }
+                if (outcome.shouldWait) {
+                    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+                }
+            }
+        } finally {
+            if (!acquired) this.cleanupUnacquired(ctx.candidate, ctx.token);
+        }
+    }
+
+    private prepareLock(path: string): { lock: string; candidate: string; token: string } {
         for (const release of pendingReleases) {
             try {
                 release();
@@ -126,70 +189,78 @@ export class ConfigStore {
         liveLockTokens.add(token);
         const candidate = `${lock}-${token}`;
         mkdirSync(candidate, { mode: 0o700 });
-        let acquired = false;
         try {
             writeFileSync(`${candidate}/${token}`, "", { mode: 0o600, flag: "wx" });
-            const deadline = performance.now() + LOCK_TIMEOUT_MS;
-            for (;;) {
-                try {
-                    // Publish a nonempty directory atomically: no ownerless creation window.
-                    renameSync(candidate, lock);
-                    acquired = true;
-                    return () => {
-                        try {
-                            this.removeOwner(lock, token);
-                        } finally {
-                            liveLockTokens.delete(token);
-                        }
-                    };
-                } catch (error) {
-                    const code = (error as NodeJS.ErrnoException).code;
-                    if (
-                        code !== "EEXIST" &&
-                        code !== "ENOTEMPTY" &&
-                        !((code === "EPERM" || code === "EACCES") && existsSync(lock))
-                    )
-                        throw error;
-                }
-                if (performance.now() >= deadline) {
-                    throw new Error(
-                        `Timed out acquiring config lock: ${lock} (remove it if no taco process is running)`,
-                    );
-                }
-                let owners: string[];
-                try {
-                    owners = readdirSync(lock);
-                } catch (error) {
-                    if (missing(error)) continue;
-                    throw error;
-                }
-                if (owners.length === 0) {
+        } catch (error) {
+            this.cleanupUnacquired(candidate, token);
+            throw error;
+        }
+        return { lock, candidate, token };
+    }
+
+    private tryAcquireStep(
+        lock: string,
+        candidate: string,
+        token: string,
+        deadline: number,
+    ): { acquired: true; release: () => void } | { acquired: false; shouldWait: boolean } {
+        try {
+            // Publish a nonempty directory atomically: no ownerless creation window.
+            renameSync(candidate, lock);
+            return {
+                acquired: true,
+                release: () => {
                     try {
-                        rmdirSync(lock);
-                    } catch (error) {
-                        const code = (error as NodeJS.ErrnoException).code;
-                        if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST")
-                            throw error;
+                        this.removeOwner(lock, token);
+                    } finally {
+                        liveLockTokens.delete(token);
                     }
-                    continue;
-                }
-                for (const owner of owners) this.reclaimIfDead(lock, owner);
-                // The public API is synchronous; keep main-thread contention bounded.
-                Atomics.wait(waitBuffer, 0, 0, 10);
+                },
+            };
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (
+                code !== "EEXIST" &&
+                code !== "ENOTEMPTY" &&
+                !((code === "EPERM" || code === "EACCES") && existsSync(lock))
+            )
+                throw error;
+        }
+        if (performance.now() >= deadline) {
+            throw new Error(
+                `Timed out acquiring config lock: ${lock} (remove it if no taco process is running)`,
+            );
+        }
+        let owners: string[];
+        try {
+            owners = readdirSync(lock);
+        } catch (error) {
+            if (missing(error)) return { acquired: false, shouldWait: false };
+            throw error;
+        }
+        if (owners.length === 0) {
+            try {
+                rmdirSync(lock);
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
             }
-        } finally {
-            if (!acquired) {
-                liveLockTokens.delete(token);
-                try {
-                    this.removeOwner(candidate, token);
-                } catch (error) {
-                    pendingReleases.add(() => this.removeOwner(candidate, token));
-                    log.warn("failed to clean config lock candidate", {
-                        path: candidate,
-                        error: String(error),
-                    });
-                }
-            }
+            return { acquired: false, shouldWait: false };
+        }
+        for (const owner of owners) this.reclaimIfDead(lock, owner);
+        return { acquired: false, shouldWait: true };
+    }
+
+    private cleanupUnacquired(candidate: string, token: string): void {
+        liveLockTokens.delete(token);
+        try {
+            this.removeOwner(candidate, token);
+        } catch (error) {
+            pendingReleases.add(() => this.removeOwner(candidate, token));
+            log.warn("failed to clean config lock candidate", {
+                path: candidate,
+                error: String(error),
+            });
         }
     }
 

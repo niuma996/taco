@@ -16,7 +16,7 @@ import type {
     TacoGlobalConfigView,
 } from "@taco-ai/protocol";
 import { ErrorCodes } from "@taco-ai/protocol";
-import { readGlobalConfig, saveGlobalConfig } from "../../config/config.ts";
+import { readGlobalConfig, saveGlobalConfigAsync } from "../../config/config.ts";
 import { readStoredProductName } from "../../config/productIdentity.ts";
 import type { ServerRpcSurface } from "../../runtime/serverRpcSurface.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
@@ -103,7 +103,7 @@ async function applyGlobalConfigPatch(
     server: ServerRpcSurface,
     globalPatch: GlobalConfigPatch,
 ): Promise<TacoGlobalConfigView> {
-    const next = saveGlobalConfig(globalPatch);
+    const next = await saveGlobalConfigAsync(globalPatch);
     await server.refreshConfiguration();
     return toView(next);
 }

@@ -5,7 +5,7 @@ import {
     type ExtensionConfigValue,
     extensionConfigFields,
 } from "@taco-ai/protocol";
-import { readGlobalConfig, updateGlobalConfig } from "../../config/config.ts";
+import { readGlobalConfig, updateGlobalConfigAsync } from "../../config/config.ts";
 import { resolveExtensionConfig } from "../../extensions/configuration.ts";
 import type { ExtensionRegistry } from "../../extensions/registry.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
@@ -88,7 +88,7 @@ export function registerExtensionConfigHandlers(): void {
                 throw new RpcHandlerError(ErrorCodes.InvalidValue, `Field is not editable: ${key}`);
         }
         try {
-            updateGlobalConfig((current) => {
+            await updateGlobalConfigAsync((current) => {
                 const previous = configFor(current.extensionConfig, params.name);
                 const next = { ...previous, ...params.values };
                 for (const key of params.unset ?? []) delete next[key];

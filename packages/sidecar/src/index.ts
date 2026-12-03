@@ -353,14 +353,6 @@ async function runDaemon(
         const conversationRouter = await ConversationRouter.load(tacoHome());
         const clientSinkRegistry = new ClientSinkRegistry();
         const pushLog = new DurablePushLog(join(tacoHome(), "push-log"));
-        // Before any stream is touched: a tail older than this has no client
-        // left that could resume from it.
-        await pushLog
-            .prune(PUSH_TAIL_MAX_AGE_MS)
-            .then((removed) => {
-                if (removed > 0) log.info(`pruned ${removed} stale push tail(s)`);
-            })
-            .catch((err: unknown) => log.warn(`push tail prune failed: ${String(err)}`));
         const runtime = new SidecarServer({
             ...toSidecarOptions(deps),
             resolveConfig: () => resolveCliConfig(deps.args),
@@ -368,10 +360,14 @@ async function runDaemon(
             clientSinkRegistry,
             pushLog,
         });
-        // Channel/router startup failures must not block filesystem RPCs or socket binding.
-        await runtime.start(new NullTransport(), deps.cfg.channels ?? []).catch((err: unknown) => {
-            log.error(`runtime failed to start: ${String(err)}`);
-        });
+        // Wire fast core state before binding the NDJSON socket; slow/external
+        // subsystems (watcher, inbox cleanup, IM channels, work, scheduler,
+        // push-log pruning) start in the background after the socket is serving.
+        await runtime
+            .start(new NullTransport(), deps.cfg.channels ?? [], { deferBackground: true })
+            .catch((err: unknown) => {
+                log.error(`runtime failed to start: ${String(err)}`);
+            });
 
         const scheduler = new Scheduler({
             store: jobStore,
@@ -404,24 +400,11 @@ async function runDaemon(
                 },
             ),
         });
-        // Construct + mount the JobsController BEFORE scheduler.start(). Boot
-        // replay fires jobs as fire-and-forget invokes: a replayed agent
-        // turn can itself call jobs.* RPCs (e.g. to introspect or disable
-        // its sibling jobs). If we deferred mounting until after
-        // scheduler.start(), those in-flight calls would land on a server
-        // whose `jobs` field is still undefined and would return an
-        // opaque "jobs not mounted" error. Mounting first closes that
-        // window — the controller never fires jobs of its own, so
-        // construction before scheduler.start() has no risk of recursion.
+        // Construct + mount the JobsController BEFORE binding the socket and
+        // before scheduler.start() so both early RPC callers and boot-replayed
+        // agent turns see `jobs` mounted immediately.
         const jobsController = new JobsController(jobStore, scheduler, jobsDir);
         runtime.setJobsControl(jobsController);
-        // Seed before start() so a missed nightly run replays at this boot.
-        await jobsController.seedBuiltin(defaultMemoryDreamJob()).catch((err: unknown) => {
-            log.error(`failed to seed the memory consolidation job: ${String(err)}`);
-        });
-        await scheduler.start().catch((err: unknown) => {
-            log.error(`scheduler failed to start: ${String(err)}`);
-        });
 
         // Stale-socket cleanup before we try to bind. A previous daemon that
         // crashed (kill -9 / power loss) leaves the socket file on disk; bind()
@@ -525,7 +508,10 @@ async function runDaemon(
         });
         upgradeOrchestrator.start();
 
+        let shuttingDown = false;
         shutdown = async (sig: string) => {
+            if (shuttingDown) return;
+            shuttingDown = true;
             log.info(`caught ${sig}, shutting down daemon...`);
             scheduler.stop();
             upgradeOrchestrator.stop();
@@ -559,6 +545,30 @@ async function runDaemon(
         const stopDaemon = shutdown;
         if (shutdownRequestedDuringStartup) {
             void stopDaemon("CONTROL_SHUTDOWN");
+        } else {
+            // Non-blocking background startup: slow IM channels, watcher,
+            // push-log pruning, or scheduler boot replay must never delay or
+            // prevent NDJSON socket readiness.
+            void pushLog
+                .prune(PUSH_TAIL_MAX_AGE_MS)
+                .then((removed) => {
+                    if (removed > 0) log.info(`pruned ${removed} stale push tail(s)`);
+                })
+                .catch((err: unknown) => log.warn(`push tail prune failed: ${String(err)}`));
+            void runtime.startBackgroundSubsystems().catch((err: unknown) => {
+                log.error(`background subsystems failed to start: ${String(err)}`);
+            });
+            void jobsController
+                .seedBuiltin(defaultMemoryDreamJob())
+                .catch((err: unknown) => {
+                    log.error(`failed to seed the memory consolidation job: ${String(err)}`);
+                })
+                .then(() => {
+                    if (shuttingDown) return;
+                    return scheduler.start().catch((err: unknown) => {
+                        log.error(`scheduler failed to start: ${String(err)}`);
+                    });
+                });
         }
         process.on("SIGINT", () => void stopDaemon("SIGINT"));
         process.on("SIGTERM", () => void stopDaemon("SIGTERM"));

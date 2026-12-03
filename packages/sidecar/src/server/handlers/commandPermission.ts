@@ -4,7 +4,7 @@
  * Resolves permission requests with optional global rule persistence.
  */
 
-import { saveGlobalConfig } from "../../config/config.ts";
+import { saveGlobalConfigAsync } from "../../config/config.ts";
 import { registerMethod } from "../methodRegistry.ts";
 
 export function registerCommandPermissionHandlers(): void {
@@ -21,7 +21,7 @@ export function registerCommandPermissionHandlers(): void {
             ) {
                 if (request.evaluation.persistentAllowed !== false) {
                     try {
-                        saveGlobalConfig({
+                        await saveGlobalConfigAsync({
                             commandPermissionsEdit: { addAllow: [request.command] },
                         });
                     } catch (e) {

@@ -246,3 +246,114 @@ test("daemon serves filesystem workspaces after router startup rejects", {
         await rm(home, { recursive: true, force: true });
     }
 });
+
+test("daemon binds NDJSON socket even when background watcher hangs", {
+    timeout: 120_000,
+}, async () => {
+    const home = await mkdtemp(join(tmpdir(), "taco-bg-hang-"));
+    const socketPath =
+        process.platform === "win32"
+            ? `\\\\.\\pipe\\taco-bg-hang-${process.pid}-${Date.now()}`
+            : join(home, "rpc.sock");
+    const controlPath = `${socketPath}-ctl`;
+    const root = resolve(import.meta.dirname, "../../../..");
+    const watcherUrl = pathToFileURL(
+        join(root, "packages/sidecar/src/workspace/associationFileWatcher.ts"),
+    ).href;
+    const entryUrl = pathToFileURL(join(root, "packages/sidecar/src/index.ts")).href;
+    const resolveHooksUrl = pathToFileURL(
+        join(root, "packages/sidecar/tests/_helpers/tsResolveHooks.ts"),
+    ).href;
+    const bootstrap = `
+        const { AssociationFileWatcher } = await import(${JSON.stringify(watcherUrl)});
+        AssociationFileWatcher.prototype.start = () => new Promise(() => {});
+        await import(${JSON.stringify(entryUrl)});
+    `;
+    const child = spawn(
+        process.execPath,
+        [
+            "--experimental-transform-types",
+            "--import",
+            resolveHooksUrl,
+            "--input-type=module",
+            "--eval",
+            bootstrap,
+        ],
+        {
+            cwd: root,
+            env: {
+                ...process.env,
+                TACO_HOME: home,
+                TACO_DAEMON_MODE: "1",
+                TACO_SOCKET: socketPath,
+                TACO_CONTROL_SOCKET: controlPath,
+                TACO_RUNTIME_DIR: home,
+                TACO_DISABLE_MCP: "1",
+                TACO_LOG_LEVEL: "info",
+                TACO_STDERR_LOG: "",
+            },
+            stdio: ["ignore", "ignore", "pipe"],
+        },
+    );
+    const exited = once(child, "exit");
+    let stderr = "";
+    let socket: Socket | undefined;
+    let control: Socket | undefined;
+    let reader: ReturnType<typeof createInterface> | undefined;
+    try {
+        await new Promise<void>((done, reject) => {
+            const timer = setTimeout(
+                () => reject(new Error(`daemon blocked by background subsystem: ${stderr}`)),
+                30_000,
+            );
+            child.stderr.on("data", (chunk) => {
+                stderr += String(chunk);
+                if (stderr.includes("daemon listening ndjson=")) {
+                    clearTimeout(timer);
+                    done();
+                }
+            });
+            void exited.then(() => {
+                clearTimeout(timer);
+                reject(new Error(`daemon exited before binding: ${stderr}`));
+            });
+        });
+        socket = connect(socketPath);
+        await once(socket, "connect");
+        const pending = new Map<string, (response: RpcResponse) => void>();
+        reader = createInterface({ input: socket });
+        reader.on("line", (line) => {
+            const response = JSON.parse(line) as RpcResponse;
+            if ("ok" in response) {
+                pending.get(response.id)?.(response);
+                pending.delete(response.id);
+            }
+        });
+        const connected = socket;
+        const initResponse = await new Promise<RpcResponse>((done) => {
+            pending.set("init", done);
+            connected.write(
+                `${JSON.stringify({
+                    id: "init",
+                    method: "initialize",
+                    params: { protocolVersion: SIDECAR_PROTOCOL_VERSION, clientCapabilities: {} },
+                })}\n`,
+            );
+        });
+        assert.equal(initResponse.ok, true);
+        control = connect(controlPath);
+        await once(control, "connect");
+        control.write(`${JSON.stringify({ id: 1, method: "control.shutdown" })}\n`);
+        const [code] = await exited;
+        assert.equal(code, 0, stderr);
+    } finally {
+        reader?.close();
+        socket?.destroy();
+        control?.destroy();
+        if (child.exitCode === null) {
+            child.kill("SIGKILL");
+            await exited;
+        }
+        await rm(home, { recursive: true, force: true });
+    }
+});

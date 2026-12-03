@@ -849,6 +849,15 @@ describe("stderrTee", () => {
                 (process.stderr as any).write = original;
             }
             assert.equal(writes, 1, "underlying stderr must be attempted only once, then detached");
+            const mirrored = readFileSync(logPath, "utf8");
+            assert.ok(
+                mirrored.includes("first\n"),
+                "mirror must capture the write that tripped EPIPE",
+            );
+            assert.ok(
+                mirrored.includes("line 49\n"),
+                "mirror must keep writing to disk after underlying stderr detaches",
+            );
         });
 
         it("invokes the caller callback after detaching so writers never hang", () => {

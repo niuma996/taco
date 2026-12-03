@@ -14,7 +14,7 @@
 
 import type { ConfigPatchResult, GlobalConfigPatch } from "@taco-ai/protocol";
 import { asSessionId, ErrorCodes, IM_CWD_PREFIX } from "@taco-ai/protocol";
-import { updateGlobalConfig, validateCommandPermissions } from "../../config/config.ts";
+import { updateGlobalConfigAsync, validateCommandPermissions } from "../../config/config.ts";
 import { PRODUCT_NAME_EDIT_GUIDANCE } from "../../config/productIdentity.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { patchFields } from "../../tools/config.ts";
@@ -92,7 +92,7 @@ export function registerConfigHandlers(): void {
             }
 
             try {
-                const next = updateGlobalConfig((current) => {
+                const next = await updateGlobalConfigAsync((current) => {
                     if (!patch.commandPermissions) return patch;
                     validateCommandPermissions(patch.commandPermissions, "patch");
                     // Only config.patch merges permission fields; settings.write still replaces.

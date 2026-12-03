@@ -910,11 +910,25 @@ export function saveGlobalConfig(patch: GlobalConfigPatch): TacoGlobalConfigShap
     return updateGlobalConfig(() => patch);
 }
 
+/** Non-blocking variant of {@link saveGlobalConfig} for async RPC handlers. */
+export function saveGlobalConfigAsync(patch: GlobalConfigPatch): Promise<TacoGlobalConfigShape> {
+    return updateGlobalConfigAsync(() => patch);
+}
+
 /** Derive collection edits from the latest disk state while holding the config lock. */
 export function updateGlobalConfig(
     derivePatch: (current: TacoGlobalConfigShape) => GlobalConfigPatch,
 ): TacoGlobalConfigShape {
     return configStore.update(tacoGlobalConfigPath(), (current) =>
+        mergeGlobalConfigPatch(current, derivePatch(current)),
+    );
+}
+
+/** Non-blocking variant of {@link updateGlobalConfig} for async RPC handlers. */
+export function updateGlobalConfigAsync(
+    derivePatch: (current: TacoGlobalConfigShape) => GlobalConfigPatch,
+): Promise<TacoGlobalConfigShape> {
+    return configStore.updateAsync(tacoGlobalConfigPath(), (current) =>
         mergeGlobalConfigPatch(current, derivePatch(current)),
     );
 }

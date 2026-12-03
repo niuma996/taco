@@ -28,7 +28,7 @@ import { ErrorCodes } from "@taco-ai/protocol";
 import {
     readGlobalConfig,
     readMcpServers,
-    updateGlobalConfig,
+    updateGlobalConfigAsync,
     validateMcpServers,
 } from "../../config/config.ts";
 import { createLogger } from "../../lib/logger.ts";
@@ -143,7 +143,7 @@ export function registerMcpHandlers(): void {
             // (duplicate id, bad transport, invalid url, ...) — map it to a
             // contract error here so clients see invalid_params, not internal.
             try {
-                updateGlobalConfig((current) => ({
+                await updateGlobalConfigAsync((current) => ({
                     mcpServers: validateMcpServers(
                         [...(current.mcpServers ?? []), params.config],
                         "mcp.createConfig",
@@ -175,7 +175,7 @@ export function registerMcpHandlers(): void {
             // (e.g. duplicate id against another server) must surface as
             // invalid_params rather than internal.
             try {
-                const next = updateGlobalConfig((current) => {
+                const next = await updateGlobalConfigAsync((current) => {
                     const servers = current.mcpServers ?? [];
                     const target = requireServerConfig(servers, params.id);
                     const merged = { ...target, ...params.patch, id: params.id };
@@ -208,7 +208,7 @@ export function registerMcpHandlers(): void {
             if (typeof params?.id !== "string" || params.id.length === 0) {
                 throw new RpcHandlerError(ErrorCodes.InvalidParams, "id is required");
             }
-            updateGlobalConfig((current) => {
+            await updateGlobalConfigAsync((current) => {
                 const servers = current.mcpServers ?? [];
                 requireServerConfig(servers, params.id);
                 return { mcpServers: servers.filter((s) => s.id !== params.id) };

@@ -874,7 +874,7 @@ async fn workspace_ensure(
         launcher.kill().await.ok();
         launcher.wait().await.ok();
         abort_stderr_reader(stderr_reader_handle).await;
-        return Err(e);
+        return Err(enrich_startup_error(e, &stderr_log_path));
     }
 
     drop(_wait_phase);
@@ -894,7 +894,7 @@ async fn workspace_ensure(
                 launcher.kill().await.ok();
                 launcher.wait().await.ok();
                 abort_stderr_reader(stderr_reader_handle).await;
-                return Err(e);
+                return Err(enrich_startup_error(e, &stderr_log_path));
             }
         }
     };
@@ -997,6 +997,57 @@ async fn workspace_ensure(
     *state.stderr_reader.lock().unwrap() = stderr_reader_handle;
     boot_trace::mark_rust("ensure.slot_installed");
     Ok(())
+}
+
+/// Read the last `max_lines` non-empty lines from at most the trailing
+/// `max_bytes` of a log file. Bounded O(1) read so a multi-MB log never stalls
+/// error reporting.
+fn read_log_tail(path: &std::path::Path, max_lines: usize, max_bytes: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return None;
+    }
+    let start = len.saturating_sub(max_bytes);
+    if start > 0 {
+        file.seek(SeekFrom::Start(start)).ok()?;
+    }
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    // If we started mid-line due to byte truncation, drop the partial first line.
+    if start > 0 && lines.len() > 1 {
+        lines.remove(0);
+    }
+    let skip = lines.len().saturating_sub(max_lines);
+    let tail = lines[skip..].join("\n");
+    if tail.is_empty() {
+        None
+    } else {
+        Some(tail)
+    }
+}
+
+/// Append the trailing lines of `daemon.err.log` to a startup error so users
+/// and developers can see why the sidecar failed without hunting for logs.
+fn enrich_startup_error(err: String, stderr_log_path: &std::path::Path) -> String {
+    match read_log_tail(stderr_log_path, 25, 8192) {
+        Some(tail) if !err.contains(&tail) => format!(
+            "{err}\n--- daemon.err.log tail ({}) ---\n{tail}",
+            stderr_log_path.display()
+        ),
+        _ => err,
+    }
 }
 
 /// Cancel an unpublished stderr reader task and wait until it exits so its
@@ -2008,6 +2059,30 @@ mod tests {
         let result =
             super::wait_for_daemon_socket(&sock, std::time::Duration::from_millis(200)).await;
         assert!(result.is_err(), "no listener at all must fail");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enrich_startup_error_appends_bounded_daemon_log_tail() {
+        let dir = std::env::temp_dir().join(format!("taco-log-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("daemon.err.log");
+        let lines: Vec<String> = (1..=40).map(|i| format!("error line {i}")).collect();
+        std::fs::write(&log_path, lines.join("\n")).unwrap();
+
+        let enriched = super::enrich_startup_error("launcher timed out".to_string(), &log_path);
+        assert!(enriched.contains("launcher timed out"));
+        assert!(enriched.contains("daemon.err.log tail"));
+        assert!(enriched.contains("error line 40"));
+        assert!(enriched.contains("error line 16"));
+        assert!(!enriched.contains("error line 15\n"));
+
+        let missing = super::enrich_startup_error(
+            "launcher timed out".to_string(),
+            &dir.join("missing.log"),
+        );
+        assert_eq!(missing, "launcher timed out");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

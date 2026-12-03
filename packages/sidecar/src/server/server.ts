@@ -673,46 +673,74 @@ export class SidecarServer implements ServerRpcSurface {
     async start(
         transport: Transport = this.startupTransport ?? new StdioTransport(),
         channelConfigs: readonly ChannelConfig[] = this.configuration.startupChannels ?? [],
+        options: { readonly deferBackground?: boolean } = {},
     ): Promise<void> {
         this.stopped = false;
         this.workspaces.start();
         this.transport = transport;
         this.connection = new ConnectionServer(this, transport, this.clientSinkRegistry);
         await this.connection.start();
-        await this.associationWatcher.start();
         this.captureAssociationSnapshots();
 
         this.conversationRouter ??= await ConversationRouter.load(tacoHome());
         this.conversationRouter.on("conversation", this.onRouterConversation);
         this.conversationRouter.on("activity", this.onRouterActivity);
         this.channelConfigs = channelConfigs;
-        await this.inbox.cleanup().catch(() => log.error("inbox recovery or cleanup failed"));
         this.channelBindBroker.on("status", this.onBrokerStatus);
-        const startedChannelIds: string[] = [];
-        if (channelConfigs.length > 0) {
-            const result = await this.channelRegistry.loadAndStart(
-                channelConfigs,
-                async (name) => this.channelFactory.create(name),
-                (id, config) => this.buildChannelContext(id, config),
-            );
-            this.failedChannels = result.failed;
-            for (const f of result.failed) {
-                log.error(`channel ${f.channelId} failed to start: ${f.error}`);
-            }
-            for (const id of result.started) {
-                startedChannelIds.push(id);
-            }
-        }
-        this.startedChannelIds = startedChannelIds;
-
-        // After channels, so a delivery resumed here finds its channel loaded
-        // when it is already connected. One that is not yet connected waits for
-        // the status transition below instead of burning attempts.
         this.artifactDeliverer.start();
         this.artifacts.startMaintenance();
-        await this.work.start();
-
         this.idempotency.startSweeper();
+
+        if (!options.deferBackground) {
+            await this.startBackgroundSubsystems();
+        }
+    }
+
+    /**
+     * Start non-critical / potentially slow subsystems (filesystem watcher,
+     * inbox recovery, IM channel network connections, work service).
+     *
+     * In daemon mode this runs AFTER the NDJSON socket is bound so a slow IM
+     * channel or watcher error can never block desktop startup. Each subsystem
+     * is isolated so one failure does not prevent the others from starting.
+     */
+    async startBackgroundSubsystems(): Promise<void> {
+        if (this.stopped) return;
+        const startWatcher = this.associationWatcher
+            .start()
+            .then(async () => {
+                if (this.stopped) await this.associationWatcher.stop();
+            })
+            .catch((err: unknown) => {
+                log.warn(`association watcher failed to start: ${String(err)}`);
+            });
+        const cleanupInbox = this.inbox
+            .cleanup()
+            .catch(() => log.error("inbox recovery or cleanup failed"));
+        const startChannels = (async () => {
+            const startedChannelIds: string[] = [];
+            if (this.channelConfigs.length > 0) {
+                const result = await this.channelRegistry.loadAndStart(
+                    this.channelConfigs,
+                    async (name) => this.channelFactory.create(name),
+                    (id, config) => this.buildChannelContext(id, config),
+                );
+                this.failedChannels = result.failed;
+                for (const f of result.failed) {
+                    log.error(`channel ${f.channelId} failed to start: ${f.error}`);
+                }
+                for (const id of result.started) {
+                    startedChannelIds.push(id);
+                }
+            }
+            this.startedChannelIds = startedChannelIds;
+        })().catch((err: unknown) => {
+            log.error(`channels failed to start: ${String(err)}`);
+        });
+        const startWork = this.work.start().catch((err: unknown) => {
+            log.error(`work service failed to start: ${String(err)}`);
+        });
+        await Promise.all([startWatcher, cleanupInbox, startChannels, startWork]);
     }
 
     /** Named refs for stop() to off() — see start() for why this matters. */

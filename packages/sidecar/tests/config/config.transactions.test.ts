@@ -632,6 +632,40 @@ describe("global config transactions", () => {
         saveGlobalConfig({ defaultProvider: "next" });
         assert.equal(readGlobalConfig().defaultModel, "kept");
     });
+
+    it("updateAsync yields to the event loop while waiting on a contended lock", async () => {
+        const { ConfigStore } = await import("../../src/config/configStore.ts");
+        const configPath = join(home, "taco.json");
+        const lockDir = `${configPath}.lock`;
+        const store = new ConfigStore();
+        mkdirSync(lockDir, { mode: 0o700 });
+        // Hold the lock with an alive foreign token (parent PID) so it isn't reclaimed.
+        const holderToken = `${process.ppid}-holder`;
+        writeFileSync(join(lockDir, holderToken), "");
+
+        let ticksWhileWaiting = 0;
+        const ticker = setInterval(() => {
+            ticksWhileWaiting += 1;
+        }, 5);
+        setTimeout(() => {
+            rmSync(lockDir, { recursive: true, force: true });
+        }, 60);
+
+        try {
+            const next = await store.updateAsync(configPath, (current) => ({
+                ...current,
+                defaultModel: "async-updated",
+            }));
+            assert.equal(next.defaultModel, "async-updated");
+            assert.ok(
+                ticksWhileWaiting >= 2,
+                `expected event loop ticks while awaiting lock, got ${ticksWhileWaiting}`,
+            );
+        } finally {
+            clearInterval(ticker);
+            rmSync(lockDir, { recursive: true, force: true });
+        }
+    });
 });
 
 it("preserves nested provider credentials when resolving unrelated config changes", () => {
