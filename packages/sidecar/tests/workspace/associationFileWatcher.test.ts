@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { AssociationFileWatcher } from "../../src/workspace/associationFileWatcher.ts";
 
@@ -71,5 +71,37 @@ describe("AssociationFileWatcher", () => {
         await writeFile(join(home, "other.json"), "other");
         await new Promise((resolve) => setTimeout(resolve, 100));
         assert.equal(events.length, 0);
+    });
+
+    it("does not recursively watch subdirectories or unrelated sibling files", async (t) => {
+        const home = mkdtempSync(join(tmpdir(), "association-watcher-"));
+        await mkdir(join(home, "sessions", "nested"), { recursive: true });
+        await writeFile(join(home, "sessions", "nested", "transcript.jsonl"), "{}\n");
+        await writeFile(join(home, "config.json"), "{}\n");
+        const file = join(home, "workspace-associations.json");
+        await writeFile(file, "{}\n");
+
+        const events: number[] = [];
+        const watcher = new AssociationFileWatcher({
+            filePath: file,
+            debounceMs: 20,
+            onChange: () => {
+                events.push(Date.now());
+            },
+        });
+        t.after(async () => {
+            await watcher.stop();
+            await rm(home, { recursive: true, force: true });
+        });
+
+        await watcher.start();
+        const watched = watcher.getWatched();
+        const homeResolved = resolve(home);
+        assert.equal(watched[join(homeResolved, "sessions")], undefined);
+        assert.equal(watched[join(homeResolved, "sessions", "nested")], undefined);
+        assert.deepEqual(watched[homeResolved], ["workspace-associations.json"]);
+
+        await writeFile(file, '{"workspaces":{}}\n');
+        await waitFor(() => events.length === 1);
     });
 });

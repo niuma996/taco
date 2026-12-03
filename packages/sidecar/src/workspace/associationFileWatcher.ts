@@ -30,10 +30,21 @@ export class AssociationFileWatcher {
 
     async start(): Promise<void> {
         if (this.watcher) return;
-        await mkdir(dirname(this.filePath), { recursive: true, mode: 0o700 });
-        const watcher = watchFs(dirname(this.filePath), {
+        const dirPath = dirname(this.filePath);
+        await mkdir(dirPath, { recursive: true, mode: 0o700 });
+        // Watch only the parent directory itself (for creation, unlink, and
+        // atomic rename) plus the single target file. `dirPath` is `$TACO_HOME`,
+        // which holds sessions, logs, memory, skills, etc.; chokidar v4 uses
+        // per-file/per-dir `fs.watch`, so a recursive watch exhausts fds
+        // (`EMFILE`) before the sidecar can finish starting.
+        const watcher = watchFs(dirPath, {
             ignoreInitial: true,
             awaitWriteFinish: false,
+            depth: 0,
+            ignored: (candidatePath) => {
+                const resolved = resolve(candidatePath);
+                return resolved !== dirPath && resolved !== this.filePath;
+            },
         });
         watcher.on("all", (_event, changedPath) => {
             if (resolve(changedPath) !== this.filePath) return;
@@ -53,6 +64,10 @@ export class AssociationFileWatcher {
         const watcher = this.watcher;
         this.watcher = undefined;
         await watcher?.close();
+    }
+
+    getWatched(): Record<string, string[]> {
+        return this.watcher?.getWatched() ?? {};
     }
 
     private schedule(): void {
