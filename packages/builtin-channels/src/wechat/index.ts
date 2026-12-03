@@ -34,15 +34,18 @@ import {
     type SendFileResult,
     type SendOutboundResult,
 } from "../contract.ts";
-import { chunkText, extractReplyText, interruptNoticeText } from "../shared/channelReply.ts";
+import { chunkText, interruptNoticeText } from "../shared/channelReply.ts";
+import type { PreparedInbound } from "../shared/inboundBatcher.ts";
 import {
-    DEFAULT_MERGE_MAX_WAIT_MS,
-    DEFAULT_MERGE_WINDOW_MS,
-    InboundBatcher,
-    type PreparedInbound,
-    submitPreparedBatch,
-} from "../shared/inboundBatcher.ts";
+    buildBase64MediaRef,
+    createPreparedInboundBatcher,
+    inboundBatchKey,
+    normalizeChatTarget,
+    prepareWithIngress,
+    recoverPreparedInbound,
+} from "../shared/inboundHelpers.ts";
 import { appendInboundQuotes, type InboundQuote } from "../shared/inboundQuotes.ts";
+import { pushReplyFrame, sendTwoPhaseFile } from "../shared/outbound.ts";
 import { classifySendError } from "../shared/sendErrors.ts";
 import { wechatChannelManifest } from "./manifest.ts";
 
@@ -135,18 +138,9 @@ async function downloadMessageMedia(
         return undefined;
     }
     if (!downloaded) return undefined;
-    const name = downloaded.fileName ?? (downloaded.type === "image" ? "image" : "file");
-    return [
-        {
-            kind: downloaded.type === "image" ? "image" : "file",
-            name,
-            source: {
-                kind: "base64",
-                mimeType: host.mimeTypeFromName(name),
-                data: downloaded.data.toString("base64"),
-            },
-        },
-    ];
+    const kind = downloaded.type === "image" ? "image" : "file";
+    const name = downloaded.fileName ?? kind;
+    return [buildBase64MediaRef(host, { kind, name, buffer: downloaded.data })];
 }
 
 // Type-only SDK imports keep the optional channel out of sidecar startup.
@@ -567,46 +561,31 @@ export class WeChatChannel implements Channel {
             // a run on whichever arrives first and demotes the other to a follow-up
             // the model only sees after it has answered. Hold each chat's messages
             // for a short quiet window and submit them as one prompt instead.
-            const batcher = new InboundBatcher<PreparedInbound | undefined>({
-                quietMs: this.options.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS,
-                maxWaitMs: this.options.mergeMaxWaitMs ?? DEFAULT_MERGE_MAX_WAIT_MS,
-                flush: (_key, items) => {
-                    if (!active()) return;
-                    // A dropped message (failed download) leaves a hole, not text.
-                    const ready = items.filter(
-                        (item): item is PreparedInbound => item !== undefined,
-                    );
-                    if (ready.length > 0) void submitPreparedBatch(ctx, log, ready);
-                },
+            const batcher = createPreparedInboundBatcher({
+                ctx,
+                log,
+                quietMs: this.options.mergeWindowMs,
+                maxWaitMs: this.options.mergeMaxWaitMs,
+                isActive: active,
             });
 
             const recoverInbound = () => {
-                if (!active()) return;
-                void ctx.ingress
-                    .recoverPrepared?.(
-                        "wechat",
-                        async (data) => {
-                            const msg = data as IncomingLike;
-                            return prepareInbound(
-                                ctx,
-                                log,
-                                bot,
-                                msg,
-                                msg.userId,
-                                msg.raw.group_id?.trim() || msg.userId,
-                                host,
-                                recent,
-                            );
-                        },
-                        (message) => {
-                            if (active())
-                                batcher.push(
-                                    `${message.peerId}\u0000${message.chatId}`,
-                                    Promise.resolve({ ...message, media: message.media }),
-                                );
-                        },
-                    )
-                    .catch(() => log.error("inbox recovery failed"));
+                recoverPreparedInbound({
+                    ctx,
+                    format: "wechat",
+                    isActive: active,
+                    prepare: async (data) => {
+                        const msg = data as IncomingLike;
+                        const { chatId } = normalizeChatTarget(msg.userId, msg.raw.group_id);
+                        return prepareInbound(ctx, log, bot, msg, msg.userId, chatId, host, recent);
+                    },
+                    enqueue: (message) => {
+                        batcher.push(
+                            inboundBatchKey(message.peerId, message.chatId),
+                            Promise.resolve(message),
+                        );
+                    },
+                });
             };
             bot.on("poll:start", recoverInbound);
             recoverInbound();
@@ -614,17 +593,8 @@ export class WeChatChannel implements Channel {
             bot.onMessage((msg) => {
                 if (!active()) return;
                 markHealthy();
-                // chatId groups a conversation: a group shares one session, a 1:1
-                // chat falls back to the peer's own id.
-                //
-                // iLink sends group_id as an EMPTY STRING for 1:1 chats, not
-                // undefined, so `??` would let "" through — and an empty chatId
-                // produces a workspace key that parseImCwd cannot parse, which
-                // silently breaks the reply path (no peer resolves for the session).
                 const peerId = msg.userId;
-                const chatId = msg.raw.group_id?.trim() || msg.userId;
-                // The sender is part of the key as well as the chat: two people
-                // writing in a group are two turns, not one.
+                const { chatId } = normalizeChatTarget(peerId, msg.raw.group_id);
                 const source = {
                     platformMessageId: String(
                         msg.raw.message_id ??
@@ -638,17 +608,10 @@ export class WeChatChannel implements Channel {
                     text: msg.text,
                     bindingId: binding.value,
                 };
-                const prepare = () =>
-                    prepareInbound(ctx, log, bot, msg, peerId, chatId, host, recent);
-                const prepared = ctx.ingress.prepare
-                    ? ctx.ingress.prepare(source, { format: "wechat", data: msg }, prepare)
-                    : prepare();
-                batcher.push(
-                    `${peerId}\u0000${chatId}`,
-                    prepared.then((message) =>
-                        message ? { ...message, media: message.media } : undefined,
-                    ),
+                const prepared = prepareWithIngress(ctx, source, "wechat", msg, () =>
+                    prepareInbound(ctx, log, bot, msg, peerId, chatId, host, recent),
                 );
+                batcher.push(inboundBatchKey(peerId, chatId), prepared);
                 // SDKs that await callbacks can only advance after durable admission.
                 return prepared.then(() => undefined);
             });
@@ -732,20 +695,16 @@ class WeChatChannelHandle implements ChannelHandle {
             }
             return;
         }
-        const text = extractReplyText(frame);
-        if (!text) return;
-        const sessionId = frame.session;
-        if (!sessionId) return;
-        const route = this.resolveRoute(sessionId);
-        if (!route) {
-            this.ctx.logger.child({ sid: sessionId }).warn("no peer for session, reply dropped");
-            return;
-        }
-        const userId = route.peerId;
-        for (const chunk of chunkText(text, WECHAT_MAX_MESSAGE_LENGTH)) {
-            await this.bot.send(userId, chunk);
-            this.recent.remember(route.chatId, { createTimeMs: Date.now(), text: chunk });
-        }
+        await pushReplyFrame({
+            frame,
+            maxMessageLength: WECHAT_MAX_MESSAGE_LENGTH,
+            logger: this.ctx.logger,
+            resolveRoute: this.resolveRoute,
+            sendChunk: async (route, chunk) => {
+                await this.bot.send(route.peerId, chunk);
+                this.recent.remember(route.chatId, { createTimeMs: Date.now(), text: chunk });
+            },
+        });
     }
 
     async sendText(route: ImRoute, text: string): Promise<SendOutboundResult> {
@@ -775,11 +734,12 @@ class WeChatChannelHandle implements ChannelHandle {
         // upload failures are safely retryable, while a retryable error during
         // sendRaw becomes `unknown` so ArtifactDeliverer does not duplicate-send.
         if (bot.upload && bot.createMessage && bot.sendRaw) {
+            const { upload, createMessage, sendRaw } = bot;
             const generation = this.generation;
             let builder: MessageBuilder;
             try {
                 // Fails fast with NoContextError before spending a CDN upload.
-                builder = bot.createMessage(route.peerId);
+                builder = createMessage.call(bot, route.peerId);
             } catch (error) {
                 const result = classifySendError(error);
                 this.ctx.logger.warn(`WeChat attachment context check failed: ${result.code}`);
@@ -793,52 +753,38 @@ class WeChatChannelHandle implements ChannelHandle {
                   : "file";
             // MediaType enum values from @wechatbot/wechatbot protocol/types: IMAGE=1, VIDEO=2, FILE=3
             const mediaType = category === "image" ? 1 : category === "video" ? 2 : 3;
-            let uploaded: UploadResult;
-            try {
-                uploaded = await bot.upload({
-                    data: file.data,
-                    userId: route.peerId,
-                    mediaType,
-                });
-            } catch (error) {
-                const result = classifySendError(error);
-                this.ctx.logger.warn(`WeChat attachment upload failed: ${result.code}`);
-                return result;
-            }
-            if (this.bot !== bot || this.generation !== generation)
-                return { kind: "permanentFailure", code: "binding_changed" };
-            if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
-            if (category === "image") {
-                builder.image({
-                    media: uploaded.media,
-                    midSize: uploaded.encryptedFileSize,
-                });
-            } else if (category === "video") {
-                builder.video({
-                    media: uploaded.media,
-                    videoSize: uploaded.encryptedFileSize,
-                });
-            } else {
-                builder.file({
-                    media: uploaded.media,
-                    fileName: file.fileName,
-                    size: file.data.length,
-                });
-            }
-            try {
-                await bot.sendRaw(builder.build());
-                return { kind: "confirmed" };
-            } catch (error) {
-                const classified = classifySendError(error);
-                const result =
-                    classified.kind === "retryable"
-                        ? { kind: "unknown" as const, code: classified.code }
-                        : classified;
-                this.ctx.logger.warn(
-                    `WeChat attachment send failed: ${result.code} (${result.kind})`,
-                );
-                return result;
-            }
+            return sendTwoPhaseFile({
+                label: "WeChat",
+                logger: this.ctx.logger,
+                authorized,
+                isBindingChanged: () => this.bot !== bot || this.generation !== generation,
+                upload: () =>
+                    upload.call(bot, {
+                        data: file.data,
+                        userId: route.peerId,
+                        mediaType,
+                    }),
+                deliver: async (uploaded) => {
+                    if (category === "image") {
+                        builder.image({
+                            media: uploaded.media,
+                            midSize: uploaded.encryptedFileSize,
+                        });
+                    } else if (category === "video") {
+                        builder.video({
+                            media: uploaded.media,
+                            videoSize: uploaded.encryptedFileSize,
+                        });
+                    } else {
+                        builder.file({
+                            media: uploaded.media,
+                            fileName: file.fileName,
+                            size: file.data.length,
+                        });
+                    }
+                    await sendRaw.call(bot, builder.build());
+                },
+            });
         }
         try {
             await bot.send(route.peerId, { file: file.data, fileName: file.fileName });

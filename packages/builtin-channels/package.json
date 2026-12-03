@@ -6,8 +6,10 @@
   "exports": {
     "./batcher": "./src/shared/inboundBatcher.ts",
     "./contract": "./src/contract.ts",
+    "./inbound-helpers": "./src/shared/inboundHelpers.ts",
     "./mock": "./src/mock/index.ts",
     "./names": "./src/channelNames.ts",
+    "./outbound": "./src/shared/outbound.ts",
     "./package.json": "./package.json",
     "./quotes": "./src/shared/inboundQuotes.ts",
     "./reply": "./src/shared/channelReply.ts",

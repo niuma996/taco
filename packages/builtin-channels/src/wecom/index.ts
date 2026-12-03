@@ -35,15 +35,17 @@ import {
     type SendFileResult,
     type SendOutboundResult,
 } from "../contract.ts";
-import { chunkText, extractReplyText } from "../shared/channelReply.ts";
+import type { InboundBatcher, PreparedInbound } from "../shared/inboundBatcher.ts";
 import {
-    DEFAULT_MERGE_MAX_WAIT_MS,
-    DEFAULT_MERGE_WINDOW_MS,
-    InboundBatcher,
-    type PreparedInbound,
-    submitPreparedBatch,
-} from "../shared/inboundBatcher.ts";
+    buildBase64MediaRef,
+    createPreparedInboundBatcher,
+    inboundBatchKey,
+    normalizeChatTarget,
+    prepareWithIngress,
+    recoverPreparedInbound,
+} from "../shared/inboundHelpers.ts";
 import { appendInboundQuotes, type InboundQuote } from "../shared/inboundQuotes.ts";
+import { pushReplyFrame, sendTwoPhaseFile } from "../shared/outbound.ts";
 import { classifySendError } from "../shared/sendErrors.ts";
 import { wecomChannelManifest } from "./manifest.ts";
 
@@ -158,8 +160,8 @@ export class WeComChannel implements Channel {
             this.options.createClient ?? (await loadDefaultCreateClient(host)),
             host,
             {
-                mergeWindowMs: this.options.mergeWindowMs ?? DEFAULT_MERGE_WINDOW_MS,
-                mergeMaxWaitMs: this.options.mergeMaxWaitMs ?? DEFAULT_MERGE_MAX_WAIT_MS,
+                mergeWindowMs: this.options.mergeWindowMs,
+                mergeMaxWaitMs: this.options.mergeMaxWaitMs,
             },
         );
 
@@ -195,10 +197,7 @@ export class WeComChannelHandle implements ChannelHandle {
         private readonly resolveRoute: ChannelRouteResolver,
         private readonly createClient: (opts: WeComClientFactoryOptions) => WeComClientLike,
         private readonly host: ChannelRuntimeHost,
-        private readonly batchWindow: { mergeWindowMs: number; mergeMaxWaitMs: number } = {
-            mergeWindowMs: DEFAULT_MERGE_WINDOW_MS,
-            mergeMaxWaitMs: DEFAULT_MERGE_MAX_WAIT_MS,
-        },
+        private readonly batchWindow: { mergeWindowMs?: number; mergeMaxWaitMs?: number } = {},
     ) {}
 
     getDeliveryBinding(): string | undefined {
@@ -210,26 +209,21 @@ export class WeComChannelHandle implements ChannelHandle {
     }
 
     async push(frame: ServerPush): Promise<void> {
-        const text = extractReplyText(frame);
-        if (!text) return;
-        const sessionId = frame.session;
-        if (!sessionId) return;
         const client = this.client;
-        if (!client) {
-            this.ctx.logger.child({ sid: sessionId }).warn("channel not connected, reply dropped");
-            return;
-        }
-        const route = this.resolveRoute(sessionId);
-        if (!route) {
-            this.ctx.logger.child({ sid: sessionId }).warn("no peer for session, reply dropped");
-            return;
-        }
-        for (const chunk of chunkText(text, WECOM_MAX_MESSAGE_LENGTH)) {
-            await client.sendMessage(route.chatId, {
-                msgtype: "markdown",
-                markdown: { content: chunk },
-            });
-        }
+        await pushReplyFrame({
+            frame,
+            maxMessageLength: WECOM_MAX_MESSAGE_LENGTH,
+            logger: this.ctx.logger,
+            resolveRoute: this.resolveRoute,
+            isReady: () => client !== undefined,
+            sendChunk: async (route, chunk) => {
+                if (!client) return;
+                await client.sendMessage(route.chatId, {
+                    msgtype: "markdown",
+                    markdown: { content: chunk },
+                });
+            },
+        });
     }
 
     async sendText(route: ImRoute, text: string): Promise<SendOutboundResult> {
@@ -264,33 +258,21 @@ export class WeComChannelHandle implements ChannelHandle {
         if (!client.uploadMedia) return { kind: "permanentFailure", code: "unsupported" };
         if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
         if (!file.data.length) return { kind: "permanentFailure", code: "empty_file" };
+        const uploadMedia = client.uploadMedia.bind(client);
         const generation = this.bindingGeneration;
-        let media: { media_id: string };
-        try {
-            media = await client.uploadMedia(file.data, { type: "file", filename: file.fileName });
-        } catch (error) {
-            const failure = classifySendError(error);
-            this.ctx.logger.warn(`WeCom attachment upload failed: ${failure.code}`);
-            return failure;
-        }
-        if (this.client !== client || this.bindingGeneration !== generation)
-            return { kind: "permanentFailure", code: "binding_changed" };
-        if (!authorized()) return { kind: "permanentFailure", code: "revoked" };
-        try {
-            await client.sendMessage(route.chatId, {
-                msgtype: "file",
-                file: { media_id: media.media_id },
-            });
-            return { kind: "confirmed" };
-        } catch (error) {
-            const classified = classifySendError(error);
-            const result =
-                classified.kind === "retryable"
-                    ? { kind: "unknown" as const, code: classified.code }
-                    : classified;
-            this.ctx.logger.warn(`WeCom attachment send failed: ${result.code} (${result.kind})`);
-            return result;
-        }
+        return sendTwoPhaseFile({
+            label: "WeCom",
+            logger: this.ctx.logger,
+            authorized,
+            isBindingChanged: () => this.client !== client || this.bindingGeneration !== generation,
+            upload: () => uploadMedia(file.data, { type: "file", filename: file.fileName }),
+            deliver: async (media) => {
+                await client.sendMessage(route.chatId, {
+                    msgtype: "file",
+                    file: { media_id: media.media_id },
+                });
+            },
+        });
     }
 
     /** Tears down any live client and builds a new one bound to `creds`, then
@@ -334,32 +316,24 @@ export class WeComChannelHandle implements ChannelHandle {
         // Picture and wording arrive as separate frames, so a chat's messages
         // are held for a short window and submitted as one prompt.
         this.batcher?.dispose();
-        this.batcher = new InboundBatcher<PreparedInbound | undefined>({
+        this.batcher = createPreparedInboundBatcher({
+            ctx,
             quietMs: this.batchWindow.mergeWindowMs,
             maxWaitMs: this.batchWindow.mergeMaxWaitMs,
-            flush: (_key, items) => {
-                const ready = items.filter((item): item is PreparedInbound => item !== undefined);
-                if (ready.length > 0) void submitPreparedBatch(this.ctx, this.ctx.logger, ready);
-            },
         });
 
         client.on("authenticated", () => {
             if (stale()) return;
             broker.setState(ctx.channelId, "connected");
-            void ctx.ingress
-                .recoverPrepared?.(
-                    "wecom",
-                    (data) => this.prepareStored(client, data),
-                    (message) => {
-                        if (!stale())
-                            this.enqueue(
-                                message.peerId,
-                                message.chatId,
-                                Promise.resolve({ ...message, media: message.media }),
-                            );
-                    },
-                )
-                .catch(() => ctx.logger.error("inbox recovery failed"));
+            recoverPreparedInbound({
+                ctx,
+                format: "wecom",
+                isActive: () => !stale(),
+                prepare: (data) => this.prepareStored(client, data),
+                enqueue: (message) => {
+                    this.enqueue(message.peerId, message.chatId, Promise.resolve(message));
+                },
+            });
         });
         client.on("error", (...args: unknown[]) => {
             if (stale()) return;
@@ -374,61 +348,35 @@ export class WeComChannelHandle implements ChannelHandle {
             broker.setState(ctx.channelId, "error", { message: `disconnected: ${reason}` });
         });
 
-        client.on("message.image", (...args: unknown[]) => {
-            if (stale()) return;
-            const frame = args[0] as WeComMediaFrameLike | undefined;
-            const media = frame?.body?.image;
-            if (!frame?.body?.msgid || !media?.url) return;
-            const peerId = frame.body.from?.userid;
-            if (!peerId) return;
-            this.enqueue(
-                peerId,
-                frame.body.chatid,
-                this.prepareReceived(
-                    client,
-                    frame.body.msgid,
+        for (const kind of ["image", "file"] as const) {
+            client.on(`message.${kind}`, (...args: unknown[]) => {
+                if (stale()) return;
+                const frame = args[0] as WeComMediaFrameLike | undefined;
+                const media = frame?.body?.[kind];
+                if (!frame?.body?.msgid || !media?.url) return;
+                const peerId = frame.body.from?.userid;
+                if (!peerId) return;
+                this.enqueue(
                     peerId,
                     frame.body.chatid,
-                    {
-                        url: media.url,
-                        aesKey: media.aeskey,
-                        name: "image",
-                        kind: "image",
-                    },
-                    "",
-                    frame.body.quote,
-                    frame.body.chattype,
-                ),
-            );
-        });
-
-        client.on("message.file", (...args: unknown[]) => {
-            if (stale()) return;
-            const frame = args[0] as WeComMediaFrameLike | undefined;
-            const media = frame?.body?.file;
-            if (!frame?.body?.msgid || !media?.url) return;
-            const peerId = frame.body.from?.userid;
-            if (!peerId) return;
-            this.enqueue(
-                peerId,
-                frame.body.chatid,
-                this.prepareReceived(
-                    client,
-                    frame.body.msgid,
-                    peerId,
-                    frame.body.chatid,
-                    {
-                        url: media.url,
-                        aesKey: media.aeskey,
-                        name: "file",
-                        kind: "file",
-                    },
-                    "",
-                    frame.body.quote,
-                    frame.body.chattype,
-                ),
-            );
-        });
+                    this.prepareReceived(
+                        client,
+                        frame.body.msgid,
+                        peerId,
+                        frame.body.chatid,
+                        {
+                            url: media.url,
+                            aesKey: media.aeskey,
+                            name: kind,
+                            kind,
+                        },
+                        "",
+                        frame.body.quote,
+                        frame.body.chattype,
+                    ),
+                );
+            });
+        }
 
         client.on("message.text", (...args: unknown[]) => {
             if (stale()) return;
@@ -482,7 +430,7 @@ export class WeComChannelHandle implements ChannelHandle {
         chatId: string | undefined,
         item: Promise<PreparedInbound | undefined>,
     ): void {
-        this.batcher?.push(`${peerId}\u0000${chatId?.trim() || peerId}`, item);
+        this.batcher?.push(inboundBatchKey(peerId, chatId), item);
     }
 
     private async prepareStored(client: WeComClientLike, data: unknown) {
@@ -495,7 +443,7 @@ export class WeComChannelHandle implements ChannelHandle {
             quote?: QuoteContent;
             media?: { url: string; aesKey?: string; name: string; kind: "image" | "file" };
         };
-        const chatType = stored.chatType ?? (stored.chatId !== stored.peerId ? "group" : "single");
+        const { chatType } = normalizeChatTarget(stored.peerId, stored.chatId, stored.chatType);
         const item = stored.media
             ? await this.prepareMedia(
                   client,
@@ -530,30 +478,28 @@ export class WeComChannelHandle implements ChannelHandle {
         quote?: QuoteContent,
         chatType?: "single" | "group",
     ): Promise<PreparedInbound | undefined> {
-        const resolvedChatId = chatId?.trim() || peerId;
+        const target = normalizeChatTarget(peerId, chatId, chatType);
         const data = {
             platformMessageId,
             peerId,
-            chatId: resolvedChatId,
-            chatType: chatType ?? (resolvedChatId !== peerId ? "group" : "single"),
+            chatId: target.chatId,
+            chatType: target.chatType,
             media,
             text,
             quote,
         };
-        const prepare = () => this.prepareStored(client, data);
-        const message = this.ctx.ingress.prepare
-            ? await this.ctx.ingress.prepare(
-                  {
-                      ...data,
-                      media: undefined,
-                      channelId: this.ctx.channelId,
-                      bindingId: this.clientBinding,
-                  },
-                  { format: "wecom", data },
-                  prepare,
-              )
-            : await prepare();
-        return message ? { ...message, media: message.media } : undefined;
+        return prepareWithIngress(
+            this.ctx,
+            {
+                ...data,
+                media: undefined,
+                channelId: this.ctx.channelId,
+                bindingId: this.clientBinding,
+            },
+            "wecom",
+            data,
+            () => this.prepareStored(client, data),
+        );
     }
 
     /**
@@ -583,24 +529,20 @@ export class WeComChannelHandle implements ChannelHandle {
             return undefined;
         }
         const name = downloaded.filename ?? media.name;
-        const resolvedChatId = chatId?.trim() || peerId;
+        const target = normalizeChatTarget(peerId, chatId, chatType);
         return {
             platformMessageId,
             channelId: this.ctx.channelId,
             peerId,
-            chatId: resolvedChatId,
-            chatType: chatType ?? (resolvedChatId !== peerId ? "group" : "single"),
+            chatId: target.chatId,
+            chatType: target.chatType,
             text: "",
             media: [
-                {
+                buildBase64MediaRef(this.host, {
                     kind: media.kind,
                     name,
-                    source: {
-                        kind: "base64",
-                        mimeType: this.host.mimeTypeFromName(name),
-                        data: downloaded.buffer.toString("base64"),
-                    },
-                },
+                    buffer: downloaded.buffer,
+                }),
             ],
         };
     }

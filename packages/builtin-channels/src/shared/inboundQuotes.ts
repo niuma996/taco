@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@taco-ai/protocol";
 import type { ChannelImQuote, ChannelQuoteHost } from "../contract.ts";
 import type { PreparedInbound } from "./inboundBatcher.ts";
+import { buildBase64MediaRef } from "./inboundHelpers.ts";
 
 export interface InboundQuote extends ChannelImQuote {
     download?: () => Promise<{ buffer: Buffer; filename?: string }>;
@@ -28,16 +29,14 @@ export async function appendInboundQuotes(
                 if (buffer.length <= ATTACHMENT_MAX_BYTES) {
                     const name = `quoted-${host.safeFileName(filename || quote.name || quote.kind)}`;
                     const key = randomUUID();
-                    media.push({
-                        kind: quote.kind,
-                        name,
-                        quoteKey: key,
-                        source: {
-                            kind: "base64",
-                            mimeType: host.mimeTypeFromName(name),
-                            data: buffer.toString("base64"),
-                        },
-                    });
+                    media.push(
+                        buildBase64MediaRef(host, {
+                            kind: quote.kind,
+                            name,
+                            buffer,
+                            quoteKey: key,
+                        }),
+                    );
                     quote.mediaKey = key;
                 }
             } catch {
