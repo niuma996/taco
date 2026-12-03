@@ -28,7 +28,6 @@ export interface PluginsPaneProps {
     /** The last saved toggle, whatever its scope. */
     savedToggle?: { name: string; disabled: boolean } | null;
     toggleError?: { name: string; message: string } | null;
-    legacyPending?: ReadonlyMap<string, boolean>;
     hasRunningTasks?: boolean;
     onToggle: (name: string, nextDisabled: boolean) => void;
     pendingRestartCount: number;
@@ -76,16 +75,11 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                 : pending
                   ? !runningEnabled
                   : runningEnabled;
-        const legacyDisabled = props.legacyPending?.get(name);
         const isSaving = saving?.name === name;
         return {
             name,
             runningEnabled,
-            enabled: isSaving
-                ? !saving.disabled
-                : legacyDisabled === undefined
-                  ? savedEnabled
-                  : !legacyDisabled,
+            enabled: isSaving ? !saving.disabled : savedEnabled,
             saving: isSaving,
             locked: Boolean(saving) || restarting,
             runScoped,
@@ -138,7 +132,6 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                 <PendingRestartDialog
                     pending={status?.pendingRestart}
                     details={pendingDetails(status, props.savedToggle)}
-                    legacyPending={props.legacyPending}
                     onClose={() => setShowPending(false)}
                 />
             )}
@@ -279,12 +272,10 @@ function PendingRestartDialog(props: {
     pending?: ExtensionsStatusResult["pendingRestart"];
     /** The pending changes with an unsaved toggle applied. */
     details?: ExtensionPendingRestartDetail[];
-    /** Names tracked locally when the sidecar predates pendingRestart. */
-    legacyPending?: ReadonlyMap<string, boolean>;
     onClose: () => void;
 }): ReactElement {
     const { t } = useT();
-    const entries = pendingEntries(props.pending, props.details, props.legacyPending);
+    const entries = pendingEntries(props.pending, props.details);
     return (
         <Modal
             open
@@ -319,17 +310,10 @@ function PendingRestartDialog(props: {
     );
 }
 
-/**
- * One row per plugin.
- *
- * A current sidecar sends reasons. An older one sends only the name arrays,
- * and the same plugin can sit in more than one of them. A sidecar that omits
- * the field entirely leaves the names in the local toggle map.
- */
+/** One row per plugin, preferring server-supplied reasons over name arrays. */
 function pendingEntries(
     pending: ExtensionsStatusResult["pendingRestart"] | undefined,
     details: ExtensionPendingRestartDetail[] | undefined,
-    legacyPending: ReadonlyMap<string, boolean> | undefined,
 ): Array<{ name: string; reasons: ExtensionPendingRestartReason[] }> {
     // An empty list is an answer: the sidecar explained the changes, or the
     // view dropped the last reason. Only a missing field means "no reasons".
@@ -346,13 +330,7 @@ function pendingEntries(
     for (const name of pending?.disabledButEnabled ?? []) add(name, "enable");
     for (const name of pending?.failed ?? []) add(name, "loadFailure");
     for (const name of pending?.configuration ?? []) add(name, "configuration");
-    if (byName.size > 0) {
-        return [...byName].map(([name, reasons]) => ({ name, reasons: [...reasons] }));
-    }
-    return [...(legacyPending ?? [])].map(([name, disabled]) => ({
-        name,
-        reasons: [disabled ? "disable" : "enable"],
-    }));
+    return [...byName].map(([name, reasons]) => ({ name, reasons: [...reasons] }));
 }
 
 function PluginSection(props: {

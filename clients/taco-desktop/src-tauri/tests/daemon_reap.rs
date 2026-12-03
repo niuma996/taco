@@ -83,17 +83,10 @@ fn parse_pong_extracts_pid_uptime_and_version() {
 }
 
 #[test]
-fn parse_pid_file_accepts_legacy_bare_int() {
-    let parsed = parse_pid_file("4242\n").expect("must parse legacy");
-    assert_eq!(parsed.pid, 4242);
-    assert!(parsed.install_id.is_none());
-    assert!(parsed.started_at.is_none());
-}
-
-#[test]
-fn parse_pid_file_returns_none_on_garbage() {
+fn parse_pid_file_returns_none_on_garbage_or_bare_int() {
     assert!(parse_pid_file("").is_none());
     assert!(parse_pid_file("   \n").is_none());
+    assert!(parse_pid_file("4242\n").is_none());
     assert!(parse_pid_file("not a pid").is_none());
     assert!(parse_pid_file("-5").is_none());
     assert!(parse_pid_file("0").is_none());

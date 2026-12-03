@@ -9,9 +9,10 @@ import {
 } from "./ConfigurationPageLayout";
 
 export function ConfigurationAgentsController(props: ConfigurationControllerProps) {
-    const { active, client } = props;
+    const { active = true, client } = props;
     const configuration = useConfigurationScope({
         ...props,
+        active,
         requestedScope: props.requestedScope,
         requestedScopeKey: props.requestedScopeKey,
         requestedDir: props.requestedDir,

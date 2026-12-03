@@ -110,3 +110,25 @@ it("saves the channel attachment preference and refreshes its status", async () 
     });
     expect(client.channelsList).toHaveBeenCalledTimes(2);
 });
+
+it("persists channelsPendingRestart in the query cache across unmount and clears on restart", async () => {
+    const client = {
+        channelsList: vi.fn(async () => ({ available: [], configured: [], failed: [] })),
+        channelsCreate: vi.fn(async () => ({ requiresRestart: true })),
+    };
+    const restart = vi.fn(async () => {});
+    const wrapper = queryWrapper();
+    const first = renderHook(() => useChannelsPane(client as never, true, "/ws", restart), wrapper);
+    await waitFor(() => expect(client.channelsList).toHaveBeenCalled());
+    await act(async () => first.result.current.createChannel("wechat"));
+    expect(first.result.current.channelsPendingRestart).toBe(true);
+    first.unmount();
+
+    const second = renderHook(
+        () => useChannelsPane(client as never, true, "/ws", restart),
+        wrapper,
+    );
+    expect(second.result.current.channelsPendingRestart).toBe(true);
+    await act(async () => second.result.current.restartForChannels());
+    expect(second.result.current.channelsPendingRestart).toBe(false);
+});

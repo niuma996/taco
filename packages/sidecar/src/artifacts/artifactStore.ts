@@ -74,7 +74,7 @@ interface PublishInput {
     outbound?: { root: string; target: ArtifactTarget; allowed(): boolean };
 }
 
-export function artifactKey(...parts: string[]): string {
+function artifactKey(...parts: string[]): string {
     return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 

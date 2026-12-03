@@ -95,54 +95,48 @@ async fn paths_are_dirs(paths: Vec<String>) -> Result<Vec<bool>, String> {
         .collect())
 }
 
-/// Read `debugMode` from `~/.taco/desktop.json`. Returns false on any
-/// failure path (missing file, parse error, non-bool value) — safe default.
-/// Sidecar spawn-time env injection is driven by this so the Debug tab's
-/// toggle takes effect on every subsequent spawn, including the cold-start
-/// `prewarm_daemon` (which runs before the WebView exists and so cannot
-/// read localStorage).
-fn read_desktop_config_debug_mode(app: &tauri::AppHandle) -> bool {
-    let path = match resolve_taco_home(app) {
-        Ok(p) => p.join("desktop.json"),
-        Err(_) => return false,
-    };
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let parsed: serde_json::Value = match serde_json::from_str(&raw) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    parsed
-        .get("debugMode")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+#[derive(Default, Debug, PartialEq, Eq)]
+struct DesktopConfig {
+    debug_mode: bool,
+    llm_dump_to_file: bool,
+    #[cfg(unix)]
+    active_workspace: Option<String>,
 }
 
-/// Read `llmDumpToFile` from `~/.taco/desktop.json`. Same failure-path
-/// contract as `read_desktop_config_debug_mode`. Drives the stderr
-/// reader's disk-tee filter; not injected as sidecar env because the
-/// sidecar is unaware of the toggle — it keeps writing `[taco:llm]`
-/// lines whenever `debugMode` is on, and Rust decides whether to mirror
-/// them to `$TACO_HOME/logs/llm-dump.log`.
-fn read_desktop_config_llm_dump_to_file(app: &tauri::AppHandle) -> bool {
-    let path = match resolve_taco_home(app) {
-        Ok(p) => p.join("desktop.json"),
-        Err(_) => return false,
+/// Parse `~/.taco/desktop.json` tolerantly: each field is extracted
+/// independently so one malformed sibling (e.g. `workspaces: []`) cannot
+/// reset unrelated flags like `debugMode` or `llmDumpToFile`.
+fn parse_desktop_config(raw: &str) -> DesktopConfig {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return DesktopConfig::default();
     };
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(_) => return false,
+    DesktopConfig {
+        debug_mode: val
+            .get("debugMode")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        llm_dump_to_file: val
+            .get("llmDumpToFile")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        #[cfg(unix)]
+        active_workspace: val
+            .get("workspaces")
+            .and_then(|w| w.get("active"))
+            .and_then(|a| a.as_str())
+            .map(str::to_owned),
+    }
+}
+
+/// Read `~/.taco/desktop.json` with safe defaults on any failure path.
+fn read_desktop_config(app: &tauri::AppHandle) -> DesktopConfig {
+    let Ok(home) = resolve_taco_home(app) else {
+        return DesktopConfig::default();
     };
-    let parsed: serde_json::Value = match serde_json::from_str(&raw) {
-        Ok(v) => v,
-        Err(_) => return false,
+    let Ok(raw) = std::fs::read_to_string(home.join("desktop.json")) else {
+        return DesktopConfig::default();
     };
-    parsed
-        .get("llmDumpToFile")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    parse_desktop_config(&raw)
 }
 
 #[tauri::command]
@@ -526,7 +520,7 @@ async fn workspace_ensure(
     {
         let _p = boot_trace::Phase::new("ensure.reap_stale");
         if let Ok(runtime_dir) = resolve_taco_runtime_dir(&app) {
-            reap_stale_at(&runtime_dir, &app);
+            reap_at(&runtime_dir, &app, false);
         }
     }
 
@@ -592,27 +586,14 @@ async fn workspace_ensure(
     for (key, value) in &resolution.extra_env {
         cmd.env(key, value);
     }
-    // Sidecar spawn-time env: read `debugMode` from `~/.taco/desktop.json`,
-    // which the Debug tab mirrors to disk on every toggle. Disk is the
-    // authoritative source so every spawn path (prewarm, reconnect, the
-    // explicit Apply & Restart) reflects the user's setting — the Debug tab
-    // is the only place this can change, and it always writes disk before
-    // allowing a restart. The `debug_mode` parameter on this command is
-    // kept for backwards compatibility but ignored: the disk value is the
-    // contract. (The previous daemon-mode refactor dropped this injection
-    // entirely; restore it next to `extra_env` so future refactors don't
-    // strand the parameter again.)
-    if read_desktop_config_debug_mode(&app) {
+    // Spawn-time toggles live in `~/.taco/desktop.json`, written by the Debug
+    // tab so every spawn path (prewarm, reconnect, Apply & Restart) reads one
+    // authoritative source.
+    let desktop_config = read_desktop_config(&app);
+    if desktop_config.debug_mode {
         cmd.env("TACO_DEBUG_LLM_PAYLOAD", "1");
     }
-    // LLM dump-to-disk toggle (Debug tab → `llmDumpToFile` switch, mirrored
-    // to `~/.taco/desktop.json` by DebugTab + useAppLifecycle). The sidecar
-    // is unaware of this: it keeps writing `[taco:llm]` lines whenever
-    // debugMode is on, and the Rust stderr reader (spawned below) decides
-    // whether to mirror them into `$TACO_HOME/logs/llm-dump.log`. Default
-    // off — the disk file holds plaintext conversation in the user's home
-    // dir, so this stays a separate opt-in.
-    let llm_dump_to_file = read_desktop_config_llm_dump_to_file(&app);
+    let llm_dump_to_file = desktop_config.llm_dump_to_file;
     // The logs dir must exist regardless of the toggle: the daemon's own
     // stderr tee (`TACO_STDERR_LOG` → daemon.err.log, set below) does not
     // create its parent directory. Best-effort — `LogFiles::open` retries
@@ -1094,12 +1075,7 @@ fn boot_mark(label: String, detail: Option<String>) {
 /// All workspaces share one stdin — `cwd` is kept only for API compatibility, not for
 /// routing. The request body carries `params.workspace`; the sidecar routes it.
 #[tauri::command]
-async fn workspace_send(
-    state: State<'_, AppState>,
-    cwd: String,
-    line: String,
-) -> Result<(), String> {
-    let _ = cwd;
+async fn workspace_send(state: State<'_, AppState>, line: String) -> Result<(), String> {
     let tx = {
         let slot = state.sidecar.lock().await;
         slot.as_ref()
@@ -1210,7 +1186,7 @@ async fn shutdown_sidecar(app: &tauri::AppHandle, allow_reconnect: bool) {
             // rare prod case where the daemon is wedged and ignored
             // control.shutdown.
             if let Ok(runtime_dir) = resolve_taco_runtime_dir(app) {
-                reap_stale_at(&runtime_dir, app);
+                reap_at(&runtime_dir, app, false);
             }
         }
         // Final fallback: kill the launcher handle directly. In dev
@@ -1345,64 +1321,13 @@ fn expected_sidecar_version(app: &tauri::AppHandle) -> Option<String> {
     value.get(key)?.as_str().map(String::from)
 }
 
-fn reap_stale_at(runtime_dir: &std::path::Path, app: &tauri::AppHandle) {
+fn reap_at(runtime_dir: &std::path::Path, app: &tauri::AppHandle, force: bool) {
     use crate::daemon_reap::{
-        compute_install_id, daemon_runtime_paths, reap_previous_daemon, ReapInputs,
+        compute_install_id, daemon_runtime_paths, force_reap, reap_previous_daemon, ReapInputs,
     };
     let (pid_file, socket_path, control_socket_path) = daemon_runtime_paths(runtime_dir);
-    // Best-effort resources root -- mirrors `resolve_sidecar`'s
-    // priority exactly: debug builds always use the repo source root
-    // (where `pnpm tauri:dev` runs the bundle from), release uses
-    // Tauri's resource_dir (where the bundled sidecar sits). Without
-    // the debug_assertions gate, dev runs would compute the id from
-    // Tauri's target/debug resource_dir (which exists too), mismatch
-    // the daemon's repo/packages/sidecar/src id, and reap would always
-    // return ForeignInstall -- silently disabling dev-mode desktop reap.
-    let resources_root = if cfg!(debug_assertions) {
-        let root = find_repo_root();
-        root.join("packages")
-            .join("sidecar")
-            .join("src")
-            .to_string_lossy()
-            .into_owned()
-    } else {
-        app.path()
-            .resource_dir()
-            .ok()
-            .map(|p| p.join("sidecar").to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    // The install identity is derived from the shared user-data root, matching
-    // the sidecar's `tacoHome()` call. The pid/socket locations above are
-    // intentionally derived from the separate runtime directory.
-    let taco_home = match resolve_taco_home(app) {
-        Ok(home) => home,
-        Err(_) => return,
-    };
-    let own_install_id = compute_install_id(&resources_root, &taco_home.to_string_lossy());
-    let expected_version = expected_sidecar_version(app);
-    let inputs = ReapInputs {
-        pid_file,
-        socket_path,
-        control_socket_path,
-        own_install_id: &own_install_id,
-        expected_sidecar_version: expected_version.as_deref(),
-    };
-    let outcome = reap_previous_daemon(&inputs, None);
-    // Best-effort log only -- never block setup on a reap that finds
-    // nothing. Operators see this in `pnpm tauri:dev` stderr.
-    eprintln!("taco-desktop: reap outcome = {:?}", outcome);
-}
-
-/// Force-reap variant for the install path. Same shape as `reap_stale_at`
-/// but invokes `force_reap`, which additionally terminates an alive own
-/// daemon. Install is about to bounce launchd / schtasks, so any live
-/// instance — even one whose control socket still answers — must die
-/// pre-emptively to avoid racing the launcher respawn into a double-bind
-/// on the same socket inode.
-fn reap_force_at(runtime_dir: &std::path::Path, app: &tauri::AppHandle) {
-    use crate::daemon_reap::{compute_install_id, daemon_runtime_paths, force_reap, ReapInputs};
-    let (pid_file, socket_path, control_socket_path) = daemon_runtime_paths(runtime_dir);
+    // Mirror `resolve_sidecar`'s resources_root priority: debug uses repo source,
+    // release uses Tauri's resource_dir.
     let resources_root = if cfg!(debug_assertions) {
         let root = find_repo_root();
         root.join("packages")
@@ -1430,8 +1355,13 @@ fn reap_force_at(runtime_dir: &std::path::Path, app: &tauri::AppHandle) {
         own_install_id: &own_install_id,
         expected_sidecar_version: expected_version.as_deref(),
     };
-    let outcome = force_reap(&inputs);
-    eprintln!("taco-desktop: force_reap outcome = {:?}", outcome);
+    let outcome = if force {
+        force_reap(&inputs)
+    } else {
+        reap_previous_daemon(&inputs)
+    };
+    let label = if force { "force_reap" } else { "reap" };
+    eprintln!("taco-desktop: {label} outcome = {:?}", outcome);
 }
 
 /// Auto-register the sidecar as an OS-level service on first run.
@@ -1520,15 +1450,7 @@ async fn prewarm_target_cwd(app: &tauri::AppHandle) -> String {
 /// the caller can fall back without surfacing an error to the user.
 #[cfg(unix)]
 fn read_active_cwd_from_desktop_json(app: &tauri::AppHandle) -> Option<String> {
-    let home = resolve_taco_home(app).ok()?;
-    let path = home.join("desktop.json");
-    let raw = std::fs::read_to_string(&path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    let cwd = value
-        .get("workspaces")
-        .and_then(|w| w.get("active"))
-        .and_then(|a| a.as_str())?
-        .to_string();
+    let cwd = read_desktop_config(app).active_workspace?;
     if cwd.is_empty() || !std::path::Path::new(&cwd).exists() {
         return None;
     }
@@ -1555,7 +1477,7 @@ fn ensure_daemon_installed(app: &tauri::App) -> tauri::Result<()> {
     // own daemon; that would race the service respawn and leave two
     // instances bound to the same socket. `force_reap` is the same path
     // plus an unconditional second-pass terminate on the Alive outcome.
-    reap_force_at(&runtime_dir, app.handle());
+    reap_at(&runtime_dir, app.handle(), true);
     let control = control_socket_path(&runtime_dir);
     if control_socket_present(&control) {
         return Ok(());
@@ -1812,7 +1734,7 @@ pub fn run() {
                 // (≈600ms each), which is what the UI is doing anyway.
                 let _p = boot_trace::Phase::new("setup.preemptive_reap");
                 if let Ok(runtime_dir) = resolve_taco_runtime_dir(app.handle()) {
-                    reap_stale_at(&runtime_dir, app.handle());
+                    reap_at(&runtime_dir, app.handle(), false);
                 }
             }
             {
@@ -2085,5 +2007,26 @@ mod tests {
         assert_eq!(missing, "launcher timed out");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_desktop_config_isolates_malformed_sibling_fields() {
+        let cfg = super::parse_desktop_config(
+            r#"{"debugMode":true,"llmDumpToFile":"nope","workspaces":[]}"#,
+        );
+        assert!(cfg.debug_mode);
+        assert!(!cfg.llm_dump_to_file);
+        #[cfg(unix)]
+        assert_eq!(cfg.active_workspace, None);
+
+        let valid = super::parse_desktop_config(
+            r#"{"debugMode":false,"llmDumpToFile":true,"workspaces":{"active":"/tmp/ws"}}"#,
+        );
+        assert!(!valid.debug_mode);
+        assert!(valid.llm_dump_to_file);
+        #[cfg(unix)]
+        assert_eq!(valid.active_workspace.as_deref(), Some("/tmp/ws"));
+
+        assert_eq!(super::parse_desktop_config("{broken"), super::DesktopConfig::default());
     }
 }

@@ -16,7 +16,7 @@ import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { tagWrap } from "./builder.ts";
 
-export type ImChatType = "single" | "group";
+type ImChatType = "single" | "group";
 
 /** IM channel & conversation identity injected into the model's context. */
 export interface ImChannelContext {

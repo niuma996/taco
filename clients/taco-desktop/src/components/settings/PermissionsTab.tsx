@@ -23,7 +23,7 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
     const { save, saving, error } = useSaveConfigPatch(client);
     const { t } = useT();
     const config = global.commandPermissions ?? { mode: "ask" as const, allow: [], deny: [] };
-    const allow = config.allow ?? config.rules ?? [];
+    const allow = config.allow ?? [];
     const deny = config.deny ?? [];
 
     const safeMode: "ask" | "auto" = config.mode === "auto" ? "auto" : "ask";

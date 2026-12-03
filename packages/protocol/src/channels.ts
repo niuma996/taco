@@ -330,16 +330,6 @@ export interface ImWorkspacePolicyPatch {
         /** Null clears this layer so the parent decides. */
         inheritManagedGlobal?: boolean | null;
     };
-    /**
-     * Legacy: absolute cwd binding. Still read from existing policy files;
-     * superseded by `executionDir` and dropped when that field is written.
-     */
-    binding?: { executionCwd: string } | null;
-    /**
-     * Legacy: per-chat scratch flag. Still read from existing policy files;
-     * superseded by `executionDir` and dropped when that field is written.
-     */
-    perChatScratch?: boolean | null;
 }
 
 /** Layer that supplied a resolved field value. */

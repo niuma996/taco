@@ -22,7 +22,7 @@ beforeEach(async () => {
     await load({
         settingsGet: () =>
             Promise.resolve({
-                global: { commandPermissions: { mode: "auto", rules: ["a", "b", "c"] } },
+                global: { commandPermissions: { mode: "auto", allow: ["a", "b", "c"] } },
             }),
         settingsWrite: () => Promise.reject(new Error("not used in this test")),
     } as unknown as TacoClient);
@@ -66,7 +66,7 @@ describe("PermissionsTab — removeRule", () => {
         const client = {
             settingsGet: () =>
                 Promise.resolve({
-                    global: { commandPermissions: { mode: "auto", rules: ["a", "b", "c"] } },
+                    global: { commandPermissions: { mode: "auto", allow: ["a", "b", "c"] } },
                 }),
             settingsWrite,
         } as unknown as TacoClient;

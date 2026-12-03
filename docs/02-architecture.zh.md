@@ -519,8 +519,8 @@ daemon 生命周期由 `cli` 包与操作系统服务注册（如适用）共同
 - **Rust 后端 (`src-tauri/src/lib.rs`)**：
   - `workspace_ensure(cwd)` — 连接共享 sidecar daemon 的 NDJSON socket
     （或预热一个）；幂等。桌面端不拉子进程、不走 stdin/stdout。
-  - `workspace_send(cwd, line)` — 把单条 NDJSON 帧写到 daemon 的 data socket。
-    `cwd` 仅为 API 兼容；sidecar 按协议里的 `params.workspace` 路由。
+  - `workspace_send(line)` — 把单条 NDJSON 帧写到 daemon 的 data socket；
+    sidecar 按协议里的 `params.workspace` 路由。
   - `workspace_dispose_all()` — 断开桌面端的 socket 连接；daemon 继续运行，
     直到托盘 Quit 或 `taco stop` 主动请求关闭。
     完整的桌面端退出契约见 `clients/taco-desktop/README.md` 的

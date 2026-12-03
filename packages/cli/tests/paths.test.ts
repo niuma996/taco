@@ -110,18 +110,10 @@ test("parsePidFile accepts the JSON record format", () => {
     strictEqual(parsed.version, 1);
 });
 
-test("parsePidFile accepts the legacy bare-int format", () => {
-    const parsed = parsePidFile("4242\n");
-    ok(parsed);
-    strictEqual(parsed.pid, 4242);
-    strictEqual(parsed.installId, null);
-    strictEqual(parsed.startedAt, null);
-    strictEqual(parsed.version, null);
-});
-
-test("parsePidFile returns null on malformed input", () => {
+test("parsePidFile returns null on non-JSON or malformed input", () => {
     strictEqual(parsePidFile(""), null);
     strictEqual(parsePidFile("   \n"), null);
+    strictEqual(parsePidFile("4242\n"), null);
     strictEqual(parsePidFile("not a pid"), null);
     strictEqual(parsePidFile("-5"), null);
     strictEqual(parsePidFile("0"), null);
@@ -177,10 +169,6 @@ test("parsePidFile surfaces sidecar_version, null when absent or legacy", () => 
     );
     ok(preFieldRecord);
     strictEqual(preFieldRecord.sidecarVersion, null);
-
-    const legacy = parsePidFile("4242\n");
-    ok(legacy);
-    strictEqual(legacy.sidecarVersion, null);
 });
 
 test("pidRecordIsStale: version gate only ever applies to our own daemon", () => {

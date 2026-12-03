@@ -86,16 +86,8 @@ function ArtifactCard({ artifact }: { artifact: ArtifactSummary }) {
                 : undefined,
         [target?.cwd, target?.sid, artifact.id],
     );
-    const methods = client?.getServerCapabilities()?.methods;
-    const canInspect = Boolean(
-        client && request && (!methods || methods.includes("artifact.inspect")),
-    );
-    const canRead = Boolean(
-        client &&
-            request &&
-            artifact.kind === "file" &&
-            (!methods || methods.includes("artifact.read")),
-    );
+    const canInspect = Boolean(client && request);
+    const canRead = Boolean(client && request && artifact.kind === "file");
     const inline =
         artifact.kind === "file" && artifact.size <= 1024 * 1024 && RASTER.has(artifact.mimeType);
     const previewable = isPreviewableFile(artifact);

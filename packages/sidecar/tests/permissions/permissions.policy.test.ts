@@ -8,18 +8,18 @@ import {
 import { parseShellCommand } from "../../src/permissions/shellParser.ts";
 
 describe("commandPolicy", () => {
-    const askConfig: CommandPermissionConfig = { mode: "ask", rules: [] };
+    const askConfig: CommandPermissionConfig = { mode: "ask", allow: [] };
 
     describe("evaluateCommand", () => {
         it("auto-allows strict read-only commands in auto mode", () => {
-            const result = evaluateCommand("git status", { mode: "auto", rules: [] });
+            const result = evaluateCommand("git status", { mode: "auto", allow: [] });
 
             assert.equal(result.behavior, "allow");
             assert.equal(result.risk, "readOnly");
         });
 
         it("requires approval for destructive commands even with unknown modes", () => {
-            const result = evaluateCommand("git reset --hard HEAD", { mode: "ask", rules: [] });
+            const result = evaluateCommand("git reset --hard HEAD", { mode: "ask", allow: [] });
 
             assert.equal(result.behavior, "ask");
             assert.equal(result.risk, "destructive");
@@ -29,7 +29,7 @@ describe("commandPolicy", () => {
         it("matches a global exact allow rule", () => {
             const result = evaluateCommand("pnpm test", {
                 ...askConfig,
-                rules: ["pnpm test"],
+                allow: ["pnpm test"],
             });
 
             assert.equal(result.behavior, "allow");
@@ -41,7 +41,7 @@ describe("commandPolicy", () => {
             { cmd: "npm install", rule: "npm *" },
         ]) {
             it(`matches ${cmd} via wildcard rule ${rule}`, () => {
-                const result = evaluateCommand(cmd, { ...askConfig, rules: [rule] });
+                const result = evaluateCommand(cmd, { ...askConfig, allow: [rule] });
 
                 assert.equal(result.behavior, "allow");
                 assert.equal(result.source, "rule");
@@ -51,7 +51,7 @@ describe("commandPolicy", () => {
         it("does not match a wildcard pattern with different base command", () => {
             const result = evaluateCommand("mmxly foo", {
                 ...askConfig,
-                rules: ["mmx *"],
+                allow: ["mmx *"],
             });
 
             assert.equal(result.behavior, "ask");
@@ -61,7 +61,7 @@ describe("commandPolicy", () => {
         it("does not allow a shell wrapper through a rule", () => {
             const result = evaluateCommand("bash -c 'rm -rf /tmp/demo'", {
                 mode: "ask",
-                rules: ["bash -c 'rm -rf /tmp/demo'"],
+                allow: ["bash -c 'rm -rf /tmp/demo'"],
             });
 
             assert.equal(result.behavior, "ask");
@@ -76,14 +76,14 @@ describe("commandPolicy", () => {
         });
 
         it("auto-allows a non-blacklisted redirection", () => {
-            const result = evaluateCommand("cat > important-file", { mode: "auto", rules: [] });
+            const result = evaluateCommand("cat > important-file", { mode: "auto", allow: [] });
 
             assert.equal(result.behavior, "allow");
             assert.equal(result.risk, "workspaceWrite");
         });
 
         it("auto-allows a non-blacklisted Git mutation", () => {
-            const result = evaluateCommand("git branch -D foo", { mode: "auto", rules: [] });
+            const result = evaluateCommand("git branch -D foo", { mode: "auto", allow: [] });
 
             assert.equal(result.behavior, "allow");
         });
@@ -141,7 +141,7 @@ describe("commandPolicy", () => {
                 "git --no-pager log --oneline",
                 "git --no-pager diff --stat",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(
                     result.behavior,
                     cmd.includes("-exec") || cmd.includes("-ok") ? "ask" : "allow",
@@ -192,7 +192,7 @@ describe("commandPolicy", () => {
                 "git -C /tmp status",
                 "git --git-dir=/tmp status",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(
                     result.behavior,
                     cmd.includes("-exec") || cmd.includes("-ok") ? "ask" : "allow",
@@ -370,7 +370,7 @@ describe("commandPolicy", () => {
         });
 
         it("does not auto-allow commands with command substitution", () => {
-            const result = evaluateCommand("ls $(pwd)", { mode: "auto", rules: [] });
+            const result = evaluateCommand("ls $(pwd)", { mode: "auto", allow: [] });
 
             assert.equal(result.behavior, "ask");
             assert.equal(result.risk, "workspaceWrite");
@@ -396,7 +396,7 @@ describe("commandPolicy", () => {
             // matchesRule and could match a rule. The gate now lowercases.
             const result = evaluateCommand("BASH -c 'echo hi'", {
                 mode: "ask",
-                rules: ["BASH *"],
+                allow: ["BASH *"],
             });
 
             // Wrapper gate blocks the rule match, so source is not "rule".
@@ -440,7 +440,7 @@ describe("commandPolicy", () => {
                 "xxd file",
                 "od file",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(result.behavior, "allow", cmd);
                 assert.equal(result.risk, "readOnly", cmd);
             }
@@ -456,7 +456,7 @@ describe("commandPolicy", () => {
                 "find . -name foo -print",
                 "find . -name foo -prune -or -name bar -print",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(result.behavior, "allow", cmd);
                 assert.equal(result.risk, "readOnly", cmd);
             }
@@ -477,7 +477,7 @@ describe("commandPolicy", () => {
                 "find . -fls out.txt",
                 "find . -fprintf out.txt %p",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(
                     result.behavior,
                     cmd.includes("-exec") || cmd.includes("-ok") || cmd.includes("-delete")
@@ -495,7 +495,7 @@ describe("commandPolicy", () => {
                 "find . -name foo | head",
                 "find . -name foo && rm foo",
             ]) {
-                const result = evaluateCommand(cmd, { mode: "auto", rules: [] });
+                const result = evaluateCommand(cmd, { mode: "auto", allow: [] });
                 assert.equal(result.behavior, "allow", cmd);
             }
         });

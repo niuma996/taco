@@ -56,10 +56,7 @@ export function useWorkspaceAssociations(
             const result = await client.workspaceAssociationsGet({
                 key: key as WorkspaceAssociationKey,
             });
-            // A sidecar older than the grants sends only `roots`; the entries
-            // then carry no grants, which is the default.
-            if (result.entries !== undefined) return [...result.entries];
-            return result.roots.map((path) => ({ path }));
+            return [...(result.entries ?? [])];
         },
     });
 

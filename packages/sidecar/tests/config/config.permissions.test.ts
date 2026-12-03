@@ -28,13 +28,13 @@ describe("validateCommandPermissions", () => {
     });
 
     it("normalizes unknown mode to ask", () => {
-        const v = validateCommandPermissions({ mode: "bypass", rules: [] }, "t");
+        const v = validateCommandPermissions({ mode: "bypass", allow: [] }, "t");
         assert.equal(v.mode, "ask");
     });
 
     it("accepts string patterns directly", () => {
         const v = validateCommandPermissions(
-            { mode: "ask", rules: ["mmx *", "pnpm test", "git *"] },
+            { mode: "ask", allow: ["mmx *", "pnpm test", "git *"] },
             "t",
         );
         assert.deepEqual(v.allow, ["mmx *", "pnpm test", "git *"]);
@@ -42,37 +42,28 @@ describe("validateCommandPermissions", () => {
 
     it("trims and deduplicates string rules", () => {
         const v = validateCommandPermissions(
-            { mode: "ask", rules: ["  pnpm test  ", "pnpm test"] },
+            { mode: "ask", allow: ["  pnpm test  ", "pnpm test"] },
             "t",
         );
         assert.deepEqual(v.allow, ["pnpm test"]);
     });
 
-    // Every legacy shape below lands on the same `rules[i] must be a string
-    // pattern` throw — they are one branch, kept as a table because they are
-    // the four ways a user could still have the pre-migration shape on disk.
     it("rejects legacy { kind, command } rules in every shape", () => {
         const legacyShapes: unknown[] = [
-            // The original exact-match form.
-            { mode: "ask", rules: [{ kind: "exact", command: "pnpm test" }] },
-            // The original prefix-match form.
-            { mode: "auto", rules: [{ kind: "prefix", command: "mmx " }] },
-            // First legacy entry wins in a list that interleaves legacy and
-            // string rules — the loop must not skip past it to validate the rest.
+            { mode: "ask", allow: [{ kind: "exact", command: "pnpm test" }] },
+            { mode: "auto", allow: [{ kind: "prefix", command: "mmx " }] },
             {
                 mode: "auto",
-                rules: [
+                allow: [
                     { kind: "exact", command: "ls" },
                     "ls",
                     { kind: "prefix", command: "git " },
                     "git *",
                 ],
             },
-            // A legacy rule whose base is a shell wrapper must not slip through
-            // as a string pattern.
             {
                 mode: "auto",
-                rules: [{ kind: "exact", command: "bash -c 'rm -rf /'" }],
+                allow: [{ kind: "exact", command: "bash -c 'rm -rf /'" }],
             },
         ];
 
@@ -88,7 +79,7 @@ describe("validateCommandPermissions", () => {
         const v = validateCommandPermissions(
             {
                 mode: "ask",
-                rules: ["", "   ", "bash -c 'echo hi'"],
+                allow: ["", "   ", "bash -c 'echo hi'"],
             },
             "t",
         );
@@ -101,11 +92,11 @@ describe("validateCommandPermissions", () => {
                 validateCommandPermissions(
                     {
                         mode: "ask",
-                        rules: [null, { kind: "regex", command: ".*" }],
+                        allow: [null, { kind: "regex", command: ".*" }],
                     },
                     "t",
                 ),
-            /rules\[\d+\] must be a string pattern/,
+            /allow\[\d+\] must be a string pattern/,
         );
     });
 });

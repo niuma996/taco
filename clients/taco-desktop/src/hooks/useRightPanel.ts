@@ -10,11 +10,7 @@
  * then reads the same on a laptop and on a wide display.
  */
 import { useCallback, useEffect, useState } from "react";
-import {
-    consumeLegacyRightPanelWidth,
-    readPersistedRightPanelRatio,
-    writePersistedRightPanelRatio,
-} from "../lib/clientSettings";
+import { readPersistedRightPanelRatio, writePersistedRightPanelRatio } from "../lib/clientSettings";
 import {
     chatAreaWidth,
     clampPanelRatio,
@@ -99,18 +95,9 @@ export function useRightPanel(
 
     const chatArea = chatAreaWidth(viewportWidth, sidebarCollapsed);
 
-    // The stored preference was a pixel width; convert it once, against the
-    // current chat area, so a hand-tuned width survives the switch to shares.
-    const [initialRatio] = useState(() => {
-        const stored = readPersistedRightPanelRatio();
-        if (stored !== undefined) return stored;
-        const legacy = consumeLegacyRightPanelWidth();
-        if (legacy === undefined) return RIGHT_PANEL_DEFAULT_RATIO;
-        const area = chatAreaWidth(window.innerWidth, sidebarCollapsed);
-        const ratio = Math.round(clampPanelRatio(legacy / area, area) * 1e4) / 1e4;
-        writePersistedRightPanelRatio(ratio);
-        return ratio;
-    });
+    const [initialRatio] = useState(
+        () => readPersistedRightPanelRatio() ?? RIGHT_PANEL_DEFAULT_RATIO,
+    );
 
     const clamp = useCallback((raw: number) => clampPanelRatio(raw, chatArea), [chatArea]);
 

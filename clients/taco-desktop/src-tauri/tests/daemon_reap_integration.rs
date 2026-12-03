@@ -88,7 +88,7 @@ impl Drop for TmpHome {
 fn reap_returns_no_pid_file_when_run_dir_is_empty() {
     let tmp = TmpHome::new("empty");
     let id = compute_install_id("/fake/install", tmp.dir.to_str().unwrap());
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&id), None);
+    let outcome = reap_previous_daemon(&tmp.build_inputs(&id));
     assert_eq!(
         outcome,
         taco_desktop_lib::daemon_reap_test::ReapOutcome::NoPidFile
@@ -104,7 +104,7 @@ fn reap_reaps_stale_json_pid_file_when_pid_is_dead() {
     ));
     let (sock, ctl) = tmp.touch_socket_files();
 
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id), None);
+    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id));
     assert!(
         matches!(
             outcome,
@@ -130,7 +130,7 @@ fn reap_skips_foreign_install_id_even_when_pid_is_dead() {
     ));
     let (sock, ctl) = tmp.touch_socket_files();
 
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id), None);
+    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id));
     assert_eq!(
         outcome,
         taco_desktop_lib::daemon_reap_test::ReapOutcome::ForeignInstall
@@ -142,33 +142,11 @@ fn reap_skips_foreign_install_id_even_when_pid_is_dead() {
 }
 
 #[test]
-fn reap_reaps_legacy_bare_int_pid_file_when_pid_is_dead() {
-    let tmp = TmpHome::new("legacy");
-    let own_id = compute_install_id("/fake/install", tmp.dir.to_str().unwrap());
-    let pid_file = tmp.write_pid("999997\n");
-    let (sock, ctl) = tmp.touch_socket_files();
-
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id), None);
-    assert!(
-        matches!(
-            outcome,
-            taco_desktop_lib::daemon_reap_test::ReapOutcome::Reaped { pid: 999_997, .. }
-                | taco_desktop_lib::daemon_reap_test::ReapOutcome::Stale { pid: 999_997, .. }
-        ),
-        "got {:?}",
-        outcome
-    );
-    assert!(!pid_file.exists());
-    assert!(!sock.exists());
-    assert!(!ctl.exists());
-}
-
-#[test]
 fn reap_returns_unparseable_when_pid_file_is_corrupt() {
     let tmp = TmpHome::new("corrupt");
     let own_id = compute_install_id("/fake/install", tmp.dir.to_str().unwrap());
     tmp.write_pid("not a pid, not json, just garbage\n");
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id), None);
+    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id));
     assert_eq!(
         outcome,
         taco_desktop_lib::daemon_reap_test::ReapOutcome::Unparseable
@@ -182,7 +160,7 @@ fn reap_returns_unparseable_when_json_schema_version_is_unknown() {
     tmp.write_pid(
         r#"{"version":2,"pid":1,"install_id":"abcd1234ef567890","started_at":"2026-08-19T10:00:00.000Z"}"#,
     );
-    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id), None);
+    let outcome = reap_previous_daemon(&tmp.build_inputs(&own_id));
     assert_eq!(
         outcome,
         taco_desktop_lib::daemon_reap_test::ReapOutcome::Unparseable
@@ -255,7 +233,7 @@ fn reap_does_not_panic_when_listener_is_bound_but_pid_matches() {
     // then pid_alive(helper_pid) returns true, then SIGTERM the helper.
     // 3s later, pid_alive still true, then SIGKILL. The helper dies
     // outside our test process so the suite stays alive.
-    let _outcome = reap_previous_daemon(&inputs, None);
+    let _outcome = reap_previous_daemon(&inputs);
 
     // Reap the helper in case the test framework inherited it as a zombie.
     // Best-effort: kill -0 then SIGKILL if still around.
@@ -276,8 +254,8 @@ fn reap_idempotent_when_called_twice() {
     ));
 
     let ins = tmp.build_inputs(&own_id);
-    let first = reap_previous_daemon(&ins, None);
-    let second = reap_previous_daemon(&ins, None);
+    let first = reap_previous_daemon(&ins);
+    let second = reap_previous_daemon(&ins);
     assert!(matches!(
         first,
         taco_desktop_lib::daemon_reap_test::ReapOutcome::Reaped { pid: 999_996, .. }
@@ -349,7 +327,7 @@ fn reap_kills_unresponsive_daemon_even_when_launcher_pid_differs() {
 
     // The launcher pid is different from the daemon pid, but that alone is
     // not a reason to kill it; the unresponsive probe is the reason here.
-    let outcome = reap_previous_daemon(&inputs, Some(999_999_999));
+    let outcome = reap_previous_daemon(&inputs);
     assert!(
         matches!(outcome, ReapOutcome::Reaped { .. }),
         "got {:?}",
@@ -493,9 +471,6 @@ fn reap_preserves_healthy_daemon_when_launcher_pid_differs_from_daemon_pid() {
         .spawn()
         .expect("failed to spawn helper daemon");
     let daemon_pid = helper.id();
-    // Deliberately use a different, already-dead-looking launcher PID. The
-    // implementation must not inspect it when the daemon itself answers ping.
-    let launcher_pid = daemon_pid.saturating_add(1);
 
     std::fs::write(
         &pid_file,
@@ -525,7 +500,7 @@ fn reap_preserves_healthy_daemon_when_launcher_pid_differs_from_daemon_pid() {
         let _ = std::io::Read::read(&mut stream, &mut request);
         std::io::Write::write_all(
             &mut stream,
-            format!(r#"{{"id":1,"result":{{"pid":{daemon_pid},"uptime_s":42}}}}\n"#).as_bytes(),
+            format!("{{\"id\":1,\"result\":{{\"pid\":{daemon_pid},\"uptime_s\":42}}}}\n").as_bytes(),
         )
         .expect("write ping response");
     });
@@ -538,7 +513,7 @@ fn reap_preserves_healthy_daemon_when_launcher_pid_differs_from_daemon_pid() {
         // No expectation → liveness-only reuse, the pre-gate behavior.
         expected_sidecar_version: None,
     };
-    let outcome = reap_previous_daemon(&inputs, Some(launcher_pid));
+    let outcome = reap_previous_daemon(&inputs);
 
     assert_eq!(
         outcome,
@@ -611,7 +586,7 @@ fn reap_kills_ghost_socket_daemon_and_unlinks_sockets() {
         expected_sidecar_version: None,
     };
 
-    let outcome = reap_previous_daemon(&inputs, None);
+    let outcome = reap_previous_daemon(&inputs);
     match &outcome {
         ReapOutcome::Stale { pid, last_signal } => {
             assert_eq!(*pid, ghost_pid, "Stale.pid must equal ghost_pid");
@@ -735,7 +710,7 @@ fn reap_kills_daemon_running_a_stale_sidecar_version() {
     let (dir, mut helper, inputs, responder) = version_gate_fixture("verstale", Some("0.1.0"));
     let daemon_pid = helper.id();
 
-    let outcome = reap_previous_daemon(&inputs, None);
+    let outcome = reap_previous_daemon(&inputs);
     match &outcome {
         ReapOutcome::VersionMismatch {
             pid,
@@ -762,7 +737,7 @@ fn reap_preserves_daemon_running_the_expected_version() {
     let (dir, mut helper, inputs, responder) = version_gate_fixture("vercurrent", Some("0.1.2"));
     let daemon_pid = helper.id();
 
-    let outcome = reap_previous_daemon(&inputs, None);
+    let outcome = reap_previous_daemon(&inputs);
     assert_eq!(
         outcome,
         ReapOutcome::Alive {
@@ -787,7 +762,7 @@ fn reap_treats_versionless_pong_as_stale_when_expecting_a_version() {
     let (dir, mut helper, inputs, responder) = version_gate_fixture("vernone", None);
     let daemon_pid = helper.id();
 
-    let outcome = reap_previous_daemon(&inputs, None);
+    let outcome = reap_previous_daemon(&inputs);
     match &outcome {
         ReapOutcome::VersionMismatch { pid, found, .. } => {
             assert_eq!(*pid, daemon_pid);

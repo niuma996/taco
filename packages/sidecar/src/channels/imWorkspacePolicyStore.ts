@@ -29,7 +29,6 @@ import {
     type ImWorkspacePolicyPatch,
     mergeImWorkspacePolicyPatch,
     migrateLegacyImPolicyDocument,
-    normalizePolicyDocument,
     resolveImWorkspacePolicyFromDocument,
     validatePartial,
 } from "./imWorkspacePolicy.ts";
@@ -71,19 +70,73 @@ function assertSafeExecutionDir(patch: ImWorkspacePolicyPatch, source: string): 
     }
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
 /**
- * Migrate legacy `binding` / `perChatScratch` layers to `executionDir` as part
- * of a write. Layers that fail validation are kept verbatim: `resolve()`
- * already ignores them, and dropping them on an unrelated write would destroy
- * hand-edited grants without telling anyone.
+ * Read-only normalization for pre-v0.3.0 on-disk policy layers that stored
+ * `binding.executionCwd` or `perChatScratch` instead of `executionDir`.
+ * Without this, an untouched file would silently fall back to the parent
+ * layer's execution directory instead of honoring the saved path.
  */
-function migrateDocument(doc: ImWorkspacePolicyDocument): ImWorkspacePolicyDocument {
-    const out = normalizePolicyDocument(doc);
-    if (doc.default !== undefined && out.default === undefined) out.default = doc.default;
-    for (const [key, layer] of Object.entries(doc.chats ?? {})) {
-        if (out.chats?.[key] === undefined) out.chats = { ...out.chats, [key]: layer };
+function normalizeLegacyExecutionDirLayer(raw: unknown): { value: unknown; changed: boolean } {
+    if (!isRecord(raw) || !("binding" in raw || "perChatScratch" in raw)) {
+        return { value: raw, changed: false };
     }
-    return out;
+    const { binding, perChatScratch, ...rest } = raw;
+    if (rest.executionDir === undefined) {
+        if (
+            isRecord(binding) &&
+            typeof binding.executionCwd === "string" &&
+            path.isAbsolute(binding.executionCwd)
+        ) {
+            rest.executionDir = { mode: "custom", path: binding.executionCwd };
+        } else if (perChatScratch === true) {
+            rest.executionDir = { mode: "per-chat" };
+        } else if (perChatScratch === false) {
+            rest.executionDir = { mode: "shared" };
+        }
+    }
+    return { value: rest, changed: true };
+}
+
+function normalizeLegacyExecutionDirDocument(
+    doc: ImWorkspacePolicyDocument,
+    channelId: string,
+): ImWorkspacePolicyDocument {
+    let changed = false;
+    let nextDefault = doc.default;
+    if (doc.default !== undefined) {
+        const res = normalizeLegacyExecutionDirLayer(doc.default);
+        if (res.changed) {
+            changed = true;
+            nextDefault = res.value as ImWorkspacePolicyPatch;
+        }
+    }
+    let nextChats = doc.chats;
+    if (isRecord(doc.chats)) {
+        let chatsChanged = false;
+        const mapped: Record<string, ImWorkspacePolicyPatch> = {};
+        for (const [key, layer] of Object.entries(doc.chats)) {
+            const res = normalizeLegacyExecutionDirLayer(layer);
+            if (res.changed) chatsChanged = true;
+            mapped[key] = res.value as ImWorkspacePolicyPatch;
+        }
+        if (chatsChanged) {
+            changed = true;
+            nextChats = mapped;
+        }
+    }
+    if (!changed) return doc;
+    log.warn(
+        `normalized legacy binding/perChatScratch fields on read for channel ${channelId}; re-save policy to persist canonical executionDir`,
+    );
+    return {
+        ...doc,
+        ...(nextDefault !== undefined ? { default: nextDefault } : {}),
+        ...(nextChats !== undefined ? { chats: nextChats } : {}),
+    };
 }
 
 export class ImWorkspacePolicyStore {
@@ -118,8 +171,7 @@ export class ImWorkspacePolicyStore {
 
     /**
      * Merge `patch` into the channel default. Fields the patch omits are
-     * preserved — editing perChatScratch must not silently revoke an existing
-     * shell grant.
+     * preserved — editing one field must not silently revoke unrelated grants.
      */
     async setChannelDefault(channelId: string, patch: ImWorkspacePolicyPatch): Promise<void> {
         const source = `channel-default:${channelId}`;
@@ -128,7 +180,7 @@ export class ImWorkspacePolicyStore {
         await this.updateDocument(channelId, (d) => {
             const merged = mergeImWorkspacePolicyPatch(d.default ?? {}, patch);
             validatePartial(merged, source);
-            return migrateDocument({ ...d, default: merged });
+            return { ...d, default: merged };
         });
     }
 
@@ -141,7 +193,7 @@ export class ImWorkspacePolicyStore {
         await this.updateDocument(route.channelId, (d) => {
             const merged = mergeImWorkspacePolicyPatch(d.chats?.[key] ?? {}, patch);
             validatePartial(merged, source);
-            return migrateDocument({ ...d, chats: { ...(d.chats ?? {}), [key]: merged } });
+            return { ...d, chats: { ...(d.chats ?? {}), [key]: merged } };
         });
     }
 
@@ -206,7 +258,10 @@ export class ImWorkspacePolicyStore {
             const raw = fs.readFileSync(imWorkspacePoliciesPath(channelId, this.home), "utf8");
             const parsed: unknown = JSON.parse(raw);
             if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-                const doc = parsed as ImWorkspacePolicyDocument;
+                const doc = normalizeLegacyExecutionDirDocument(
+                    parsed as ImWorkspacePolicyDocument,
+                    channelId,
+                );
                 if (doc.version !== undefined) return doc;
                 // Write the migration back once so the file on disk stops
                 // describing the pre-0.2.11 (wider) auto semantics.

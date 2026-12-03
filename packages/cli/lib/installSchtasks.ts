@@ -14,7 +14,7 @@
  *  still tears the tree down. macOS launchd is a separate file and is not
  *  involved here. */
 
-import { existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallResult } from "./install.ts";
 import { execFile, type PlatformPkgPaths } from "./installHelpers.ts";
@@ -25,13 +25,6 @@ export const SCHTASKS_NAME = "TacoSidecar";
 /** Windows wrapper script name under $TACO_HOME\bin\. */
 export function windowsWrapperPath(tacoHome: string): string {
     return join(tacoHome, "bin", "taco-sidecar-daemon.vbs");
-}
-
-/** Pre-vbs wrapper left behind by older installs. Inert once the task
- *  points at the .vbs; removed on re-install so operators don't keep two
- *  launchers around. */
-export function legacyWindowsCmdPath(tacoHome: string): string {
-    return join(tacoHome, "bin", "taco-sidecar-daemon.cmd");
 }
 
 /** Escape a string for embedding inside a VBScript `"..."` literal.
@@ -149,17 +142,6 @@ export async function installSchtasks(input: InstallSchtasksInput): Promise<Inst
     writeFileSync(wrapperPath, `\uFEFF${wrapperContent}`, { encoding: "utf16le" });
 
     await execFile("schtasks", schtasksCreateArgs(wrapperPath));
-
-    // Drop the pre-vbs .cmd only after /Create succeeds. Doing it first
-    // would leave a failed install pointing at a missing launcher (the
-    // old ONLOGON task still targets taco-sidecar-daemon.cmd). Once the
-    // task is retargeted at the .vbs the leftover is inert.
-    const legacyCmd = legacyWindowsCmdPath(input.tacoHome);
-    try {
-        if (existsSync(legacyCmd)) unlinkSync(legacyCmd);
-    } catch {
-        // Best-effort: the .cmd is unused once the task points at the .vbs.
-    }
 
     // Kick the task immediately so the user doesn't have to sign out + in
     // to see the install take effect. `/Run` returns once the task is

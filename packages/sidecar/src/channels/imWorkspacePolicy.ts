@@ -192,37 +192,11 @@ export function validatePartial(raw: unknown, source: string): ImWorkspacePolicy
                 : { inheritManagedGlobal: inheritManagedGlobal as boolean | null };
     }
 
-    let binding: { executionCwd: string } | null | undefined;
-    if (raw.binding === null) {
-        binding = null;
-    } else if (raw.binding !== undefined) {
-        if (!isRecord(raw.binding)) invalid(source, "binding", raw.binding);
-        const executionCwd = (raw.binding as Record<string, unknown>).executionCwd;
-        if (typeof executionCwd !== "string" || !path.isAbsolute(executionCwd))
-            invalid(
-                source,
-                "binding.executionCwd",
-                `expected absolute path, got ${JSON.stringify(executionCwd)}`,
-            );
-        binding = { executionCwd };
-    }
-
-    let perChatScratch: boolean | null | undefined;
-    if (raw.perChatScratch === null) {
-        perChatScratch = null;
-    } else if (raw.perChatScratch !== undefined) {
-        if (typeof raw.perChatScratch !== "boolean")
-            invalid(source, "perChatScratch", raw.perChatScratch);
-        perChatScratch = raw.perChatScratch;
-    }
-
     const out: ImWorkspacePolicyPatch = {};
     if (Object.keys(tools).length > 0) out.tools = tools;
     if (Object.keys(commands).length > 0) out.commands = commands;
     if (executionDir !== undefined) out.executionDir = executionDir;
     if (memory !== undefined && Object.keys(memory).length > 0) out.memory = memory;
-    if (binding !== undefined) out.binding = binding;
-    if (perChatScratch !== undefined) out.perChatScratch = perChatScratch;
     return out;
 }
 
@@ -235,8 +209,7 @@ export function validateImWorkspacePolicy(raw: unknown, source: string): ImWorks
 /**
  * Merge one patch over another, preserving fields the new patch does not
  * mention. Used by the store's setters so editing one field does not silently
- * revoke unrelated grants. `tools`/`commands`/`memory` merge field-wise;
- * `binding` and `perChatScratch` replace wholesale when present.
+ * revoke unrelated grants.
  */
 export function mergeImWorkspacePolicyPatch(
     base: ImWorkspacePolicyPatch,
@@ -277,38 +250,16 @@ export function mergeImWorkspacePolicyPatch(
     }
     if (Object.keys(memory).length > 0) out.memory = memory;
 
-    // The canonical field supersedes the legacy pair: writing it replaces the
-    // layer's working-directory choice outright, clearing it hands the choice
-    // back to the parent layer.
     if (patch.executionDir !== undefined) {
         if (patch.executionDir !== null) out.executionDir = patch.executionDir;
     } else if (base.executionDir !== undefined) {
         out.executionDir = base.executionDir;
     }
 
-    if (patch.executionDir === undefined) {
-        if (patch.binding === null) {
-            // clear
-        } else if (patch.binding !== undefined) {
-            out.binding = patch.binding;
-        } else if (base.binding !== undefined) {
-            out.binding = base.binding;
-        }
-
-        const perChatScratch =
-            patch.perChatScratch === null
-                ? undefined
-                : patch.perChatScratch !== undefined
-                  ? patch.perChatScratch
-                  : base.perChatScratch;
-        if (perChatScratch !== undefined) out.perChatScratch = perChatScratch;
-    }
-
     return out;
 }
 
-/** Deep-merge a patch over a base. `tools`/`commands`/`memory` merge
- *  field-wise; `binding` and `perChatScratch` replace wholesale. */
+/** Deep-merge a patch over a base. */
 function mergeImWorkspacePolicy(
     base: ImWorkspacePolicy,
     patch: ImWorkspacePolicyPatch,
@@ -347,47 +298,15 @@ function mergeImWorkspacePolicy(
     };
 }
 
-/**
- * The working directory a single layer asks for, ignoring the parent.
- *
- * The canonical `executionDir` wins. The legacy `binding` / `perChatScratch`
- * pair is only consulted for policy files written before the merge, and
- * `binding` still outranks `perChatScratch` there because that is how those
- * files behaved.
- */
-function deriveLayerExecutionDir(
-    patch: ImWorkspacePolicyPatch,
-): { value: ImExecutionDir; explicit: boolean } | undefined {
-    if (patch.executionDir !== undefined && patch.executionDir !== null) {
-        return { value: patch.executionDir, explicit: true };
-    }
-    if (patch.binding && path.isAbsolute(patch.binding.executionCwd)) {
-        return { value: { mode: "custom", path: patch.binding.executionCwd }, explicit: false };
-    }
-    if (patch.perChatScratch === true) return { value: { mode: "per-chat" }, explicit: false };
-    if (patch.perChatScratch === false) return { value: { mode: "shared" }, explicit: false };
-    return undefined;
-}
-
-/**
- * Resolve the working directory for one layer.
- *
- * `parent` carries the value and the layer that produced it. A legacy
- * `perChatScratch` on a child layer is inert when an ancestor already pinned
- * a custom directory — that was the old runtime rule, and keeping it means
- * existing policy files keep behaving exactly as before.
- */
 function resolveLayerExecutionDir(
     patch: ImWorkspacePolicyPatch,
     parent: { value: ImExecutionDir; source: ImPolicySource },
     source: ImPolicySource,
 ): { value: ImExecutionDir; source: ImPolicySource } {
-    const derived = deriveLayerExecutionDir(patch);
-    if (!derived) return parent;
-    if (!derived.explicit && parent.value.mode === "custom" && derived.value.mode !== "custom") {
-        return parent;
+    if (patch.executionDir !== undefined && patch.executionDir !== null) {
+        return { value: patch.executionDir, source };
     }
-    return { value: derived.value, source };
+    return parent;
 }
 
 function dedupeRules(rules: readonly CommandPermissionRule[]): CommandPermissionRule[] {
@@ -586,72 +505,6 @@ export function describeImPolicyRules(
         return out;
     };
     return { allow: groups("allow"), deny: groups("deny") };
-}
-
-/**
- * Rewrite a policy document into the canonical shape: every layer's working
- * directory becomes a single `executionDir`, and the legacy `binding` /
- * `perChatScratch` fields are dropped.
- *
- * A legacy `perChatScratch` on a chat layer is dropped without a replacement
- * when the channel already pinned a custom directory — that combination was
- * inert under the old runtime rules, and turning it into an explicit choice
- * would silently move where that chat's tools run.
- */
-export function normalizePolicyDocument(raw: unknown): ImWorkspacePolicyDocument {
-    if (!isRecord(raw)) return {};
-    const doc = raw as ImWorkspacePolicyDocument;
-    const out: ImWorkspacePolicyDocument = {};
-
-    const channel = normalizeLayerPatch(doc.default);
-    if (channel !== undefined) out.default = channel;
-
-    let channelDir: { value: ImExecutionDir; source: ImPolicySource } = {
-        value: DEFAULT_IM_WORKSPACE_POLICY.executionDir,
-        source: "default",
-    };
-    if (doc.default !== undefined) {
-        const patch = safeValidatePartial(doc.default, "channel-default");
-        if (patch) {
-            channelDir = resolveLayerExecutionDir(patch, channelDir, "channel");
-        }
-    }
-
-    const chats: Record<string, ImWorkspacePolicyPatch> = {};
-    for (const [key, rawPatch] of Object.entries(doc.chats ?? {})) {
-        const normalized = normalizeLayerPatch(rawPatch, channelDir);
-        if (normalized !== undefined) chats[key] = normalized;
-    }
-    if (Object.keys(chats).length > 0) out.chats = chats;
-    return out;
-}
-
-function normalizeLayerPatch(
-    raw: unknown,
-    ancestorDir?: { value: ImExecutionDir; source: ImPolicySource },
-): ImWorkspacePolicyPatch | undefined {
-    if (!isRecord(raw)) return undefined;
-    const patch = safeValidatePartial(raw, "normalize");
-    if (!patch) return undefined;
-
-    const out: ImWorkspacePolicyPatch = { ...patch };
-    if (patch.executionDir === undefined) {
-        const derived = deriveLayerExecutionDir(patch);
-        if (derived) {
-            const inert =
-                !derived.explicit &&
-                ancestorDir?.value.mode === "custom" &&
-                derived.value.mode !== "custom";
-            if (!inert) out.executionDir = derived.value;
-        }
-    } else if (patch.executionDir === null) {
-        // "cleared at this layer" and "not set at this layer" mean the same
-        // thing once stored, so keep only the absent form.
-        delete out.executionDir;
-    }
-    delete out.binding;
-    delete out.perChatScratch;
-    return out;
 }
 
 export const IM_POLICY_DOCUMENT_VERSION = 2 as const;

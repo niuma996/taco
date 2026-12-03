@@ -96,9 +96,7 @@ pub(crate) struct SidecarResolution {
     /// `TACO_SIDECAR_RESOURCES` env injected into the child. None means "do not override"
     /// (the sidecar's own process falls back to import.meta.dirname).
     pub(crate) resources_root: Option<PathBuf>,
-    /// Whether to run from repo source (tsx + repo_root cwd). Distinct from the
-    /// `workspace_ensure` `debug_mode` arg (the client toggle for "print LLM payloads");
-    /// the two are unrelated.
+    /// Whether to run from repo source (tsx + repo_root cwd).
     pub(crate) use_repo_source: bool,
     /// NDJSON socket path the bundle should bind. `workspace_ensure`
     /// forwards this to the child as `TACO_SOCKET` and uses it as the

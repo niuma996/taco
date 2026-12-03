@@ -7,7 +7,7 @@ import type { WorkspaceMode } from "../../lib/conversationMode";
 import { ConfigurationScopeBar } from "../ConfigurationScopeBar";
 
 export interface ConfigurationControllerProps {
-    active: boolean;
+    active?: boolean;
     client: TacoClient;
     mode: WorkspaceMode;
     activeCwd: string | undefined;

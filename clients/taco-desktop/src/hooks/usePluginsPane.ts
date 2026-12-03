@@ -4,7 +4,6 @@ import {
     type ExtensionPendingRestartReason,
     type ExtensionsStatusResult,
 } from "@taco-ai/protocol";
-import { RpcRemoteError } from "@taco-ai/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -29,17 +28,9 @@ export function usePluginsPane(
         enabled: active && Boolean(activeCwd),
         queryFn: async ({ signal }) => {
             signal.throwIfAborted();
-            try {
-                return await client.extensionsStatus({
-                    workspace: activeCwd ? asWorkspaceId(activeCwd) : undefined,
-                });
-            } catch (error) {
-                if (error instanceof RpcRemoteError && error.code === "invalid_params") {
-                    signal.throwIfAborted();
-                    return client.extensionsStatus();
-                }
-                throw error;
-            }
+            return client.extensionsStatus({
+                workspace: activeCwd ? asWorkspaceId(activeCwd) : undefined,
+            });
         },
     });
     const [saving, setSaving] = useState<Toggle | null>(null);
@@ -51,9 +42,6 @@ export function usePluginsPane(
     const [toggleError, setToggleError] = useState<{ name: string; message: string } | null>(null);
     const [extensionRestarting, setExtensionRestarting] = useState(false);
     const busy = useRef(false);
-    const [legacyPending, setLegacyPending] = useState<ReadonlyMap<string, boolean>>(
-        () => new Map(),
-    );
     const { error: actionError, fail: failWith, clearError } = useAutoClearError();
 
     const data = status.data;
@@ -92,15 +80,6 @@ export function usePluginsPane(
             applyGlobalConfig(result.global);
             const savedDisabled = (result.global.disabledExtensions ?? []).includes(name);
             await queryClient.cancelQueries({ queryKey: allPluginsKey });
-            if (!status.data?.pendingRestart) {
-                const changed = savedDisabled !== (status.data?.disabled.includes(name) ?? false);
-                setLegacyPending((previous) => {
-                    const updated = new Map(previous);
-                    if (changed) updated.set(name, savedDisabled);
-                    else updated.delete(name);
-                    return updated;
-                });
-            }
             queryClient.setQueriesData<ExtensionsStatusResult>(
                 { queryKey: allPluginsKey },
                 (data) => withSavedToggle(data, { name, disabled: savedDisabled }),
@@ -126,7 +105,6 @@ export function usePluginsPane(
         clearError();
         try {
             await restartSidecar();
-            setLegacyPending(new Map());
             setSavedRunToggle(null);
             setSavedToggle(null);
             await refreshQueries(queryClient, { queryKey: allPluginsKey });
@@ -150,7 +128,7 @@ export function usePluginsPane(
               ...pending.configuration,
           ])
         : null;
-    const pendingRestartCount = pendingNames?.size ?? legacyPending.size;
+    const pendingRestartCount = pendingNames?.size ?? 0;
     return {
         extensionStatus: status.data ?? null,
         extensionLoading: status.isFetching && !status.data,
@@ -159,7 +137,6 @@ export function usePluginsPane(
         savedRunToggle,
         savedToggle,
         toggleError,
-        legacyPending,
         extensionPendingRestart: pendingRestartCount > 0,
         pendingRestartCount,
         extensionRestarting,

@@ -87,9 +87,6 @@ const policyPatch = Type.Object({
             inheritManagedGlobal: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
         }),
     ),
-    // Legacy fields, still read from existing policy files.
-    binding: Type.Optional(Type.Union([Type.Object({ executionCwd: Type.String() }), Type.Null()])),
-    perChatScratch: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
 });
 
 export const imPolicyGetSchema = Type.Object({

@@ -70,7 +70,7 @@ import type {
 } from "../pi/types.ts";
 import { findBranchEntries, findBranchTipId } from "./sessionBranch.ts";
 import { readSessionFacts, type SessionFacts, writeSessionFactsIfAbsent } from "./sessionFacts.ts";
-import { resolveSessionByPrefix, SessionNotFoundError } from "./sessionLookup.ts";
+import { SessionNotFoundError } from "./sessionLookup.ts";
 import {
     loadSessionMetadataIndex,
     type PersistedSessionMetadata,
@@ -568,26 +568,23 @@ export class SessionRegistry extends EventEmitter {
             this.createdMetadata.delete(sessionId);
             this._metadataCache = null;
         }
-        let resolution = resolveSessionByPrefix(await this.listSessions(), sessionId);
-        if (resolution.kind === "not_found") {
+        let meta = (await this.listSessions()).find((m) => m.id === sessionId);
+        if (!meta) {
             // A miss is only proof of absence against a fresh, non-empty read:
             // the cache can predate a session another writer created, and an
             // empty list is how a transient repo.list failure looks (see
             // listSessions). Clients prune rows on SessionNotFoundError.
             this._metadataCache = null;
             const fresh = await this.listSessions();
-            resolution = resolveSessionByPrefix(fresh, sessionId);
-            if (resolution.kind === "not_found") {
+            meta = fresh.find((m) => m.id === sessionId);
+            if (!meta) {
                 if (fresh.length === 0) {
                     throw new Error(`session not found: ${sessionId} (session list empty)`);
                 }
                 throw new SessionNotFoundError(sessionId);
             }
         }
-        if (resolution.kind === "ambiguous") {
-            throw new Error(`session id prefix is ambiguous: ${sessionId}`);
-        }
-        return resolution.meta;
+        return meta;
     }
 
     /**

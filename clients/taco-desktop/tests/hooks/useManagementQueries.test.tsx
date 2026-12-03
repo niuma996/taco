@@ -1,5 +1,4 @@
 import type { ExtensionsStatusResult, SkillEntry, SkillsListParams } from "@taco-ai/protocol";
-import { RpcRemoteError } from "@taco-ai/shared";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { usePluginsPane } from "../../src/hooks/usePluginsPane";
@@ -104,20 +103,6 @@ describe("management queries", () => {
         expect(extensionsStatus).toHaveBeenCalledTimes(2);
         expect(extensionsStatus).toHaveBeenCalledWith({ workspace: "/a" });
         expect(extensionsStatus).toHaveBeenCalledWith({ workspace: "/b" });
-    });
-    it("falls back to process diagnostics from a sidecar rejecting workspace params", async () => {
-        const status = { loaded: [], disabled: [], failed: [], unauthorized: [] };
-        const extensionsStatus = vi
-            .fn()
-            .mockRejectedValueOnce(new RpcRemoteError("invalid_params", "unknown workspace field"))
-            .mockResolvedValue(status);
-        const client = { extensionsStatus } as unknown as TacoClient;
-        const view = renderHook(
-            () => usePluginsPane(client, true, "/a", async () => {}),
-            queryWrapper(),
-        );
-        await waitFor(() => expect(view.result.current.extensionStatus).toEqual(status));
-        expect(extensionsStatus).toHaveBeenLastCalledWith();
     });
 
     it("does not require restart for an unchanged failed plugin", async () => {
@@ -226,30 +211,6 @@ describe("management queries", () => {
         expect(view.result.current.extensionPendingRestart).toBe(false);
     });
 
-    it("flags restart locally after a toggle when the sidecar omits pendingRestart", async () => {
-        applyGlobalConfig({ disabledExtensions: [] });
-        // Sidecars predating the pendingRestart field omit it from the response.
-        const initial: Omit<ExtensionsStatusResult, "pendingRestart"> = {
-            loaded: [],
-            disabled: [],
-            disabledEntries: [],
-            failed: [],
-            unauthorized: [],
-        };
-        const extensionsStatus = vi.fn(async () => initial);
-        const settingsWrite = vi.fn(async () => ({ global: { disabledExtensions: ["demo"] } }));
-        const restart = vi.fn(async () => {});
-        const client = { extensionsStatus, settingsWrite } as unknown as TacoClient;
-        const view = renderHook(() => usePluginsPane(client, true, "/a", restart), queryWrapper());
-        await waitFor(() => expect(view.result.current.extensionStatus).toEqual(initial));
-        expect(view.result.current.extensionPendingRestart).toBe(false);
-        await act(async () => view.result.current.toggleExtension("demo", true));
-        expect(view.result.current.extensionPendingRestart).toBe(true);
-        expect(view.result.current.extensionStatus?.pendingRestart).toBeUndefined();
-        await act(async () => view.result.current.restartForPlugins());
-        expect(restart).toHaveBeenCalledTimes(1);
-        expect(view.result.current.extensionPendingRestart).toBe(false);
-    });
     it("reports a non-Error catalog rejection instead of an empty error banner", async () => {
         const client = {
             toolsList: vi.fn().mockRejectedValue("catalog unavailable"),

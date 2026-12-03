@@ -630,7 +630,7 @@ function evaluateParsed(
     ];
     let cwds = [context.cwd ?? process.cwd()];
     let successfulCd: string[] | undefined;
-    const allowRules = config.allow ?? config.rules ?? [];
+    const allowRules = config.allow ?? [];
     const wholeDeny = matchingRule(command, config.deny ?? [], true);
     // Wildcard allow rules match per command only: `*` would otherwise span
     // `&&`, `;` and newlines and approve unrelated trailing commands.
@@ -896,9 +896,8 @@ export function evaluateCommandForImWorkspace(
         {
             ...config,
             mode: policy.mode,
-            allow: [...(config.allow ?? config.rules ?? []), ...(policy.allow ?? [])],
+            allow: [...(config.allow ?? []), ...(policy.allow ?? [])],
             deny: [...(config.deny ?? []), ...(policy.deny ?? [])],
-            rules: undefined,
         },
         { ...context, allowPathGlobs: false },
     );

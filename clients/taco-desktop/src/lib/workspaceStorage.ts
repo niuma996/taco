@@ -1,15 +1,8 @@
 /**
  * Workspace persistence — centralizes the cwd list (`opened`) and the active
- * selection (`active`). Previously this lived in `localStorage` under
- * `taco.workspaces` / `taco.activeCwd`; it now lives in `~/.taco/desktop.json`
- * under `workspaces` so the value is shared across WebView2 origins
- * (dev `localhost:1420` vs packaged `tauri.localhost`) and follows the user
- * between machines.
- *
- * Migration: on first call, if desktop.json has no `workspaces` field but
- * localStorage still carries the old keys, copy them over and clear the
- * localStorage entries. After migration runs once the LS keys are gone and
- * the read path takes the desktop.json branch on every subsequent load.
+ * selection (`active`) in `~/.taco/desktop.json` under `workspaces` so the
+ * value is shared across WebView2 origins (dev `localhost:1420` vs packaged
+ * `tauri.localhost`) and follows the user between machines.
  *
  * Hooks/views call a single API: `loadWorkspaces`, `resolveActiveCwd`
  * (pure), `persistCwds`, `persistActiveCwd`, `persistExpandedWorkspaces`,
@@ -19,22 +12,6 @@
 import { IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { invoke } from "@tauri-apps/api/core";
 import { readDesktopConfig, writeDesktopConfig } from "./desktopConfig.ts";
-
-// Old localStorage keys — kept ONLY so the one-shot migration can read them
-// once and clear them. No new code should write to these.
-const LS_WORKSPACES_LEGACY = "taco.workspaces";
-const LS_ACTIVE_LEGACY = "taco.activeCwd";
-
-/** Flag so we don't attempt the LS→desktop.json migration more than once per process. */
-let migrationChecked = false;
-
-/**
- * Test-only: re-arms the one-shot migration. Production code should never
- * call this — `loadWorkspaces` is enough.
- */
-export function __resetMigrationStateForTests(): void {
-    migrationChecked = false;
-}
 
 /**
  * Synchronous fallback default workspace cwd.
@@ -158,93 +135,17 @@ export function lastSegment(p: string): string {
 }
 
 /**
- * One-shot migration: if desktop.json has no `workspaces` field but localStorage
- * still carries the legacy `taco.workspaces` / `taco.activeCwd` keys (left over
- * from a previous install that stored them there), copy them across and clear
- * the localStorage entries. Idempotent — guarded by `migrationChecked`.
- *
- * Returns the migrated state when migration fired, or `null` when there was
- * nothing to migrate. Callers should fall back to the empty default in that
- * case.
- *
- * Exported with a `__` prefix for unit tests; production code goes through
- * `loadWorkspaces` which calls this internally.
- */
-export function __migrateFromLocalStorage(): { opened: string[]; active: string } | null {
-    if (migrationChecked) return null;
-    migrationChecked = true;
-    if (typeof localStorage === "undefined") return null;
-    let opened: string[] | null = null;
-    let active: string | null = null;
-    try {
-        const raw = localStorage.getItem(LS_WORKSPACES_LEGACY);
-        if (raw) {
-            const parsed = JSON.parse(raw) as unknown;
-            if (Array.isArray(parsed)) {
-                opened = parsed.filter(
-                    (x): x is string => typeof x === "string" && isValidWorkspaceCwd(x),
-                );
-            }
-        }
-    } catch {
-        // ignore corrupt LS — treat as no migration source
-    }
-    try {
-        const rawActive = localStorage.getItem(LS_ACTIVE_LEGACY);
-        if (rawActive && isValidWorkspaceCwd(rawActive)) {
-            active = rawActive;
-        }
-    } catch {
-        // ignore
-    }
-    if (!opened && !active) return null;
-    // Clear the legacy keys so a subsequent fallback (e.g. desktop.json write
-    // failed) doesn't read them again and confuse the next read path.
-    try {
-        if (opened !== null) localStorage.removeItem(LS_WORKSPACES_LEGACY);
-        if (active !== null) localStorage.removeItem(LS_ACTIVE_LEGACY);
-    } catch {
-        // ignore quota / disabled storage
-    }
-    return {
-        opened: opened ?? [],
-        active: active ?? "",
-    };
-}
-
-/**
- * Reads the persisted `workspaces` block from `desktop.json`. On first call
- * also performs a one-shot migration from the legacy `localStorage` keys.
- * Returns `{ opened: [], active: "" }` when nothing is stored anywhere.
- *
- * Async because the read crosses an IPC boundary into the Rust host
- * (`desktop_config_read`).
+ * Reads the persisted `workspaces` block from `desktop.json`.
+ * Returns `{ opened: [], active: "" }` when nothing is stored.
  */
 export async function loadWorkspaces(): Promise<{ opened: string[]; active: string }> {
     const config = await readDesktopConfig();
     if (config.workspaces && Array.isArray(config.workspaces.opened)) {
-        // Existing desktop.json state — no migration needed.
         const opened = config.workspaces.opened.filter(isValidWorkspaceCwd);
         const active = isValidWorkspaceCwd(config.workspaces.active)
             ? config.workspaces.active
             : "";
         return { opened, active };
-    }
-    // No workspaces in desktop.json yet — try the one-shot LS migration.
-    const migrated = __migrateFromLocalStorage();
-    if (migrated) {
-        // Persist immediately so a crash before the next `persistCwds` doesn't
-        // leave the user re-doing the migration. Failure here is non-fatal —
-        // the next read will still try, and the in-memory state is correct.
-        try {
-            await writeDesktopConfig({ workspaces: migrated });
-        } catch (e) {
-            console.warn(
-                "[taco] failed to persist migrated workspaces; will retry on next read",
-                e,
-            );
-        }
-        return migrated;
     }
     return { opened: [], active: "" };
 }

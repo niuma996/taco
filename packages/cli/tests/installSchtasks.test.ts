@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
     escapeVbs,
-    legacyWindowsCmdPath,
     renderWindowsWrapper,
     SCHTASKS_NAME,
     schtasksCreateArgs,
@@ -29,7 +28,6 @@ test("windowsWrapperPath is the .vbs under $TACO_HOME\\bin", () => {
     // `path.join` so the assertion holds on POSIX CI too (install itself
     // only runs on win32, where join uses backslash).
     strictEqual(windowsWrapperPath(home), join(home, "bin", "taco-sidecar-daemon.vbs"));
-    strictEqual(legacyWindowsCmdPath(home), join(home, "bin", "taco-sidecar-daemon.cmd"));
 });
 
 test("renderWindowsWrapper produces a .vbs that sets the daemon env and Run's node hidden", () => {

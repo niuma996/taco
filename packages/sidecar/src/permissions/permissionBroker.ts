@@ -128,7 +128,7 @@ export class PermissionBroker extends EventEmitter {
         // into read-only subagents (explorer).
         const allow = this.readOnly
             ? []
-            : [...(config.allow ?? config.rules ?? []), ...ownRules, ...inheritedRules];
+            : [...(config.allow ?? []), ...ownRules, ...inheritedRules];
         const baseConfig = { ...config, allow };
         const imPolicy = this.imCommandPolicy?.();
         const context = {

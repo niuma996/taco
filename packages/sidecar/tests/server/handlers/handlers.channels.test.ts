@@ -603,13 +603,13 @@ describe("imPolicy", () => {
                 channelId: "wechat",
                 peerId: "u1",
                 chatId: "c1",
-                patch: { perChatScratch: true },
+                patch: { executionDir: { mode: "per-chat" } },
             });
 
             assert.deepEqual(calls.setChatOverride, [
                 {
                     route: { channelId: "wechat", peerId: "u1", chatId: "c1" },
-                    patch: { perChatScratch: true },
+                    patch: { executionDir: { mode: "per-chat" } },
                 },
             ]);
             assert.deepEqual(result, { channelId: "wechat" });

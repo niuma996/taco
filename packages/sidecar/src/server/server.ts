@@ -53,7 +53,6 @@ import {
     describeImPolicyRules,
     describeImPolicySources,
     hasReadyArtifactChatOverride,
-    normalizePolicyDocument,
     resolveChannelDefaultFromDocument,
 } from "../channels/imWorkspacePolicy.ts";
 import { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.ts";
@@ -1338,7 +1337,7 @@ export class SidecarServer implements ServerRpcSurface {
                 readGlobalConfig().commandPermissions,
                 "taco.json",
             );
-            allow = base.allow ?? base.rules ?? [];
+            allow = base.allow ?? [];
             deny = base.deny ?? [];
         } catch (e) {
             log.warn(`imPolicy.get: ignoring invalid commandPermissions: ${String(e)}`);
@@ -1361,10 +1360,7 @@ export class SidecarServer implements ServerRpcSurface {
     readonly imPolicy: ImPolicyControl = {
         get: async (params) => {
             const channelId = params.channelId;
-            // The stored document may still hold legacy `binding` /
-            // `perChatScratch` fields; normalize on read so the editor only
-            // ever sees the canonical `executionDir` shape.
-            const doc = normalizePolicyDocument(this.imPolicyStore.readDocument(channelId));
+            const doc = this.imPolicyStore.readDocument(channelId);
             const conversations = this.conversationRouter?.listAll(channelId) ?? [];
             const overrides = describeImChatOverrides(doc, channelId, conversations);
             const peerId = params.peerId;

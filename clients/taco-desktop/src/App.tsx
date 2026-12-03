@@ -614,16 +614,28 @@ export default function App() {
         cwd: string;
         cleanup: boolean;
     } | null>(null);
-    const configurationPageProps = {
-        client,
-        mode: conversationMode,
-        activeCwd,
-        workspaces,
-        conversations,
-        conversationsLoading,
-        conversationsError,
-        onRetryTargets: () => void refreshConversations(),
-    };
+    const configurationPageProps = useMemo(
+        () => ({
+            client,
+            mode: conversationMode,
+            activeCwd,
+            workspaces,
+            conversations,
+            conversationsLoading,
+            conversationsError,
+            onRetryTargets: () => void refreshConversations(),
+        }),
+        [
+            client,
+            conversationMode,
+            activeCwd,
+            workspaces,
+            conversations,
+            conversationsLoading,
+            conversationsError,
+            refreshConversations,
+        ],
+    );
     const workOverview = useWorkOverview(client, mainView === "work", activeCwd);
     const sessionOpenRequestGuardRef = useRef(createLatestRequestGuard());
     const selectConversationMode = useCallback(
@@ -710,6 +722,11 @@ export default function App() {
         },
         [],
     );
+    useEffect(() => {
+        if (configurationFocus && mainView !== configurationFocus.view) {
+            setConfigurationFocus(null);
+        }
+    }, [mainView, configurationFocus]);
     const checkpoints = useCheckpointsPane(
         client,
         mainView === "checkpoints" || Boolean(activeSid),
@@ -851,88 +868,93 @@ export default function App() {
                     data-right-open={String(rightPanel.panel !== "none")}
                     style={{ "--right-panel-width": `${rightPanel.width}px` } as CSSProperties}
                 >
-                    <ConfigurationToolsController
-                        {...configurationPageProps}
-                        active={mainView === "tools"}
-                    />
-                    <ConfigurationAgentsController
-                        {...configurationPageProps}
-                        active={mainView === "agents"}
-                        requestedScope={
-                            configurationFocus?.view === "agents"
-                                ? configurationFocus.scope
-                                : undefined
-                        }
-                        requestedScopeKey={
-                            configurationFocus?.view === "agents"
-                                ? configurationFocus.seq
-                                : undefined
-                        }
-                        requestedDir={
-                            configurationFocus?.view === "agents"
-                                ? configurationFocus.dir
-                                : undefined
-                        }
-                    />
-                    <ConfigurationSkillsController
-                        {...configurationPageProps}
-                        active={mainView === "skills"}
-                        requestedScope={
-                            configurationFocus?.view === "skills"
-                                ? configurationFocus.scope
-                                : undefined
-                        }
-                        requestedScopeKey={
-                            configurationFocus?.view === "skills"
-                                ? configurationFocus.seq
-                                : undefined
-                        }
-                        requestedDir={
-                            configurationFocus?.view === "skills"
-                                ? configurationFocus.dir
-                                : undefined
-                        }
-                    />
-                    <ConfigurationMemoryController
-                        {...configurationPageProps}
-                        active={mainView === "memory"}
-                        notify={pushNotification}
-                    />
-                    <ConfigurationPluginsController
-                        active={mainView === "plugins"}
-                        hasRunningTasks={Object.values(workspaces).some((workspace) =>
-                            Object.values(workspace.pendingBySessionId).some(Boolean),
-                        )}
-                        client={client}
-                        activeCwd={activeCwd}
-                        restartSidecar={restartSidecar}
-                    />
-                    <ConfigurationChannelsController
-                        active={mainView === "channels"}
-                        client={client}
-                        activeCwd={activeCwd}
-                        restartSidecar={restartSidecar}
-                        conversations={conversations}
-                        conversationsLoading={conversationsLoading}
-                        conversationsError={conversationsError}
-                        conversationsUnread={conversationsUnread}
-                        markConversationsSeen={markConversationsSeen}
-                        onOpenConversation={(cwd, sessionId) =>
-                            openSessionTarget({ workspace: cwd, sessionId })
-                        }
-                    />
-                    <ConfigurationSettingsController
-                        active={mainView === "settings"}
-                        activeCwd={activeCwd}
-                        client={client}
-                        restartSidecar={restartSidecar}
-                        modelOptions={filteredOptions}
-                        onRefreshModels={refreshModelCatalog}
-                        updateAvailable={lifecycle.updateStatus.available}
-                        updateChecking={lifecycle.updateStatus.checking}
-                        updateError={lifecycle.updateStatus.error}
-                        onCheckUpdate={lifecycle.runUpdateCheck}
-                    />
+                    {mainView === "tools" && (
+                        <ConfigurationToolsController {...configurationPageProps} />
+                    )}
+                    {mainView === "agents" && (
+                        <ConfigurationAgentsController
+                            {...configurationPageProps}
+                            requestedScope={
+                                configurationFocus?.view === "agents"
+                                    ? configurationFocus.scope
+                                    : undefined
+                            }
+                            requestedScopeKey={
+                                configurationFocus?.view === "agents"
+                                    ? configurationFocus.seq
+                                    : undefined
+                            }
+                            requestedDir={
+                                configurationFocus?.view === "agents"
+                                    ? configurationFocus.dir
+                                    : undefined
+                            }
+                        />
+                    )}
+                    {mainView === "skills" && (
+                        <ConfigurationSkillsController
+                            {...configurationPageProps}
+                            requestedScope={
+                                configurationFocus?.view === "skills"
+                                    ? configurationFocus.scope
+                                    : undefined
+                            }
+                            requestedScopeKey={
+                                configurationFocus?.view === "skills"
+                                    ? configurationFocus.seq
+                                    : undefined
+                            }
+                            requestedDir={
+                                configurationFocus?.view === "skills"
+                                    ? configurationFocus.dir
+                                    : undefined
+                            }
+                        />
+                    )}
+                    {mainView === "memory" && (
+                        <ConfigurationMemoryController
+                            {...configurationPageProps}
+                            notify={pushNotification}
+                        />
+                    )}
+                    {mainView === "plugins" && (
+                        <ConfigurationPluginsController
+                            hasRunningTasks={Object.values(workspaces).some((workspace) =>
+                                Object.values(workspace.pendingBySessionId).some(Boolean),
+                            )}
+                            client={client}
+                            activeCwd={activeCwd}
+                            restartSidecar={restartSidecar}
+                        />
+                    )}
+                    {mainView === "channels" && (
+                        <ConfigurationChannelsController
+                            client={client}
+                            activeCwd={activeCwd}
+                            restartSidecar={restartSidecar}
+                            conversations={conversations}
+                            conversationsLoading={conversationsLoading}
+                            conversationsError={conversationsError}
+                            conversationsUnread={conversationsUnread}
+                            markConversationsSeen={markConversationsSeen}
+                            onOpenConversation={(cwd, sessionId) =>
+                                openSessionTarget({ workspace: cwd, sessionId })
+                            }
+                        />
+                    )}
+                    {mainView === "settings" && (
+                        <ConfigurationSettingsController
+                            activeCwd={activeCwd}
+                            client={client}
+                            restartSidecar={restartSidecar}
+                            modelOptions={filteredOptions}
+                            onRefreshModels={refreshModelCatalog}
+                            updateAvailable={lifecycle.updateStatus.available}
+                            updateChecking={lifecycle.updateStatus.checking}
+                            updateError={lifecycle.updateStatus.error}
+                            onCheckUpdate={lifecycle.runUpdateCheck}
+                        />
+                    )}
                     <WorktreesDialog
                         client={client}
                         cwd={owningWorkspaceCwd}

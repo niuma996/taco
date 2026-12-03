@@ -135,7 +135,7 @@ describe("permissionBroker", () => {
 });
 
 describe("PermissionBroker", () => {
-    const askConfig: CommandPermissionConfig = { mode: "ask", rules: [] };
+    const askConfig: CommandPermissionConfig = { mode: "ask", allow: [] };
 
     it("remembers a session approval for the exact command", async () => {
         const broker = new PermissionBroker(() => askConfig);

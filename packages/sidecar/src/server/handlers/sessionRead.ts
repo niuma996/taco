@@ -17,7 +17,6 @@ import { viewUserContent } from "../../attachments/userMessageView.ts";
 import type { AttachedSession } from "../../runtime/harness/attachedSession.ts";
 import { toSessionRuntimeSnapshot } from "../../runtime/harness/sessionRuntimeSnapshot.ts";
 import type { ImageContent, TextContent } from "../../runtime/pi/types.ts";
-import { resolveSessionByPrefix } from "../../runtime/session/sessionLookup.ts";
 import { readAgentMessages } from "../../runtime/subagent/agentMessages.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { rehydrateAskUserDetails } from "../../tags/index.ts";
@@ -76,23 +75,12 @@ async function getPersistedSessionKind(
     sessionId: AttachParams["sessionId"],
 ): Promise<"main" | "subagent"> {
     const sessions = await workspace.listSessions();
-    // Shared with SessionRegistry.openSession — same "exact id, or the one
-    // session whose id starts with this prefix" resolution, so a caller cannot
-    // get one answer here and a different one from an attach.
-    const resolution = resolveSessionByPrefix(sessions, sessionId);
-    if (resolution.kind === "ambiguous") {
-        throw new RpcHandlerError(
-            ErrorCodes.InvalidParams,
-            `session id prefix is ambiguous: ${sessionId}`,
-        );
-    }
-    if (resolution.kind === "not_found") return "main";
+    const meta = sessions.find((m) => m.id === sessionId);
+    if (!meta) return "main";
     // The kind is a taco fact in the session's value store; pi 0.85 removed the
     // free-form metadata bag that used to carry it. An unreadable session is
     // treated as "main" rather than failing the request.
-    const facts = await workspace
-        .getSessionFacts(resolution.meta.id as SessionId)
-        .catch(() => undefined);
+    const facts = await workspace.getSessionFacts(meta.id as SessionId).catch(() => undefined);
     return facts?.kind === "subagent" ? "subagent" : "main";
 }
 

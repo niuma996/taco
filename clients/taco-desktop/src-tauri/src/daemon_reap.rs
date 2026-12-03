@@ -24,14 +24,14 @@
 //! control.shutdown + taskkill on Windows).
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::process::ExitStatusExt;
 
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 /// Compute the install id — MUST match `packages/sidecar/src/lib/installId.ts::computeInstallId`
@@ -63,71 +63,32 @@ pub struct PidRecord {
     pub sidecar_version: Option<String>,
 }
 
-/// Parse the pid file. Accepts the JSON record first, falls back to bare-int
-/// for pre-PR-A daemons. Returns `None` for absent/malformed/unknown-schema
+#[derive(Deserialize)]
+struct RawPidRecord {
+    version: u64,
+    pid: u32,
+    install_id: Option<String>,
+    started_at: Option<String>,
+    sidecar_version: Option<String>,
+}
+
+/// Parse the JSON pid file. Returns `None` for absent/malformed/unknown-schema
 /// content so callers can treat the file as "no claim" and move on.
 pub fn parse_pid_file(contents: &str) -> Option<PidRecord> {
     let trimmed = contents.trim();
-    if trimmed.is_empty() {
+    if !trimmed.starts_with('{') {
         return None;
     }
-    if trimmed.starts_with('{') {
-        let pid = json_field_u32(trimmed, "pid")?;
-        if pid == 0 {
-            return None;
-        }
-        let install_id = json_field_str(trimmed, "install_id");
-        let started_at = json_field_str(trimmed, "started_at");
-        let sidecar_version = json_field_str(trimmed, "sidecar_version");
-        match json_field_u64(trimmed, "version") {
-            Some(1) => {}
-            _ => return None,
-        }
-        return Some(PidRecord {
-            pid,
-            install_id,
-            started_at,
-            sidecar_version,
-        });
-    }
-    let pid: u32 = trimmed.parse().ok()?;
-    if pid == 0 {
+    let raw: RawPidRecord = serde_json::from_str(trimmed).ok()?;
+    if raw.version != 1 || raw.pid == 0 {
         return None;
     }
     Some(PidRecord {
-        pid,
-        install_id: None,
-        started_at: None,
-        sidecar_version: None,
+        pid: raw.pid,
+        install_id: raw.install_id,
+        started_at: raw.started_at,
+        sidecar_version: raw.sidecar_version,
     })
-}
-
-fn json_field_str(raw: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\":\"", key);
-    let start = raw.find(&needle)? + needle.len();
-    let rest = &raw[start..];
-    let end = rest.find('"')?;
-    Some(rest[..end].to_owned())
-}
-
-fn json_field_u32(raw: &str, key: &str) -> Option<u32> {
-    let needle = format!("\"{}\":", key);
-    let start = raw.find(&needle)? + needle.len();
-    let rest = raw[start..].trim_start();
-    let end = rest
-        .find(|c: char| c == ',' || c == '}' || c.is_whitespace())
-        .unwrap_or(rest.len());
-    rest[..end].parse().ok()
-}
-
-fn json_field_u64(raw: &str, key: &str) -> Option<u64> {
-    let needle = format!("\"{}\":", key);
-    let start = raw.find(&needle)? + needle.len();
-    let rest = raw[start..].trim_start();
-    let end = rest
-        .find(|c: char| c == ',' || c == '}' || c.is_whitespace())
-        .unwrap_or(rest.len());
-    rest[..end].parse().ok()
 }
 
 /// Outcome of a single reap attempt. The variants give the caller enough
@@ -204,13 +165,10 @@ pub fn pong_version_current(found: Option<&str>, expected: Option<&str>) -> bool
 
 /// Reap the previous daemon if one is stale.
 ///
-/// `owned_pid` is retained for source compatibility with older callers, but
-/// it must not be used as a daemon ownership test. In debug mode the desktop
-/// launches `tsx taco.cjs start`; that launcher exits after detaching the real
-/// daemon, so its pid is different from the pid in `sidecar.pid`. A healthy
-/// daemon matching this runtime's install id is safe to reuse regardless of
-/// which process launched it.
-pub fn reap_previous_daemon(inputs: &ReapInputs<'_>, _owned_pid: Option<u32>) -> ReapOutcome {
+/// A healthy daemon matching this runtime's install id is safe to reuse
+/// regardless of which process launched it (in debug mode `tsx taco.cjs start`
+/// detaches the real daemon and exits, so launcher pid ≠ daemon pid).
+pub fn reap_previous_daemon(inputs: &ReapInputs<'_>) -> ReapOutcome {
     let raw = match std::fs::read_to_string(inputs.pid_file.as_path()) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ReapOutcome::NoPidFile,
@@ -220,8 +178,6 @@ pub fn reap_previous_daemon(inputs: &ReapInputs<'_>, _owned_pid: Option<u32>) ->
         Some(p) => p,
         None => return ReapOutcome::Unparseable,
     };
-    // Foreign-install check. None (legacy bare-int) is allowed so old
-    // pid files written before PR-A still get cleaned up.
     if let Some(ref id) = parsed.install_id {
         if id != inputs.own_install_id {
             return ReapOutcome::ForeignInstall;
@@ -326,7 +282,7 @@ pub fn reap_previous_daemon(inputs: &ReapInputs<'_>, _owned_pid: Option<u32>) ->
 /// avoids racing the launcher respawn into a double-bind on the same
 /// socket inode.
 pub fn force_reap(inputs: &ReapInputs<'_>) -> ReapOutcome {
-    let outcome = reap_previous_daemon(inputs, None);
+    let outcome = reap_previous_daemon(inputs);
     // If reap returned Alive (we'd preserved our own), kill it anyway --
     // install is about to bounce the service. The service's parent config
     // will respawn it; killing the current one means no double-instance
@@ -371,24 +327,43 @@ fn socket_entry_present(path: &Path) -> bool {
 
 #[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
-    let status = Command::new("kill").args(["-0", &pid.to_string()]).status();
-    match status {
-        Ok(s) => s.success() || s.signal().is_some(),
-        Err(_) => false,
+    // Reject 0 and values > i32::MAX so we never signal our own process group or -1.
+    let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if raw_pid <= 0 {
+        return false;
     }
+    // SAFETY: `kill(pid, 0)` performs a liveness check without delivering a signal.
+    let rc = unsafe { libc::kill(raw_pid, 0) };
+    if rc == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 #[cfg(windows)]
 fn pid_alive(pid: u32) -> bool {
-    // tasklist is present on every supported Windows and needs no extra
-    // crate. CSV output quotes every field, so `"4242"` is an unambiguous
-    // match (no false positive on pids that merely contain the digits).
-    let out = Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
-        .output();
-    match out {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")),
-        Err(_) => false,
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    const STILL_ACTIVE: u32 = 259;
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: Win32 handle lifecycle is scoped to this function and closed before return.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            // Symmetric with Unix EPERM: ERROR_ACCESS_DENIED means the process
+            // exists under another privilege level; never treat it as stale.
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let mut exit_code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut exit_code) != 0;
+        CloseHandle(handle);
+        ok && exit_code == STILL_ACTIVE
     }
 }
 
@@ -404,17 +379,24 @@ fn pid_alive(pid: u32) -> bool {
 /// the forced fallback.
 #[cfg(unix)]
 fn terminate_daemon(pid: u32, _control_socket_path: &Path) -> &'static str {
-    let _ = Command::new("kill")
-        .args(["-TERM", &pid.to_string()])
-        .status();
+    let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+        return "invalid-pid";
+    };
+    if raw_pid <= 0 {
+        return "invalid-pid";
+    }
+    // SAFETY: `raw_pid` is strictly positive; sends SIGTERM/SIGKILL to that single process.
+    unsafe {
+        libc::kill(raw_pid, libc::SIGTERM);
+    }
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && pid_alive(pid) {
         std::thread::sleep(Duration::from_millis(100));
     }
     if pid_alive(pid) {
-        let _ = Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status();
+        unsafe {
+            libc::kill(raw_pid, libc::SIGKILL);
+        }
         std::thread::sleep(Duration::from_millis(100));
         "SIGKILL"
     } else {
@@ -461,16 +443,28 @@ pub struct Pong {
     pub version: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RawPongEnvelope {
+    result: RawPongResult,
+}
+
+#[derive(Deserialize)]
+struct RawPongResult {
+    pid: u32,
+    #[serde(default)]
+    uptime_s: u64,
+    version: Option<String>,
+}
+
 /// Parse one control-channel reply line into a Pong. Pub for the
 /// `daemon_reap_test` surface; reap itself is the only real consumer.
 pub fn parse_pong(text: &str) -> Option<Pong> {
-    let pid = json_field_u32(text, "pid")?;
-    let uptime_s = json_field_u64(text, "uptime_s").unwrap_or(0);
-    let version = json_field_str(text, "version");
+    let first_line = text.lines().next()?.trim();
+    let parsed: RawPongEnvelope = serde_json::from_str(first_line).ok()?;
     Some(Pong {
-        pid,
-        uptime_s,
-        version,
+        pid: parsed.result.pid,
+        uptime_s: parsed.result.uptime_s,
+        version: parsed.result.version,
     })
 }
 

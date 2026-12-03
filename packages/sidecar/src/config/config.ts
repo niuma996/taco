@@ -826,7 +826,7 @@ export function readMcpServers(): McpServerConfig[] {
  *  - non-object / array throws (caller surfaces as invalid_value)
  *  - mode must be "ask" or "auto"; any other value (including "bypass")
  *    coerces to "ask" rather than throwing
- *  - allow/deny (and legacy rules) are strings; object-shaped rules ({ kind, command }) are rejected
+ *  - allow/deny are strings; object-shaped rules ({ kind, command }) are rejected
  *    with an error so the loader fails loud rather than silently dropping
  *    rules the user expected to apply.
  */
@@ -864,7 +864,7 @@ export function validateCommandPermissions(
         }
         return out;
     }
-    const allow = readRules(obj.allow === undefined ? "rules" : "allow");
+    const allow = readRules("allow");
     const deny = readRules("deny");
     let allowedDirectories: string[] | undefined;
     if (obj.allowedDirectories !== undefined) {

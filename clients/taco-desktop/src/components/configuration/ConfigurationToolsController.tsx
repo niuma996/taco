@@ -7,8 +7,8 @@ import {
 } from "./ConfigurationPageLayout";
 
 export function ConfigurationToolsController(props: ConfigurationControllerProps) {
-    const { active, client } = props;
-    const configuration = useConfigurationScope(props);
+    const { active = true, client } = props;
+    const configuration = useConfigurationScope({ ...props, active });
     const tools = useToolsPane(client, active, configuration.targetCwd);
 
     if (!active) return null;

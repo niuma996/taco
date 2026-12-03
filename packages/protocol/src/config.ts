@@ -173,8 +173,6 @@ export interface CommandPermissionConfig {
     allow?: CommandPermissionRule[];
     /** Commands that always require interactive approval. */
     deny?: CommandPermissionRule[];
-    /** Legacy alias accepted on disk and normalized into allow. */
-    rules?: CommandPermissionRule[];
     /** Additional absolute directory roots authorized for static shell directory changes. */
     allowedDirectories?: string[];
 }

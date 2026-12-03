@@ -331,9 +331,9 @@ describe("sessionSnapshot", () => {
             server.getSessionLastSeq = () => 3;
 
             const response = await server.dispatchRpc({
-                id: "snapshot-child-short-id",
+                id: "snapshot-child-full-id",
                 method: "session.snapshot.get",
-                params: { workspace: "/workspace", sessionId: "child" },
+                params: { workspace: "/workspace", sessionId: "child-full-id" },
             });
 
             assert.equal(response.ok, true);
@@ -342,37 +342,6 @@ describe("sessionSnapshot", () => {
                 "subagent",
             );
             assert.equal(attachCalls, 0);
-        });
-
-        it("rejects an ambiguous short id instead of guessing a session kind", async () => {
-            const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
-            server.ensureWorkspace = async () =>
-                ({
-                    listSessions: async () => [
-                        { id: "child-a", metadata: { kind: "subagent" } },
-                        { id: "child-b", metadata: { kind: "main" } },
-                    ],
-                    getSessionFacts: async () => assert.fail("ambiguous ids must not read facts"),
-                    getHistory: async () => assert.fail("ambiguous ids must not read history"),
-                    getAttached: () => assert.fail("ambiguous ids must not read attached state"),
-                    attach: async () => assert.fail("ambiguous ids must not attach"),
-                }) as never;
-
-            const response = await server.dispatchRpc({
-                id: "snapshot-ambiguous-short-id",
-                method: "session.snapshot.get",
-                params: { workspace: "/workspace", sessionId: "child" },
-            });
-
-            assert.deepEqual(response, {
-                id: "snapshot-ambiguous-short-id",
-                ok: false,
-                error: {
-                    code: "invalid_params",
-                    message: "session id prefix is ambiguous: child",
-                    data: undefined,
-                },
-            });
         });
     });
 });

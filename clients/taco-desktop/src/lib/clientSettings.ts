@@ -72,8 +72,6 @@ export const LS_LLM_DUMP_TO_FILE = "taco.llmDumpToFile";
 export const LS_UI_LANGUAGE = "taco.uiLanguage";
 const LS_SIDEBAR_COLLAPSED = "taco.sidebarCollapsed";
 export const LS_RIGHT_PANEL_RATIO = "taco.rightPanelRatio";
-/** Legacy pixel preference; consumed once by the ratio migration. */
-export const LS_RIGHT_PANEL_WIDTH_LEGACY = "taco.rightPanelWidth";
 
 function isValidTheme(v: unknown): v is ThemePreference {
     return v === "light" || v === "dark" || v === "system";
@@ -185,18 +183,6 @@ export function readPersistedRightPanelRatio(): number | undefined {
 
 export function writePersistedRightPanelRatio(v: number | undefined): void {
     writeLs(LS_RIGHT_PANEL_RATIO, v);
-}
-
-/**
- * Reads the legacy pixel width and drops it, so the caller can convert it
- * into a share exactly once. Returns undefined when there is nothing to
- * migrate.
- */
-export function consumeLegacyRightPanelWidth(): number | undefined {
-    const legacy = readLs(LS_RIGHT_PANEL_WIDTH_LEGACY, isFiniteNumber);
-    if (legacy === undefined) return undefined;
-    writeLs(LS_RIGHT_PANEL_WIDTH_LEGACY, undefined);
-    return legacy;
 }
 
 function readRaw(): PersistedClientSettings {

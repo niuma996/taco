@@ -154,7 +154,7 @@ queries through the existing application subscription.
 | Command | Purpose |
 |---------|---------|
 | `workspace_ensure(cwd)` | Connect to the shared sidecar daemon (or prewarm one); idempotent. |
-| `workspace_send(cwd, line)` | Send a single NDJSON line over the daemon socket. `cwd` is API-compat only. |
+| `workspace_send(line)` | Send a single NDJSON line over the daemon socket. |
 | `workspace_dispose_all()` | Tear down the desktop-side connection; the daemon keeps running until the tray Quit path or `taco stop` requests shutdown. |
 | `set_fs_scope(path)` | Grant the FS plugin recursive access to `path`. |
 | `desktop_config_read` / `desktop_config_write` | Read / write `~/.taco/desktop.json`. |

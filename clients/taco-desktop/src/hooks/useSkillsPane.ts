@@ -6,7 +6,7 @@ import type { TacoClient } from "../lib/clients/tacoClient";
 import { type ConfigurationScope, filterSkillScope } from "../lib/configurationScope";
 import { queryError, resourceQueryKey } from "../lib/queries/queryClient";
 
-export interface SkillSaveInput {
+interface SkillSaveInput {
     scope: AgentScope;
     /** `associated` only: the granted directory the skill lives in. */
     dir?: string;

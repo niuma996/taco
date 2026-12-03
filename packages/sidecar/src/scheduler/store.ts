@@ -16,6 +16,7 @@
 import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { JobAlreadyExistsError } from "../lib/jobsErrors.ts";
 import { createLogger } from "../lib/logger.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
@@ -72,7 +73,7 @@ export class JobStore {
     async create(job: Job): Promise<void> {
         assertSafeJobId(job.id);
         await this.queue.run(job.id, async () => {
-            if (await this.readLocked(`${job.id}.json`, false)) {
+            if (await this.readLocked(`${job.id}.json`)) {
                 throw new JobAlreadyExistsError(job.id);
             }
             await this.write(job);
@@ -83,7 +84,7 @@ export class JobStore {
     async mutate(id: string, update: (current: Job | null) => Job | null): Promise<Job | null> {
         assertSafeJobId(id);
         return this.queue.run(id, async () => {
-            const current = await this.readLocked(`${id}.json`, false);
+            const current = await this.readLocked(`${id}.json`);
             const next = update(current);
             if (next === current) return current;
             if (next === null) {
@@ -115,13 +116,16 @@ export class JobStore {
         });
     }
 
-    /** Best-effort read and migration in one transaction for the validated id. */
+    /** Best-effort read in one transaction for the validated id. */
     private readOne(name: string, id: string): Promise<Job | null> {
         return this.queue.run(id, () => this.readLocked(name));
     }
 
-    /** The caller holds this job's queue for decoding and any migration write-back. */
-    private async readLocked(name: string, persistMigration = true): Promise<Job | null> {
+    /**
+     * Decode one job file while the caller holds its per-id queue, filling in
+     * default runtime counters (`history`, `run_count`, `consecutive_failures`).
+     */
+    private async readLocked(name: string): Promise<Job | null> {
         const path = join(this.dir, name);
         let raw: string;
         try {
@@ -133,79 +137,28 @@ export class JobStore {
         }
         try {
             const job = JSON.parse(raw) as Job;
-            // Older job files predate the `history` field; treat the absence
-            // as an empty log so the runner's `[entry, ...job.history]`
-            // spread never sees `undefined`. We still write the array back
-            // (next save) so the file picks up the field naturally.
-            const withHistory = job.history ? job : { ...job, history: [] };
-            // Same treatment for the run counters, which postdate the first
-            // job files: seed them to 0 so `applyRunOutcome` never folds an
-            // `undefined` into arithmetic. The caps themselves stay absent —
-            // absent `max_runs` means unlimited, and absent
-            // `max_consecutive_failures` resolves to the shared default at
-            // read time, so writing a literal here would freeze old jobs to
-            // today's number.
-            const withCounters =
-                withHistory.run_count !== undefined &&
-                withHistory.consecutive_failures !== undefined
-                    ? withHistory
-                    : {
-                          ...withHistory,
-                          run_count: withHistory.run_count ?? 0,
-                          consecutive_failures: withHistory.consecutive_failures ?? 0,
-                      };
-            // Channel jobs (im:// workspace) only support
-            // sessionStrategy="reuse". Files written before that rule —
-            // or via the old schedules UI, whose strategy picker had no
-            // "reuse" option and silently saved "pin" — carry a strategy
-            // the dispatcher rejects on every fire. Coerce + persist so
-            // the job self-heals on first read instead of needing a
-            // manual edit. An absent field is left absent: the
-            // dispatcher already defaults im:// to "reuse".
-            const workspace =
-                typeof withCounters.args?.workspace === "string" ? withCounters.args.workspace : "";
-            const withStrategy =
-                workspace.startsWith("im://") &&
-                withCounters.sessionStrategy !== undefined &&
-                withCounters.sessionStrategy !== "reuse"
-                    ? { ...withCounters, sessionStrategy: "reuse" as const }
-                    : withCounters;
-            // Jobs written before `args.prompt` existed carried their intent
-            // in `command` (e.g. `command: "mmx search query"`). The dispatcher
-            // only routes `agent.invoke`, so translate the old shape into an
-            // agent prompt. Built-in jobs are excluded — their native command
-            // is deliberate, and rewriting it would turn a system task into a
-            // model turn. Empty or non-string commands are left alone, so the
-            // dispatcher's unknown-command error surfaces them on the next fire
-            // instead of silently dropping a job. The migrated form is written
-            // back so the file picks up the canonical shape on first read; a
-            // write failure is logged and retried on the next read.
-            let normalized = withStrategy;
-            if (
-                typeof withStrategy.command === "string" &&
-                withStrategy.command !== "agent.invoke" &&
-                !isBuiltinJob(withStrategy)
-            ) {
-                const taskText = [withStrategy.command, ...positionalArgs(withStrategy.args)]
-                    .join(" ")
-                    .trim();
-                if (taskText) {
-                    normalized = {
-                        ...withStrategy,
-                        command: "agent.invoke" as const,
-                        args: { ...withStrategy.args, prompt: taskText },
-                    };
-                }
-            }
-            if (
-                persistMigration &&
-                (withStrategy !== withCounters || normalized !== withStrategy)
-            ) {
-                await this.write(normalized).catch((err: unknown) =>
-                    log.warn(`failed to persist migration for ${path}: ${String(err)}`),
+            if (!isBuiltinJob(job) && job.command !== "agent.invoke") {
+                log.warn(
+                    `job ${job.id} (${path}) uses legacy unsupported command ${JSON.stringify(job.command)}; recreate it with agent.invoke`,
                 );
             }
-            return normalized;
+            const workspace =
+                typeof job.args?.workspace === "string" ? job.args.workspace : undefined;
+            if (
+                workspace?.startsWith(IM_CWD_PREFIX) &&
+                job.sessionStrategy !== undefined &&
+                job.sessionStrategy !== "reuse"
+            ) {
+                log.warn(
+                    `job ${job.id} (${path}) targets an IM workspace with unsupported sessionStrategy=${JSON.stringify(job.sessionStrategy)}; update it to "reuse"`,
+                );
+            }
+            return {
+                ...job,
+                history: job.history ?? [],
+                run_count: job.run_count ?? 0,
+                consecutive_failures: job.consecutive_failures ?? 0,
+            };
         } catch (err) {
             log.warn(`malformed job file ${path}: ${String(err)}`);
             return null;
@@ -230,18 +183,4 @@ export async function pinSession(
         if (generation !== undefined && job.generation !== generation) return job;
         return { ...job, pinnedSessionId: sessionId };
     });
-}
-
-/** Render a flat args bag as a short space-separated prompt tail. Skips
- *  noise keys (`output`, `quiet`, anything that isn't a primitive) so the
- *  migrated prompt stays focused on intent. */
-function positionalArgs(args: Record<string, unknown> | undefined): string[] {
-    if (!args) return [];
-    const out: string[] = [];
-    for (const [key, value] of Object.entries(args)) {
-        if (value === undefined || value === null || value === "") continue;
-        if (key === "prompt" || key === "workspace") continue;
-        if (typeof value === "string") out.push(value);
-    }
-    return out;
 }

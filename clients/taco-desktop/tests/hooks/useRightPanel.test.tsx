@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, it } from "vitest";
 
 import { useRightPanel } from "../../src/hooks/useRightPanel";
-import { LS_RIGHT_PANEL_RATIO, LS_RIGHT_PANEL_WIDTH_LEGACY } from "../../src/lib/clientSettings";
+import { LS_RIGHT_PANEL_RATIO } from "../../src/lib/clientSettings";
 
 /** happy-dom defaults to 1024x768; set it explicitly so bounds are predictable. */
 function setViewport(width: number) {
@@ -171,20 +171,6 @@ describe("useRightPanel — width", () => {
             await new Promise((resolve) => setTimeout(resolve, 200));
         });
         assert.equal(document.body.hasAttribute("data-panel-resizing"), false);
-    });
-
-    it("migrates a legacy pixel width into a share, once", () => {
-        localStorage.setItem(LS_RIGHT_PANEL_WIDTH_LEGACY, JSON.stringify(360));
-        const { result } = renderHook(() => useRightPanel(false));
-        assert.equal(result.current.width, 360, "the hand-tuned width survives");
-        assert.equal(localStorage.getItem(LS_RIGHT_PANEL_WIDTH_LEGACY), null, "legacy key dropped");
-        assert.ok(localStorage.getItem(LS_RIGHT_PANEL_RATIO), "the share is stored instead");
-    });
-
-    it("raises a migrated width that falls under the new floor", () => {
-        localStorage.setItem(LS_RIGHT_PANEL_WIDTH_LEGACY, JSON.stringify(280));
-        const { result } = renderHook(() => useRightPanel(false));
-        assert.equal(result.current.width, 329, "280px is under the 30% floor");
     });
 
     it("exposes a separator handle carrying the current share", () => {

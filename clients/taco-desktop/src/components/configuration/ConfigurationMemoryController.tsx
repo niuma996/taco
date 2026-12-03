@@ -12,9 +12,9 @@ export interface ConfigurationMemoryControllerProps extends ConfigurationControl
 }
 
 export function ConfigurationMemoryController(props: ConfigurationMemoryControllerProps) {
-    const { active, client, notify } = props;
+    const { active = true, client, notify } = props;
     const { t } = useT();
-    const configuration = useConfigurationScope(props);
+    const configuration = useConfigurationScope({ ...props, active });
     const memory = useMemoryPane(client, active, configuration.targetCwd, t, notify);
 
     if (!active) return null;

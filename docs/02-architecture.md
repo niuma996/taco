@@ -630,9 +630,9 @@ the data socket and reconnects on failure.
   - `workspace_ensure(cwd)` — connect to the shared sidecar daemon's NDJSON
     socket (or prewarm one); idempotent. The desktop does not spawn a
     child process or pipe stdin/stdout.
-  - `workspace_send(cwd, line)` — write a single NDJSON frame to the
-    daemon's data socket. `cwd` is API-compat only; the sidecar routes on
-    `params.workspace` per the protocol.
+  - `workspace_send(line)` — write a single NDJSON frame to the
+    daemon's data socket; the sidecar routes on `params.workspace` per
+    the protocol.
   - `workspace_dispose_all()` — drop the desktop-side socket connection;
     the daemon continues running until a tray Quit or `taco stop` requests
     shutdown. See **Lifecycle: close ≠ quit** in `clients/taco-desktop/README.md`

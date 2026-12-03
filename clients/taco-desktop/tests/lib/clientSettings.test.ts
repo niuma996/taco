@@ -13,12 +13,10 @@ import { strict as assert } from "node:assert";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
-    consumeLegacyRightPanelWidth,
     isValidUiLanguage,
     LS_DEBUG_MODE,
     LS_LLM_DUMP_TO_FILE,
     LS_RIGHT_PANEL_RATIO,
-    LS_RIGHT_PANEL_WIDTH_LEGACY,
     LS_THEME,
     LS_UI_LANGUAGE,
     readClientSettings,
@@ -325,19 +323,6 @@ describe("clientSettings", () => {
         it("NaN 不会被当成有效值读回", () => {
             localStorage.setItem(LS_RIGHT_PANEL_RATIO, "NaN");
             assert.equal(readPersistedRightPanelRatio(), undefined);
-        });
-    });
-
-    describe("旧像素宽度的迁移", () => {
-        it("读走即删，只发生一次", () => {
-            localStorage.setItem(LS_RIGHT_PANEL_WIDTH_LEGACY, JSON.stringify(320));
-            assert.equal(consumeLegacyRightPanelWidth(), 320);
-            assert.equal(localStorage.getItem(LS_RIGHT_PANEL_WIDTH_LEGACY), null);
-            assert.equal(consumeLegacyRightPanelWidth(), undefined);
-        });
-
-        it("没有旧值时返回 undefined", () => {
-            assert.equal(consumeLegacyRightPanelWidth(), undefined);
         });
     });
 });

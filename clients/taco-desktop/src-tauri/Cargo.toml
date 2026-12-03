@@ -23,10 +23,16 @@ tauri-plugin-fs = "2.0"
 tauri-plugin-opener = "2.0"
 tauri-plugin-single-instance = "2.0"
 tauri-plugin-updater = "2.0"
-serde = "1.0"
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.0", features = ["fs", "io-util", "process", "sync", "rt", "time", "net", "macros"] }
 sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 # Used only by the debug-only dev dock icon override in lib.rs. Versions and
 # feature sets mirror what tauri already pulls in, so this adds no new build

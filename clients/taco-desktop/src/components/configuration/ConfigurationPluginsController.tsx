@@ -5,7 +5,7 @@ import { refreshQueries, resourceQueryKey } from "../../lib/queries/queryClient"
 import { PluginsPane } from "../../views/PluginsPane";
 
 export interface ConfigurationPluginsControllerProps {
-    active: boolean;
+    active?: boolean;
     client: TacoClient;
     activeCwd: string | undefined;
     restartSidecar: () => Promise<void>;
@@ -13,7 +13,7 @@ export interface ConfigurationPluginsControllerProps {
 }
 
 export function ConfigurationPluginsController({
-    active,
+    active = true,
     client,
     activeCwd,
     restartSidecar,
@@ -37,7 +37,6 @@ export function ConfigurationPluginsController({
             savedRunToggle={plugins.savedRunToggle}
             savedToggle={plugins.savedToggle}
             toggleError={plugins.toggleError}
-            legacyPending={plugins.legacyPending}
             hasRunningTasks={hasRunningTasks}
             onToggle={(name, nextDisabled) => void plugins.toggleExtension(name, nextDisabled)}
             pendingRestartCount={plugins.pendingRestartCount}

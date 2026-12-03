@@ -252,7 +252,7 @@ export function createWorkspaceCommandPermissionResolver(
         if (extensionRules.length === 0) return base;
         return {
             ...base,
-            allow: Array.from(new Set([...(base.allow ?? base.rules ?? []), ...extensionRules])),
+            allow: Array.from(new Set([...(base.allow ?? []), ...extensionRules])),
         };
     };
 }

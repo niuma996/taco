@@ -6,7 +6,7 @@ import { ChannelsPane } from "../../views/ChannelsPane";
 import { ChannelBindDialog } from "../ChannelBindDialog";
 
 export interface ConfigurationChannelsControllerProps {
-    active: boolean;
+    active?: boolean;
     client: TacoClient;
     activeCwd: string | undefined;
     restartSidecar: () => Promise<void>;
@@ -20,7 +20,7 @@ export interface ConfigurationChannelsControllerProps {
 
 export function ConfigurationChannelsController(props: ConfigurationChannelsControllerProps) {
     const {
-        active,
+        active = true,
         client,
         activeCwd,
         restartSidecar,

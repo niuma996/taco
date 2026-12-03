@@ -47,9 +47,27 @@ export function useChannelsPane(
 ): UseChannelsPaneResult {
     const queryClient = useQueryClient();
     const enabled = active && Boolean(activeCwd);
+    const pendingRestartKey = resourceQueryKey(client, "channelsPendingRestart");
     const [channelsSavingId, setChannelsSavingId] = useState<string | null>(null);
     const [channelsInstallingId, setChannelsInstallingId] = useState<string | null>(null);
-    const [channelsPendingRestart, setChannelsPendingRestart] = useState(false);
+    // Scoped to (QueryClient, client) under its own top-level key with
+    // enabled=false so invalidating `channels` (or global reconnect) never
+    // refetches and clobbers the flag, while surviving controller unmount/remount.
+    const pendingRestartQuery = useQuery({
+        queryKey: pendingRestartKey,
+        queryFn: () => false,
+        enabled: false,
+        initialData: false,
+        staleTime: Number.POSITIVE_INFINITY,
+        gcTime: Number.POSITIVE_INFINITY,
+    });
+    const channelsPendingRestart = pendingRestartQuery.data;
+    const setChannelsPendingRestart = useCallback(
+        (next: boolean) => {
+            queryClient.setQueryData<boolean>(pendingRestartKey, next);
+        },
+        [queryClient, pendingRestartKey],
+    );
     const [channelsRestarting, setChannelsRestarting] = useState(false);
     const { error: channelsError, fail: failWith, clearError } = useAutoClearError();
 
@@ -141,7 +159,14 @@ export function useChannelsPane(
                 setChannelsSavingId(null);
             }
         },
-        [client, clearError, refreshChannels, failWith, channelsInstallingId],
+        [
+            client,
+            clearError,
+            refreshChannels,
+            failWith,
+            channelsInstallingId,
+            setChannelsPendingRestart,
+        ],
     );
 
     const restartForChannels = useCallback(async (): Promise<void> => {
@@ -157,7 +182,14 @@ export function useChannelsPane(
         } finally {
             setChannelsRestarting(false);
         }
-    }, [restartSidecar, refreshChannels, failWith, clearError, channelsInstallingId]);
+    }, [
+        restartSidecar,
+        refreshChannels,
+        failWith,
+        clearError,
+        channelsInstallingId,
+        setChannelsPendingRestart,
+    ]);
 
     const installChannelSdk = useCallback(
         async (channelId: string): Promise<void> => {
@@ -184,6 +216,7 @@ export function useChannelsPane(
             channelsInstallingId,
             channelsSavingId,
             channelsRestarting,
+            setChannelsPendingRestart,
         ],
     );
 

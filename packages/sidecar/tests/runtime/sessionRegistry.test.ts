@@ -211,11 +211,11 @@ describe("SessionRegistry", () => {
         await assert.rejects(sr.openSession(rolledBack), /session not found/);
     });
 
-    it("forgets the full created id when deleted through a unique prefix", async () => {
+    it("forgets the full created id when deleted", async () => {
         const sr = makeRegistry();
         const id = asSessionId(uuidv7());
         await sr.createSession(id, undefined, async () => {});
-        await sr.deleteSession(asSessionId(id.slice(0, 12)));
+        await sr.deleteSession(id);
         await assert.rejects(sr.openSession(id), /session not found/);
     });
 
@@ -298,24 +298,6 @@ describe("SessionRegistry", () => {
         sr.invalidateListCache();
         const exact = await sr.openSession(asSessionId(id));
         assert.equal(exact.id, id);
-        const prefix = await sr.openSession(asSessionId(id.slice(0, 8)));
-        assert.equal(prefix.id, id);
-    });
-
-    it("openSession rejects a prefix that matches more than one session", async () => {
-        const sr = makeRegistry();
-        // Two ids sharing an 8-char prefix — this is the collision
-        // resolveSessionByPrefix has to report rather than silently resolve.
-        const shared = uuidv7().slice(0, 8);
-        const idA = `${shared}${uuidv7().slice(8)}`;
-        const idB = `${shared}${uuidv7().slice(8)}`;
-        await seedSession(sr.repo, idA);
-        await seedSession(sr.repo, idB);
-        sr.invalidateListCache();
-        await assert.rejects(
-            () => sr.openSession(asSessionId(shared)),
-            /session id prefix is ambiguous/,
-        );
     });
 
     // A rename populates _nameCache, so a rename→getSessionName round-trip is

@@ -51,8 +51,8 @@ function createSidecarClient(deps: {
 }): SidecarClient {
     const fire = (cmd: string, args?: Record<string, unknown>): Promise<void> =>
         deps.invoke(cmd, args).then(() => undefined);
-    const send = (cwd: string, frame: object): Promise<void> =>
-        fire("workspace_send", { cwd, line: JSON.stringify(frame) });
+    const send = (_cwd: string, frame: object): Promise<void> =>
+        fire("workspace_send", { line: JSON.stringify(frame) });
 
     return {
         ensureWorkspace: async (cwd) => {

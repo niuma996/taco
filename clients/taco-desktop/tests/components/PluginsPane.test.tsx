@@ -303,33 +303,6 @@ describe("PluginsPane", () => {
         expect(within(dialog).getByText("plugins.restartReasonConfiguration")).toBeTruthy();
     });
 
-    it("lists a locally tracked change when the sidecar omits pendingRestart", () => {
-        render(
-            <PluginsPane
-                status={
-                    {
-                        loaded: [],
-                        disabled: [],
-                        disabledEntries: [],
-                        failed: [],
-                        unauthorized: [],
-                    } as unknown as ExtensionsStatusResult
-                }
-                legacyPending={new Map([["demo", true]])}
-                loading={false}
-                error={null}
-                onToggle={() => {}}
-                pendingRestartCount={1}
-                restarting={false}
-                onRestart={() => {}}
-            />,
-        );
-        fireEvent.click(screen.getByRole("button", { name: "plugins.pendingCount" }));
-        const dialog = screen.getByRole("dialog");
-        expect(within(dialog).getByText("demo")).toBeTruthy();
-        expect(within(dialog).getByText("plugins.restartReasonDisable")).toBeTruthy();
-    });
-
     it("asks before a restart that would interrupt an active task", async () => {
         const onRestart = vi.fn();
         render(
