@@ -51,8 +51,56 @@ describe("customProvider", () => {
 
         it("maps anthropic → anthropic-messages api", () => {
             const p = buildCustomProvider({ ...VALID, api: "anthropic", id: "custom:ant" });
-            const m = p.getModels()[0] as unknown as { api: string };
+            const m = p.getModels()[0] as unknown as { api: string; compat?: unknown; thinkingLevelMap?: unknown };
             assert.equal(m.api, "anthropic-messages");
+            assert.equal(m.compat, undefined, "unset compatibility keeps the current request shape");
+            assert.equal(m.thinkingLevelMap, undefined);
+        });
+
+        it("maps declared anthropic compatibility onto the pi model", () => {
+            const p = buildCustomProvider({
+                ...VALID,
+                api: "anthropic",
+                id: "custom:ant",
+                anthropicCompatibility: {
+                    forceAdaptiveThinking: true,
+                    allowEmptySignature: true,
+                    supportsThinkingOff: false,
+                },
+                models: [
+                    { id: "inherited" },
+                    {
+                        id: "override",
+                        anthropicCompatibility: {
+                            forceAdaptiveThinking: false,
+                            allowEmptySignature: false,
+                            supportsThinkingOff: true,
+                        },
+                    },
+                ],
+            });
+            const [inherited, override] = p.getModels() as unknown as Array<{
+                compat?: { forceAdaptiveThinking?: boolean; allowEmptySignature?: boolean };
+                thinkingLevelMap?: { off?: string | null };
+            }>;
+            assert.deepEqual(inherited?.compat, {
+                forceAdaptiveThinking: true,
+                allowEmptySignature: true,
+            });
+            assert.deepEqual(inherited?.thinkingLevelMap, { off: null });
+            assert.equal(override?.compat, undefined, "false overrides omit the pi flags");
+            assert.equal(override?.thinkingLevelMap, undefined);
+        });
+
+        it("does not attach anthropic compatibility to a non-anthropic api", () => {
+            const p = buildCustomProvider({
+                ...VALID,
+                anthropicCompatibility: { forceAdaptiveThinking: true, supportsThinkingOff: false },
+                models: [{ id: "m", anthropicCompatibility: { allowEmptySignature: true } }],
+            });
+            const m = p.getModels()[0] as unknown as { compat?: unknown; thinkingLevelMap?: unknown };
+            assert.equal(m.compat, undefined);
+            assert.equal(m.thinkingLevelMap, undefined);
         });
 
         it("a model is text-only unless the user declares images", () => {
@@ -202,6 +250,72 @@ describe("customProvider", () => {
                 "test",
             );
             assert.deepEqual(out?.[0]?.models[0]?.input, ["text", "image"]);
+        });
+
+        it("keeps anthropic compatibility and lets a model override the provider", () => {
+            const out = validateCustomProviders(
+                [
+                    {
+                        ...VALID,
+                        api: "anthropic",
+                        anthropicCompatibility: {
+                            forceAdaptiveThinking: true,
+                            allowEmptySignature: true,
+                            supportsThinkingOff: false,
+                        },
+                        models: [
+                            { id: "inherited" },
+                            {
+                                id: "override",
+                                anthropicCompatibility: {
+                                    forceAdaptiveThinking: false,
+                                    supportsThinkingOff: true,
+                                },
+                            },
+                        ],
+                    },
+                ],
+                "test",
+            );
+            assert.deepEqual(out?.[0]?.anthropicCompatibility, {
+                forceAdaptiveThinking: true,
+                allowEmptySignature: true,
+                supportsThinkingOff: false,
+            });
+            assert.equal(out?.[0]?.models[0]?.anthropicCompatibility, undefined);
+            assert.deepEqual(out?.[0]?.models[1]?.anthropicCompatibility, {
+                forceAdaptiveThinking: false,
+                supportsThinkingOff: true,
+            });
+        });
+
+        it("rejects a non-boolean anthropic compatibility flag", () => {
+            assert.throws(
+                () =>
+                    validateCustomProviders(
+                        [
+                            {
+                                ...VALID,
+                                anthropicCompatibility: { forceAdaptiveThinking: "yes" },
+                            },
+                        ],
+                        "test",
+                    ),
+                /anthropicCompatibility/,
+            );
+            assert.throws(
+                () =>
+                    validateCustomProviders(
+                        [
+                            {
+                                ...VALID,
+                                models: [{ id: "m", anthropicCompatibility: { supportsThinkingOff: 0 } }],
+                            },
+                        ],
+                        "test",
+                    ),
+                /anthropicCompatibility/,
+            );
         });
     });
 });

@@ -298,6 +298,19 @@ workspace 的 catalog。
 `customProviders[].models` 上有同一个可选字段。它需要协议 2.6；2.5 的 daemon
 在 `settings.write` 时会丢掉该字段却仍然返回成功，保存的图片开关因此不会生效。
 
+`anthropicCompatibility` 是自定义 Anthropic 网关的能力声明，可写在
+`customProviders[]` 上作为默认值，也可写在单个 model 上覆盖。三个字段都是可选
+布尔值；不写则保持当前请求形态。模型字段按字段覆盖 provider，`false` 可以关掉
+provider 上的 `true`。它需要协议 2.32；2.31 的 daemon 在 `settings.write` 时会
+丢掉该字段却仍然返回成功。
+
+| 字段 | `true` 的含义 |
+|---|---|
+| `forceAdaptiveThinking` | 发送 `thinking.type: "adaptive"`，不再发送 `budget_tokens` |
+| `allowEmptySignature` | 回放无签名 thinking 时保留 thinking block，签名留空。仅当网关接受 `signature: ""` 时开启 |
+| `supportsThinkingOff` | `false` 时不为 `off` 发送 `thinking.type: "disabled"`。这避免部分网关 400，但不保证模型停止思考 |
+
+
 ### 3.4 全局设置与配置来源
 
 `taco.json` 仍为全局文件，没有工作区级 `taco.json`；工作区仍可在 `.taco` 目录下

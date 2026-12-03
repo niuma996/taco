@@ -305,6 +305,20 @@ The same optional field exists on `customProviders[].models`. It needs
 protocol 2.6; a 2.5 daemon drops it on write and still answers ok, so a saved
 image switch would not stick.
 
+`anthropicCompatibility` declares what a custom Anthropic gateway accepts. It
+may sit on `customProviders[]` as the default and on one model as an override.
+All three fields are optional booleans; leaving them unset keeps the current
+request shape. A model overrides the provider field by field, and `false`
+turns off a provider-level `true`. It needs protocol 2.32; a 2.31 daemon drops
+the field on `settings.write` and still answers ok.
+
+| Field | Meaning of `true` |
+|---|---|
+| `forceAdaptiveThinking` | Send `thinking.type: "adaptive"` instead of `budget_tokens` |
+| `allowEmptySignature` | Replay unsigned thinking as a thinking block with an empty signature. Enable only when the gateway accepts `signature: ""` |
+| `supportsThinkingOff` | `false` does not send `thinking.type: "disabled"` for `off`. That avoids a 400 from some gateways; it does not guarantee the model stops thinking |
+
+
 ## 4. CLI flags
 
 ```

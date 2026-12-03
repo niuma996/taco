@@ -18,6 +18,7 @@ import {
     type CompactionConfig,
     CUSTOM_PROVIDER_APIS,
     CUSTOM_PROVIDER_PREFIX,
+    type AnthropicCompatibility,
     type CustomModelEntry,
     type CustomProviderApi,
     type CustomProviderConfig,
@@ -533,17 +534,78 @@ export function validateCustomProviders(
                 );
             }
             requireModelInput(m as CustomModelEntry, source, "customProviders", e.id);
-            models.push(m as CustomModelEntry);
+            const model = sanitizeModelCompatibility(m as CustomModelEntry, source, "customProviders", e.id);
+            models.push(model);
         }
         out.push({
             id: e.id,
             name: e.name,
             api: e.api as CustomProviderApi,
             baseUrl: e.baseUrl,
+            ...(e.anthropicCompatibility === undefined
+                ? {}
+                : {
+                      anthropicCompatibility: requireAnthropicCompatibility(
+                          e.anthropicCompatibility,
+                          source,
+                          "customProviders",
+                          e.id,
+                      ),
+                  }),
             models,
         });
     }
     return out;
+}
+
+
+const ANTHROPIC_COMPATIBILITY_FLAGS = [
+    "forceAdaptiveThinking",
+    "allowEmptySignature",
+    "supportsThinkingOff",
+] as const;
+
+function requireAnthropicCompatibility(
+    value: unknown,
+    source: string,
+    field: string,
+    owner: string,
+): AnthropicCompatibility {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error(
+            `invalid ${field} from ${source}: anthropicCompatibility of ${owner} must be an object`,
+        );
+    }
+    const raw = value as Record<string, unknown>;
+    const out: AnthropicCompatibility = {};
+    for (const flag of ANTHROPIC_COMPATIBILITY_FLAGS) {
+        if (raw[flag] === undefined) continue;
+        if (typeof raw[flag] !== "boolean") {
+            throw new Error(
+                `invalid ${field} from ${source}: anthropicCompatibility.${flag} of ${owner} must be a boolean`,
+            );
+        }
+        out[flag] = raw[flag];
+    }
+    return out;
+}
+
+function sanitizeModelCompatibility(
+    entry: CustomModelEntry,
+    source: string,
+    field: string,
+    owner: string,
+): CustomModelEntry {
+    if (entry.anthropicCompatibility === undefined) return entry;
+    return {
+        ...entry,
+        anthropicCompatibility: requireAnthropicCompatibility(
+            entry.anthropicCompatibility,
+            source,
+            field,
+            `${owner}/${entry.id}`,
+        ),
+    };
 }
 
 /** `input`, when set, must be a non-empty list of the kinds pi knows. An empty list is not "unset". */
@@ -603,13 +665,14 @@ export function validateProviderExtraModels(
             }
             const entry = m as CustomModelEntry;
             requireModelInput(entry, source, "providerExtraModels", providerId);
+            const model = sanitizeModelCompatibility(entry, source, "providerExtraModels", providerId);
             if (seen.has(entry.id)) {
                 throw new Error(
                     `invalid providerExtraModels from ${source}: duplicate model id ${entry.id} (${providerId})`,
                 );
             }
             seen.add(entry.id);
-            models.push(entry);
+            models.push(model);
         }
         out[providerId] = models;
     }

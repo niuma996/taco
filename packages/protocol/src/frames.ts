@@ -126,8 +126,11 @@ export type CompactionFailureReason =
  *  2.31 adds per-association configuration grants (`agents` / `skills`), the
  *  `associated` catalog scope, and `skills.write` / `skills.delete`; a 2.30
  *  daemon lacks the two new methods and ignores the grant fields.
+ *  2.32 adds `anthropicCompatibility` on custom providers and their models;
+ *  a 2.31 daemon drops it on `settings.write`, so a saved gateway capability
+ *  would never take effect.
  */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 31 } as const;
+export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 32 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but

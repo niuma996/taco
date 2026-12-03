@@ -99,6 +99,7 @@ export type {
     CommandPermissionScope,
     CommandRisk,
     CompactionConfig,
+    AnthropicCompatibility,
     CustomModelEntry,
     CustomProviderApi,
     CustomProviderConfig,

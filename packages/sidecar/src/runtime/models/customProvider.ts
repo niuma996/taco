@@ -14,7 +14,12 @@ import { createProvider, envApiKeyAuth } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
-import type { CustomModelEntry, CustomProviderApi, CustomProviderConfig } from "@taco-ai/protocol";
+import type {
+    AnthropicCompatibility,
+    CustomModelEntry,
+    CustomProviderApi,
+    CustomProviderConfig,
+} from "@taco-ai/protocol";
 
 /** Default contextWindow for custom models. */
 export const DEFAULT_CUSTOM_CONTEXT_WINDOW = 128_000;
@@ -52,6 +57,30 @@ export function modelInput(entry: CustomModelEntry): ("text" | "image")[] {
  * user's own claims, since a custom endpoint exposes no catalog to read them
  * from.
  */
+function mergedAnthropicCompatibility(
+    entry: CustomModelEntry,
+    cfg: CustomProviderConfig,
+): AnthropicCompatibility | undefined {
+    if (cfg.api !== "anthropic") return undefined;
+    return { ...cfg.anthropicCompatibility, ...entry.anthropicCompatibility };
+}
+
+/**
+ * Declared Anthropic gateway capabilities. Absent flags stay absent so an
+ * unconfigured custom model keeps pi's current request shape.
+ */
+function anthropicModelShape(compatibility: AnthropicCompatibility | undefined) {
+    if (!compatibility) return {};
+    const compat = {
+        ...(compatibility.forceAdaptiveThinking === true ? { forceAdaptiveThinking: true } : {}),
+        ...(compatibility.allowEmptySignature === true ? { allowEmptySignature: true } : {}),
+    };
+    return {
+        ...(Object.keys(compat).length > 0 ? { compat } : {}),
+        ...(compatibility.supportsThinkingOff === false ? { thinkingLevelMap: { off: null } } : {}),
+    };
+}
+
 function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api> {
     return {
         id: entry.id,
@@ -61,6 +90,7 @@ function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api>
         baseUrl: cfg.baseUrl,
         reasoning: entry.reasoning ?? false,
         input: modelInput(entry),
+        ...anthropicModelShape(mergedAnthropicCompatibility(entry, cfg)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: entry.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW,
         maxTokens: entry.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS,

@@ -253,9 +253,27 @@ export type CustomProviderApi = (typeof CUSTOM_PROVIDER_APIS)[number];
 export const CUSTOM_PROVIDER_PREFIX = "custom:";
 
 /** One model under a custom provider. pi's `createProvider` requires the full model list at construction. */
+/**
+ * Anthropic-compatible gateway capabilities. Unset flags keep today's request
+ * shape. A model entry overrides the provider entry field by field; `false`
+ * wins over a provider-level `true`.
+ *
+ * These flags are declarations, not probes: `allowEmptySignature` only when
+ * the gateway accepts `signature: ""`, `forceAdaptiveThinking` only when it
+ * rejects budget thinking, and `supportsThinkingOff: false` means "do not send
+ * thinking.type disabled" — the gateway may still think by default.
+ */
+export interface AnthropicCompatibility {
+    forceAdaptiveThinking?: boolean;
+    allowEmptySignature?: boolean;
+    supportsThinkingOff?: boolean;
+}
+
 export interface CustomModelEntry {
     id: string;
     name?: string;
+    /** Per-model override of {@link CustomProviderConfig.anthropicCompatibility}. */
+    anthropicCompatibility?: AnthropicCompatibility;
     /** Context window in tokens, default 128000. */
     contextWindow?: number;
     /** Per-output cap in tokens, default 8192. */
@@ -296,6 +314,12 @@ export interface CustomProviderConfig {
     api: CustomProviderApi;
     /** Endpoint base URL (e.g. https://api.example.com/v1). */
     baseUrl: string;
+    /**
+     * Default Anthropic gateway capabilities for every model. Ignored unless
+     * `api` is `"anthropic"`. Requires sidecar protocol 2.32; an older daemon
+     * drops the field on `settings.write`.
+     */
+    anthropicCompatibility?: AnthropicCompatibility;
     models: CustomModelEntry[];
 }
 
