@@ -87,6 +87,7 @@ export { deriveImChatType, IM_CWD_PREFIX, makeImCwd, parseImCwd } from "./channe
 export { BUILTIN_FIXED_GIT_INSPECTIONS, BUILTIN_READ_ONLY_COMMANDS } from "./commandPermissions.js";
 // taco.json + settings + custom providers + commands + extensions.
 export type {
+    AnthropicCompatibility,
     ChannelInstanceConfig,
     ChannelInstanceConfigView,
     CommandEvaluation,
@@ -99,7 +100,6 @@ export type {
     CommandPermissionScope,
     CommandRisk,
     CompactionConfig,
-    AnthropicCompatibility,
     CustomModelEntry,
     CustomProviderApi,
     CustomProviderConfig,

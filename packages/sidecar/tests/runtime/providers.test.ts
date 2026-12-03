@@ -51,9 +51,17 @@ describe("customProvider", () => {
 
         it("maps anthropic → anthropic-messages api", () => {
             const p = buildCustomProvider({ ...VALID, api: "anthropic", id: "custom:ant" });
-            const m = p.getModels()[0] as unknown as { api: string; compat?: unknown; thinkingLevelMap?: unknown };
+            const m = p.getModels()[0] as unknown as {
+                api: string;
+                compat?: unknown;
+                thinkingLevelMap?: unknown;
+            };
             assert.equal(m.api, "anthropic-messages");
-            assert.equal(m.compat, undefined, "unset compatibility keeps the current request shape");
+            assert.equal(
+                m.compat,
+                undefined,
+                "unset compatibility keeps the current request shape",
+            );
             assert.equal(m.thinkingLevelMap, undefined);
         });
 
@@ -98,7 +106,10 @@ describe("customProvider", () => {
                 anthropicCompatibility: { forceAdaptiveThinking: true, supportsThinkingOff: false },
                 models: [{ id: "m", anthropicCompatibility: { allowEmptySignature: true } }],
             });
-            const m = p.getModels()[0] as unknown as { compat?: unknown; thinkingLevelMap?: unknown };
+            const m = p.getModels()[0] as unknown as {
+                compat?: unknown;
+                thinkingLevelMap?: unknown;
+            };
             assert.equal(m.compat, undefined);
             assert.equal(m.thinkingLevelMap, undefined);
         });
@@ -309,7 +320,9 @@ describe("customProvider", () => {
                         [
                             {
                                 ...VALID,
-                                models: [{ id: "m", anthropicCompatibility: { supportsThinkingOff: 0 } }],
+                                models: [
+                                    { id: "m", anthropicCompatibility: { supportsThinkingOff: 0 } },
+                                ],
                             },
                         ],
                         "test",

@@ -9,6 +9,7 @@
 
 import { isAbsolute, resolve as resolvePath } from "node:path";
 import {
+    type AnthropicCompatibility,
     COMMAND_PERMISSION_MODES,
     COMPACTION_THRESHOLD_MAX,
     COMPACTION_THRESHOLD_MIN,
@@ -18,7 +19,6 @@ import {
     type CompactionConfig,
     CUSTOM_PROVIDER_APIS,
     CUSTOM_PROVIDER_PREFIX,
-    type AnthropicCompatibility,
     type CustomModelEntry,
     type CustomProviderApi,
     type CustomProviderConfig,
@@ -534,7 +534,12 @@ export function validateCustomProviders(
                 );
             }
             requireModelInput(m as CustomModelEntry, source, "customProviders", e.id);
-            const model = sanitizeModelCompatibility(m as CustomModelEntry, source, "customProviders", e.id);
+            const model = sanitizeModelCompatibility(
+                m as CustomModelEntry,
+                source,
+                "customProviders",
+                e.id,
+            );
             models.push(model);
         }
         out.push({
@@ -557,7 +562,6 @@ export function validateCustomProviders(
     }
     return out;
 }
-
 
 const ANTHROPIC_COMPATIBILITY_FLAGS = [
     "forceAdaptiveThinking",
@@ -665,7 +669,12 @@ export function validateProviderExtraModels(
             }
             const entry = m as CustomModelEntry;
             requireModelInput(entry, source, "providerExtraModels", providerId);
-            const model = sanitizeModelCompatibility(entry, source, "providerExtraModels", providerId);
+            const model = sanitizeModelCompatibility(
+                entry,
+                source,
+                "providerExtraModels",
+                providerId,
+            );
             if (seen.has(entry.id)) {
                 throw new Error(
                     `invalid providerExtraModels from ${source}: duplicate model id ${entry.id} (${providerId})`,
