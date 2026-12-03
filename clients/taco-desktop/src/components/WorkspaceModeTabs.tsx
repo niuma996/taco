@@ -22,6 +22,9 @@ export interface WorkspaceModeTabsProps {
     imDisabled?: boolean;
     /** Why the channel segment is unusable; shown as a tooltip. */
     imDisabledReason?: string;
+    /** The whole switch is inert — the main area is showing a panel that has
+     *  no use for the chat mode. */
+    disabled?: boolean;
 }
 
 export function WorkspaceModeTabs({
@@ -29,6 +32,7 @@ export function WorkspaceModeTabs({
     onModeChange,
     imDisabled = false,
     imDisabledReason,
+    disabled = false,
 }: WorkspaceModeTabsProps) {
     const { t } = useT();
     const tabs: { value: WorkspaceMode; label: string }[] = [
@@ -37,6 +41,7 @@ export function WorkspaceModeTabs({
     ];
     // Arrow keys move between the two segments, as a radio group does.
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        if (disabled) return;
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
         const next = mode === "workspace" ? "im" : "workspace";
@@ -56,23 +61,25 @@ export function WorkspaceModeTabs({
                 // A disabled segment stays focusable and hoverable so the
                 // reason can be announced and shown; the native `disabled`
                 // attribute would swallow both.
-                const disabled = value === "im" && imDisabled;
+                const segmentDisabled = disabled || (value === "im" && imDisabled);
                 const tab = (
                     // biome-ignore lint/a11y/useSemanticElements: a two-segment switch styled as a pill; native radio inputs cannot carry the segment styling
                     <button
                         type="button"
                         role="radio"
                         aria-checked={active}
-                        aria-disabled={disabled || undefined}
+                        aria-disabled={segmentDisabled || undefined}
                         aria-label={
-                            disabled && imDisabledReason ? `${label} — ${imDisabledReason}` : label
+                            value === "im" && imDisabled && imDisabledReason
+                                ? `${label} — ${imDisabledReason}`
+                                : label
                         }
-                        title={disabled ? undefined : label}
+                        title={value === "im" && imDisabled ? undefined : label}
                         tabIndex={active ? 0 : -1}
-                        data-disabled={disabled ? "true" : undefined}
+                        data-disabled={segmentDisabled ? "true" : undefined}
                         className={`workspace-mode-tab workspace-mode-tab--${value}${active ? " workspace-mode-tab--active" : ""}`}
                         onClick={() => {
-                            if (disabled) return;
+                            if (segmentDisabled) return;
                             onModeChange(value);
                         }}
                     >
@@ -85,7 +92,7 @@ export function WorkspaceModeTabs({
                 );
                 return (
                     <Fragment key={value}>
-                        {disabled && imDisabledReason ? (
+                        {value === "im" && imDisabled && imDisabledReason ? (
                             <Tooltip label={imDisabledReason} side="bottom">
                                 {tab}
                             </Tooltip>

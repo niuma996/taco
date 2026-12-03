@@ -14,7 +14,7 @@ export interface TabListProps<T extends string> {
     value: T;
     items: readonly TabItem<T>[];
     onValueChange: (value: T) => void;
-    variant?: "underline" | "segmented";
+    variant?: "chip" | "segmented";
     className?: string;
 }
 
@@ -24,7 +24,7 @@ export function TabList<T extends string>({
     value,
     items,
     onValueChange,
-    variant = "underline",
+    variant = "chip",
     className,
 }: TabListProps<T>) {
     const generatedId = useId();

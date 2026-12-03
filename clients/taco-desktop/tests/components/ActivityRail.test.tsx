@@ -2,8 +2,9 @@
  * ActivityRail tests — the order of the icon column.
  *
  * The rail has no labels, so the only way to tell the entries apart is their
- * order. Memory got a slot of its own and background runs moved into the
- * "more" menu; both are pinned here so a reorder cannot slip through.
+ * order. Memory got a slot of its own; the configuration surfaces (plugins,
+ * channels) and background runs moved into the "more" menu, so a reorder
+ * cannot slip through.
  */
 
 import { strict as assert } from "node:assert";
@@ -25,24 +26,29 @@ function railLabels(): (string | null)[] {
     );
 }
 
+/** The tooltip carrying a rail button's label. */
+function tooltipOf(button: Element): Element {
+    const tooltip = button.querySelector(".activity-rail-tooltip");
+    assert.ok(tooltip, "rail button has no tooltip");
+    return tooltip;
+}
+
 describe("ActivityRail order", () => {
-    it("keeps memory in the top group and background runs behind the more button", () => {
+    it("keeps memory in the top group and moves the configuration surfaces behind the more button", () => {
         render(<ActivityRail activeView="chat" onSelect={() => {}} />);
 
         assert.deepEqual(railLabels(), [
             "activity.chat",
             "activity.agents",
             "activity.skills",
-            "activity.tools",
             "activity.memory",
-            "activity.plugins",
-            "activity.channels",
+            "activity.tools",
             "activity.more",
             "activity.settings",
         ]);
     });
 
-    it("places background runs immediately below schedules in the overflow menu", async () => {
+    it("lists plugins and channels first in the overflow menu", async () => {
         render(<ActivityRail activeView="chat" onSelect={() => {}} />);
 
         const user = userEvent.setup({ delay: null });
@@ -52,7 +58,32 @@ describe("ActivityRail order", () => {
             Array.from(document.querySelectorAll("[role=menuitem] .ui-menu-label")).map(
                 (node) => node.textContent,
             ),
-            ["activity.checkpoints", "activity.schedules", "activity.work", "activity.mcp"],
+            [
+                "activity.plugins",
+                "activity.channels",
+                "activity.checkpoints",
+                "activity.schedules",
+                "activity.work",
+                "activity.mcp",
+            ],
         );
+    });
+});
+
+describe("ActivityRail tooltip dismissal", () => {
+    it("restores the label when a keyboard user leaves the button", async () => {
+        render(<ActivityRail activeView="chat" onSelect={() => {}} />);
+        const user = userEvent.setup({ delay: null });
+        const chat = document.querySelectorAll<HTMLElement>(".activity-rail-item")[0];
+        assert.ok(chat, "rail has no buttons");
+
+        // A keyboard user reaches the button without the pointer ever touching
+        // it, so `pointerleave` never fires to undo the click's dismissal.
+        chat.focus();
+        await user.keyboard("{Enter}");
+        assert.ok(tooltipOf(chat).classList.contains("is-dismissed"));
+
+        await user.tab();
+        assert.ok(!tooltipOf(chat).classList.contains("is-dismissed"));
     });
 });

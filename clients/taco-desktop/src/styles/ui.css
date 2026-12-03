@@ -1044,22 +1044,19 @@
     outline-offset: -2px;
 }
 
-.ui-tabs--underline .ui-tabs__tab[aria-selected="true"] {
-    color: var(--accent);
+/* Chip tabs: the selected tab is a rounded block one step above the row's
+   surface, so the background alone carries the selection — no underline, no
+   accent. The pill radius rounds the left and right ends, and the vertical
+   margin keeps the block clear of the row's top and bottom edges. */
+.ui-tabs--chip .ui-tabs__tab {
+    margin: var(--space-1) 0;
+    border-radius: var(--radius-pill);
+    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
-.ui-tabs--underline .ui-tabs__tab::after {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: var(--space-0-5);
-    background: transparent;
-    content: "";
-}
-
-.ui-tabs--underline .ui-tabs__tab[aria-selected="true"]::after {
-    background: var(--accent);
+.ui-tabs--chip .ui-tabs__tab[aria-selected="true"] {
+    background: var(--bg-card);
+    color: var(--fg);
 }
 
 .ui-tabs--segmented {

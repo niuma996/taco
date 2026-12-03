@@ -13,11 +13,13 @@ import type {
     SkillDiagnosticEntry,
     SkillEntry,
 } from "@taco-ai/protocol";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PaneHeader } from "../components/PaneHeader";
 import { SkillForm, type SkillFormValue } from "../components/skills/SkillForm";
+import { IconButton } from "../components/ui/IconButton";
 import { useT } from "../i18n/useI18n";
 import { editorLocation, entryLayer } from "../lib/configurationScope";
 import { stripFrontmatter } from "../lib/markdownHelpers";
@@ -104,8 +106,11 @@ export function SkillsPane({
 
     const editable = selectedSkill?.editable === true && listedLocation !== undefined;
     const canEdit = editable && editLocation !== undefined && contentEditable !== false;
-    // The builtin layer is read-only; every other layer accepts a new skill.
-    const canCreate = onSaveSkill !== undefined && editorScope !== "builtin";
+    // Creation writes into one layer, so it needs a layer to write into: the
+    // builtin layer is read-only, and the aggregate (effective) view has no
+    // layer of its own. Same rule the agents pane follows.
+    const canCreate =
+        onSaveSkill !== undefined && editorScope !== undefined && editorScope !== "builtin";
 
     const confirmDeleteSelected = async () => {
         if (!selectedSkill || !onDeleteSkill || !listedLocation) return;
@@ -127,7 +132,26 @@ export function SkillsPane({
                     shownCount={skills.length}
                     query={query}
                     onQueryChange={onQueryChange}
-                />
+                    note={
+                        overrideDiagnostics.length > 0 ? (
+                            <span className="skills-override-note" role="status">
+                                {t("activity.skillsDiagnosticsOverrideTitle", {
+                                    count: overrideDiagnostics.length,
+                                })}
+                            </span>
+                        ) : null
+                    }
+                >
+                    {canCreate && (
+                        <IconButton
+                            title={t("skills.form.newTitle")}
+                            aria-label={t("skills.form.newTitle")}
+                            onClick={() => setForm({ mode: "new" })}
+                        >
+                            <Plus size={14} aria-hidden="true" />
+                        </IconButton>
+                    )}
+                </PaneHeader>
                 {skillsError && (
                     <div className="error-banner" role="alert">
                         {skillsError}
@@ -148,15 +172,6 @@ export function SkillsPane({
                                     <div className="skills-diagnostic-path">{d.path}</div>
                                 </div>
                             ))}
-                        </div>
-                    )}
-                    {overrideDiagnostics.length > 0 && (
-                        <div className="skills-diagnostics skills-diagnostics--info" role="status">
-                            <div className="skills-diagnostics-title">
-                                {t("activity.skillsDiagnosticsOverrideTitle", {
-                                    count: overrideDiagnostics.length,
-                                })}
-                            </div>
                         </div>
                     )}
                     {skills.length === 0 ? (
@@ -217,18 +232,9 @@ export function SkillsPane({
                 </div>
             </div>
             <div className="skills-detail catalog-detail">
-                {(canCreate || (selectedSkill !== null && editable)) && (
+                {selectedSkill !== null && editable && (
                     <div className="skills-detail-actions">
-                        {canCreate && (
-                            <button
-                                type="button"
-                                className="skills-detail-action"
-                                onClick={() => setForm({ mode: "new" })}
-                            >
-                                {t("skills.form.newTitle")}
-                            </button>
-                        )}
-                        {selectedSkill !== null && canEdit && (
+                        {canEdit && (
                             <button
                                 type="button"
                                 className="skills-detail-action"
@@ -266,7 +272,7 @@ export function SkillsPane({
                                 {t("skills.form.editTitle")}
                             </button>
                         )}
-                        {selectedSkill !== null && editable && onDeleteSkill && (
+                        {onDeleteSkill && (
                             <button
                                 type="button"
                                 className="skills-detail-action"

@@ -1,9 +1,9 @@
 /**
  * ActivityRail — narrow left icon column spanning the full window height.
  *
- * Entries: chat (default) then agents/skills/tools/memory/plugins/channels
- * in the top group, a single "more" button collapsing
- * checkpoints/schedules/work/mcp, and settings pinned to the bottom group.
+ * Entries: chat (default) then agents/skills/memory/tools in the top group,
+ * a single "more" button collapsing plugins/channels/checkpoints/schedules/
+ * work/mcp, and settings pinned to the bottom group.
  * Top padding is driven by --rail-top-padding (36px on macOS to align with
  * the traffic-light center).
  *
@@ -14,13 +14,13 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
     Bot,
+    Brain,
     CalendarClock,
     Check,
     ClipboardList,
     Ellipsis,
     MessageSquare,
     MessagesCircle,
-    NotebookDot,
     Puzzle,
     RotateCcwClock,
     ServerCog,
@@ -28,9 +28,9 @@ import {
     Sparkles,
     Wrench,
 } from "lucide-react";
+import { useState } from "react";
 
 import { useT } from "../i18n/useI18n";
-import { Divider } from "./ui/Divider";
 
 type ActivityView =
     | "chat"
@@ -53,23 +53,30 @@ type ItemDef = {
 };
 
 /** Views behind the "more" button — they have no rail slot of their own. */
-const OVERFLOW_VIEWS: ReadonlyArray<ActivityView> = ["checkpoints", "schedules", "work", "mcp"];
+const OVERFLOW_VIEWS: ReadonlyArray<ActivityView> = [
+    "plugins",
+    "channels",
+    "checkpoints",
+    "schedules",
+    "work",
+    "mcp",
+];
 
 const CHAT_ITEM: ItemDef = { type: "chat", icon: MessageSquare, labelKey: "activity.chat" };
 
 // Ordered by daily-use frequency, not by subsystem. Memory earns a slot of
-// its own — it is a content view, not a configuration surface. Background
-// runs and MCP stay behind "more".
+// its own — it is a content view, not a configuration surface. Plugins and
+// channels are configuration surfaces, so they live behind "more".
 const TOP_ITEMS: ReadonlyArray<ItemDef> = [
     { type: "agents", icon: Bot, labelKey: "activity.agents" },
     { type: "skills", icon: Sparkles, labelKey: "activity.skills" },
+    { type: "memory", icon: Brain, labelKey: "activity.memory" },
     { type: "tools", icon: Wrench, labelKey: "activity.tools" },
-    { type: "memory", icon: NotebookDot, labelKey: "activity.memory" },
-    { type: "plugins", icon: Puzzle, labelKey: "activity.plugins" },
-    { type: "channels", icon: MessagesCircle, labelKey: "activity.channels" },
 ];
 
 const OVERFLOW_ITEMS: ReadonlyArray<ItemDef> = [
+    { type: "plugins", icon: Puzzle, labelKey: "activity.plugins" },
+    { type: "channels", icon: MessagesCircle, labelKey: "activity.channels" },
     { type: "checkpoints", icon: RotateCcwClock, labelKey: "activity.checkpoints" },
     { type: "schedules", icon: CalendarClock, labelKey: "activity.schedules" },
     { type: "work", icon: ClipboardList, labelKey: "activity.work" },
@@ -85,6 +92,22 @@ export interface ActivityRailProps {
      *  the updater's "available" state by App.tsx so the user can see
      *  at a glance that an update is pending without an auto-popup. */
     hasUpdateBadge?: boolean;
+}
+
+/**
+ * Hides a rail button's tooltip from the click that activates it. The label has
+ * served its purpose once the view it names is on screen, so it stays dismissed
+ * until the pointer leaves the button or focus moves off it — a keyboard
+ * activation fires the same click but never a `pointerleave`, so without the
+ * blur arm the label would stay gone for the rest of the session.
+ */
+function useTooltipDismiss() {
+    const [dismissed, setDismissed] = useState(false);
+    return {
+        tooltipClassName: `activity-rail-tooltip${dismissed ? " is-dismissed" : ""}`,
+        onDismiss: () => setDismissed(true),
+        onRestore: () => setDismissed(false),
+    };
 }
 
 function RailButton({
@@ -105,21 +128,27 @@ function RailButton({
     badge?: boolean;
 }) {
     const label = t(labelKey);
+    const { tooltipClassName, onDismiss, onRestore } = useTooltipDismiss();
     return (
         <button
             type="button"
             className={`activity-rail-item${activeView === type ? " active" : ""}`}
-            onClick={() => onSelect(type)}
+            onClick={() => {
+                onDismiss();
+                onSelect(type);
+            }}
+            onPointerLeave={onRestore}
+            onBlur={onRestore}
             aria-pressed={activeView === type}
         >
-            {/* Background layer: square that takes an orange tint on hover/active, no clipping. */}
+            {/* Background layer: square that takes the hover/active highlight, no clipping. */}
             <span className="activity-rail-bg" aria-hidden="true" />
             {/* Content layer: icon centered over the background. */}
             <span className="activity-rail-content">
                 <Icon size={20} aria-hidden="true" />
             </span>
             {/* Label lives in a tooltip so the narrow rail never has to fit text. */}
-            <span className="activity-rail-tooltip" role="tooltip">
+            <span className={tooltipClassName} role="tooltip">
                 {label}
             </span>
             {badge ? (
@@ -136,12 +165,11 @@ export function ActivityRail({ activeView, onSelect, hasUpdateBadge }: ActivityR
     const { t } = useT();
     // An overflow view keeps the "more" button lit so the current location stays visible.
     const overflowActive = OVERFLOW_VIEWS.includes(activeView);
+    const moreTooltip = useTooltipDismiss();
     return (
         <nav className="activity-rail" aria-label="Activity rail">
             <div className="activity-rail-top">
                 <RailButton {...CHAT_ITEM} activeView={activeView} onSelect={onSelect} t={t} />
-                {/* Divider between chat and the rest of the top group; aligns with the settings border. */}
-                <Divider className="activity-rail-divider" />
                 {TOP_ITEMS.map((item) => (
                     <RailButton
                         key={item.type}
@@ -156,13 +184,16 @@ export function ActivityRail({ activeView, onSelect, hasUpdateBadge }: ActivityR
                         <button
                             type="button"
                             className={`activity-rail-item${overflowActive ? " active" : ""}`}
+                            onClick={moreTooltip.onDismiss}
+                            onPointerLeave={moreTooltip.onRestore}
+                            onBlur={moreTooltip.onRestore}
                             aria-pressed={overflowActive}
                         >
                             <span className="activity-rail-bg" aria-hidden="true" />
                             <span className="activity-rail-content">
                                 <Ellipsis size={20} aria-hidden="true" />
                             </span>
-                            <span className="activity-rail-tooltip" role="tooltip">
+                            <span className={moreTooltip.tooltipClassName} role="tooltip">
                                 {t("activity.more")}
                             </span>
                         </button>
@@ -192,7 +223,6 @@ export function ActivityRail({ activeView, onSelect, hasUpdateBadge }: ActivityR
                 </DropdownMenu.Root>
             </div>
             <div className="activity-rail-bottom">
-                <Divider className="activity-rail-separator" />
                 <RailButton
                     {...SETTINGS_ITEM}
                     activeView={activeView}

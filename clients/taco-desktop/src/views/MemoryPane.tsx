@@ -2,14 +2,14 @@
  * MemoryPane — memory panel view (shown when mainView = 'memory').
  *
  * Pure view: data is held by ConfigurationMemoryController and passed via props.
- * Page header: source navigation and consolidation. Left column: a type filter, the global MEMORY.md, live topics grouped by
- * recency, and a collapsed archive. Right column: the selected entry, or the
- * consolidation view the header's sparkle button opens.
+ * Page header: the source tabs, with the consolidation trigger pinned to their
+ * right. Left column: a type filter, the global MEMORY.md, live topics grouped by
+ * recency, and a collapsed archive. Right column: the selected entry.
  *
  * The consolidation controls used to sit above every entry, which made a
- * workspace-level setting read as part of the document below it. They now own
- * the right column while that view is open, and a pending preview keeps a dot
- * on the trigger so the state is still visible from the reading view.
+ * workspace-level setting read as part of the document below it. They now open
+ * in a dialog of their own, and a pending preview keeps a dot on the trigger so
+ * the state is still visible from the reading view.
  */
 
 import {
@@ -26,11 +26,11 @@ import {
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { ContentHeader } from "../components/ContentHeader";
 import { type MemoryDreamActions, MemoryDreamPanel } from "../components/memory/MemoryDreamPanel";
 import { PaneHeader } from "../components/PaneHeader";
 import { Button } from "../components/ui/Button";
 import { IconButton } from "../components/ui/IconButton";
+import { Modal } from "../components/ui/Modal";
 import { TabList } from "../components/ui/TabList";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -47,7 +47,6 @@ type TopicType = (typeof TOPIC_TYPES)[number];
 type TypeFilter = "all" | TopicType;
 const FILTERS: readonly TypeFilter[] = ["all", ...TOPIC_TYPES];
 
-type PaneView = "detail" | "dream";
 type MemoryTab = "effective" | "human" | "current" | "associated" | "managed-global";
 
 export interface MemoryPaneProps {
@@ -161,12 +160,12 @@ export function MemoryPane(props: MemoryPaneProps) {
     // A topic already selected when the pane mounts (e.g. restored from app
     // state) wins over an unapplied preview; otherwise surface the preview so
     // a run started last session is not silently forgotten.
-    const [view, setView] = useState<PaneView>(() =>
-        selectedId !== MEMORY_ROOT_ID ? "detail" : pendingId ? "dream" : "detail",
+    const [dreamOpen, setDreamOpen] = useState(
+        () => selectedId === MEMORY_ROOT_ID && Boolean(pendingId),
     );
 
     // A preview that arrives after mount (scheduled job, previous session)
-    // opens the consolidation view once. Selecting a topic later stays put:
+    // opens the consolidation dialog once. Selecting a topic later stays put:
     // the id does not change, so this effect does not re-fire. The ref starts
     // at the mount-time id so a selection restored with the pane is not
     // replaced by a preview that was already there.
@@ -174,7 +173,7 @@ export function MemoryPane(props: MemoryPaneProps) {
     useEffect(() => {
         if (pendingId && pendingId !== seenPendingId.current) {
             seenPendingId.current = pendingId;
-            setView("dream");
+            setDreamOpen(true);
         }
     }, [pendingId]);
 
@@ -330,7 +329,7 @@ export function MemoryPane(props: MemoryPaneProps) {
         archivedExpanded || terms.length > 0 || selectedArchivedTopic !== undefined;
 
     const handleSelect = (id: string) => {
-        setView("detail");
+        setDreamOpen(false);
         onSelect(id);
     };
 
@@ -393,7 +392,7 @@ export function MemoryPane(props: MemoryPaneProps) {
         const restored = await dream.onRestoreTopic(id);
         // Land on the topic just brought back, not the top of a long list.
         if (restored) onSelect(id);
-        setView("detail");
+        setDreamOpen(false);
     };
 
     const typeLabel = (type: TopicType) => t(`memory.type.${type}`);
@@ -416,14 +415,8 @@ export function MemoryPane(props: MemoryPaneProps) {
     };
 
     // Up / Down / Home / End move between rows and open the row reached, so
-    // a long list can be read without the mouse. Escape leaves the
-    // consolidation view.
+    // a long list can be read without the mouse.
     const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key === "Escape" && view === "dream") {
-            event.preventDefault();
-            setView("detail");
-            return;
-        }
         if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
         const rows = Array.from(
             listRef.current?.querySelectorAll<HTMLButtonElement>("[data-memory-row]") ?? [],
@@ -457,7 +450,7 @@ export function MemoryPane(props: MemoryPaneProps) {
                 key={rowId}
                 type="button"
                 data-memory-row={rowId}
-                aria-current={selectedId === rowId && view === "detail" ? "true" : undefined}
+                aria-current={selectedId === rowId ? "true" : undefined}
                 className={`memory-topic-card${selectedId === rowId ? " active" : ""}${
                     archived ? " archived" : ""
                 }`}
@@ -487,57 +480,52 @@ export function MemoryPane(props: MemoryPaneProps) {
 
     return (
         <div className="memory-page">
-            <div className="memory-page-heading">
-                <ContentHeader
-                    title={t("memory.title")}
-                    actions={
-                        dream ? (
-                            <Button
-                                size="sm"
-                                variant={view === "dream" ? "default" : "ghost"}
-                                className="memory-dream-trigger"
-                                aria-pressed={view === "dream"}
-                                onClick={() => setView(view === "dream" ? "detail" : "dream")}
-                            >
-                                <Sparkles size={14} aria-hidden="true" />
-                                {t("memory.dream.open")}
-                                {pendingId ? (
-                                    <span className="memory-dream-dot" aria-hidden="true" />
-                                ) : null}
-                            </Button>
-                        ) : null
-                    }
+            <div className="memory-source-row">
+                <TabList
+                    className="memory-source-tabs"
+                    label={t("memory.layer.label")}
+                    value={memoryTab}
+                    onValueChange={(tab) => {
+                        setMemoryTab(tab);
+                        onSelect(MEMORY_ROOT_ID);
+                    }}
+                    items={memoryTabs.map((value) => {
+                        const Icon =
+                            value === "human" || value === "managed-global"
+                                ? Globe2
+                                : value === "associated"
+                                  ? FolderKanban
+                                  : Layers3;
+                        const count = tabCount(value);
+                        return {
+                            value,
+                            label: tabLabel(value),
+                            icon: <Icon size={14} aria-hidden="true" />,
+                            trailing:
+                                count !== undefined ? (
+                                    <span className="memory-source-tab-count" aria-hidden="true">
+                                        {count}
+                                    </span>
+                                ) : undefined,
+                        };
+                    })}
                 />
+                {dream ? (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        className="memory-dream-trigger"
+                        aria-haspopup="dialog"
+                        onClick={() => setDreamOpen(true)}
+                    >
+                        <Sparkles size={14} aria-hidden="true" />
+                        {t("memory.dream.open")}
+                        {pendingId ? (
+                            <span className="memory-dream-dot" aria-hidden="true" />
+                        ) : null}
+                    </Button>
+                ) : null}
             </div>
-            <TabList
-                className="memory-source-tabs"
-                label={t("memory.layer.label")}
-                value={memoryTab}
-                onValueChange={(tab) => {
-                    setMemoryTab(tab);
-                    onSelect(MEMORY_ROOT_ID);
-                }}
-                items={memoryTabs.map((value) => {
-                    const Icon =
-                        value === "human" || value === "managed-global"
-                            ? Globe2
-                            : value === "associated"
-                              ? FolderKanban
-                              : Layers3;
-                    const count = tabCount(value);
-                    return {
-                        value,
-                        label: tabLabel(value),
-                        icon: <Icon size={14} aria-hidden="true" />,
-                        trailing:
-                            count !== undefined ? (
-                                <span className="memory-source-tab-count" aria-hidden="true">
-                                    {count}
-                                </span>
-                            ) : undefined,
-                    };
-                })}
-            />
             <div className="memory-pane catalog-pane">
                 <div className="memory-list catalog-list">
                     {/* Counts cover topics only. The global MEMORY.md row is pinned and
@@ -595,11 +583,9 @@ export function MemoryPane(props: MemoryPaneProps) {
                                     type="button"
                                     data-memory-row={MEMORY_ROOT_ID}
                                     aria-label={t("memory.globalName")}
-                                    aria-current={
-                                        isMemorySelected && view === "detail" ? "true" : undefined
-                                    }
+                                    aria-current={isMemorySelected ? "true" : undefined}
                                     className={`memory-global-card${
-                                        isMemorySelected && view === "detail" ? " active" : ""
+                                        isMemorySelected ? " active" : ""
                                     }`}
                                     onClick={() => handleSelect(MEMORY_ROOT_ID)}
                                 >
@@ -702,29 +688,8 @@ export function MemoryPane(props: MemoryPaneProps) {
                     </div>
                 </div>
 
-                <div className="memory-detail catalog-detail" key={view}>
-                    {view === "dream" && dream ? (
-                        <MemoryDreamPanel
-                            state={data.dream}
-                            scheduled={data.dreamScheduled}
-                            pausedReason={data.dreamPausedReason}
-                            topics={data.topics.filter(
-                                (topic) =>
-                                    (topic.memoryLayer === undefined ||
-                                        topic.memoryLayer === "current") &&
-                                    !topic.readOnly,
-                            )}
-                            busy={dream.busy}
-                            onRun={dream.onRun}
-                            onApply={dream.onApply}
-                            onDiscard={dream.onDiscard}
-                            onUndo={dream.onUndo}
-                            onScheduleToggle={dream.onScheduleToggle}
-                            dreamConfig={dream.dreamConfig}
-                            onSaveConfig={dream.onSaveConfig}
-                            onClose={() => setView("detail")}
-                        />
-                    ) : isMemorySelected && (memoryTab === "effective" || memoryTab === "human") ? (
+                <div className="memory-detail catalog-detail">
+                    {isMemorySelected && (memoryTab === "effective" || memoryTab === "human") ? (
                         isEditing ? (
                             <div className="memory-edit">
                                 <textarea
@@ -892,6 +857,39 @@ export function MemoryPane(props: MemoryPaneProps) {
                     )}
                 </div>
             </div>
+
+            {dream ? (
+                <Modal
+                    open={dreamOpen}
+                    onClose={() => setDreamOpen(false)}
+                    title={t("memory.dream.title")}
+                    className="memory-dream-modal"
+                    // The panel draws its own header and close button, so the
+                    // dialog only has to supply the surface and the scroll.
+                    bare
+                >
+                    <MemoryDreamPanel
+                        state={data.dream}
+                        scheduled={data.dreamScheduled}
+                        pausedReason={data.dreamPausedReason}
+                        topics={data.topics.filter(
+                            (topic) =>
+                                (topic.memoryLayer === undefined ||
+                                    topic.memoryLayer === "current") &&
+                                !topic.readOnly,
+                        )}
+                        busy={dream.busy}
+                        onRun={dream.onRun}
+                        onApply={dream.onApply}
+                        onDiscard={dream.onDiscard}
+                        onUndo={dream.onUndo}
+                        onScheduleToggle={dream.onScheduleToggle}
+                        dreamConfig={dream.dreamConfig}
+                        onSaveConfig={dream.onSaveConfig}
+                        onClose={() => setDreamOpen(false)}
+                    />
+                </Modal>
+            ) : null}
 
             <ConfirmModal
                 open={confirmDeleteId !== null}

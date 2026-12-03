@@ -30,21 +30,17 @@
     margin-bottom: var(--space-1-5);
 }
 
-/* Same-name overrides are expected behavior, not a failure — a quiet note
-   instead of the warning box used for real load errors. No frame, no fill:
-   the notice sits on the same footing as the list below it. */
-.skills-diagnostics--info {
-    border: none;
-    padding: 0;
-    background: transparent;
-}
-
-.skills-diagnostics--info .skills-diagnostics-title {
-    margin-bottom: 0;
+/* Same-name overrides are expected behavior, not a failure — a quiet label
+   beside the count in the header, so it never pushes the list down when it
+   appears or disappears. */
+.skills-override-note {
+    min-width: 0;
+    overflow: hidden;
     color: var(--fg-dim);
-    font-weight: var(--weight-title);
-    text-transform: none;
-    letter-spacing: 0;
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .skills-diagnostic-item {

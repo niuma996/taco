@@ -376,14 +376,15 @@ describe("workspacesReducer — sessions", () => {
         assert.equal(next["/ws"]?.listTotal, 4);
     });
 
-    it("REMOVE_SESSION decrements listTotal and clears a cursor pointing at it", () => {
+    it("REMOVE_SESSION decrements listTotal and keeps a cursor pointing at it", () => {
+        const cursor = { updatedAt: "2026-01-01T00:00:00Z", id: "drop" };
         const state = {
             "/ws": baseWs({
                 sessions: [
                     { id: "keep", createdAt: "2026-01-02T00:00:00Z" },
                     { id: "drop", createdAt: "2026-01-01T00:00:00Z" },
                 ],
-                listCursor: { updatedAt: "2026-01-01T00:00:00Z", id: "drop" },
+                listCursor: cursor,
                 listTotal: 9,
             }),
         };
@@ -392,7 +393,9 @@ describe("workspacesReducer — sessions", () => {
             next["/ws"]?.sessions.map((s: { id: string }) => s.id),
             ["keep"],
         );
-        assert.equal(next["/ws"]?.listCursor, undefined, "stale cursor must not survive");
+        // The cursor is a keyset boundary, so it survives the row it names and
+        // still reaches the pages that were never loaded.
+        assert.deepEqual(next["/ws"]?.listCursor, cursor);
         assert.equal(next["/ws"]?.listTotal, 8);
     });
 

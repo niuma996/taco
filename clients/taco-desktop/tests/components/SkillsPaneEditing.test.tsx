@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 import { SkillsPane, type SkillsPaneProps } from "../../src/views/SkillsPane";
 
@@ -74,12 +74,71 @@ describe("SkillsPane editing", () => {
         assert.equal(dir.disabled, true);
     });
 
-    it("still lets a new skill choose its location", () => {
-        render(<SkillsPane {...base} onSaveSkill={async () => {}} />);
-        fireEvent.click(screen.getByText("skills.form.newTitle"));
+    it("locks a new skill to the layer it was created from", () => {
+        render(<SkillsPane {...base} editorScope="workspace" onSaveSkill={async () => {}} />);
+        // The create entry point sits in the list header, left of the search box.
+        fireEvent.click(screen.getByRole("button", { name: "skills.form.newTitle" }));
 
-        const scope = screen.getByLabelText("skills.form.scope") as HTMLButtonElement;
-        assert.equal(scope.disabled, false);
+        // The layer comes from the tab the user is on, so the form does not
+        // offer a second choice.
+        assert.equal(screen.queryByLabelText("skills.form.scope"), null);
+    });
+
+    it("offers no creation in the aggregate view, which has no layer of its own", () => {
+        render(<SkillsPane {...base} onSaveSkill={async () => {}} />);
+        assert.equal(screen.queryByRole("button", { name: "skills.form.newTitle" }), null);
+    });
+
+    it("keeps creation out of the detail column", () => {
+        render(<SkillsPane {...base} editorScope="workspace" onSaveSkill={async () => {}} />);
+        const detail = document.querySelector(".skills-detail") as HTMLElement;
+        assert.equal(within(detail).queryByText("skills.form.newTitle"), null);
+        assert.ok(within(detail).getByText("skills.form.editTitle"));
+    });
+
+    it("offers creation in the directory layer and hides it in the read-only builtin layer", () => {
+        render(<SkillsPane {...base} editorScope="workspace" onSaveSkill={async () => {}} />);
+        const header = document.querySelector(".pane-header") as HTMLElement;
+        assert.ok(within(header).getByRole("button", { name: "skills.form.newTitle" }));
+
+        cleanup();
+        render(<SkillsPane {...base} editorScope="builtin" onSaveSkill={async () => {}} />);
+        assert.equal(screen.queryByRole("button", { name: "skills.form.newTitle" }), null);
+    });
+
+    it("lets a new associated skill pick which granted directory it lands in", () => {
+        render(
+            <SkillsPane
+                {...base}
+                editorScope="associated"
+                associatedDirs={["/shared", "/server-root"]}
+                onSaveSkill={async () => {}}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "skills.form.newTitle" }));
+
+        const dir = screen.getByLabelText("skills.form.associatedDir") as HTMLButtonElement;
+        assert.equal(dir.disabled, false);
+        // Defaults to the first granted directory; the dropdown switches it.
+        assert.ok(document.body.textContent?.includes("/shared"));
+    });
+
+    it("reports same-name overrides beside the count instead of above the list", () => {
+        render(
+            <SkillsPane
+                {...base}
+                diagnostics={[
+                    { code: "duplicate_name", message: "shadowed", path: "/shared/a" },
+                    { code: "duplicate_name", message: "shadowed", path: "/shared/b" },
+                ]}
+                onSaveSkill={async () => {}}
+            />,
+        );
+        const header = document.querySelector(".pane-header") as HTMLElement;
+        const note = within(header).getByRole("status");
+        assert.equal(note.textContent, "activity.skillsDiagnosticsOverrideTitle");
+        // The list body keeps its height: nothing was inserted above the cards.
+        assert.equal(document.querySelectorAll(".skills-diagnostics--info").length, 0);
     });
 
     it("saves the edited skill with the associated directory it lives in", async () => {

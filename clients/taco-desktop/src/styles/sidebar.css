@@ -390,17 +390,18 @@ button svg > * {
     flex-direction: column;
     align-items: center;
     /* Top padding: macOS aligns with traffic light center; other platforms use smaller value.
-       See --rail-top-padding in :root. */
+       See --rail-top-padding in :root.
+       Bottom padding matches .layout's bottom margin, so the settings button's
+       box ends on the content card's bottom edge. */
     padding-top: var(--rail-top-padding);
-    padding-bottom: 8px;
+    padding-bottom: var(--space-1-5);
     gap: 4px;
     background: var(--shell-bg);
     grid-column: 1;
     grid-row: 1;
 }
 
-/* Top group — items are flush (no gap); the divider between chat and memory/settings
-   is a separate element. */
+/* Top group — items are flush (no gap). */
 .activity-rail-top {
     display: flex;
     flex-direction: column;
@@ -410,16 +411,7 @@ button svg > * {
     padding: 0 0.25rem;
 }
 
-.ui-divider.activity-rail-divider {
-    /* Divider below chat button: aligns with the hover/active square blocks.
-       A raised edge: it cuts a column out of the rail rather than splitting
-       two surfaces, so it keeps the light line. */
-    width: 36px;
-    margin: 2px 0;
-    background: var(--border-raised);
-}
-
-/* Settings pinned to bottom via margin-top:auto. Separator line above. */
+/* Settings pinned to bottom via margin-top:auto. */
 .activity-rail-bottom {
     display: flex;
     flex-direction: column;
@@ -429,13 +421,6 @@ button svg > * {
     padding: 0 0.25rem;
     margin-top: auto;
     position: relative;
-}
-
-.ui-divider.activity-rail-separator {
-    /* Divider above settings: same width as the top divider, centered. */
-    width: 36px;
-    margin-bottom: 2px;
-    background: var(--border-raised);
 }
 
 /* Each item: min-height for the bg block; content (icon) centered. */
@@ -453,8 +438,9 @@ button svg > * {
     color: var(--fg-dim);
 }
 
-/* Square bg layer — centered on the item, responsible for hover/active orange
-   highlight. Vertical centering (not top: 0) keeps it aligned with the icon when
+/* Square bg layer — centered on the item, carries the hover/active highlight.
+   Hover is a neutral tonal step (--hover-overlay); active keeps the brand
+   orange. Vertical centering (not top: 0) keeps it aligned with the icon when
    the item is taller than the block. Adjacent blocks share corner overlap but
    remain visually square. */
 .activity-rail-bg {
@@ -464,17 +450,26 @@ button svg > * {
     width: var(--rail-item-size);
     height: var(--rail-item-size);
     transform: translate(-50%, -50%);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: transparent;
-    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
+    transition:
+        background var(--motion-duration-fast) var(--motion-ease-standard),
+        transform var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
 .activity-rail-item:hover .activity-rail-bg {
-    background: var(--rail-bg-hover);
+    background: var(--hover-overlay);
 }
 
 .activity-rail-item.active .activity-rail-bg {
     background: var(--rail-bg-active);
+}
+
+/* Press feedback: the chip and the icon both tuck in while the button is held
+   and spring back on release. The icon shrinks further than the chip so the
+   press reads on the glyph, not just the block around it. */
+.activity-rail-item:active .activity-rail-bg {
+    transform: translate(-50%, -50%) scale(0.92);
 }
 
 /* Content layer: icon centered on top of bg. No overflow clipping. */
@@ -483,11 +478,20 @@ button svg > * {
     display: flex;
     align-items: center;
     justify-content: center;
+    transition:
+        color var(--motion-duration-fast) var(--motion-ease-standard),
+        transform var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
-.activity-rail-item:hover .activity-rail-content {
-    /* Hover text color stays --fg-dim; only the faint orange bg provides affordance. */
-    color: var(--fg-dim);
+.activity-rail-item:active .activity-rail-content {
+    transform: scale(0.84);
+}
+
+/* Hover/focus steps the icon one shade up from --fg-dim to --fg. Same hue,
+   so the cue is a tonal difference rather than a second accent colour. */
+.activity-rail-item:hover .activity-rail-content,
+.activity-rail-item:focus-visible .activity-rail-content {
+    color: var(--fg);
 }
 
 .activity-rail-item.active .activity-rail-content {
@@ -520,6 +524,16 @@ button svg > * {
 .activity-rail-item:focus-visible .activity-rail-tooltip {
     opacity: 1;
     visibility: visible;
+}
+
+/* The label has done its job once the button is clicked — the view it names is
+   on screen. It stays dismissed until the pointer leaves the button, so it does
+   not linger over the panel the user just opened. Spelled out with the hover /
+   focus states so it outranks the rules above. */
+.activity-rail-item:hover .activity-rail-tooltip.is-dismissed,
+.activity-rail-item:focus-visible .activity-rail-tooltip.is-dismissed {
+    opacity: 0;
+    visibility: hidden;
 }
 
 /* lucide SVG fill none inheritance. */

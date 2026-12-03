@@ -1,4 +1,4 @@
-import { Box, Folder, FolderSymlink, Globe2, Layers3, MessagesSquare } from "lucide-react";
+import { Box, Folder, FolderSymlink, Globe2, Layers3 } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import type { ConfigurationTargetOption } from "../hooks/useConfigurationScope";
 import { useT } from "../i18n/useI18n";
@@ -48,10 +48,9 @@ export function ConfigurationScopeBar({
         variant === "target"
             ? []
             : variant === "catalog"
-              ? ["effective", "global", "builtin", "workspace", "associated"]
+              ? ["effective", "builtin", "global", "workspace", "associated"]
               : ["effective"];
     const selectedTarget = targetOptions.find((option) => option.value === targetCwd);
-    const TargetIcon = mode === "im" ? MessagesSquare : Folder;
     const hint =
         variant === "target"
             ? ""
@@ -63,7 +62,6 @@ export function ConfigurationScopeBar({
     return (
         <div className="configuration-scope">
             <div className="configuration-scope-context" aria-busy={targetsLoading}>
-                <TargetIcon size={15} aria-hidden="true" />
                 {targetOptions.length > 0 && targetCwd ? (
                     <Select
                         value={targetCwd}

@@ -291,7 +291,10 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
             );
         const search = props.searches.forWorkspace(group.cwd);
         const searching = search.query.trim() !== "";
-        if ((!workspace || workspace.sessions.length === 0) && !searching) {
+        // An empty page with a cursor still has unloaded pages behind it — the
+        // list must stay mounted so "load more" remains reachable.
+        const pagedOut = workspace?.listCursor !== undefined;
+        if ((!workspace || workspace.sessions.length === 0) && !searching && !pagedOut) {
             // listTotal stays undefined until the first LOAD_SESSIONS lands, so
             // undefined means "fetch in flight", not "empty". Cold start loads
             // the active workspace through initFromStorage and never enters

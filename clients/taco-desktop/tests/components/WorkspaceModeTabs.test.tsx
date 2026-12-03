@@ -152,6 +152,23 @@ describe("WorkspaceModeTabs", () => {
         assert.deepEqual(onModeChange.mock.calls, []);
     });
 
+    it("keeps both segments inert when the whole switch is disabled", async () => {
+        const onModeChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(<WorkspaceModeTabs mode="workspace" onModeChange={onModeChange} disabled />);
+
+        const workspaceTab = screen.getByRole("radio", { name: "workspaceMode.workspace" });
+        const imTab = screen.getByRole("radio", { name: "workspaceMode.im" });
+        assert.equal(workspaceTab.getAttribute("aria-disabled"), "true");
+        assert.equal(imTab.getAttribute("aria-disabled"), "true");
+
+        await user.click(imTab);
+        workspaceTab.focus();
+        await user.keyboard("{ArrowRight}");
+
+        assert.deepEqual(onModeChange.mock.calls, []);
+    });
+
     it("moves to the channel segment with the arrow keys when it is available", async () => {
         const onModeChange = vi.fn();
         const user = userEvent.setup({ delay: null });

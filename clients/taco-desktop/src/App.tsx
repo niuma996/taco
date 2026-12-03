@@ -117,6 +117,32 @@ const EMPTY_MESSAGES: UiMessage[] = [];
 const EMPTY_BACKGROUND_SUBAGENTS: SessionState["backgroundSubagents"] = {};
 const EMPTY_BACKGROUND_RUN_IDS: SessionState["backgroundRunIds"] = {};
 
+type MainView =
+    | "chat"
+    | "tools"
+    | "skills"
+    | "agents"
+    | "plugins"
+    | "channels"
+    | "work"
+    | "memory"
+    | "checkpoints"
+    | "schedules"
+    | "mcp"
+    | "settings";
+
+/** Views that read the workspace / channel-chat mode: the chat itself and the
+ *  four panes whose directory picker lists the current chat's targets. Every
+ *  other panel has no use for the switch, so it goes inert while one of them
+ *  fills the main area. */
+const MODE_SCOPED_VIEWS: ReadonlySet<MainView> = new Set([
+    "chat",
+    "agents",
+    "skills",
+    "tools",
+    "memory",
+]);
+
 export default function App() {
     const [client] = useState(() => new TacoClient());
     const supportsInterruptAndSend = useSyncExternalStore(
@@ -156,20 +182,7 @@ export default function App() {
     );
     // Which view fills the main column. Declared above useRightPanel: the
     // right panel belongs to the chat view, so it needs to know where it is.
-    const [mainView, setMainView] = useState<
-        | "chat"
-        | "tools"
-        | "skills"
-        | "agents"
-        | "plugins"
-        | "channels"
-        | "work"
-        | "memory"
-        | "checkpoints"
-        | "schedules"
-        | "mcp"
-        | "settings"
-    >("chat");
+    const [mainView, setMainView] = useState<MainView>("chat");
     const rightPanel = useRightPanel(sidebarCollapsed, mainView);
     // Selected child session for SubagentPanel; pushed in via the SubagentProvider's
     // openInPanel callback when an agent card is opened. SubagentPanel below reads it.
@@ -831,6 +844,7 @@ export default function App() {
                                 channelAvailability.settled && !channelAvailability.canUseChannels
                             }
                             imDisabledReason={t("workspaceMode.imDisabled")}
+                            disabled={!MODE_SCOPED_VIEWS.has(mainView)}
                         />
                     </div>
                     {import.meta.env.DEV && <span className="topbar-dev-badge">Dev</span>}

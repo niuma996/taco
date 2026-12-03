@@ -22,7 +22,7 @@ describe("ConfigurationScopeBar", () => {
                 onTargetChange={() => {}}
             />,
         );
-        // effective, global, builtin, workspace, associated
+        // effective, builtin, global, workspace, associated
         assert.equal(screen.getAllByRole("tab").length, 5);
         assert.equal(
             screen
@@ -38,8 +38,18 @@ describe("ConfigurationScopeBar", () => {
             picker.compareDocumentPosition(screen.getByRole("tablist")) &
                 Node.DOCUMENT_POSITION_FOLLOWING,
         );
+        // Built-in definitions sit right after the effective view, ahead of the
+        // global layer.
+        const order = screen.getAllByRole("tab").map((tab) => tab.textContent);
+        assert.deepEqual(order, [
+            "configScope.effective",
+            "configScope.builtin",
+            "configScope.global",
+            "configScope.workspace",
+            "configScope.associated",
+        ]);
         fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" });
-        assert.deepEqual(onScopeChange.mock.calls.at(-1), ["global"]);
+        assert.deepEqual(onScopeChange.mock.calls.at(-1), ["builtin"]);
         view.rerender(
             <ConfigurationScopeBar
                 variant="catalog"
@@ -103,6 +113,23 @@ describe("ConfigurationScopeBar", () => {
         );
         assert.ok(screen.getByRole("combobox", { name: "configScope.targetLabel" }));
         assert.equal(screen.queryByRole("tablist"), null);
+    });
+
+    it("leaves the target picker without a leading icon", () => {
+        const { container } = render(
+            <ConfigurationScopeBar
+                variant="catalog"
+                mode="im"
+                scope="effective"
+                onScopeChange={() => {}}
+                targetCwd="/repo"
+                targetOptions={targets}
+                onTargetChange={() => {}}
+            />,
+        );
+        // The picker names its target in words and the badge says what kind it
+        // is, so an icon in front of it only repeats that.
+        assert.equal(container.querySelector(".configuration-scope-context > svg"), null);
     });
 
     it("distinguishes a loading IM list, a failed load and an empty result", () => {

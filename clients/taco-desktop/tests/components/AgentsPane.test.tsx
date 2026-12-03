@@ -5,7 +5,7 @@
  * a second click or a way out.
  */
 import { strict as assert } from "node:assert";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 
 import * as useI18n from "../../src/i18n/useI18n";
@@ -177,5 +177,18 @@ describe("AgentsPane — Codex setup", () => {
         assert.ok(screen.getByText("agents.form.codexNpmMissing"));
         assert.ok(screen.getByText("npm install @openai/codex-sdk@0.167.2"));
         assert.equal(screen.queryByRole("dialog"), null);
+    });
+});
+
+describe("AgentsPane — 创建入口", () => {
+    it("在目录配置层提供创建入口，并与技能面板同位置（搜索框左侧）", () => {
+        render(<AgentsPane {...paneProps(async () => {}, false)} editorScope="workspace" />);
+        const header = document.querySelector(".pane-header") as HTMLElement;
+        assert.ok(within(header).getByRole("button", { name: "agents.new" }));
+    });
+
+    it("在只读的系统内置层不提供创建入口", () => {
+        render(<AgentsPane {...paneProps(async () => {}, false)} />);
+        assert.equal(screen.queryByRole("button", { name: "agents.new" }), null);
     });
 });

@@ -60,9 +60,9 @@
     --accent-bg-hover: rgba(136, 192, 208, 0.1);
     --accent-bg-active: rgba(136, 192, 208, 0.18);
     --accent-border: rgba(136, 192, 208, 0.55);
-    /* ActivityRail hover/active — brand orange at low alpha. Distinguishes
-       "primary nav active" from the global --accent blue. */
-    --rail-bg-hover: color-mix(in srgb, var(--brand-orange) 6%, transparent);
+    /* ActivityRail active state — brand orange at low alpha. Distinguishes
+       "primary nav active" from the neutral --hover-overlay the rail uses
+       for hover. */
     --rail-bg-active: color-mix(in srgb, var(--brand-orange) 20%, transparent);
     /* Active rail icon colour — brand orange desaturated toward the body text,
        8.9:1 on --shell-bg and 6.9:1 on the active chip background. */
@@ -86,7 +86,10 @@
     --shadow-color-strong: rgba(0, 0, 0, 0.35);
     /* Surface contrast defines the main content card; the shadow is secondary. */
     --card-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
-    --tooltip-bg: rgba(0, 0, 0, 0.6);
+    /* Solid and one step above every surface it floats over: at --bg the chip
+       matched the page behind it, so the label read as loose text instead of a
+       label. --bg-float keeps a visible edge while white text stays ~14:1. */
+    --tooltip-bg: var(--bg-float);
     --tooltip-fg: #ffffff;
     /* Switch — two-tone pill: a recessed neutral track when off, the brand
        fill when on, and a bright thumb that needs no ring to read. */
@@ -372,7 +375,6 @@
     --accent-bg-active: rgba(94, 129, 172, 0.18);
     --accent-border: rgba(94, 129, 172, 0.5);
     /* Light theme uses deeper alpha for orange to ensure readability on light bg. */
-    --rail-bg-hover: color-mix(in srgb, var(--brand-orange) 6%, transparent);
     --rail-bg-active: color-mix(in srgb, var(--brand-orange) 18%, transparent);
     /* Active rail icon colour — same 70/30 mix as the dark theme, so the two
        themes stay in step; 4.2:1 on --shell-bg, 3.5:1 on the active chip. */

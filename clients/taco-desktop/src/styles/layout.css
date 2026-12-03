@@ -31,8 +31,10 @@ header.topbar {
        sized by --rail-width).
        Height = --rail-top-padding (36px on macOS, 32px elsewhere).
        Fixed height (not min-height) prevents children from stretching the right column
-       and causing misalignment with the left column's first icon baseline. */
-    padding: 0 0.5rem;
+       and causing misalignment with the left column's first icon baseline.
+       The right padding matches .layout's right margin so the bar's content
+       ends on the card's right edge. */
+    padding: 0 var(--space-1-5);
     padding-left: calc(0.5rem + var(--topbar-leading-inset));
     height: var(--rail-top-padding);
     background: var(--shell-bg);
@@ -507,8 +509,11 @@ header.topbar .topbar-picker-group {
     /* Top inset stays small — the topbar already separates the card from the
        window edge, and a full gutter there reads as an empty band. The left
        edge starts where the activity rail ends: the rail's 36px hover blocks
-       therefore have the same visual gap to the window and to this card. */
-    margin: 2px 8px 8px 0;
+       therefore have the same visual gap to the window and to this card.
+       Right and bottom are tighter still, so the card reaches closer to the
+       window edge. The topbar's right padding and the rail's bottom padding
+       track these two values. */
+    margin: 2px var(--space-1-5) var(--space-1-5) 0;
     box-shadow: var(--card-shadow);
     /* Third tier (rail/topbar → list column → content). Panes without a list
        column fall through to this directly and read as two tiers. */

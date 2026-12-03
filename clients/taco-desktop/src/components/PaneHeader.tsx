@@ -32,6 +32,13 @@ export interface PaneHeaderProps {
     shownCount?: number;
     query?: string;
     onQueryChange?: (q: string) => void;
+    /**
+     * Quiet label rendered right after the count badge, inside the title row.
+     * A status that belongs to the whole list (e.g. same-name overrides) goes
+     * here rather than above the list, where appearing and disappearing would
+     * push every row down.
+     */
+    note?: React.ReactNode;
     /** Extra controls rendered between the badge and the search box. */
     children?: React.ReactNode;
 }
@@ -42,6 +49,7 @@ export function PaneHeader({
     shownCount,
     query,
     onQueryChange,
+    note,
     children,
 }: PaneHeaderProps) {
     const searchable = query !== undefined && onQueryChange !== undefined;
@@ -60,6 +68,7 @@ export function PaneHeader({
                     <span className="pane-count-badge">
                         {filtering && shownCount !== undefined ? `${shownCount}/${count}` : count}
                     </span>
+                    {note}
                 </span>
             )}
             <span className={`pane-header-actions${searchOpen ? " searching" : ""}`}>

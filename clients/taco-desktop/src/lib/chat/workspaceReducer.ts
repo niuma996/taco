@@ -977,7 +977,10 @@ export function workspacesReducer(
                 sessionStatesById: omitKey(ws.sessionStatesById, action.sid),
                 ...(ws.activeSession === action.sid ? { activeSession: undefined } : {}),
                 ...(ws.loadingSessionId === action.sid ? { loadingSessionId: undefined } : {}),
-                ...(ws.listCursor?.id === action.sid ? { listCursor: undefined } : {}),
+                // The cursor is a keyset boundary (updatedAt + id), not a row
+                // reference: sidecar resumes at the first entry older than it,
+                // so deleting the session it points at must not strand the
+                // pages that were never loaded.
                 ...(ws.listTotal === undefined ? {} : { listTotal: Math.max(0, ws.listTotal - 1) }),
                 pendingBySessionId: omitKey(ws.pendingBySessionId, action.sid),
                 queuedBySessionId: omitKey(ws.queuedBySessionId, action.sid),

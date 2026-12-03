@@ -27,7 +27,22 @@ function ruleBody(css: string, selector: string): string {
 describe("desktop shell rhythm", () => {
     it("starts the content card at the activity rail's right edge", () => {
         const body = ruleBody(stylesheet("layout.css"), ".layout");
-        assert.match(body, /margin:\s*2px 8px 8px 0;/);
+        assert.match(body, /margin:\s*2px var\(--space-1-5\) var\(--space-1-5\) 0;/);
+    });
+
+    it("keeps the topbar's right padding and the rail's bottom padding on the card's gutter", () => {
+        // The card's right margin and the topbar's right padding put the bar's
+        // content on the card's right edge; the rail's bottom padding puts the
+        // settings button's box on the card's bottom edge. Change one and the
+        // other two have to move with it.
+        assert.match(
+            ruleBody(stylesheet("layout.css"), "header.topbar"),
+            /padding:\s*0 var\(--space-1-5\)/,
+        );
+        assert.match(
+            ruleBody(stylesheet("sidebar.css"), ".activity-rail"),
+            /padding-bottom:\s*var\(--space-1-5\)/,
+        );
     });
 
     it("keeps the user-message markers tighter without a visible count", () => {

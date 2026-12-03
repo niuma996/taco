@@ -1,6 +1,13 @@
 /* skillForm.css — the skill editor dialog. Feature styles only; the modal
    shell, fields, inputs, select and switch come from ui.css. */
 
+.skill-form-modal {
+    /* The dialog is almost entirely single-line inputs; the shared 420px cap
+       leaves them cramped. */
+    width: min(44rem, 92vw);
+    max-width: 92vw;
+}
+
 .skill-form-modal .ui-modal-body {
     display: flex;
     flex-direction: column;

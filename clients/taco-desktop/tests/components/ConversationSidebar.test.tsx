@@ -357,6 +357,20 @@ describe("Sidebar conversation groups", () => {
         ).toBeTruthy();
     });
 
+    it("keeps load more reachable when the last loaded session was deleted", () => {
+        const input = props();
+        const workspace = input.workspaces["/repo/one"];
+        // The deleted row was the page's oldest entry, so the cursor still
+        // names it while the list on screen is now empty.
+        workspace.sessions = [];
+        workspace.listCursor = { updatedAt: "2026-01-01", id: "same-id" };
+        workspace.listTotal = 4;
+        render(<Sidebar {...input} />);
+        const group = screen.getByRole("region", { name: "one" });
+        expect(within(group).queryByText("conversationNav.noConversations")).toBeNull();
+        expect(within(group).getByRole("button", { name: /session.loadMore/ })).toBeTruthy();
+    });
+
     it("shows loading rather than an empty state while the workspace list is unfetched", () => {
         const input = props();
         // Cold start renders the active group before initFromStorage's first

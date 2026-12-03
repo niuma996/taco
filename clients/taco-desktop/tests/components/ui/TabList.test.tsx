@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -54,4 +57,29 @@ it("leaves modified browser navigation keys alone", () => {
     fireEvent.keyDown(first, { key: "ArrowRight", ctrlKey: true });
     expect(onChange).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(first);
+});
+
+it("marks the selected tab with a rounded background rather than an underline", () => {
+    const css = readFileSync(
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/styles/ui.css"),
+        "utf8",
+    );
+    const ruleBody = (selector: string): string => {
+        // Index-based lookup: a regex that never matches would backtrack over
+        // the whole stylesheet and stall the worker.
+        const at = css.indexOf(selector);
+        if (at < 0) return "";
+        const open = css.indexOf("{", at);
+        return css.slice(open + 1, css.indexOf("}", open));
+    };
+
+    // The underline variant is gone, not merely unused — the default variant
+    // is the chip, so nothing can fall back to the old accent rule.
+    expect(css).not.toContain(".ui-tabs--underline");
+    expect(ruleBody(".ui-tabs--chip .ui-tabs__tab")).toMatch(
+        /border-radius:\s*var\(--radius-pill\)/,
+    );
+    expect(ruleBody('.ui-tabs--chip .ui-tabs__tab[aria-selected="true"]')).toMatch(
+        /background:\s*var\(--bg-card\)/,
+    );
 });

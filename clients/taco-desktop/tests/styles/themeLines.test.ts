@@ -95,41 +95,12 @@ describe("theme separator lines", () => {
     it("keeps the raised edges lighter than the surface they sit on", () => {
         const surface = token(DARK, "chat-panel-bg");
         const raised = composited(token(DARK, "border-raised"), surface);
-        // The composer card and the rail dividers are objects on a surface,
-        // not seams between two — they keep the old light line.
+        // The composer card is an object on a surface, not a seam between two —
+        // it keeps the old light line.
         assert.ok(
             luminance(raised) > luminance(surface),
             `--border-raised (${raised}) should be lighter than the chat panel (${surface})`,
         );
-    });
-
-    it("keeps the rail dividers on the raised edge", () => {
-        const css = readFileSync(
-            resolve(dirname(fileURLToPath(import.meta.url)), "../../src/styles/sidebar.css"),
-            "utf8",
-        );
-        const ruleBody = (css: string, selector: string): string => {
-            // Match a selector that starts its own line — ".ui-select-trigger"
-            // also appears inside compound selectors earlier in the file.
-            const name = selector.endsWith(" {") ? selector.slice(0, -2) : selector;
-            const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{`).exec(css);
-            if (!match) return "";
-            const open = css.indexOf("{", match.index);
-            return css.slice(open + 1, css.indexOf("}", open));
-        };
-        // The rail's short dividers cut a column out of the band instead of
-        // splitting two surfaces, so they keep the light line.
-        for (const selector of [
-            ".ui-divider.activity-rail-divider",
-            ".ui-divider.activity-rail-separator",
-        ]) {
-            assert.match(
-                ruleBody(css, selector),
-                /background:\s*var\(--border-raised\)/,
-                `${selector} should keep the light raised edge`,
-            );
-        }
     });
 
     it("gives dark theme cards a surface that reads above the panel", () => {

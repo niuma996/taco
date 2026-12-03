@@ -11,14 +11,21 @@
     overflow: hidden;
 }
 
-.memory-page-heading {
-    padding: var(--space-3) var(--content-gutter);
+/* Source tabs with the consolidation trigger pinned to their right. Left edge
+   matches the list column below (--space-3); the right edge keeps
+   --content-gutter, which is what the detail column's padding uses. */
+.memory-source-row {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--content-gutter) 0 var(--space-3);
+    border-bottom: 1px solid var(--divider-section);
 }
 
 .memory-source-tabs {
-    flex: 0 0 auto;
-    padding: 0 var(--content-gutter);
-    border-bottom: 1px solid var(--divider-section);
+    flex: 1 1 auto;
+    min-width: 0;
     scrollbar-width: none;
 }
 
@@ -534,10 +541,11 @@
     background: var(--accent-bg-hover);
 }
 
-/* ── Consolidation view ───────────────────────────────────────── */
+/* ── Consolidation dialog ─────────────────────────────────────── */
 
 .memory-dream-trigger {
     position: relative;
+    flex: 0 0 auto;
 }
 
 /* Unapplied preview marker: the only consolidation state the reading view
@@ -548,6 +556,18 @@
     border-radius: var(--radius-circle);
     background: var(--warning);
     flex: 0 0 auto;
+}
+
+/* Wider than the default dialog cap: the preview lists whole entries, and the
+   panel scrolls inside the dialog's height cap rather than growing past it. */
+.memory-dream-modal {
+    width: min(48rem, calc(100vw - 4rem));
+    max-width: none;
+}
+
+.memory-dream-modal .memory-dream-view {
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .memory-dream-view {
