@@ -2,12 +2,12 @@
  * Agent loader: builtin agents from `builtinDir` (caller-provided, test-overridable)
  * plus user-defined agents from `userDirs`. Merge rule: load builtins first,
  * then user agents overwrite by `agentType` (same name → user wins).
- * Frontmatter parsed via gray-matter; files without a frontmatter `name` are skipped.
+ * Frontmatter parsed as YAML 1.2 via `yaml`; files without a frontmatter `name` are skipped.
  */
 
 import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import matter from "gray-matter";
+import { parseFrontmatter } from "../lib/frontmatter.ts";
 import type {
     AgentDefinition,
     AgentFewShot,
@@ -45,10 +45,10 @@ export const MAX_AGENT_TIMEOUT_MINUTES = 600;
 
 /** Split frontmatter; when missing, returns frontmatter={} body=full text. */
 function splitFrontmatter(content: string): { frontmatter: AgentFrontmatter; body: string } {
-    const parsed = matter(content);
+    const parsed = parseFrontmatter(content);
     return {
-        frontmatter: (parsed.data ?? {}) as AgentFrontmatter,
-        body: (parsed.content ?? "").trim(),
+        frontmatter: parsed.data as AgentFrontmatter,
+        body: parsed.content.trim(),
     };
 }
 

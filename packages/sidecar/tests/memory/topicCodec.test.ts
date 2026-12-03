@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import matter from "gray-matter";
+import { parseFrontmatter } from "../../src/lib/frontmatter.ts";
 import { LocalMemoryStore, parseTopicFrontmatter } from "../../src/memory/local/store.ts";
 
 const literals = ["A # B", "key: value", "'quoted'", '"quoted"', "true", "2026-01-02", "中文 🌮"];
@@ -109,7 +109,7 @@ describe("topic codec", () => {
                 ],
             });
             const raw = readFileSync(join(store.topicDir, "roundtrip.md"), "utf8");
-            const data = matter(raw).data;
+            const data = parseFrontmatter(raw).data;
             assert.equal(data.topicCodec, 1);
             assert.equal(data.name, normalized);
             assert.equal(data.description, normalized);
@@ -201,7 +201,7 @@ describe("topic codec", () => {
         assert.equal(updated.content, content);
         assert.equal(store.getTopic("legacy")?.content, content);
         const raw = readFileSync(join(store.topicDir, "legacy.md"), "utf8");
-        assert.equal(matter(raw).data.topicCodec, 1);
+        assert.equal(parseFrontmatter(raw).data.topicCodec, 1);
         assert.ok(raw.endsWith(`${content}\n`));
         const unchanged = await store.updateTopic("legacy", content, { expectedEntry: updated });
         assert.deepEqual(unchanged, updated);

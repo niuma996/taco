@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "node:test";
 import { asSessionId, asWorkspaceId, MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
-import matter from "gray-matter";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { parseFrontmatter, stringifyFrontmatter } from "../../src/lib/frontmatter.ts";
 import { LocalMemoryStore, parseTopicFrontmatter } from "../../src/memory/local/store.ts";
 import type { MemoryEntry } from "../../src/memory/types.ts";
 import * as memoryTypes from "../../src/memory/types.ts";
@@ -74,7 +74,7 @@ describe("memory write contract", () => {
         await store.appendEntry({ ...entry, sources: [source, toolSource] });
         const raw = readFileSync(topicPath(), "utf8");
         assert.deepEqual(
-            matter(raw).data.sources,
+            parseFrontmatter(raw).data.sources,
             [source, toolSource],
             "sources are standard YAML data",
         );
@@ -351,8 +351,8 @@ describe("memory write contract", () => {
             const before = readFileSync(archivedPath, "utf8");
             const restoring = store.restoreTopic(entry.id, { expectedEntry });
             // Runs after restore is submitted but before its queued synchronous tick.
-            const parsed = matter(before);
-            const changed = matter.stringify(parsed, {
+            const parsed = parseFrontmatter(before);
+            const changed = stringifyFrontmatter(parsed.content, {
                 ...parsed.data,
                 ...(edit === "metadata"
                     ? { name: "Edited while queued" }
@@ -394,10 +394,10 @@ describe("memory write contract", () => {
         assert.ok(expectedEntry);
         const archived = await store.archiveTopic(entry.id, { expectedEntry });
         const archivedPath = join(store.topicDir, "archive", `${entry.id}.md`);
-        const parsed = matter(readFileSync(archivedPath, "utf8"));
+        const parsed = parseFrontmatter(readFileSync(archivedPath, "utf8"));
         writeFileSync(
             archivedPath,
-            matter.stringify(parsed, {
+            stringifyFrontmatter(parsed.content, {
                 ...parsed.data,
                 name: "Changed after archive",
                 sources: [source, toolSource],

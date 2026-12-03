@@ -1,4 +1,5 @@
-import matter from "gray-matter";
+import { stringify } from "yaml";
+import { parseYamlRecord } from "../../lib/frontmatter.ts";
 import {
     MEMORY_ENTRY_TYPES,
     type MemoryEntry,
@@ -15,47 +16,35 @@ export function frontmatterValue(value: string): string {
     return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-/** Encode new topics as versioned YAML; unmarked files retain literal legacy semantics. */
+/** Encode new topics as versioned YAML 1.2; unmarked files retain literal legacy semantics. */
 export function buildTopicFile(entry: MemoryEntry): string {
     if (!entry.name.trim()) throw new Error("memory topic name must not be blank");
-    const encoded = matter.stringify(
-        { content: `\n${entry.content.trim()}` },
-        {
-            topicCodec: 1,
-            name: frontmatterValue(entry.name),
-            description: frontmatterValue(entry.description),
-            type: entry.type,
-            createdAt: entry.createdAt,
-            ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
-            ...(entry.archivedAt ? { archivedAt: entry.archivedAt } : {}),
-            ...(entry.explicitlyRequested === undefined
-                ? {}
-                : { explicitlyRequested: entry.explicitlyRequested }),
-            ...(entry.sources?.length ? { sources: unionMemorySources(entry.sources) } : {}),
-        },
-    );
+    const frontmatter: Record<string, unknown> = {
+        topicCodec: 1,
+        name: frontmatterValue(entry.name),
+        description: frontmatterValue(entry.description),
+        type: entry.type,
+        createdAt: entry.createdAt,
+        ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
+        ...(entry.archivedAt ? { archivedAt: entry.archivedAt } : {}),
+        ...(entry.explicitlyRequested === undefined
+            ? {}
+            : { explicitlyRequested: entry.explicitlyRequested }),
+    };
     // Keep fields consumed by pre-codec Taco releases in their old form during
     // rollback: Date.parse(createdAt) and JSON.parse(sources) must still work.
-    const lines = encoded.split("\n");
-    const closing = lines.findIndex((line, index) => index > 0 && line === "---");
-    if (closing < 0) return encoded;
-    for (let index = 1; index < closing; index += 1) {
-        lines[index] = lines[index].replace(
-            /^(createdAt|updatedAt|archivedAt): '(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)'$/,
-            "$1: $2",
-        );
+    // Under YAML 1.2, ISO timestamps are unquoted scalars, and single-line JSON
+    // arrays are valid YAML flow sequences.
+    const yamlLines = stringify(frontmatter, { singleQuote: true, lineWidth: 0 })
+        .trimEnd()
+        .split("\n");
+    if (entry.sources?.length) {
+        yamlLines.push(`sources: ${JSON.stringify(unionMemorySources(entry.sources))}`);
     }
-    const sourcesIndex = lines.findIndex(
-        (line, index) => index > 0 && index < closing && line === "sources:",
-    );
-    if (sourcesIndex >= 0) {
-        lines.splice(
-            sourcesIndex,
-            closing - sourcesIndex,
-            `sources: ${JSON.stringify(unionMemorySources(entry.sources))}`,
-        );
-    }
-    return lines.join("\n");
+    const body = entry.content.trim();
+    return body
+        ? `---\n${yamlLines.join("\n")}\n---\n\n${body}\n`
+        : `---\n${yamlLines.join("\n")}\n---\n\n`;
 }
 
 function parseTopic(raw: string): { frontmatter: TopicFrontmatter; content: string } | null {
@@ -64,7 +53,7 @@ function parseTopic(raw: string): { frontmatter: TopicFrontmatter; content: stri
     const header = match[1];
     let data: Record<string, unknown> = {};
     try {
-        data = matter(`---\n${header}\n---\n`, {}).data;
+        data = parseYamlRecord(header);
     } catch {
         // Reject malformed marked files; unmarked legacy headers need not be YAML.
         // A failed parse cannot distinguish a corrupt marked document from a
@@ -72,8 +61,7 @@ function parseTopic(raw: string): { frontmatter: TopicFrontmatter; content: stri
         const keys = header.matchAll(/^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|topicCodec))[\t ]*:/gm);
         for (const [, key] of keys) {
             try {
-                if (Object.hasOwn(matter(`---\n${key}: null\n---\n`, {}).data, "topicCodec"))
-                    return null;
+                if (Object.hasOwn(parseYamlRecord(`${key}: null`), "topicCodec")) return null;
             } catch {
                 // A malformed key cannot identify the versioned codec.
             }
@@ -158,19 +146,20 @@ function parseSources(values: unknown, marked: boolean): NonNullable<MemoryEntry
             return undefined;
         };
         const sessionId = scalarText(value.sessionId);
-        const recordedAt =
+        const rawRecordedAt =
             value.recordedAt instanceof Date ? value.recordedAt.toISOString() : value.recordedAt;
         const entryId = value.entryId === undefined ? undefined : scalarText(value.entryId);
         if (
             typeof sessionId !== "string" ||
             !sessionId.trim() ||
-            typeof recordedAt !== "string" ||
-            !Number.isFinite(Date.parse(recordedAt)) ||
+            typeof rawRecordedAt !== "string" ||
+            !Number.isFinite(Date.parse(rawRecordedAt)) ||
             (via !== "auto" && via !== "tool") ||
             (value.entryId !== undefined && (typeof entryId !== "string" || !entryId.trim())) ||
             (explicitlyRequested !== undefined && typeof explicitlyRequested !== "boolean")
         )
             continue;
+        const recordedAt = marked ? new Date(rawRecordedAt).toISOString() : rawRecordedAt;
         sources.push({
             sessionId,
             recordedAt,

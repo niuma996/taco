@@ -60,7 +60,6 @@
     "chokidar": "4.0.3",
     "croner": "^9.0.0",
     "fast-glob": "^3.3.3",
-    "gray-matter": "^4.0.3",
     "ignore": "^7.0.16",
     "smol-toml": "1.9.1",
     "typebox": "^1.4.7",

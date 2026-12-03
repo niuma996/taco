@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
-import matter from "gray-matter";
+import { parseFrontmatter, stringifyFrontmatter } from "../../src/lib/frontmatter.ts";
 import { type ArchiveCleanupStore, cleanupArchivedTopics } from "../../src/memory/dream/cleanup.ts";
 import {
     applyPendingDream,
@@ -1960,10 +1960,10 @@ describe("dream maintenance quality", () => {
                 const archived = await archive(id, options);
                 if (id === "a") {
                     const path = join(store.topicDir, "archive", "a.md");
-                    const parsed = matter(readFileSync(path, "utf8"));
+                    const parsed = parseFrontmatter(readFileSync(path, "utf8"));
                     writeFileSync(
                         path,
-                        matter.stringify(parsed, {
+                        stringifyFrontmatter(parsed.content, {
                             ...parsed.data,
                             name: "Replaced archived copy",
                             sources: [sourceB],

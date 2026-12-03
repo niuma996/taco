@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import matter from "gray-matter";
+import { parseFrontmatter } from "../../src/lib/frontmatter.ts";
 import {
     hashOf,
     LocalMemoryStore,
@@ -85,7 +85,7 @@ describe("store", () => {
                 "user_role.md",
             );
             const topic = readFileSync(topicPath, "utf8");
-            assert.equal(matter(topic).data.name, "User uses pnpm");
+            assert.equal(parseFrontmatter(topic).data.name, "User uses pnpm");
             assert.match(topic, /type: user/);
             assert.match(topic, /User explicitly said pnpm\./);
 
@@ -357,13 +357,13 @@ describe("store", () => {
                 join(tmpRoot, "memory", "projects", workspaceKey("ws-test"), "user_role.md"),
                 "utf8",
             );
-            const createdAt = matter(fileRaw2).data.createdAt;
+            const createdAt = parseFrontmatter(fileRaw2).data.createdAt;
             assert.equal(
                 createdAt instanceof Date ? createdAt.toISOString() : createdAt,
                 originalCreatedAt,
             );
             assert.match(fileRaw2, /updatedAt:/);
-            assert.equal(matter(fileRaw2).content.trim(), "new body content");
+            assert.equal(parseFrontmatter(fileRaw2).content.trim(), "new body content");
         });
 
         it("updateTopic frontmatter omits updatedAt line when entry.updatedAt undefined (backward compat)", () => {
