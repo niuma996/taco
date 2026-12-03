@@ -31,7 +31,7 @@ import { PaneHeader } from "../components/PaneHeader";
 import { Button } from "../components/ui/Button";
 import { IconButton } from "../components/ui/IconButton";
 import { Modal } from "../components/ui/Modal";
-import { TabList } from "../components/ui/TabList";
+import { SourceTabsBar } from "../components/ui/SourceTabsBar";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import type {
@@ -309,22 +309,14 @@ export function MemoryPane(props: MemoryPaneProps) {
             : tab === "managed-global"
               ? t("memory.layer.managedGlobal")
               : t(`memory.layer.${tab}`);
-    const tabCount = (tab: MemoryTab): number | undefined => {
-        if (tab === "human") return undefined;
-        if (tab === "associated") {
-            return (data.topics ?? []).filter((topic) => topic.memoryLayer === "workspace").length;
-        }
-        if (tab === "managed-global") {
-            return (data.topics ?? []).filter((topic) => topic.memoryLayer === "managed-global")
-                .length;
-        }
-        if (tab === "current") {
-            return (data.topics ?? []).filter(
-                (topic) => topic.memoryLayer === undefined || topic.memoryLayer === "current",
-            ).length;
-        }
-        return data.topics.length;
-    };
+    const tabHint = (tab: MemoryTab): string =>
+        tab === "current"
+            ? targetKind === "channel"
+                ? "memory.layer.currentChannelHint"
+                : "memory.layer.currentWorkspaceHint"
+            : tab === "managed-global"
+              ? "memory.layer.managedGlobalHint"
+              : `memory.layer.${tab}Hint`;
     const showArchived =
         archivedExpanded || terms.length > 0 || selectedArchivedTopic !== undefined;
 
@@ -480,36 +472,29 @@ export function MemoryPane(props: MemoryPaneProps) {
 
     return (
         <div className="memory-page">
-            <div className="memory-source-row">
-                <TabList
-                    className="memory-source-tabs"
-                    label={t("memory.layer.label")}
-                    value={memoryTab}
-                    onValueChange={(tab) => {
-                        setMemoryTab(tab);
-                        onSelect(MEMORY_ROOT_ID);
-                    }}
-                    items={memoryTabs.map((value) => {
-                        const Icon =
-                            value === "human" || value === "managed-global"
-                                ? Globe2
-                                : value === "associated"
-                                  ? FolderKanban
-                                  : Layers3;
-                        const count = tabCount(value);
-                        return {
-                            value,
-                            label: tabLabel(value),
-                            icon: <Icon size={14} aria-hidden="true" />,
-                            trailing:
-                                count !== undefined ? (
-                                    <span className="memory-source-tab-count" aria-hidden="true">
-                                        {count}
-                                    </span>
-                                ) : undefined,
-                        };
-                    })}
-                />
+            <SourceTabsBar
+                className="memory-source-row"
+                label={t("memory.layer.label")}
+                value={memoryTab}
+                onValueChange={(tab) => {
+                    setMemoryTab(tab);
+                    onSelect(MEMORY_ROOT_ID);
+                }}
+                items={memoryTabs.map((value) => {
+                    const Icon =
+                        value === "human" || value === "managed-global"
+                            ? Globe2
+                            : value === "associated"
+                              ? FolderKanban
+                              : Layers3;
+                    return {
+                        value,
+                        label: tabLabel(value),
+                        icon: <Icon size={14} aria-hidden="true" />,
+                    };
+                })}
+                description={t(tabHint(memoryTab))}
+            >
                 {dream ? (
                     <Button
                         size="sm"
@@ -525,7 +510,7 @@ export function MemoryPane(props: MemoryPaneProps) {
                         ) : null}
                     </Button>
                 ) : null}
-            </div>
+            </SourceTabsBar>
             <div className="memory-pane catalog-pane">
                 <div className="memory-list catalog-list">
                     {/* Counts cover topics only. The global MEMORY.md row is pinned and

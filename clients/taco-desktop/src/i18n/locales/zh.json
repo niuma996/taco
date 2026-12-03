@@ -937,7 +937,13 @@
       "associated": "关联工作区记忆",
       "associatedItem": "关联工作区 · {{workspace}}",
       "managedGlobal": "Taco 系统记忆",
-      "managedItem": "Taco 系统记忆"
+      "managedItem": "Taco 系统记忆",
+      "effectiveHint": "聚合各来源后的最终记忆，含公共 MEMORY.md。",
+      "humanHint": "人工维护的公共 MEMORY.md，始终继承。",
+      "currentWorkspaceHint": "仅显示当前工作区写入的记忆。",
+      "currentChannelHint": "仅显示当前渠道聊天写入的记忆。",
+      "associatedHint": "已授权关联工作区继承来的记忆，只读。",
+      "managedGlobalHint": "Taco 维护的系统记忆，可在渠道策略中开关。"
     },
     "noTopics": "本项目暂无 记忆条目。",
     "noDescription": "（无描述）",

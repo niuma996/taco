@@ -6,7 +6,7 @@ import type { ConfigurationScope, ConfigurationScopeVariant } from "../lib/confi
 import type { WorkspaceMode } from "../lib/conversationMode";
 import { Button } from "./ui/Button";
 import { Select } from "./ui/Select";
-import { TabList } from "./ui/TabList";
+import { SourceTabsBar } from "./ui/SourceTabsBar";
 
 export interface ConfigurationScopeBarProps {
     variant: ConfigurationScopeVariant;
@@ -112,28 +112,29 @@ export function ConfigurationScopeBar({
                 )}
             </div>
             {scopes.length > 0 ? (
-                <div className="configuration-scope-source">
-                    <TabList
-                        className="configuration-scope-tabs"
-                        label={t("configScope.label")}
-                        value={scope}
-                        onValueChange={onScopeChange}
-                        items={scopes.map((value) => {
-                            const Icon = ICONS[value];
-                            return {
-                                value,
-                                label: t(`configScope.${value}`),
-                                icon: <Icon size={14} aria-hidden="true" />,
-                            };
-                        })}
-                    />
-                    <div className="configuration-scope-description" id={descriptionId}>
-                        {scope === "global" && (
-                            <span className="configuration-scope-global">~/.taco</span>
-                        )}
-                        <span className="configuration-scope-hint">{t(hint)}</span>
-                    </div>
-                </div>
+                <SourceTabsBar
+                    className="configuration-scope-source"
+                    label={t("configScope.label")}
+                    value={scope}
+                    onValueChange={onScopeChange}
+                    items={scopes.map((value) => {
+                        const Icon = ICONS[value];
+                        return {
+                            value,
+                            label: t(`configScope.${value}`),
+                            icon: <Icon size={14} aria-hidden="true" />,
+                        };
+                    })}
+                    descriptionId={descriptionId}
+                    description={
+                        <>
+                            {scope === "global" && (
+                                <span className="configuration-scope-global">~/.taco</span>
+                            )}
+                            <span className="configuration-scope-hint">{t(hint)}</span>
+                        </>
+                    }
+                />
             ) : null}
         </div>
     );

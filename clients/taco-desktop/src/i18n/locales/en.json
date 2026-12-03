@@ -937,7 +937,13 @@
       "associated": "Associated workspaces",
       "associatedItem": "Associated workspace · {{workspace}}",
       "managedGlobal": "Taco system memory",
-      "managedItem": "Taco system memory"
+      "managedItem": "Taco system memory",
+      "effectiveHint": "Memory after merging every source, including the public MEMORY.md.",
+      "humanHint": "The hand-maintained public MEMORY.md, always inherited.",
+      "currentWorkspaceHint": "Only memory written by this workspace.",
+      "currentChannelHint": "Only memory written by this channel chat.",
+      "associatedHint": "Memory inherited from granted associated workspaces, read-only.",
+      "managedGlobalHint": "Taco's system memory; toggle it in the channel policy."
     },
     "noTopics": "No memory entries for this project yet.",
     "noDescription": "(no description)",

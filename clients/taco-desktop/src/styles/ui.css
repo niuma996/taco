@@ -1078,3 +1078,32 @@
     background: var(--segment-active-bg);
     color: var(--fg);
 }
+
+/* A pane's source/layer strip: tabs with a trailing action on the same row and
+   a description of the selected layer under it. Sits on the list column's
+   surface, one step below the content tier. Feature styles own the gutters and
+   the divider below the strip. */
+.ui-source-tabs {
+    background: var(--pane-list-bg);
+}
+
+.ui-source-tabs__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.ui-source-tabs__tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ui-source-tabs__description {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-2) 0 var(--space-3);
+    color: var(--fg-dim);
+    font-size: var(--text-xs);
+    line-height: var(--leading-normal);
+}

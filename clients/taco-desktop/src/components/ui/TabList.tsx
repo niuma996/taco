@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 
-interface TabItem<T extends string> {
+export interface TabItem<T extends string> {
     value: T;
     label: string;
     icon?: ReactNode;

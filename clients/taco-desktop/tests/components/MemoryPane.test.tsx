@@ -668,4 +668,32 @@ describe("MemoryPane", () => {
         expect(screen.getByText("memory.inheritedReadOnly")).toBeTruthy();
         expect(screen.queryByText("memory.delete")).toBeNull();
     });
+
+    it("describes the selected source layer instead of counting its entries", () => {
+        render(
+            <MemoryPane
+                data={sampleData}
+                loading={false}
+                error={null}
+                selectedId={MEMORY_ROOT_ID}
+                onSelect={() => {}}
+                onSaveMemory={async () => ({ ok: true })}
+                onDeleteTopic={async () => {}}
+                onRefresh={() => {}}
+                saving={false}
+            />,
+        );
+
+        assert.equal(document.querySelectorAll(".memory-source-tab-count").length, 0);
+        assert.equal(
+            document.querySelector(".ui-source-tabs__description")?.textContent,
+            "memory.layer.effectiveHint",
+        );
+
+        fireEvent.click(screen.getByRole("tab", { name: "memory.layer.human" }));
+        assert.equal(
+            document.querySelector(".ui-source-tabs__description")?.textContent,
+            "memory.layer.humanHint",
+        );
+    });
 });
