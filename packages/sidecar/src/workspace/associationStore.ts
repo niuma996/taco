@@ -326,10 +326,10 @@ export class WorkspaceAssociationStore {
         key: WorkspaceAssociationKey,
         write: WorkspaceAssociationWrite | readonly string[],
     ): Promise<WorkspaceAssociationResolution> {
-        const prepared = this.prepare(key, isRootList(write) ? { roots: write } : write);
         const run = this.chain.then(async () => {
             const release = await this.acquireFileLock();
             try {
+                const prepared = this.prepare(key, isRootList(write) ? { roots: write } : write);
                 // The lock must cover the read as well as the write. Separate
                 // store instances are used by daemon connections, so a lock
                 // only around persist() would still allow stale read-modify-
@@ -362,20 +362,24 @@ export class WorkspaceAssociationStore {
                 next.grants = grants;
                 next.version = ASSOCIATIONS_DOCUMENT_VERSION;
                 await this.persist(next);
+                return prepared;
             } finally {
                 await release();
             }
         });
-        this.chain = run.catch(() => {});
-        await run;
+        this.chain = run.then(
+            () => undefined,
+            () => undefined,
+        );
+        const prepared = await run;
         return { roots: prepared.roots, entries: prepared.entries };
     }
 
     /**
      * Normalize a write into the roots to store plus the grants per root.
      *
-     * Validation happens here, outside the file lock: the rules do not
-     * depend on the document, and a rejected write must not hold the lock.
+     * Legacy writes read grants as part of preparation, so callers run this
+     * under the same inter-process lock as the document read-modify-write.
      */
     private prepare(
         key: WorkspaceAssociationKey,

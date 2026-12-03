@@ -460,6 +460,41 @@ describe("agents.write", () => {
             );
         });
 
+        it("lets higher-priority layers shadow associated and global agents", async () => {
+            const associatedRoot = mkdtempSync(join(tmpdir(), "taco-agent-associated-"));
+            const associatedDir = join(associatedRoot, ".taco", "agents");
+            const associatedCtx = () => ({
+                ...ctx(),
+                associatedAgentDirs: [{ root: associatedRoot, dir: associatedDir }],
+            });
+            try {
+                const associated = def({
+                    agentType: "shared-associated",
+                    filePath: join(associatedDir, "shared-associated.md"),
+                });
+                await writeUserAgent(
+                    params({ agentType: "shared-associated", scope: "workspace" }),
+                    [associated],
+                    associatedCtx(),
+                );
+                assert.equal(existsSync(join(projectAgentsDir(), "shared-associated.md")), true);
+
+                const global = def({ agentType: "shared-global" });
+                await writeUserAgent(
+                    params({
+                        agentType: "shared-global",
+                        scope: "associated",
+                        dir: associatedRoot,
+                    }),
+                    [global],
+                    associatedCtx(),
+                );
+                assert.equal(existsSync(join(associatedDir, "shared-global.md")), true);
+            } finally {
+                rmSync(associatedRoot, { recursive: true, force: true });
+            }
+        });
+
         it("still rejects shadowing a builtin or a hand-managed directory", async () => {
             for (const filePath of [
                 "/pkg/builtin/explorer.md",

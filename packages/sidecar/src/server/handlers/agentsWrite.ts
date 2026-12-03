@@ -389,10 +389,13 @@ export async function writeUserAgent(
     const existing = currentAgents.find((a) => a.agentType === target);
     if (existing !== undefined && target !== previousType) {
         const provenance = resolveConfigurationLayer(existing, agentLayerRoots(ctx));
+        const layerRank = { global: 0, associated: 1, workspace: 2 } as const;
         const shadowsFallback =
-            scope === "workspace" &&
-            (provenance.scope === "global" ||
-                (provenance.scope === "workspace" && !provenance.editable));
+            provenance.scope !== undefined &&
+            (layerRank[scope] > layerRank[provenance.scope] ||
+                (scope === "workspace" &&
+                    provenance.scope === "workspace" &&
+                    !provenance.editable));
         if (!shadowsFallback) {
             throw new AgentWriteError(
                 `agent type "${target}" already exists (${existing.source}) — pick another name`,

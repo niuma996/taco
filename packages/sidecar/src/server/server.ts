@@ -93,9 +93,12 @@ import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
 import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
 import type { QueueScheduledWork } from "../work/workService.ts";
 import { WorkService } from "../work/workService.ts";
+import { associatedRootsWithGrant } from "../workspace/associatedConfigSources.ts";
+import { AssociationFileWatcher } from "../workspace/associationFileWatcher.ts";
 import {
     associationAffectsWorkspace,
     WorkspaceAssociationStore,
+    workspaceAssociationsPath,
 } from "../workspace/associationStore.ts";
 import { resolveMemoryRoot } from "../workspace/memoryRoot.ts";
 import { type ChannelControlSurface, createChannelControl } from "./channelControl.ts";
@@ -189,6 +192,9 @@ export class SidecarServer implements ServerRpcSurface {
     /** Live workspace table + cold-start single-flight — see workspaceRegistry.ts. */
     private readonly workspaces: WorkspaceRegistry;
     private readonly workspaceFactory: WorkspaceFactory;
+    private readonly associationWatcher: AssociationFileWatcher;
+    private readonly associationSnapshots = new Map<WorkspaceId, AssociationSnapshot>();
+    private associationRefresh: Promise<void> = Promise.resolve();
     readonly artifacts: ArtifactStore;
     private readonly artifactDeliverer: ArtifactDeliverer;
     private readonly artifactSettings = new ArtifactChannelSettings();
@@ -398,6 +404,10 @@ export class SidecarServer implements ServerRpcSurface {
         this.mcpScope = options.mcpScope ?? new McpScope();
         this.imPolicyStore = new ImWorkspacePolicyStore();
         this.associationStore = new WorkspaceAssociationStore();
+        this.associationWatcher = new AssociationFileWatcher({
+            filePath: workspaceAssociationsPath(),
+            onChange: () => this.refreshExternalAssociations(),
+        });
         this.sessionEvents = new SessionEventLog(512, options.pushLog);
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
         this.channelRegistry = new ChannelRegistry();
@@ -669,6 +679,8 @@ export class SidecarServer implements ServerRpcSurface {
         this.transport = transport;
         this.connection = new ConnectionServer(this, transport, this.clientSinkRegistry);
         await this.connection.start();
+        await this.associationWatcher.start();
+        this.captureAssociationSnapshots();
 
         this.conversationRouter ??= await ConversationRouter.load(tacoHome());
         this.conversationRouter.on("conversation", this.onRouterConversation);
@@ -731,6 +743,8 @@ export class SidecarServer implements ServerRpcSurface {
     /** Stop — close all harnesses held by runtimes */
     async stop(): Promise<void> {
         this.stopped = true;
+        await this.associationWatcher.stop();
+        await this.associationRefresh;
         this.channelBindBroker.off("status", this.onBrokerStatus);
         this.conversationRouter?.off("conversation", this.onRouterConversation);
         this.conversationRouter?.off("activity", this.onRouterActivity);
@@ -1078,7 +1092,10 @@ export class SidecarServer implements ServerRpcSurface {
         if (this.stopped) throw new Error("sidecar is stopped");
         return this.cleanupGate.run(cwd, async () => {
             if (options.refreshConfig !== false) await this.refreshConfiguration();
-            return this.workspaces.ensure(cwd);
+            const wasLive = this.workspaces.get(cwd) !== undefined;
+            const workspace = await this.workspaces.ensure(cwd);
+            if (!wasLive) this.captureAssociationSnapshot(cwd);
+            return workspace;
         });
     }
 
@@ -1370,20 +1387,18 @@ export class SidecarServer implements ServerRpcSurface {
      * Workspace directory-association control surface, consumed by the
      * `workspace.associations.*` handlers.
      *
-     * The store is file-backed and read on every use, so a write takes
-     * effect for every workspace in the process at once — no invalidation
-     * pass, and no stale copy to reconcile. What still needs the server is
-     * the push fan-out: the affected workspaces must be addressed by the
-     * server that owns them, and in daemon mode the IM workspaces live on
-     * the resident host rather than on the connection server that received
-     * the request.
+     * The store is file-backed and read on every use, while live catalogs need
+     * an explicit refresh after a write. The server owns that refresh and the
+     * push fan-out: affected workspaces must be addressed by the server that
+     * owns them, and in daemon mode the IM workspaces live on the resident host
+     * rather than on the connection server that received the request.
      */
     readonly associations: WorkspaceAssociationsControl = {
         get: (key) => this.associationStore.get(key),
         set: async (key, write) => {
             const stored = await this.associationStore.set(key, write);
-            this.broadcastAssociationsChanged(key);
             await this.refreshAssociationsFor(key);
+            this.broadcastAssociationsChanged(key);
             return stored;
         },
         resolve: (workspace) => this.associationStore.resolve(workspace),
@@ -1399,13 +1414,86 @@ export class SidecarServer implements ServerRpcSurface {
      * knows which workspaces a key affects (conversation / peer / channel
      * inheritance).
      */
-    private async refreshAssociationsFor(key: WorkspaceAssociationKey): Promise<void> {
+    private refreshAssociationsFor(key: WorkspaceAssociationKey): Promise<void> {
+        return this.enqueueAssociationRefresh(async () => {
+            const builtinDir = join(resourceRoot(), "agents", "builtin");
+            for (const cwd of this.workspaces.keys()) {
+                if (!associationAffectsWorkspace(cwd, key)) continue;
+                const ws = this.workspaces.get(cwd);
+                if (!ws) continue;
+                await this.refreshAssociationWorkspace(cwd, ws, builtinDir);
+            }
+        });
+    }
+
+    private captureAssociationSnapshots(): void {
+        for (const cwd of this.workspaces.keys()) this.captureAssociationSnapshot(cwd);
+    }
+
+    private captureAssociationSnapshot(cwd: WorkspaceId): void {
+        this.associationSnapshots.set(
+            cwd,
+            snapshotAssociationResolution(this.associationStore.resolve(cwd)),
+        );
+    }
+
+    private refreshExternalAssociations(): Promise<void> {
+        return this.enqueueAssociationRefresh(() => this.refreshExternalAssociationsOnce());
+    }
+
+    private enqueueAssociationRefresh(task: () => Promise<void>): Promise<void> {
+        const next = this.associationRefresh.then(task);
+        this.associationRefresh = next.catch((error) => {
+            log.warn(`association refresh failed: ${String(error)}`);
+        });
+        return next;
+    }
+
+    private async refreshExternalAssociationsOnce(): Promise<void> {
         const builtinDir = join(resourceRoot(), "agents", "builtin");
         for (const cwd of this.workspaces.keys()) {
-            if (!associationAffectsWorkspace(cwd, key)) continue;
             const ws = this.workspaces.get(cwd);
             if (!ws) continue;
-            await ws.reloadSkillsNow();
+            const previous = this.associationSnapshots.get(cwd);
+            const currentResolution = this.associationStore.resolve(cwd);
+            const current = snapshotAssociationResolution(currentResolution);
+            if (sameAssociationSnapshot(previous, current)) continue;
+            try {
+                await this.refreshAssociationWorkspace(cwd, ws, builtinDir, current);
+            } catch (error) {
+                log.warn(`association refresh failed for ${cwd}: ${String(error)}`);
+                continue;
+            }
+            const keys = [previous?.source, current.source].filter(isAssociationKey);
+            if (keys.length === 0) {
+                this.broadcastAssociationsChangedForWorkspace(cwd, {
+                    scope: "workspace",
+                    id: cwd,
+                });
+            } else {
+                for (const key of uniqueAssociationKeys(keys)) {
+                    this.broadcastAssociationsChangedForWorkspace(cwd, key);
+                }
+            }
+        }
+    }
+
+    private async refreshAssociationWorkspace(
+        cwd: WorkspaceId,
+        ws: WorkspaceRuntime,
+        builtinDir: string,
+        current = snapshotAssociationResolution(this.associationStore.resolve(cwd)),
+    ): Promise<void> {
+        const previous = this.associationSnapshots.get(cwd);
+        const previousEntries = previous?.entries ?? [];
+        const skillsChanged =
+            orderedGrantRoots(previousEntries, "skills") !==
+            orderedGrantRoots(current.entries, "skills");
+        const agentsChanged =
+            orderedGrantRoots(previousEntries, "agents") !==
+            orderedGrantRoots(current.entries, "agents");
+        if (skillsChanged) await ws.reloadSkillsNow();
+        if (agentsChanged) {
             ws.reloadAgentsNow(
                 await loadAgents({
                     builtinDir,
@@ -1413,6 +1501,16 @@ export class SidecarServer implements ServerRpcSurface {
                 }),
             );
         }
+        this.associationSnapshots.set(cwd, current);
+    }
+
+    private broadcastAssociationsChangedForWorkspace(
+        workspace: WorkspaceId,
+        key: WorkspaceAssociationKey,
+    ): void {
+        this.workspacePush.emit(PushMethods.WorkspaceAssociationsChanged, workspace, undefined, {
+            key,
+        });
     }
 
     /** Fans a channel binding transition out to every workspace. Binding is
@@ -1485,4 +1583,57 @@ export class SidecarServer implements ServerRpcSurface {
             });
         }
     }
+}
+
+interface AssociationSnapshot {
+    readonly entries: readonly { path: string; grants?: { agents?: boolean; skills?: boolean } }[];
+    readonly source?: WorkspaceAssociationKey;
+}
+
+function snapshotAssociationResolution(resolution: {
+    readonly entries: AssociationSnapshot["entries"];
+    readonly source?: WorkspaceAssociationKey;
+}): AssociationSnapshot {
+    return {
+        entries: resolution.entries.map((entry) => ({
+            path: entry.path,
+            ...(entry.grants ? { grants: { ...entry.grants } } : {}),
+        })),
+        ...(resolution.source ? { source: { ...resolution.source } } : {}),
+    };
+}
+
+function sameAssociationSnapshot(
+    previous: AssociationSnapshot | undefined,
+    current: AssociationSnapshot,
+): boolean {
+    return JSON.stringify(previous) === JSON.stringify(current);
+}
+
+function orderedGrantRoots(
+    entries: AssociationSnapshot["entries"],
+    grant: "agents" | "skills",
+): string {
+    return JSON.stringify(associatedRootsWithGrant(entries, grant));
+}
+
+function isAssociationKey(value: unknown): value is WorkspaceAssociationKey {
+    if (!value || typeof value !== "object") return false;
+    const key = value as { scope?: unknown; id?: unknown };
+    return (
+        (key.scope === "workspace" || key.scope === "peer" || key.scope === "channel") &&
+        typeof key.id === "string"
+    );
+}
+
+function uniqueAssociationKeys(
+    keys: readonly WorkspaceAssociationKey[],
+): WorkspaceAssociationKey[] {
+    const seen = new Set<string>();
+    return keys.filter((key) => {
+        const identity = `${key.scope}:${key.id}`;
+        if (seen.has(identity)) return false;
+        seen.add(identity);
+        return true;
+    });
 }

@@ -52,7 +52,7 @@ export function parseSkillDocument(content: string): {
     const parsed = parse(normalized.slice(4, endIndex));
     return {
         frontmatter: (parsed ?? {}) as Record<string, unknown>,
-        body: normalized.slice(endIndex + 4).trim(),
+        body: normalized.slice(endIndex + 4).replace(/^\n/, ""),
     };
 }
 
@@ -67,7 +67,7 @@ export function parseYamlFrontmatter(content: string): Record<string, unknown> {
 /** Render frontmatter and body in the format pi's loader reads. */
 export function stringifySkillDocument(frontmatter: Record<string, unknown>, body: string): string {
     const yaml = stringify(frontmatter, { lineWidth: 0 }).trimEnd();
-    return `---\n${yaml}\n---\n\n${body.trimEnd()}\n`;
+    return `---\n${yaml}\n---\n${body.trimEnd()}\n`;
 }
 
 // ── cache ─────────────────────────────────────────────────────────────────────

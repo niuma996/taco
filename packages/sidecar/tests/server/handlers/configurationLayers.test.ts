@@ -52,7 +52,7 @@ it("preserves explicit skill layer identities when global and workspace roots ov
             });
             assert.match(content.content, /shared body/);
             assert.equal(content.frontmatter.name, "overlap-example");
-            assert.equal(content.body, "shared body");
+            assert.equal(content.body, "shared body\n");
             assert.deepEqual(content.layer, skill.layer);
         }
         const effective = await callMethod<SkillsListResult>("skills.list", {

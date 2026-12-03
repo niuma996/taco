@@ -601,7 +601,12 @@ export function useSidecarStream(
             if (push.method === PushMethods.WorkspaceAssociationsChanged) {
                 const params = push.params as { key?: WorkspaceAssociationKey } | undefined;
                 if (params?.key) {
-                    void invalidateWorkspaceAssociationsQueries(queryClient, client, params.key);
+                    void invalidateWorkspaceAssociationsQueries(
+                        queryClient,
+                        client,
+                        params.key,
+                        push.workspace,
+                    );
                 }
                 return;
             }

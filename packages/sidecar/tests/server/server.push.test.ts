@@ -198,7 +198,7 @@ describe("associationsFanout", () => {
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/associationsFanout.test.ts
      */
 
-    useTempTacoHome("associations-fanout");
+    const associationHome = useTempTacoHome("associations-fanout");
 
     interface CapturedPush {
         method: string;
@@ -243,6 +243,71 @@ describe("associationsFanout", () => {
         await server.start(new NullTransport(), []);
         return { server, pushes };
     }
+
+    describe("external association changes", () => {
+        it("refreshes a workspace opened after startup on external revoke", async (t) => {
+            const home = associationHome;
+            const project = await mkdtemp(join(tmpdir(), "association-project-"));
+            const shared = await mkdtemp(join(tmpdir(), "association-shared-"));
+            const associationFile = join(home, "workspace-associations.json");
+            await writeFile(
+                associationFile,
+                JSON.stringify({
+                    workspaces: { [project]: [shared] },
+                    grants: {
+                        workspaces: { [project]: { [shared]: { skills: true } } },
+                    },
+                }),
+            );
+            const reloads = { skills: 0, agents: 0 };
+            const registry = new WorkspaceRegistry(
+                async () =>
+                    ({
+                        reloadSkillsNow: async () => {
+                            reloads.skills += 1;
+                        },
+                        reloadAgentsNow: () => {
+                            reloads.agents += 1;
+                        },
+                        configSources: { agentDirs: [], skillDirs: [], workspaceAgentDirs: [] },
+                        executionCwd: project,
+                        associatedRoots: () => [shared],
+                        dispose: async () => {},
+                    }) as never,
+            );
+            const pushes: ServerPush[] = [];
+            const sinks = new ClientSinkRegistry();
+            const transport = new InMemoryTransport();
+            transport.send = async (frame) => {
+                if ("method" in frame && frame.method === "workspace.associations_changed")
+                    pushes.push(frame);
+            };
+            sinks.add(transport);
+            const server = new SidecarServer({
+                providerKeyStore: new ProviderKeyStore({}),
+                workspaceRegistry: registry,
+                clientSinkRegistry: sinks,
+            });
+            await server.start(new NullTransport(), []);
+            await server.ensureWorkspace(asWorkspaceId(project));
+            t.after(async () => {
+                await server.stop();
+                await rm(project, { recursive: true, force: true });
+                await rm(shared, { recursive: true, force: true });
+            });
+            const replacement = `${associationFile}.tmp`;
+            await writeFile(replacement, JSON.stringify({ workspaces: {} }));
+            await (await import("node:fs/promises")).rename(replacement, associationFile);
+            await server.ensureWorkspace(asWorkspaceId(project));
+            const deadline = Date.now() + 2_000;
+            while (reloads.skills === 0 && Date.now() < deadline) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            assert.equal(reloads.skills, 1);
+            assert.equal(reloads.agents, 0);
+            assert.equal(pushes.length, 1);
+        });
+    });
 
     describe("workspace.associations_changed fan-out", () => {
         it("reaches a workspace whose registry spelling differs from the writer's, with the raw key", async (t) => {

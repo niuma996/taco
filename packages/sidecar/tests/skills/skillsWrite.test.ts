@@ -27,7 +27,11 @@ import {
     SkillWriteError,
     writeSkill,
 } from "../../src/server/handlers/skillsWrite.ts";
-import { parseYamlFrontmatter } from "../../src/skills/skillFrontmatter.ts";
+import {
+    parseSkillDocument,
+    parseYamlFrontmatter,
+    stringifySkillDocument,
+} from "../../src/skills/skillFrontmatter.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
 describe("skills write", () => {
@@ -58,6 +62,19 @@ describe("skills write", () => {
             ...overrides,
         } as SkillsWriteParams;
     }
+
+    it("preserves leading indentation through an editor round trip", () => {
+        const original = stringifySkillDocument(
+            { name: "review", description: "Review changes carefully" },
+            "    if (ready) {\n        run();\n    }",
+        );
+        const parsed = parseSkillDocument(original);
+        assert.equal(parsed.body, "    if (ready) {\n        run();\n    }\n");
+        assert.equal(
+            parseSkillDocument(stringifySkillDocument(parsed.frontmatter, parsed.body)).body,
+            parsed.body,
+        );
+    });
 
     it("writes a skill the loader accepts", async () => {
         const written = await writeSkill(params(), { workspaceDir: workspace });

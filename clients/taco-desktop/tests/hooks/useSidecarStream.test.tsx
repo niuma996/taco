@@ -131,6 +131,54 @@ async function flush() {
 }
 
 describe("useSidecarStream isolation", () => {
+    it("invalidates association and configuration queries for the pushed workspace", async () => {
+        const q = queryWrapper();
+        const h = setup(undefined, {}, q);
+        const associatedKey = resourceQueryKey(
+            h.client,
+            "workspace-associations",
+            "workspace",
+            "/w",
+        );
+        const skillKey = resourceQueryKey(h.client, "skills", "/w", "effective");
+        const skillContentKey = resourceQueryKey(h.client, "skill-content", "/w", "effective");
+        const agentKey = resourceQueryKey(h.client, "agents", "/w", "effective");
+        const agentContentKey = resourceQueryKey(h.client, "agent-content", "/w", "effective");
+        const inheritedAssociationKey = resourceQueryKey(
+            h.client,
+            "workspace-associations",
+            "channel",
+            "chan-1",
+        );
+        const otherSkillKey = resourceQueryKey(h.client, "skills", "/other", "effective");
+        for (const key of [
+            associatedKey,
+            inheritedAssociationKey,
+            skillKey,
+            skillContentKey,
+            agentKey,
+            agentContentKey,
+            otherSkillKey,
+        ]) {
+            q.queryClient.setQueryData(key, []);
+        }
+
+        await act(async () =>
+            h.push({
+                method: PushMethods.WorkspaceAssociationsChanged,
+                workspace: asWorkspaceId("/w"),
+                params: { key: { scope: "workspace", id: "/w" } },
+            }),
+        );
+        expect(q.queryClient.getQueryState(associatedKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(inheritedAssociationKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(skillKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(skillContentKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(agentKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(agentContentKey)?.isInvalidated).toBe(true);
+        expect(q.queryClient.getQueryState(otherSkillKey)?.isInvalidated).toBe(false);
+    });
+
     it.each(["created", "removed"] as const)(
         "refreshes live Git and worktrees on a process-level %s push",
         async (kind) => {

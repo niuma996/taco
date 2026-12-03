@@ -346,7 +346,7 @@ describe("associated configuration layers", () => {
                     filePath: skills.skills[0]?.filePath,
                 },
             });
-            assert.equal(skillContent.body, `${suffix} body`);
+            assert.equal(skillContent.body, `${suffix} body\n`);
             assert.deepEqual(skillContent.layer, { layer: "associated", associatedDir: dir });
             assert.equal(skillContent.editable, skills.skills[0]?.editable);
 

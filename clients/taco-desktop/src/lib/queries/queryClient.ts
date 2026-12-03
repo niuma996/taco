@@ -125,13 +125,28 @@ export function invalidateWorkQueries(queryClient: QueryClient, client: TacoClie
     });
 }
 
-export function invalidateWorkspaceAssociationsQueries(
+export async function invalidateWorkspaceAssociationsQueries(
     queryClient: QueryClient,
     client: TacoClient,
     key: WorkspaceAssociationKey,
+    workspace?: string,
 ) {
-    return refreshQueries(queryClient, {
-        queryKey: resourceQueryKey(client, "workspace-associations", key.scope, key.id),
+    if (workspace === undefined) {
+        await refreshQueries(queryClient, {
+            queryKey: resourceQueryKey(client, "workspace-associations", key.scope, key.id),
+        });
+        return;
+    }
+    await refreshQueries(queryClient, {
+        predicate: (query) =>
+            query.queryKey[0] === "sidecar" &&
+            query.queryKey[1] === clientQueryKey(client)[1] &&
+            (query.queryKey[2] === "workspace-associations" ||
+                query.queryKey[2] === "skills" ||
+                query.queryKey[2] === "skill-content" ||
+                query.queryKey[2] === "agents" ||
+                query.queryKey[2] === "agent-content") &&
+            (query.queryKey[2] === "workspace-associations" || query.queryKey[3] === workspace),
     });
 }
 

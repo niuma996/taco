@@ -250,6 +250,27 @@ describe("associationStore", () => {
             assert.deepEqual(stored.entries, [{ path: otherDir, grants: { skills: true } }]);
         });
 
+        it("reads legacy grants after earlier writes in the serial queue", async () => {
+            const key = { scope: "workspace" as const, id: workspaceDir };
+            let release!: () => void;
+            const pending = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            (store as unknown as { chain: Promise<void> }).chain = pending;
+            const legacyWrite = store.set(key, { roots: [otherDir] });
+
+            const writer = new WorkspaceAssociationStore({ home });
+            await writer.set(key, {
+                entries: [{ path: otherDir, grants: { agents: true, skills: true } }],
+            });
+            release();
+            await legacyWrite;
+
+            assert.deepEqual(store.get(key).entries, [
+                { path: otherDir, grants: { agents: true, skills: true } },
+            ]);
+        });
+
         it("removes the grants of a path a legacy roots-only write drops", async () => {
             await store.set(
                 { scope: "workspace", id: workspaceDir },
