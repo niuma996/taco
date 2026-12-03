@@ -256,13 +256,20 @@ describe("associationStore", () => {
             const pending = new Promise<void>((resolve) => {
                 release = resolve;
             });
-            (store as unknown as { chain: Promise<void> }).chain = pending;
-            const legacyWrite = store.set(key, { roots: [otherDir] });
+            void (
+                store as unknown as { writes: { run(fn: () => Promise<void>): Promise<void> } }
+            ).writes.run(() => pending);
+            let legacySettled = false;
+            const legacyWrite = store.set(key, { roots: [otherDir] }).then((res) => {
+                legacySettled = true;
+                return res;
+            });
 
             const writer = new WorkspaceAssociationStore({ home });
             await writer.set(key, {
                 entries: [{ path: otherDir, grants: { agents: true, skills: true } }],
             });
+            assert.equal(legacySettled, false, "queued write must wait behind earlier slot");
             release();
             await legacyWrite;
 

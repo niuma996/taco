@@ -1,40 +1,32 @@
-/** Sidecar host: owns lifecycle and admits RPCs before dispatching to registered handlers. */
+/** Sidecar host: owns lifecycle and coordinates RPC, channel, association, IM policy, and work subsystems. */
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai";
 import {
-    type AgentMessage,
     asSessionId,
     asWorkspaceId,
     type ChannelStatusEntry,
     type ClientCapabilities,
     type CustomProviderApi,
-    createRpcRequest,
-    ErrorCodes,
     IM_CWD_PREFIX,
     makeImCwd,
     PushMethods,
     parseImCwd,
-    RPC,
     type RpcRequest,
     type RpcResponse,
-    type RpcValidationErrorData,
-    type RpcValidationIssue,
     type SessionEventsGetResult,
     type SessionId,
     type SidecarCapabilities,
     type SupportedLocale,
     WORKSPACE_ANY,
-    type WorkspaceAssociationKey,
     type WorkspaceCleanupResult,
     type WorkspaceId,
 } from "@taco-ai/protocol";
-import { Value } from "typebox/value";
 import { loadAgents } from "../agents/loadAgents.ts";
 import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
 import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
-import { isActiveArtifactOutput, withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { isActiveArtifactOutput } from "../artifacts/artifactOrigin.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
@@ -46,35 +38,24 @@ import {
     registerExtensionChannelTypes,
 } from "../channels/channelTypeRegistry.ts";
 import { ConversationRouter } from "../channels/conversationRouter.ts";
-import type { ImRoute } from "../channels/imWorkspacePolicy.ts";
 import {
-    chatPolicyKey,
-    describeImChatOverrides,
-    describeImPolicyRules,
-    describeImPolicySources,
     hasReadyArtifactChatOverride,
+    type ImRoute,
     resolveChannelDefaultFromDocument,
 } from "../channels/imWorkspacePolicy.ts";
 import { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.ts";
-import { DefaultChannelContext, stageMedia, withUndeliveredNote } from "../channels/ingress.ts";
+import { DefaultChannelContext } from "../channels/ingress.ts";
 import type { ChannelConfig } from "../channels/registry.ts";
 import { ChannelRegistry } from "../channels/registry.ts";
-import type { ChannelContext, Logger } from "../channels/types.ts";
-import { makeImSessionsRoot } from "../channels/virtualWorkspace.ts";
-import {
-    defaultSessionsRoot,
-    readGlobalConfig,
-    validateCommandPermissions,
-} from "../config/config.ts";
+import type { ChannelContext } from "../channels/types.ts";
+import { defaultSessionsRoot } from "../config/config.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 import { resolveAgentDirs } from "../config/workspaceConfigSources.ts";
-import { activateExtensions } from "../extensions/activation.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
 import { InboxStore } from "../inbox/inboxStore.ts";
 import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
 import { McpScope } from "../mcp/mcpScope.ts";
-import { workspaceKey } from "../memory/local/store.ts";
 import { createQueuedWatch, type QueuedWatch } from "../runtime/harness/queuedWatch.ts";
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
@@ -86,42 +67,29 @@ import type {
     WorkspaceAssociationsControl,
 } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
-import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import { promptTitle } from "../tags/policy/visibility.ts";
-import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
 import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
 import type { QueueScheduledWork } from "../work/workService.ts";
 import { WorkService } from "../work/workService.ts";
-import { associatedRootsWithGrant } from "../workspace/associatedConfigSources.ts";
-import { AssociationFileWatcher } from "../workspace/associationFileWatcher.ts";
-import {
-    associationAffectsWorkspace,
-    WorkspaceAssociationStore,
-    workspaceAssociationsPath,
-} from "../workspace/associationStore.ts";
-import { resolveMemoryRoot } from "../workspace/memoryRoot.ts";
+import { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
+import { AssociationCoordinator } from "./associationCoordinator.ts";
 import { type ChannelControlSurface, createChannelControl } from "./channelControl.ts";
 import { ClientSinkRegistry } from "./clientSinkRegistry.ts";
 import { CommandIdempotencyGate } from "./commandIdempotency.ts";
 import { ConnectionServer } from "./connectionServer.ts";
 import type { DurablePushLog } from "./durablePushLog.ts";
-import { getRegisteredMethod, listRegisteredMethods, type MethodCtx } from "./methodRegistry.ts";
+import { ImPolicyCoordinator, imToolsEnabledNotice } from "./imPolicyCoordinator.ts";
+import { listRegisteredMethods } from "./methodRegistry.ts";
 import { registerBuiltinMethods } from "./methods.ts";
-import { makePushFrame, SIDECAR_INSTANCE_ID } from "./push.ts";
-import {
-    err,
-    getTurnKey,
-    normalizeError,
-    ok,
-    toCommandOutcome,
-    withRequestId,
-} from "./rpcResponse.ts";
+import { SIDECAR_INSTANCE_ID } from "./push.ts";
+import { RpcDispatcher } from "./rpcDispatch.ts";
 import { RuntimeConfiguration, type RuntimeConfigurationOptions } from "./runtimeConfiguration.ts";
+import { ServerBroadcasts } from "./serverBroadcasts.ts";
 import { SessionEventLog } from "./sessionEventLog.ts";
 import { StdioTransport } from "./stdioTransport.ts";
 import type { Transport } from "./transport.ts";
-import { parseJsonPointer } from "./validation.ts";
 import { WorkPushAdapter } from "./workPushAdapter.ts";
+import { WorkQueueExecutor } from "./workQueueExecutor.ts";
 import { WorkspaceCleanupService } from "./workspaceCleanup.ts";
 import { WorkspaceCleanupGate } from "./workspaceCleanupGate.ts";
 import { WorkspaceFactory } from "./workspaceFactory.ts";
@@ -164,21 +132,6 @@ export interface SidecarServerOptions extends RuntimeConfigurationOptions {
     clientSinkRegistry?: ClientSinkRegistry;
 }
 
-/**
- * Per-locale notice sent once per IM workspace when local tools are first
- * enabled. Keyed by the client's `uiLocale` from `initialize`. Anything not in
- * the table (including undefined locale before handshake) falls back to
- * English. Adding a new locale is one map entry plus one translation.
- */
-const IM_TOOLS_ENABLED_NOTICES: Readonly<Record<SupportedLocale, string>> = {
-    en: "Local tools are enabled for this chat. Commands run inside the authorised directory and are gated by the admin rule set.",
-    zh: "此对话已启用本地工具。命令将在已授权目录执行,并受管理员规则限制。",
-};
-
-function imToolsEnabledNotice(locale: SupportedLocale | undefined): string {
-    return IM_TOOLS_ENABLED_NOTICES[locale ?? "en"] ?? IM_TOOLS_ENABLED_NOTICES.en;
-}
-
 export class SidecarServer implements ServerRpcSurface {
     /**
      * Replay ring for sequenced pushes. The disk tail behind it —
@@ -191,9 +144,11 @@ export class SidecarServer implements ServerRpcSurface {
     /** Live workspace table + cold-start single-flight — see workspaceRegistry.ts. */
     private readonly workspaces: WorkspaceRegistry;
     private readonly workspaceFactory: WorkspaceFactory;
-    private readonly associationWatcher: AssociationFileWatcher;
-    private readonly associationSnapshots = new Map<WorkspaceId, AssociationSnapshot>();
-    private associationRefresh: Promise<void> = Promise.resolve();
+    private readonly associationCoordinator: AssociationCoordinator;
+    private readonly imPolicyCoordinator: ImPolicyCoordinator;
+    private readonly rpcDispatcher: RpcDispatcher;
+    private readonly workQueueExecutor: WorkQueueExecutor;
+    private readonly broadcasts: ServerBroadcasts;
     readonly artifacts: ArtifactStore;
     private readonly artifactDeliverer: ArtifactDeliverer;
     private readonly artifactSettings = new ArtifactChannelSettings();
@@ -204,6 +159,7 @@ export class SidecarServer implements ServerRpcSurface {
             Boolean(this.channelRegistry.maxAttachmentBytes(channelId))
         );
     }
+
     private readonly cleanupGate = new WorkspaceCleanupGate((key) => {
         const runtime = this.workspaces?.get(asWorkspaceId(key));
         const route = parseImCwd(key);
@@ -253,6 +209,7 @@ export class SidecarServer implements ServerRpcSurface {
     private get requestUiLocale(): SupportedLocale | undefined {
         return this.clientContext.getStore()?.uiLocale;
     }
+
     /**
      * Snapshot of the channel ids that actually started during the most
      * recent `start()`. The `initialize` response surfaces this set so the
@@ -295,6 +252,7 @@ export class SidecarServer implements ServerRpcSurface {
     async removeConversationRoute(workspace: string, expectedSessionId?: string): Promise<boolean> {
         return (await this.conversationRouter?.remove(workspace, expectedSessionId)) ?? false;
     }
+
     /** Process-level fan-out registry for all shared workspace pushes. */
     private readonly clientSinkRegistry: ClientSinkRegistry;
     /** taco.json channel instances, kept so channels.list can report the
@@ -303,6 +261,14 @@ export class SidecarServer implements ServerRpcSurface {
     private failedChannels: readonly { channelId: string; error: string }[] = [];
     /** IM channel control surface — see `channelControl.ts`. */
     private readonly channelControl: ChannelControlSurface;
+    /** IM channel control surface consumed by the `channels.*` handlers.
+     *  A data property rather than a getter: tests stub the whole surface to
+     *  drive bind error paths, and `readonly` is compile-time only. */
+    readonly channels: ChannelControl;
+    /** IM workspace policy control surface consumed by the `imPolicy.*` handlers. */
+    readonly imPolicy: ImPolicyControl;
+    /** Workspace directory-association control surface consumed by `workspace.associations.*`. */
+    readonly associations: WorkspaceAssociationsControl;
     private transport?: Transport;
     private connection?: ConnectionServer;
     /**
@@ -403,10 +369,18 @@ export class SidecarServer implements ServerRpcSurface {
         this.mcpScope = options.mcpScope ?? new McpScope();
         this.imPolicyStore = new ImWorkspacePolicyStore();
         this.associationStore = new WorkspaceAssociationStore();
-        this.associationWatcher = new AssociationFileWatcher({
-            filePath: workspaceAssociationsPath(),
-            onChange: () => this.refreshExternalAssociations(),
+        this.associationCoordinator = new AssociationCoordinator({
+            store: this.associationStore,
+            workspaces: this.workspaces,
+            emitPush: (workspace, key) =>
+                this.workspacePush.emit(
+                    PushMethods.WorkspaceAssociationsChanged,
+                    workspace,
+                    undefined,
+                    { key },
+                ),
         });
+        this.associations = this.associationCoordinator.control;
         this.sessionEvents = new SessionEventLog(512, options.pushLog);
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
         this.channelRegistry = new ChannelRegistry();
@@ -420,23 +394,7 @@ export class SidecarServer implements ServerRpcSurface {
         this.artifactDeliverer = new ArtifactDeliverer(
             this.artifacts,
             this.channelRegistry,
-            (record) => {
-                const target = record.delivery?.target;
-                if (!target || !this.artifactSettings.enabled(target.channelId)) return false;
-                const route = this.conversationRouter?.findRouteByWorkspace(
-                    record.workspace,
-                    record.sessionId,
-                );
-                if (
-                    !route ||
-                    route.channelId !== target.channelId ||
-                    route.peerId !== target.peerId ||
-                    route.chatId !== target.chatId
-                )
-                    return false;
-                const policy = this.imPolicyStore.resolve(route);
-                return policy.tools.fsTools === "allow" && policy.executionDir.mode === "per-chat";
-            },
+            (record) => this.imPolicyCoordinator.canDeliverArtifact(record, this.artifactSettings),
         );
         this.channelBindBroker = new ChannelBindBroker();
         this.conversationRouter = options.conversationRouter;
@@ -456,7 +414,15 @@ export class SidecarServer implements ServerRpcSurface {
             },
             pushChannel: (channelId, frame) => this.channelRegistry.push(channelId, frame),
         });
+        this.broadcasts = new ServerBroadcasts({
+            workspaces: this.workspaces,
+            workspacePush: this.workspacePush,
+            managedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
+        });
         this.workPush = new WorkPushAdapter((frame) => this.workspacePush.sendToClients(frame));
+        this.workQueueExecutor = new WorkQueueExecutor({
+            dispatchRpc: (req) => this.dispatchRpc(req),
+        });
         this.work = new WorkService({
             operations: workRuntimeAdapter((workspace) =>
                 this.ensureWorkspace(asWorkspaceId(workspace)),
@@ -491,15 +457,8 @@ export class SidecarServer implements ServerRpcSurface {
             },
             queue: {
                 root: join(tacoHome(), "work-queue"),
-                execute: (entry) => this.executeQueuedWork(entry),
-                recover: async (entry) => {
-                    await this.dispatchQueueRpc(
-                        createRpcRequest(`${entry.queueId}:recover`, RPC.sessionAttach, {
-                            workspace: asWorkspaceId(entry.workspace),
-                            sessionId: asSessionId(entry.sessionId),
-                        }),
-                    );
-                },
+                execute: (entry) => this.workQueueExecutor.execute(entry),
+                recover: (entry) => this.workQueueExecutor.recover(entry),
             },
         });
         this.inbox = new InboxStore(join(tacoHome(), "inbox"));
@@ -522,7 +481,6 @@ export class SidecarServer implements ServerRpcSurface {
             },
             this.channelTypes,
         );
-        // Explicitly register all builtin method handlers instead of relying on module-level side-effect imports.
         this.channelControl = createChannelControl({
             channelRegistry: this.channelRegistry,
             channelBindBroker: this.channelBindBroker,
@@ -545,6 +503,32 @@ export class SidecarServer implements ServerRpcSurface {
             },
         });
         this.channels = this.channelControl.channels;
+        this.imPolicyCoordinator = new ImPolicyCoordinator({
+            store: this.imPolicyStore,
+            channelRegistry: this.channelRegistry,
+            extensionRegistry: this.extensionRegistry,
+            getConversationRouter: () => this.conversationRouter,
+            disposeWorkspace: (cwd) => this.disposeWorkspace(cwd),
+            emitWorkspacesInvalidated: (workspace, channelId) =>
+                // `interruptedCount` is 1 because each IM workspace currently hosts a single
+                // live conversation; if parallel turns are ever added, count from sessionEvents.
+                this.workspacePush.emit(PushMethods.ImWorkspacesInvalidated, workspace, undefined, {
+                    channelId,
+                    interruptedCount: 1,
+                }),
+            broadcastPolicyChanged: (channelId) => this.broadcastImPolicyChanged(channelId),
+            broadcastChannelStatusForId: (channelId) =>
+                this.broadcastChannelStatus(
+                    this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
+                ),
+        });
+        this.imPolicy = this.imPolicyCoordinator.control;
+        this.rpcDispatcher = new RpcDispatcher({
+            idempotency: this.idempotency,
+            cleanupGate: this.cleanupGate,
+            server: this,
+            ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
+        });
         this.workspaceFactory = new WorkspaceFactory({
             getDefaults: () => this.configuration.workspaceDefaults,
             providerKeyStore: this.providerKeyStore,
@@ -580,6 +564,7 @@ export class SidecarServer implements ServerRpcSurface {
                     onImSessionRenamed: () => this.broadcastConversationsChanged(),
                 }),
         });
+        // Explicitly register all builtin method handlers instead of relying on module-level side-effect imports.
         registerBuiltinMethods();
     }
 
@@ -607,45 +592,7 @@ export class SidecarServer implements ServerRpcSurface {
 
     /** Notifications never change the result of an already committed memory write. */
     broadcastMemoryChanged(dirKey?: string): void {
-        void this.notifyMemoryConsumers(dirKey).catch((error) =>
-            log.warn("memory notification failed", error),
-        );
-    }
-
-    private async notifyMemoryConsumers(dirKey?: string): Promise<void> {
-        await Promise.all(
-            this.workspaces.list().map(async (workspace) => {
-                if (
-                    dirKey !== undefined &&
-                    workspaceKey(workspace.resourceOwners.memory) !== dirKey
-                ) {
-                    if (workspace.scope.kind !== "im") return;
-                    const roots = () => [
-                        ...workspace.associatedRoots(),
-                        ...(workspace.inheritsManagedGlobalMemory()
-                            ? this.managedGlobalMemoryRoots()
-                            : []),
-                    ];
-                    const candidates = roots();
-                    const owners = await Promise.all(candidates.map(resolveMemoryRoot));
-                    const current = new Set(roots());
-                    if (
-                        !owners.some(
-                            (owner, index) =>
-                                current.has(candidates[index]) && workspaceKey(owner) === dirKey,
-                        )
-                    )
-                        return;
-                }
-                if (this.workspaces.get(workspace.workspaceKey) === workspace)
-                    this.workspacePush.emit(
-                        PushMethods.MemoryChanged,
-                        workspace.workspaceKey,
-                        undefined,
-                        {},
-                    );
-            }),
-        );
+        this.broadcasts.memoryChanged(dirKey);
     }
 
     getSessionEvents(
@@ -679,7 +626,7 @@ export class SidecarServer implements ServerRpcSurface {
         this.transport = transport;
         this.connection = new ConnectionServer(this, transport, this.clientSinkRegistry);
         await this.connection.start();
-        this.captureAssociationSnapshots();
+        this.associationCoordinator.captureSnapshots();
 
         this.conversationRouter ??= await ConversationRouter.load(tacoHome());
         this.conversationRouter.on("conversation", this.onRouterConversation);
@@ -705,14 +652,7 @@ export class SidecarServer implements ServerRpcSurface {
      */
     async startBackgroundSubsystems(): Promise<void> {
         if (this.stopped) return;
-        const startWatcher = this.associationWatcher
-            .start()
-            .then(async () => {
-                if (this.stopped) await this.associationWatcher.stop();
-            })
-            .catch((err: unknown) => {
-                log.warn(`association watcher failed to start: ${String(err)}`);
-            });
+        const startWatcher = this.associationCoordinator.start(() => this.stopped);
         const cleanupInbox = this.inbox
             .cleanup()
             .catch(() => log.error("inbox recovery or cleanup failed"));
@@ -743,17 +683,8 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     /** Named refs for stop() to off() — see start() for why this matters. */
-    private conversationActivityTimer: ReturnType<typeof setTimeout> | undefined;
     private readonly onRouterConversation = () => this.broadcastConversationsChanged();
-    private readonly onRouterActivity = () => {
-        if (this.conversationActivityTimer !== undefined) return;
-        // A fixed window bounds restoration latency even during continuous traffic.
-        this.conversationActivityTimer = setTimeout(() => {
-            this.conversationActivityTimer = undefined;
-            this.broadcastConversationsChanged();
-        }, 100);
-        this.conversationActivityTimer.unref?.();
-    };
+    private readonly onRouterActivity = () => this.broadcasts.scheduleConversationsChanged();
     private readonly onBrokerStatus = (s: ChannelBindStatus) => {
         // A channel coming up is the signal that held-back Work notices can go.
         if (s.state === "connected") {
@@ -770,14 +701,11 @@ export class SidecarServer implements ServerRpcSurface {
     /** Stop — close all harnesses held by runtimes */
     async stop(): Promise<void> {
         this.stopped = true;
-        await this.associationWatcher.stop();
-        await this.associationRefresh;
+        await this.associationCoordinator.stop();
         this.channelBindBroker.off("status", this.onBrokerStatus);
         this.conversationRouter?.off("conversation", this.onRouterConversation);
         this.conversationRouter?.off("activity", this.onRouterActivity);
-        if (this.conversationActivityTimer !== undefined)
-            clearTimeout(this.conversationActivityTimer);
-        this.conversationActivityTimer = undefined;
+        this.broadcasts.stop();
         this.idempotency.stop();
         const resources = disposeInOrder([
             () => this.connection?.stop(),
@@ -827,7 +755,7 @@ export class SidecarServer implements ServerRpcSurface {
             this,
             this.conversationRouter,
             new FileChannelConfigStore(channelId, config),
-            this.channelLogger(channelId),
+            createLogger(`channel:${channelId}`),
             this.inbox,
             () => this.channelRegistry.getDeliveryBinding(channelId),
             async (message, target, batch) => {
@@ -874,106 +802,6 @@ export class SidecarServer implements ServerRpcSurface {
         );
     }
 
-    private async executeQueuedWork(entry: WorkQueueEntry): Promise<AgentMessage> {
-        let createSession = entry.createSession === true;
-        if (entry.kind === "scheduled" && createSession) {
-            const existing = await this.dispatchRpc(
-                createRpcRequest(`${entry.queueId}:probe`, RPC.sessionHistory, {
-                    workspace: asWorkspaceId(entry.workspace),
-                    sessionId: asSessionId(entry.sessionId),
-                }),
-            );
-            if (existing.ok) createSession = false;
-            else if (existing.error.code !== ErrorCodes.NotFound)
-                throw Object.assign(new Error(existing.error.message), {
-                    code: existing.error.code,
-                });
-        }
-        if (entry.kind === "scheduled" && createSession) {
-            const result = await this.dispatchQueueRpc(
-                createRpcRequest(entry.queueId, RPC.sessionCreate, {
-                    workspace: asWorkspaceId(entry.workspace),
-                    sessionId: asSessionId(entry.sessionId),
-                    initialPrompt: entry.payload.text,
-                }),
-            );
-            return this.queuedReply(result);
-        }
-        if (!createSession)
-            await this.dispatchQueueRpc(
-                createRpcRequest(`${entry.queueId}:attach`, RPC.sessionAttach, {
-                    workspace: asWorkspaceId(entry.workspace),
-                    sessionId: asSessionId(entry.sessionId),
-                }),
-            );
-        let text = entry.payload.text;
-        let attachments: string[] | undefined;
-        if (entry.kind === "inbound") {
-            const staged = await stageMedia(entry.payload.media, entry.workspace);
-            text = withUndeliveredNote(text, staged);
-            attachments = staged.ids;
-        }
-        const target = entry.deliveryTarget;
-        const inboundPeerId =
-            entry.kind === "inbound"
-                ? (target?.peerId ?? parseImCwd(entry.workspace)?.peerId)
-                : undefined;
-        const dispatch = () => {
-            const run = () =>
-                this.dispatchQueueRpc(
-                    createRpcRequest(entry.queueId, RPC.sessionPrompt, {
-                        workspace: asWorkspaceId(entry.workspace),
-                        sessionId: asSessionId(entry.sessionId),
-                        text,
-                        ...(attachments ? { attachments } : {}),
-                    }),
-                );
-            return withInboundMessageMeta(
-                entry.workspace,
-                entry.sessionId,
-                { sender: inboundPeerId, sentAt: entry.enqueuedAt },
-                run,
-            );
-        };
-        const result =
-            entry.kind === "inbound" && target?.bindingId
-                ? await withArtifactOrigin(
-                      {
-                          workspace: entry.workspace,
-                          sessionId: entry.sessionId,
-                          target: { ...target, bindingId: target.bindingId },
-                      },
-                      dispatch,
-                  )
-                : await dispatch();
-        return this.queuedReply(result);
-    }
-
-    private async dispatchQueueRpc(request: RpcRequest): Promise<RpcResponse> {
-        // The persisted operation id already supplies getResult/accept/drive
-        // recovery. A commandId would additionally cache session_busy and
-        // replay that transient failure instead of admitting the retry.
-        const response = await this.dispatchRpc(request);
-        if (!response.ok)
-            throw Object.assign(new Error(response.error.message), { code: response.error.code });
-        return response;
-    }
-
-    private queuedReply(response: RpcResponse): AgentMessage {
-        if (!response.ok) throw new Error("queue response changed after validation");
-        const message = (response.result as { assistantMessage?: AgentMessage } | undefined)
-            ?.assistantMessage;
-        if (!message) throw new Error("queued session returned no assistant message");
-        return message;
-    }
-
-    /** Channel logger — scope carries the channelId; satisfies channels' Logger. */
-    private channelLogger(channelId: string): Logger {
-        return createLogger(`channel:${channelId}`);
-    }
-
-    // ─────────── internals ───────────
-
     /**
      * Handles an RpcRequest via the same path as NDJSON dispatch — handler
      * registry + middleware + RpcHandlerError -> RpcResponse.error translation
@@ -982,128 +810,8 @@ export class SidecarServer implements ServerRpcSurface {
      * processes. No `not_initialized` gate here: in-process callers have no
      * handshake to perform. ConnectionServer gates both stdio and socket clients.
      */
-    async handleRpcRequest(req: RpcRequest): Promise<RpcResponse> {
-        const reg = getRegisteredMethod(req.method);
-        if (!reg) {
-            return err(req.id, ErrorCodes.UnknownMethod, `unknown method: ${req.method}`);
-        }
-
-        // Schema validation — only when the registration declared a typebox
-        // schema. Failures short-circuit with `invalid_params` carrying the
-        // JSON-pointer paths so clients and logs can diagnose the offending
-        // field without exposing the raw request payload.
-        if (reg.schema) {
-            const errors = Value.Errors(reg.schema, req.params);
-            if (errors.length > 0) {
-                const issues: RpcValidationIssue[] = errors.map((e) => ({
-                    path: parseJsonPointer(e.instancePath),
-                    message: e.message ?? "validation error",
-                    schema: e.schemaPath,
-                }));
-                return err(req.id, ErrorCodes.InvalidParams, "parameter validation failed", {
-                    issues,
-                } satisfies RpcValidationErrorData);
-            }
-        }
-
-        if (!reg.options.command || req.commandId === undefined) {
-            return await this.executeRpcRequest(req, reg);
-        }
-        if (typeof req.commandId !== "string" || req.commandId.length === 0) {
-            return err(req.id, ErrorCodes.InvalidParams, "commandId must be a non-empty string");
-        }
-
-        // Key/fingerprint extraction stays here (the gate knows nothing
-        // about RpcRequest); error frames are minted here too — their
-        // message strings are wire contract asserted verbatim by
-        // commandIdempotency.test.ts.
-        const key = `${req.method}\u0000${req.commandId}`;
-        const fingerprint = JSON.stringify(req.params ?? null);
-        const turnKey = reg.options.turnStart ? getTurnKey(req.params) : undefined;
-        const result = this.idempotency.run(key, fingerprint, turnKey, () =>
-            this.executeRpcRequest(req, reg).then(toCommandOutcome),
-        );
-        if (result === "conflict") {
-            return err(
-                req.id,
-                ErrorCodes.CommandIdConflict,
-                "commandId was already used with different request parameters",
-            );
-        }
-        if (result === "busy") {
-            return err(
-                req.id,
-                ErrorCodes.SessionBusy,
-                "a turn command is already active for this session",
-            );
-        }
-        return withRequestId(req.id, await result);
-    }
-
-    private async executeRpcRequest(
-        req: RpcRequest,
-        reg: NonNullable<ReturnType<typeof getRegisteredMethod>>,
-    ): Promise<RpcResponse> {
-        const params = (req.params ?? {}) as Record<string, unknown>;
-        const cwd = params[reg.routeParam ?? "workspace"];
-        if (
-            typeof cwd !== "string" ||
-            req.method === RPC.workspaceCleanup ||
-            req.method === RPC.workspaceCleanupPreview ||
-            req.method === RPC.worktreeRemove ||
-            req.method === RPC.worktreeCleanup
-        ) {
-            return this.executeAdmittedRpcRequest(req, reg);
-        }
-        try {
-            return await this.cleanupGate.run(cwd, () => this.executeAdmittedRpcRequest(req, reg));
-        } catch (error) {
-            return normalizeError(req.id, error);
-        }
-    }
-
-    private async executeAdmittedRpcRequest(
-        req: RpcRequest,
-        reg: NonNullable<ReturnType<typeof getRegisteredMethod>>,
-    ): Promise<RpcResponse> {
-        try {
-            let workspace: WorkspaceRuntime | undefined;
-            let cwd: WorkspaceId = WORKSPACE_ANY;
-            if (reg.routeParam) {
-                const params = (req.params ?? {}) as Record<string, unknown>;
-                const route = params[reg.routeParam];
-                if (typeof route !== "string" || route.length === 0) {
-                    return err(
-                        req.id,
-                        ErrorCodes.InvalidParams,
-                        `missing required field: ${reg.routeParam}`,
-                    );
-                }
-                cwd = asWorkspaceId(route);
-            }
-            if (reg.ensureWorkspace) {
-                if (!reg.routeParam || cwd === WORKSPACE_ANY) {
-                    return err(
-                        req.id,
-                        ErrorCodes.InvalidParams,
-                        `missing required field: ${reg.routeParam ?? "workspace"}`,
-                    );
-                }
-                // ensureWorkspace always resolves a runtime (failures throw, caught by outer normalizeError)
-                workspace = await this.ensureWorkspace(cwd);
-            }
-            const ctx: MethodCtx<unknown, boolean> = {
-                id: req.id,
-                workspace,
-                cwd,
-                server: this,
-                params: req.params,
-            };
-            const result = await reg.handler(ctx);
-            return ok(req.id, result);
-        } catch (e) {
-            return normalizeError(req.id, e);
-        }
+    handleRpcRequest(req: RpcRequest): Promise<RpcResponse> {
+        return this.rpcDispatcher.handle(req);
     }
 
     /**
@@ -1121,7 +829,7 @@ export class SidecarServer implements ServerRpcSurface {
             if (options.refreshConfig !== false) await this.refreshConfiguration();
             const wasLive = this.workspaces.get(cwd) !== undefined;
             const workspace = await this.workspaces.ensure(cwd);
-            if (!wasLive) this.captureAssociationSnapshot(cwd);
+            if (!wasLive) this.associationCoordinator.captureSnapshot(cwd);
             return workspace;
         });
     }
@@ -1193,90 +901,30 @@ export class SidecarServer implements ServerRpcSurface {
         }
     }
 
-    /**
-     * Drop every cached IM workspace for a channel after an admin policy write.
-     * Without this, `ensureWorkspace` early-returns from the workspace cache
-     * and the new policy would not take effect until a sidecar restart.
-     *
-     * TRADEOFF: this releases attached sessions and interrupts any in-flight
-     * turn on those workspaces. Acceptable for a low-frequency admin action;
-     * must not be wired into a hot path (e.g. every inbound message).
-     */
-    async invalidateImWorkspaces(channelId: string): Promise<void> {
-        const keys = this.channelRegistry.workspacesForChannel(channelId);
-        // Enqueue the notice BEFORE dispose: disposeWorkspace clears
-        // sessionEvents and tears down listeners, so the frame must be
-        // enqueued first to reach the client at all. This is enqueue-ordering
-        // only — emitPush uses a fire-and-forget async write, so dispose is
-        // intentionally not awaited on it. interruptedCount is hardcoded to 1:
-        // each IM workspace currently hosts a single live conversation. If IM
-        // ever supports parallel turns per workspace, count from sessionEvents
-        // or the router instead.
-        for (const key of keys) {
-            this.workspacePush.emit(
-                PushMethods.ImWorkspacesInvalidated,
-                asWorkspaceId(key),
-                undefined,
-                {
-                    channelId,
-                    interruptedCount: 1,
-                },
-            );
-        }
-        for (const key of keys) {
-            await this.disposeWorkspace(asWorkspaceId(key));
-        }
+    /** Drop every cached IM workspace for a channel after an admin policy write. */
+    invalidateImWorkspaces(channelId: string): Promise<void> {
+        return this.imPolicyCoordinator.invalidateWorkspaces(channelId);
     }
 
-    /**
-     * Server-side policy write entry points. Persist via the store, then drop
-     * every cached workspace for that channel so the next ensureWorkspace
-     * constructs a WorkspaceRuntime with the new policy. Without this step
-     * the new policy would only take effect on sidecar restart.
-     *
-     * After invalidating, broadcast an `im.policy_changed` push so any open
-     * desktop editor re-pulls `imPolicy.get` on the same tick. The broadcast
-     * is best-effort — a handler error must not abort the write.
-     *
-     */
-    async setImChannelDefault(
+    setImChannelDefault(
         channelId: string,
         patch: Parameters<ImWorkspacePolicyStore["setChannelDefault"]>[1],
     ): Promise<void> {
-        await this.imPolicyStore.setChannelDefault(channelId, patch);
-        await this.invalidateImWorkspaces(channelId);
-        this.broadcastImPolicyChanged(channelId);
-        this.broadcastChannelStatus(
-            this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
-        );
+        return this.imPolicyCoordinator.setChannelDefault(channelId, patch);
     }
 
-    async setImChatOverride(
+    setImChatOverride(
         route: Parameters<ImWorkspacePolicyStore["setChatOverride"]>[0],
         patch: Parameters<ImWorkspacePolicyStore["setChatOverride"]>[1],
     ): Promise<void> {
-        await this.imPolicyStore.setChatOverride(route, patch);
-        await this.invalidateImWorkspaces(route.channelId);
-        this.broadcastImPolicyChanged(route.channelId);
-        this.broadcastChannelStatus(
-            this.channelControl.toStatusEntry(this.channelBindBroker.status(route.channelId)),
-        );
+        return this.imPolicyCoordinator.setChatOverride(route, patch);
     }
 
-    async clearImChatOverride(
+    clearImChatOverride(
         input: { route: ImRoute } | { chatKey: string },
         channelId: string,
     ): Promise<void> {
-        if ("route" in input) {
-            await this.imPolicyStore.clearChatOverride(input.route);
-        } else {
-            await this.imPolicyStore.clearChatOverrideByKey(channelId, input.chatKey);
-        }
-        await this.invalidateImWorkspaces(channelId);
-        this.broadcastImPolicyChanged(channelId);
-        this.broadcastChannelStatus(
-            this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
-        );
+        return this.imPolicyCoordinator.clearChatOverride(input, channelId);
     }
 
     /** Resolve a registered provider's endpoint for model discovery (provider.listModels "saved" branch). */
@@ -1316,348 +964,21 @@ export class SidecarServer implements ServerRpcSurface {
         this.configuration.reloadMcpServers();
     }
 
-    /** IM channel control surface consumed by the `channels.*` handlers.
-     *  A data property rather than a getter: tests stub the whole surface to
-     *  drive bind error paths, and `readonly` is compile-time only. */
-    readonly channels: ChannelControl;
-
-    /**
-     * The global rules an IM workspace on `channelId` evaluates against: the
-     * user's `commandPermissions` plus extension allow-rules, merged the same
-     * way the workspace permission thunk does. A malformed taco.json yields no
-     * global rules instead of failing the whole policy editor.
-     */
-    private async imPolicyGlobalRules(
-        channelId: string,
-    ): Promise<{ allow: string[]; deny: string[] }> {
-        let allow: string[] = [];
-        let deny: string[] = [];
-        try {
-            const base = validateCommandPermissions(
-                readGlobalConfig().commandPermissions,
-                "taco.json",
-            );
-            allow = base.allow ?? [];
-            deny = base.deny ?? [];
-        } catch (e) {
-            log.warn(`imPolicy.get: ignoring invalid commandPermissions: ${String(e)}`);
-        }
-        const extensions = await activateExtensions(this.extensionRegistry, {
-            cwd: join(makeImSessionsRoot(tacoHome(), channelId), "scratch"),
-            isIm: true,
-        });
-        try {
-            return {
-                allow: Array.from(new Set([...allow, ...extensions.commandPermissionRules()])),
-                deny,
-            };
-        } finally {
-            await extensions.dispose();
-        }
-    }
-
-    /** IM workspace policy control surface consumed by the `imPolicy.*` handlers. */
-    readonly imPolicy: ImPolicyControl = {
-        get: async (params) => {
-            const channelId = params.channelId;
-            const doc = this.imPolicyStore.readDocument(channelId);
-            const conversations = this.conversationRouter?.listAll(channelId) ?? [];
-            const overrides = describeImChatOverrides(doc, channelId, conversations);
-            const peerId = params.peerId;
-            const chatId = params.chatId;
-            const wantsChat = !!(peerId && chatId);
-            const chatOverride = wantsChat
-                ? (doc.chats?.[
-                      chatPolicyKey({
-                          channelId,
-                          peerId: peerId as string,
-                          chatId: chatId as string,
-                      })
-                  ] ?? null)
-                : null;
-            const resolved = wantsChat
-                ? this.imPolicyStore.resolve({
-                      channelId,
-                      peerId: peerId as string,
-                      chatId: chatId as string,
-                  })
-                : resolveChannelDefaultFromDocument(doc);
-            const route: ImRoute | null = wantsChat
-                ? {
-                      channelId,
-                      peerId: peerId as string,
-                      chatId: chatId as string,
-                  }
-                : null;
-            const commandPermissions = await this.imPolicyGlobalRules(channelId);
-            return {
-                channelId,
-                scope: wantsChat ? "chat" : "channel",
-                channelDefault: doc.default ?? {},
-                resolved,
-                chatOverride,
-                hasOverride: chatOverride !== null,
-                overrides,
-                sources: describeImPolicySources(doc, route),
-                rules: describeImPolicyRules(doc, route, commandPermissions),
-            };
-        },
-        setChannelDefault: (channelId, patch) => this.setImChannelDefault(channelId, patch),
-        setChatOverride: (route, patch) => this.setImChatOverride(route, patch),
-        clearChatOverride: (input, channelId) => this.clearImChatOverride(input, channelId),
-    };
-
-    /**
-     * Workspace directory-association control surface, consumed by the
-     * `workspace.associations.*` handlers.
-     *
-     * The store is file-backed and read on every use, while live catalogs need
-     * an explicit refresh after a write. The server owns that refresh and the
-     * push fan-out: affected workspaces must be addressed by the server that
-     * owns them, and in daemon mode the IM workspaces live on the resident host
-     * rather than on the connection server that received the request.
-     */
-    readonly associations: WorkspaceAssociationsControl = {
-        get: (key) => this.associationStore.get(key),
-        set: async (key, write) => {
-            const stored = await this.associationStore.set(key, write);
-            await this.refreshAssociationsFor(key);
-            this.broadcastAssociationsChanged(key);
-            return stored;
-        },
-        resolve: (workspace) => this.associationStore.resolve(workspace),
-        broadcastChanged: (key) => this.broadcastAssociationsChanged(key),
-    };
-
-    /**
-     * Re-scan the catalogs of every workspace whose associations changed.
-     *
-     * The store is uncached, so the next scan already sees the new grants;
-     * what the server owns is the *trigger* — a live workspace holds a
-     * frozen skill catalog and a frozen agent catalog, and only the server
-     * knows which workspaces a key affects (conversation / peer / channel
-     * inheritance).
-     */
-    private refreshAssociationsFor(key: WorkspaceAssociationKey): Promise<void> {
-        return this.enqueueAssociationRefresh(async () => {
-            const builtinDir = join(resourceRoot(), "agents", "builtin");
-            for (const cwd of this.workspaces.keys()) {
-                if (!associationAffectsWorkspace(cwd, key)) continue;
-                const ws = this.workspaces.get(cwd);
-                if (!ws) continue;
-                await this.refreshAssociationWorkspace(cwd, ws, builtinDir);
-            }
-        });
-    }
-
-    private captureAssociationSnapshots(): void {
-        for (const cwd of this.workspaces.keys()) this.captureAssociationSnapshot(cwd);
-    }
-
-    private captureAssociationSnapshot(cwd: WorkspaceId): void {
-        this.associationSnapshots.set(
-            cwd,
-            snapshotAssociationResolution(this.associationStore.resolve(cwd)),
-        );
-    }
-
-    private refreshExternalAssociations(): Promise<void> {
-        return this.enqueueAssociationRefresh(() => this.refreshExternalAssociationsOnce());
-    }
-
-    private enqueueAssociationRefresh(task: () => Promise<void>): Promise<void> {
-        const next = this.associationRefresh.then(task);
-        this.associationRefresh = next.catch((error) => {
-            log.warn(`association refresh failed: ${String(error)}`);
-        });
-        return next;
-    }
-
-    private async refreshExternalAssociationsOnce(): Promise<void> {
-        const builtinDir = join(resourceRoot(), "agents", "builtin");
-        for (const cwd of this.workspaces.keys()) {
-            const ws = this.workspaces.get(cwd);
-            if (!ws) continue;
-            const previous = this.associationSnapshots.get(cwd);
-            const currentResolution = this.associationStore.resolve(cwd);
-            const current = snapshotAssociationResolution(currentResolution);
-            if (sameAssociationSnapshot(previous, current)) continue;
-            try {
-                await this.refreshAssociationWorkspace(cwd, ws, builtinDir, current);
-            } catch (error) {
-                log.warn(`association refresh failed for ${cwd}: ${String(error)}`);
-                continue;
-            }
-            const keys = [previous?.source, current.source].filter(isAssociationKey);
-            if (keys.length === 0) {
-                this.broadcastAssociationsChangedForWorkspace(cwd, {
-                    scope: "workspace",
-                    id: cwd,
-                });
-            } else {
-                for (const key of uniqueAssociationKeys(keys)) {
-                    this.broadcastAssociationsChangedForWorkspace(cwd, key);
-                }
-            }
-        }
-    }
-
-    private async refreshAssociationWorkspace(
-        cwd: WorkspaceId,
-        ws: WorkspaceRuntime,
-        builtinDir: string,
-        current = snapshotAssociationResolution(this.associationStore.resolve(cwd)),
-    ): Promise<void> {
-        const previous = this.associationSnapshots.get(cwd);
-        const previousEntries = previous?.entries ?? [];
-        const skillsChanged =
-            orderedGrantRoots(previousEntries, "skills") !==
-            orderedGrantRoots(current.entries, "skills");
-        const agentsChanged =
-            orderedGrantRoots(previousEntries, "agents") !==
-            orderedGrantRoots(current.entries, "agents");
-        if (skillsChanged) await ws.reloadSkillsNow();
-        if (agentsChanged) {
-            ws.reloadAgentsNow(
-                await loadAgents({
-                    builtinDir,
-                    userDirs: resolveAgentDirs(ws.configSources),
-                }),
-            );
-        }
-        this.associationSnapshots.set(cwd, current);
-    }
-
-    private broadcastAssociationsChangedForWorkspace(
-        workspace: WorkspaceId,
-        key: WorkspaceAssociationKey,
-    ): void {
-        this.workspacePush.emit(PushMethods.WorkspaceAssociationsChanged, workspace, undefined, {
-            key,
-        });
-    }
-
-    /** Fans a channel binding transition out to every workspace. Binding is
-     *  process-level, but push frames are workspace-routed, so each open
-     *  workspace gets a copy — the client dedupes by channelId. IM workspaces
-     *  are skipped for the same reason as broadcastConversationsChanged: they
-     *  scale with conversation count and never render the Channels pane. */
+    /** Fans a channel binding transition out to every non-IM workspace. */
     broadcastChannelStatus(channel: ChannelStatusEntry): void {
-        for (const cwd of this.workspaces.keys()) {
-            if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.workspacePush.emit(PushMethods.ChannelStatusChanged, cwd, undefined, { channel });
-        }
+        this.broadcasts.channelStatus(channel);
     }
 
     /** One process-wide refresh reaches clients even with no local runtime. */
     broadcastConversationsChanged(): void {
-        if (this.conversationActivityTimer !== undefined)
-            clearTimeout(this.conversationActivityTimer);
-        this.conversationActivityTimer = undefined;
-        const frame = makePushFrame({
-            method: PushMethods.ConversationsChanged,
-            workspace: WORKSPACE_ANY,
-            params: {},
-        });
-        void this.workspacePush
-            .sendToClients(frame)
-            .catch((error) => log.warn("conversation refresh failed", error));
+        this.broadcasts.conversationsChanged();
     }
 
     broadcastModelsChanged(): void {
-        // Workspace-dimensioned push (no session) — desktop re-pulls
-        // providers.list / session.listModels for this workspace. IM workspaces
-        // don't render a model picker, so skip them like the other broadcasts.
-        for (const cwd of this.workspaces.keys()) {
-            if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.workspacePush.emit(PushMethods.ModelsChanged, cwd, undefined, {});
-        }
+        this.broadcasts.modelsChanged();
     }
 
-    /**
-     * Workspace-dimensioned invalidate: a policy write landed for `channelId`.
-     * Non-IM workspaces host the Channels pane (where the editor lives), so
-     * they get the push; IM workspaces are skipped because they don't render
-     * the Channels pane and the policy takes effect on the next ensureWorkspace.
-     *
-     * Intentionally not scoped by channel on the receiving end: each
-     * non-IM workspace sees the push, and the client filters by channelId
-     * in `useImPolicy.onImPolicyChanged`. A typical desktop has 1–2 fs
-     * workspaces, so the wasted frame is negligible vs. plumbing a
-     * channel→workspaces registry for a one-line saving.
-     */
     broadcastImPolicyChanged(channelId: string): void {
-        for (const cwd of this.workspaces.keys()) {
-            if (cwd.startsWith(IM_CWD_PREFIX)) continue;
-            this.workspacePush.emit(PushMethods.ImPolicyChanged, cwd, undefined, { channelId });
-        }
+        this.broadcasts.imPolicyChanged(channelId);
     }
-
-    /**
-     * Fan out association changes only to workspaces whose effective roots may change.
-     * The frame names the affected workspace; the key retains the caller's spelling
-     * so editors can match their request. associationAffectsWorkspace normalizes both
-     * sides for routing, including channel and peer inheritance.
-     */
-    broadcastAssociationsChanged(key: WorkspaceAssociationKey): void {
-        for (const cwd of this.workspaces.keys()) {
-            if (!associationAffectsWorkspace(cwd, key)) continue;
-            this.workspacePush.emit(PushMethods.WorkspaceAssociationsChanged, cwd, undefined, {
-                key,
-            });
-        }
-    }
-}
-
-interface AssociationSnapshot {
-    readonly entries: readonly { path: string; grants?: { agents?: boolean; skills?: boolean } }[];
-    readonly source?: WorkspaceAssociationKey;
-}
-
-function snapshotAssociationResolution(resolution: {
-    readonly entries: AssociationSnapshot["entries"];
-    readonly source?: WorkspaceAssociationKey;
-}): AssociationSnapshot {
-    return {
-        entries: resolution.entries.map((entry) => ({
-            path: entry.path,
-            ...(entry.grants ? { grants: { ...entry.grants } } : {}),
-        })),
-        ...(resolution.source ? { source: { ...resolution.source } } : {}),
-    };
-}
-
-function sameAssociationSnapshot(
-    previous: AssociationSnapshot | undefined,
-    current: AssociationSnapshot,
-): boolean {
-    return JSON.stringify(previous) === JSON.stringify(current);
-}
-
-function orderedGrantRoots(
-    entries: AssociationSnapshot["entries"],
-    grant: "agents" | "skills",
-): string {
-    return JSON.stringify(associatedRootsWithGrant(entries, grant));
-}
-
-function isAssociationKey(value: unknown): value is WorkspaceAssociationKey {
-    if (!value || typeof value !== "object") return false;
-    const key = value as { scope?: unknown; id?: unknown };
-    return (
-        (key.scope === "workspace" || key.scope === "peer" || key.scope === "channel") &&
-        typeof key.id === "string"
-    );
-}
-
-function uniqueAssociationKeys(
-    keys: readonly WorkspaceAssociationKey[],
-): WorkspaceAssociationKey[] {
-    const seen = new Set<string>();
-    return keys.filter((key) => {
-        const identity = `${key.scope}:${key.id}`;
-        if (seen.has(identity)) return false;
-        seen.add(identity);
-        return true;
-    });
 }

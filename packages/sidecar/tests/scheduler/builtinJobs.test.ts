@@ -203,12 +203,13 @@ describe("built-in job protection", () => {
         });
     });
 
-    test("a user job that names a built-in command is still migrated, never routed", async () => {
+    test("a user job that names a built-in command is not promoted to a built-in", async () => {
         await withTmp(async (dir) => {
             const forged = userJob("forged", { command: MEMORY_DREAM_COMMAND, builtin: undefined });
             await writeFile(join(dir, "forged.json"), JSON.stringify(forged));
             const read = await new JobStore(dir).get("forged");
-            strictEqual(read?.command, "agent.invoke");
+            strictEqual(read?.command, MEMORY_DREAM_COMMAND);
+            strictEqual(read?.builtin, undefined);
         });
     });
 });
