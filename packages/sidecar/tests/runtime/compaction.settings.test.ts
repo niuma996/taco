@@ -13,9 +13,11 @@ import { type ResolvedCompaction, saveGlobalConfig } from "../../src/config/conf
 import { CompactionController } from "../../src/runtime/compaction/compactionController.ts";
 import {
     deriveCompactionSettings,
+    estimateCompactableTokens,
     manualKeepRecentTokens,
     triggerTokens,
 } from "../../src/runtime/compaction/compactionSettings.ts";
+import type { Entry } from "../../src/runtime/pi/types.ts";
 import { DEFAULT_COMPACTION_SETTINGS } from "../../src/runtime/pi/values.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 
@@ -443,5 +445,61 @@ describe("manualKeepRecentTokens", () => {
         assert.equal(manualKeepRecentTokens(1_000), 300);
         assert.equal(manualKeepRecentTokens(4_000), 1_200);
         assert.equal(manualKeepRecentTokens(900), 270);
+    });
+});
+
+describe("estimateCompactableTokens", () => {
+    const msgEntry = (id: string, role: "user" | "assistant", text: string): Entry =>
+        ({
+            type: "message",
+            id,
+            parentId: null,
+            seq: 1,
+            timestamp: 1,
+            message: { role, content: [{ type: "text", text }], timestamp: 1 },
+        }) as unknown as Entry;
+
+    it("returns 0 for empty entries or a session ending in a compaction", () => {
+        assert.equal(estimateCompactableTokens([]), 0);
+        const entries: Entry[] = [
+            msgEntry("u0", "user", "x".repeat(400)),
+            {
+                type: "compaction",
+                id: "c0",
+                parentId: "u0",
+                seq: 2,
+                timestamp: 2,
+                summary: "s".repeat(4000),
+                tokensBefore: 1000,
+                fromHook: false,
+                retainedTail: [],
+            } as unknown as Entry,
+        ];
+        assert.equal(estimateCompactableTokens(entries), 0);
+    });
+
+    it("sums only retainedTail + post-compaction messages, ignoring pre-compaction history and summary", () => {
+        const entries: Entry[] = [
+            msgEntry("old", "user", "a".repeat(4000)), // 1000 tokens — before compaction, ignored
+            {
+                type: "compaction",
+                id: "c0",
+                parentId: "old",
+                seq: 2,
+                timestamp: 2,
+                summary: "s".repeat(8000), // summary is not in findCutPoint's accumulator
+                tokensBefore: 1000,
+                fromHook: false,
+                retainedTail: [
+                    {
+                        role: "user",
+                        content: [{ type: "text", text: "r".repeat(400) }],
+                        timestamp: 1,
+                    }, // 100 tokens
+                ],
+            } as unknown as Entry,
+            msgEntry("new1", "assistant", "b".repeat(200)), // 50 tokens
+        ];
+        assert.equal(estimateCompactableTokens(entries), 150);
     });
 });

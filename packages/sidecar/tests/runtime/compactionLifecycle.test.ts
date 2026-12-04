@@ -110,6 +110,7 @@ function newController(
      */
     sessionEntries: Entry[] = compactableEntries(),
     waitForIdleImpl: (signal?: AbortSignal) => Promise<void> = async () => {},
+    usedTokens = 900,
 ): {
     controller: CompactionController;
     pushed: CompactionSettings[];
@@ -209,8 +210,8 @@ function newController(
         harness,
         lane,
         compaction: { enabled: true, threshold: 0.7 },
-        // 900 used of a 1000-token window, so the 0.7 threshold trips at 700.
-        getContextUsage: async () => ({ usedTokens: 900, model: { contextWindow: 1000 } }) as never,
+        // 900 used of a 1000-token window by default, so the 0.7 threshold trips at 700.
+        getContextUsage: async () => ({ usedTokens, model: { contextWindow: 1000 } }) as never,
         getSessionEntries: async () => sessionEntries,
         getEntry: async (id: string) =>
             id === COMPACTED_ENTRY_ID
@@ -605,7 +606,7 @@ describe("session.compact failure classification", () => {
         assert.equal(result.reason, "nothing");
     });
 
-    it("temporarily sizes keep from current usage, then restores the auto budget", async () => {
+    it("temporarily sizes keep from compactable message tokens, then restores the auto budget", async () => {
         const { adapter } = newAdapter();
         const { controller, pushed } = newController(adapter, async () => {});
         await controller.syncSettings();
@@ -617,14 +618,15 @@ describe("session.compact failure classification", () => {
         // Restore runs in runCompact's finally, after compaction_end unblocks
         // compact() — yield so that write is observed.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        // Manual keep for 900 used tokens is 270; restored to the auto 560.
+        // compactableEntries() totals 4054 estimated tokens (2001 + 2001 + 52) →
+        // 30% manual keep = 1216; restored to the auto 560 afterwards.
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 270, 560],
+            [560, 1216, 560],
         );
     });
 
-    it("reports nothing and restores keep when the cut would summarize zero messages", async () => {
+    it("reports nothing without mutating settings when the cut would summarize zero messages", async () => {
         const { adapter, frames } = newAdapter();
         const { controller, pushed } = newController(
             adapter,
@@ -648,7 +650,7 @@ describe("session.compact failure classification", () => {
         assert.equal(finished?.reason, "nothing");
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 270, 560],
+            [560],
         );
     });
 
@@ -656,7 +658,7 @@ describe("session.compact failure classification", () => {
         // Session 01a0b563: one user turn, then a long assistant/toolResult
         // chain. The cut splits that turn, so messagesToSummarize is empty and
         // the prefix is in turnPrefixMessages. Refusing that is a false nothing.
-        const user = (
+        const msg = (
             id: string,
             parentId: string | null,
             seq: number,
@@ -676,9 +678,126 @@ describe("session.compact failure classification", () => {
                 },
             }) as unknown as Entry;
         const entries = [
-            user("u0", null, 1, "user", "go"),
-            user("a0", "u0", 2, "assistant", `early ${"x".repeat(8000)}`),
-            user("a1", "a0", 3, "assistant", `kept ${"y".repeat(200)}`),
+            msg("u0", null, 1, "user", "go"),
+            msg("a0", "u0", 2, "assistant", `early ${"x".repeat(8000)}`),
+            msg("a1", "a0", 3, "assistant", `kept ${"y".repeat(200)}`),
+        ];
+        const { adapter } = newAdapter();
+        const { controller, pushed } = newController(
+            adapter,
+            async () => {},
+            undefined,
+            COMPACTED_ENTRY_ID,
+            entries,
+        );
+        await controller.syncSettings();
+
+        const result = await controller.compact();
+        assert.equal(result.ok, true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        // Total estimated tokens = 1 + 2002 + 52 = 2055 → 30% = 616.
+        assert.deepEqual(
+            pushed.map((s) => s.keepRecentTokens),
+            [560, 616, 560],
+        );
+    });
+
+    it("compacts even when provider usage.totalTokens dwarfs chars/4 message estimates", async () => {
+        // Regression: custom Anthropic gateways report full system prompt + tool
+        // schemas (and sometimes double-counted cache tokens) in usage.totalTokens,
+        // while findCutPoint accumulates chars/4 over session entries only.
+        // Sizing manual keep from provider usedTokens (45k → keep=13.5k) caused
+        // findCutPoint on short Chinese turns (~100 chars/4 tokens) to keep
+        // everything and falsely fail with NothingToCompact.
+        const msg = (
+            id: string,
+            parentId: string | null,
+            seq: number,
+            role: string,
+            text: string,
+        ) =>
+            ({
+                type: "message",
+                id,
+                parentId,
+                seq,
+                timestamp: seq,
+                message: {
+                    role,
+                    content: [{ type: "text", text }],
+                    timestamp: seq,
+                },
+            }) as unknown as Entry;
+        const entries = [
+            msg("u0", null, 1, "user", "请帮我分析一下这个自定义 Anthropic 网关的压缩问题"),
+            msg(
+                "a0",
+                "u0",
+                2,
+                "assistant",
+                "好的，我来检查一下 compactionController 的切分逻辑和 token 估算口径。",
+            ),
+            msg("u1", "a0", 3, "user", "为什么 OpenAI 协议网关没这个问题？"),
+            msg(
+                "a1",
+                "u1",
+                4,
+                "assistant",
+                "因为两个协议在 usage 上报和缓存字段累加方式上存在差异。",
+            ),
+        ];
+        const { adapter } = newAdapter();
+        const { controller, pushed } = newController(
+            adapter,
+            async () => {},
+            undefined,
+            COMPACTED_ENTRY_ID,
+            entries,
+            async () => {},
+            45_000,
+        );
+        await controller.syncSettings();
+
+        const result = await controller.compact();
+        assert.equal(result.ok, true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        // Estimated tokens across the 4 short messages is tiny (< 50), so 30% keep
+        // is well below the message total instead of 0.3 * 45_000 = 13_500.
+        assert.equal(pushed.length, 3);
+        const manualKeep = pushed[1]?.keepRecentTokens;
+        assert.ok(
+            manualKeep !== undefined && manualKeep < 50,
+            `unexpected keep=${String(manualKeep)}`,
+        );
+        assert.equal(pushed[2]?.keepRecentTokens, 560);
+    });
+
+    it("tightens manual keep when 30% would retain a single turn with a short reply", async () => {
+        const msg = (
+            id: string,
+            parentId: string | null,
+            seq: number,
+            role: string,
+            text: string,
+        ) =>
+            ({
+                type: "message",
+                id,
+                parentId,
+                seq,
+                timestamp: seq,
+                message: {
+                    role,
+                    content: [{ type: "text", text }],
+                    timestamp: seq,
+                },
+            }) as unknown as Entry;
+        // user is 200 est tokens, assistant is 5 est tokens; 30% of 205 = 61 > 5,
+        // so the initial cut lands at index 0. Manual compact must tighten to 1
+        // so the user prefix is summarized and the assistant reply is retained.
+        const entries = [
+            msg("u0", null, 1, "user", "x".repeat(800)),
+            msg("a0", "u0", 2, "assistant", "y".repeat(20)),
         ];
         const { adapter } = newAdapter();
         const { controller, pushed } = newController(
@@ -695,7 +814,43 @@ describe("session.compact failure classification", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 270, 560],
+            [560, 1, 560],
+        );
+    });
+
+    it("still reports nothing for a lone user message with no reply", async () => {
+        const entries = [
+            {
+                type: "message",
+                id: "u0",
+                parentId: null,
+                seq: 1,
+                timestamp: 1,
+                message: {
+                    role: "user",
+                    content: [{ type: "text", text: "hello" }],
+                    timestamp: 1,
+                },
+            } as unknown as Entry,
+        ];
+        const { adapter } = newAdapter();
+        const { controller, pushed } = newController(
+            adapter,
+            async () => {
+                throw new Error("lane.compact must not run on a single-entry session");
+            },
+            undefined,
+            COMPACTED_ENTRY_ID,
+            entries,
+        );
+        await controller.syncSettings();
+
+        const result = await controller.compact();
+        assert.equal(result.ok, false);
+        assert.equal(result.reason, "nothing");
+        assert.deepEqual(
+            pushed.map((s) => s.keepRecentTokens),
+            [560],
         );
     });
 });

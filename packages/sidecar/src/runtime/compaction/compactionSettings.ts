@@ -21,8 +21,8 @@
  * this derivation lives in its own module rather than inside the controller.
  */
 
-import type { CompactionSettings } from "../pi/types.ts";
-import { DEFAULT_COMPACTION_SETTINGS } from "../pi/values.ts";
+import type { CompactionSettings, Entry } from "../pi/types.ts";
+import { DEFAULT_COMPACTION_SETTINGS, estimateTokens } from "../pi/values.ts";
 
 /** Smallest summary output budget worth generating (0.8 x 4096 ~ 3.2k tokens). */
 const MIN_RESERVE_TOKENS = 4096;
@@ -95,14 +95,52 @@ export function deriveCompactionSettings(
 /**
  * Retention budget for a user-triggered compact. Auto keep is
  * `0.5 * window * threshold` (367k on MiniMax-M3); applying that to a
- * 112k conversation retains everything. Manual keep is a fraction of
- * *current* usage so Compact always has a prefix to summarize.
+ * 112k conversation retains everything. Manual keep is a fraction of the
+ * compactable messages' own estimated tokens (matching `findCutPoint`'s
+ * `chars / 4` scale rather than provider `usage.totalTokens`, which includes
+ * system prompt, tool schemas, and gateway-specific cache accounting).
  *
  * The auto 4096 floor is omitted: on a 900-token session it would win
  * over 30% and keep 80% (the ceiling), which is the no-op we are
- * avoiding. `keep < usedTokens` holds for usedTokens > 1.
+ * avoiding. `keep < estimatedTokens` holds for estimatedTokens > 1.
  */
-export function manualKeepRecentTokens(usedTokens: number): number {
-    if (usedTokens <= 1) return 1;
-    return Math.max(1, Math.floor(usedTokens * MANUAL_KEEP_RATIO));
+export function manualKeepRecentTokens(estimatedTokens: number): number {
+    if (estimatedTokens <= 1) return 1;
+    return Math.max(1, Math.floor(estimatedTokens * MANUAL_KEEP_RATIO));
+}
+
+/**
+ * Total estimated tokens across the entries `prepareCompaction` / `findCutPoint`
+ * actually scans. Uses pi's `estimateTokens` (`chars / 4`) over the same
+ * window — `retainedTail` of the latest compaction plus every subsequent
+ * `message` entry — so manual retention is on the exact same scale as the
+ * cut-point accumulator.
+ */
+export function estimateCompactableTokens(entries: readonly Entry[]): number {
+    if (entries.length === 0 || entries[entries.length - 1]?.type === "compaction") {
+        return 0;
+    }
+    let prevCompactionIndex = -1;
+    for (let i = entries.length - 1; i >= 0; i--) {
+        if (entries[i]?.type === "compaction") {
+            prevCompactionIndex = i;
+            break;
+        }
+    }
+    let total = 0;
+    if (prevCompactionIndex >= 0) {
+        const prev = entries[prevCompactionIndex];
+        if (prev?.type === "compaction") {
+            for (const message of prev.retainedTail) {
+                total += estimateTokens(message);
+            }
+        }
+    }
+    for (let i = prevCompactionIndex + 1; i < entries.length; i++) {
+        const entry = entries[i];
+        if (entry?.type === "message") {
+            total += estimateTokens(entry.message);
+        }
+    }
+    return total;
 }

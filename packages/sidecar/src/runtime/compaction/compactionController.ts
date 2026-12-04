@@ -17,6 +17,7 @@ import type { AgentHarness } from "../pi/values.ts";
 import { CompactionError, NothingToCompact, prepareCompaction } from "../pi/values.ts";
 import {
     deriveCompactionSettings,
+    estimateCompactableTokens,
     manualKeepRecentTokens,
     triggerTokens,
 } from "./compactionSettings.ts";
@@ -183,9 +184,16 @@ type CompactRequest =
           kind: "manual";
           customInstructions?: string;
           signal?: AbortSignal;
-          retention: { keepRecentTokens: number };
       }
     | { kind: "auto"; signal: AbortSignal };
+
+function countToSummarize(
+    prep:
+        | { messagesToSummarize: readonly unknown[]; turnPrefixMessages: readonly unknown[] }
+        | undefined,
+): number {
+    return (prep?.messagesToSummarize.length ?? 0) + (prep?.turnPrefixMessages.length ?? 0);
+}
 
 export class CompactionController {
     private readonly harness: AgentHarness<ExecutionToolContext>;
@@ -244,10 +252,11 @@ export class CompactionController {
      * invisible instead of toasting a failure nobody asked for. `end` is
      * emitted iff `start` was.
      *
-     * `signal` cancels before lane admission. Manual `retention` temporarily
-     * replaces `keepRecentTokens` for this call only; auto compact leaves the
-     * shared threshold-derived settings alone. An empty cut (no history, no
-     * split-turn prefix) is `nothing` — do not commit an empty summary.
+     * `signal` cancels before lane admission. Manual compact temporarily
+     * replaces `keepRecentTokens` (sized from compactable entries) for this
+     * call only; auto compact leaves the shared threshold-derived settings
+     * alone. An empty cut (no history, no split-turn prefix) is `nothing` — do
+     * not commit an empty summary.
      */
     private async runCompact(
         request: CompactRequest,
@@ -280,32 +289,57 @@ export class CompactionController {
         let previousKeep: number | undefined;
         try {
             if (request.kind === "manual") {
-                const { retention } = request;
                 const current = await this.harness.getCompactionSettings(harnessContext);
-                previousKeep = current.keepRecentTokens;
-                if (current.keepRecentTokens !== retention.keepRecentTokens) {
-                    await this.harness.setCompactionSettings(
-                        { ...current, keepRecentTokens: retention.keepRecentTokens },
-                        harnessContext,
-                    );
-                }
-                const prepared = prepareCompaction(await this.getSessionEntries(), {
+                const entries = await this.getSessionEntries();
+                // Size manual retention from the compactable messages' own
+                // chars/4 estimate (the same scale `findCutPoint` accumulates),
+                // not provider `usage.totalTokens` which includes system prompt,
+                // tool schemas, and gateway-specific cache accounting.
+                let keepRecentTokens = manualKeepRecentTokens(estimateCompactableTokens(entries));
+                let prepared = prepareCompaction(entries, {
                     enabled: true,
                     reserveTokens: current.reserveTokens,
-                    keepRecentTokens: retention.keepRecentTokens,
+                    keepRecentTokens,
                 });
                 if (!prepared.ok) throw toHarnessError("compact", prepared.error);
+                // User-initiated compact fallback: if the conversation has
+                // compactable entries but the 30% retention budget still pulls
+                // the cut back to index 0 (e.g. a single turn with a short
+                // assistant reply), tighten the budget so we still cut a prefix.
+                // `0` is tried after `1` only for a trailing message whose
+                // `estimateTokens` is 0 (e.g. empty text / redacted thinking);
+                // pi accepts `keepRecentTokens >= 0` and `finally` restores it.
+                if (prepared.value !== undefined && countToSummarize(prepared.value) === 0) {
+                    for (const fallbackKeep of [1, 0]) {
+                        if (fallbackKeep >= keepRecentTokens) continue;
+                        const tightened = prepareCompaction(entries, {
+                            enabled: true,
+                            reserveTokens: current.reserveTokens,
+                            keepRecentTokens: fallbackKeep,
+                        });
+                        if (!tightened.ok) throw toHarnessError("compact", tightened.error);
+                        if (countToSummarize(tightened.value) > 0) {
+                            keepRecentTokens = fallbackKeep;
+                            prepared = tightened;
+                            break;
+                        }
+                    }
+                }
                 // A split turn parks the prefix in `turnPrefixMessages` and
                 // leaves `messagesToSummarize` empty — that is still a cut
                 // (single-turn sessions). Only refuse when both pools are empty.
-                const toSummarize =
-                    (prepared.value?.messagesToSummarize.length ?? 0) +
-                    (prepared.value?.turnPrefixMessages.length ?? 0);
-                if (prepared.value === undefined || toSummarize === 0) {
+                if (prepared.value === undefined || countToSummarize(prepared.value) === 0) {
                     throw new NothingToCompact({
                         lane: "main",
                         message: "manual compact would retain the whole conversation",
                     });
+                }
+                previousKeep = current.keepRecentTokens;
+                if (current.keepRecentTokens !== keepRecentTokens) {
+                    await this.harness.setCompactionSettings(
+                        { ...current, keepRecentTokens },
+                        harnessContext,
+                    );
                 }
             }
             if (signal?.aborted) {
@@ -665,7 +699,7 @@ export class CompactionController {
             }
         }
         let failure: { reason: CompactionFailureReason; error: unknown } | undefined;
-        this.runManualCompact(customInstructions, signal)
+        this.runCompact({ kind: "manual", customInstructions, signal })
             .then((outcome) => {
                 if (outcome.ok) return;
                 // Record before cancelling so the failure path can tell a
@@ -706,29 +740,6 @@ export class CompactionController {
             tokensBefore: lastCompaction?.tokensBefore ?? 0,
             fromHook: lastCompaction?.fromHook ?? false,
         };
-    }
-
-    /**
-     * Manual compact: size keep from current usage, then run the shared path
-     * with that retention restored afterwards. Empty-cut refusal lives inside
-     * `runCompact` so the start/end lifecycle still fires.
-     */
-    private async runManualCompact(
-        customInstructions?: string,
-        signal?: AbortSignal,
-    ): Promise<{ ok: true } | { ok: false; reason: CompactionFailureReason; error: unknown }> {
-        let usedTokens = 0;
-        try {
-            usedTokens = (await this.getContextUsage()).usedTokens;
-        } catch (e) {
-            log.error("runManualCompact: failed to read context:", e);
-        }
-        return this.runCompact({
-            kind: "manual",
-            customInstructions,
-            signal,
-            retention: { keepRecentTokens: manualKeepRecentTokens(usedTokens) },
-        });
     }
 
     /**

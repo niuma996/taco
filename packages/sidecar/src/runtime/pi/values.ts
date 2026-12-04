@@ -28,6 +28,7 @@ export {
     createWriteTool,
     DEFAULT_COMPACTION_SETTINGS,
     estimateContextTokens,
+    estimateTokens,
     getOrThrow,
     InMemoryTelemetryContext,
     JsonlSessionRepo,
