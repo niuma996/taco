@@ -26,8 +26,6 @@ Taco 所有值得注意的变更都记录在此文件中。
 
 - daemon 更早开始服务：socket 会在慢速子系统之前绑定，一个慢的 IM 渠道不再拖住
   桌面端启动。— `sidecar`
-- 旧的 `commandPermissions.rules` 列表仍然可用：会被当作 `allow` 读取，并在日志里
-  给出弃用告警。— `sidecar`
 
 ### 修复
 

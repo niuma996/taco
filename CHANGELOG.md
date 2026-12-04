@@ -29,8 +29,6 @@ a custom Anthropic gateway declare what it accepts.
 - The daemon starts serving sooner: the socket binds before the slow
   subsystems, so a slow IM channel no longer holds up desktop startup. —
   `sidecar`
-- The old `commandPermissions.rules` list still works: read as `allow` with a
-  deprecation warning in the log. — `sidecar`
 
 ### Fixed
 
