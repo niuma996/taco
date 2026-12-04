@@ -23,6 +23,7 @@ import {
     readCodexState,
     writeCodexState,
 } from "../codex/codexState.ts";
+import { isInsideAllowedRoots } from "./allowedCwd.ts";
 import type { AgentEngine, EngineRunRequest, NativeEngineDeps } from "./types.ts";
 
 const log = createLogger("sidecar.codexEngine");
@@ -180,12 +181,9 @@ async function resolveCodexCwd(deps: CodexEngineDeps, requested?: string): Promi
         .then((entry) => entry.isDirectory())
         .catch(() => false);
     if (!isDir) throw new Error(`Codex cwd is not an existing directory: ${candidate}`);
-    const allowed = await Promise.all(
-        deps.getAllowedCwds().map((root) => realpath(root).catch(() => undefined)),
-    );
-    if (!allowed.includes(candidate)) {
+    if (!(await isInsideAllowedRoots(candidate, deps.getAllowedCwds()))) {
         throw new Error(
-            `Codex cwd must be the workspace directory or one of its associated directories: ${candidate}`,
+            `Codex cwd must be inside the workspace directory or one of its associated directories: ${candidate}`,
         );
     }
     return candidate;

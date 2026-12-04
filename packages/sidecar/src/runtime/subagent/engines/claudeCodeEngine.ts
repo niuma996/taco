@@ -10,6 +10,7 @@ import {
     loadClaudeAgentSdk,
 } from "../claudeCode/claudeCodeSdk.ts";
 import { readClaudeCodeState, writeClaudeCodeState } from "../claudeCode/claudeCodeState.ts";
+import { isInsideAllowedRoots } from "./allowedCwd.ts";
 import type { AgentEngine, EngineRunRequest, NativeEngineDeps } from "./types.ts";
 
 export interface ClaudeCodeEngineDeps extends NativeEngineDeps {
@@ -139,12 +140,9 @@ async function resolveClaudeCodeCwd(
                 "existing directory. Ask the user to fix the subagent's directory in its settings.",
         );
     }
-    const allowed = await Promise.all(
-        deps.getAllowedCwds().map((root) => realpath(root).catch(() => undefined)),
-    );
-    if (!allowed.includes(candidate)) {
+    if (!(await isInsideAllowedRoots(candidate, deps.getAllowedCwds()))) {
         throw new Error(
-            `Claude Code cwd must be the workspace directory or one of its associated directories: ${candidate}`,
+            `Claude Code cwd must be inside the workspace directory or one of its associated directories: ${candidate}`,
         );
     }
     return candidate;

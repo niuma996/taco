@@ -283,6 +283,22 @@ describe("Claude Code engine adapter", () => {
         assert.equal(f.claudeOptions.length, 1);
     });
 
+    it("accepts a subdirectory of a granted root and refuses a symlink escaping it", async (t) => {
+        const f = await fixture(t);
+        const nested = join(f.cwd, "packages", "app");
+        await mkdir(nested, { recursive: true });
+        const outside = join(f.root, "outside");
+        await mkdir(outside);
+        const escaping = join(f.cwd, "escape");
+        await symlink(outside, escaping, "dir");
+        const engine = createClaudeCodeEngine(f.claudeDeps);
+        await engine.preflight({ ...def, cwd: nested });
+        const result = await engine.run(request({ claudeCodeCwd: nested }));
+        assert.equal(result.isError, false, result.resultText);
+        assert.equal(f.claudeOptions[0]?.cwd, nested);
+        await assert.rejects(engine.preflight({ ...def, cwd: escaping }), /associated directories/);
+    });
+
     it("fails closed when the default execution directory disappears before start", async (t) => {
         const f = await fixture(t);
         const engine = createClaudeCodeEngine(f.claudeDeps);
@@ -392,7 +408,7 @@ describe("Codex engine adapter", () => {
         });
         await assert.rejects(
             engine.preflight({ ...def, codex: { cwd: f.root } }),
-            /workspace directory or one of its associated directories/,
+            /inside the workspace directory or one of its associated directories/,
         );
         await assert.rejects(
             engine.preflight({ ...def, codex: { cwd: join(f.root, "missing") } }),
@@ -414,8 +430,28 @@ describe("Codex engine adapter", () => {
         await engine.preflight({ ...def, codex: { cwd: alias } });
         await engine.run(request({ codexConfig: { cwd: alias } }));
         assert.equal(f.starts[0]?.workingDirectory, f.cwd);
-        allowed = [f.root];
+        const elsewhere = join(f.root, "elsewhere");
+        await mkdir(elsewhere);
+        allowed = [elsewhere];
         await assert.rejects(engine.preflight(def), /associated directories/);
+    });
+
+    it("accepts a subdirectory of a granted root and refuses a symlink escaping it", async (t) => {
+        const f = await fixture(t);
+        const nested = join(f.cwd, "packages", "app");
+        await mkdir(nested, { recursive: true });
+        const outside = join(f.root, "outside");
+        await mkdir(outside);
+        const escaping = join(f.cwd, "escape");
+        await symlink(outside, escaping, "dir");
+        const engine = createCodexEngine(f.codexDeps);
+        await engine.preflight({ ...def, codex: { cwd: nested } });
+        await engine.run(request({ codexConfig: { cwd: nested } }));
+        assert.equal(f.starts[0]?.workingDirectory, nested);
+        await assert.rejects(
+            engine.preflight({ ...def, codex: { cwd: escaping } }),
+            /associated directories/,
+        );
     });
 
     it("reports both missing SDKs and platform binary construction failures during preflight", async (t) => {
