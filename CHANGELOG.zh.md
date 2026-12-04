@@ -8,31 +8,43 @@ Taco 所有值得注意的变更都记录在此文件中。
 
 ## [未发布]
 
+## \[0.4.8] — 2026-12-04
+
+这次发布让关联目录可以交出自己的子代理和技能，也让自定义 Anthropic 网关可以声明
+自己接受什么。
+
 ### 新增
 
-- 关联目录可以把自己的子代理和技能交出来：关联目录对话框里每个目录多了两个开关，
-  默认都是关的；打开「授权子代理」或「授权技能」之后，该目录的 `.taco/agents` /
-  `.taco/skills` 就成为当前工作区的一层配置，模型可以直接用，你也能就地编辑。技能和
-  子代理面板会把它们列在新增的「关联目录」层里，对话框里可以直接跳过去。—
-  `desktop` + `sidecar`
-- 技能可以在应用里编辑：技能面板新增技能编辑器，可以改名称、描述、使用时机、内联/
-  子代理模式、工具白名单、模型和正文。名称即技能的目录名，也就是调用它时用的名字。—
-  `desktop` + `sidecar`
+- 关联目录可以把自己的子代理和技能交出来：关联目录对话框里每个目录多了两个开关；
+  打开「授权子代理」或「授权技能」之后，该目录的 `.taco/agents` / `.taco/skills`
+  就成为当前工作区的一层配置。— `desktop` + `sidecar`
+- 自定义 Anthropic 网关可以声明自己接受什么：自定义 provider（以及单个 model）上
+  新增 `anthropicCompatibility` 字段，用来声明是否走 adaptive thinking、是否接受空
+  签名 thinking、是否允许发送 `thinking.type: "disabled"`。— `sidecar` + `protocol`
+
+### 变更
+
+- daemon 更早开始服务：socket 会在慢速子系统之前绑定，一个慢的 IM 渠道不再拖住
+  桌面端启动。— `sidecar`
+- 旧的 `commandPermissions.rules` 列表仍然可用：会被当作 `allow` 读取，并在日志里
+  给出弃用告警。— `sidecar`
 
 ### 修复
 
-- 渠道子目录的关联目录又能保存了：桌面端一直提供「当前渠道子目录」作为关联目录的
-  作用范围，但 daemon 拒绝这个范围，导致保存必然失败。— `desktop` + `sidecar`
+- 渠道子目录的关联目录又能保存了：桌面端一直提供「当前渠道子目录」作为作用范围，
+  但 daemon 拒绝这个范围，导致保存必然失败。— `desktop` + `sidecar`
 
 ### 破坏性变更
 
-- 线路协议 2.30 → 2.31：2.31 的客户端会在握手阶段直接拒绝 2.30 的 daemon，而不是
-  等到某一个 RPC 才失败。关联目录的结果新增 `entries` 列表，在原有 `roots` 之外带上
-  每个目录的授权；目录作用域新增 `associated`；`skills.write` 和 `skills.delete` 是新
-  方法；`skills.list` 会报告哪些技能可编辑、哪些关联目录被授权；`agents.write` /
-  `agents.delete` 会带上写入的目录。2.30 的 daemon 仍会接受握手，但会忽略这些授权，
-  也没有那两个新的技能方法 —— 桌面端和 sidecar 请保持在同一条发布线上。—
-  `sidecar` + `desktop`
+- 线路协议 2.30 → 2.32：2.32 的客户端会在握手阶段直接拒绝任何低于 2.32 的
+  daemon。2.31 新增关联目录的按目录授权以及 `skills.write` / `skills.delete`；
+  2.32 新增自定义 provider 上的 `anthropicCompatibility`。— `sidecar` + `desktop`
+
+### 升级说明
+
+- 请同时升级桌面端与 sidecar（协议 2.32）。桌面端会自动替换版本不匹配的旧
+  daemon；如果你用 `taco install` 把 daemon 注册为系统服务，需要 `taco upgrade`
+  或重启 daemon —— 否则桌面端会拒绝连接。
 
 ## \[0.4.7] — 2026-12-02
 
