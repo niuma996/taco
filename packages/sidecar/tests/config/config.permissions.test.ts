@@ -102,6 +102,20 @@ describe("validateCommandPermissions", () => {
 });
 
 describe("command permission canonical configuration", () => {
+    it("reads legacy rules as allow when allow is absent", () => {
+        assert.deepEqual(
+            validateCommandPermissions(
+                { mode: "ask", rules: ["mmx *", "pnpm test"], deny: ["bash *"] },
+                "t",
+            ),
+            {
+                mode: "ask",
+                allow: ["mmx *", "pnpm test"],
+                deny: ["bash *"],
+            },
+        );
+    });
+
     it("uses an explicit allow list instead of resurrecting legacy rules", () => {
         assert.deepEqual(
             validateCommandPermissions(
