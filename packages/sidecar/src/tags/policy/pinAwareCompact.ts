@@ -1,8 +1,9 @@
 /**
  * session_before_compact hook — pin-aware compression. Without this, `compression=pin`
- * tags are silently lost. Pipeline: extract+strip pin segments → pi compact() with
- * pin instructions on `customInstructions` → extended file ops + verbatim pin tail.
- * One LLM call. Throws fall back to the harness default path.
+ * / `pinOnce` tags are silently lost. Pipeline: extract+strip pin segments →
+ * taco's `summarizeCompaction` (with pin instructions on `customInstructions`,
+ * rolling chunking, parallel split-turn) → extended file ops + verbatim pin tail
+ * + retired-skill reload index. Throws fall back to the harness default path.
  *
  * Retention is NOT decided here. It comes from the shared `CompactionSettings`
  * that `CompactionController.syncSettings()` pushes onto the harness, so this
@@ -11,6 +12,8 @@
 
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
+import { summarizeCompaction } from "../../runtime/compaction/compactionSummarizer.ts";
+import type { PinOnceConsumer } from "../../runtime/compaction/pinOnceConsumer.ts";
 import type {
     AgentMessage,
     CompactionPreparation,
@@ -20,12 +23,18 @@ import type {
     Models,
     RetryPolicy,
 } from "../../runtime/pi/types.ts";
-import { compact as defaultCompact } from "../../runtime/pi/values.ts";
+import type { compact as defaultCompact } from "../../runtime/pi/values.ts";
 import { extractAndStripPinned } from "../extractors.ts";
+import { findBalancedTagsSkippingFences } from "../fenceAware.ts";
 import { tagRegistry } from "../registry.ts";
 import type { PinnedSegment } from "../types.ts";
-import { buildPinnedTail, mergeCompactionInstructions } from "./compression.ts";
+import {
+    buildPinnedTail,
+    buildRetiredSkillsNote,
+    mergeCompactionInstructions,
+} from "./compression.ts";
 import { extractExtendedFileOps } from "./extendedFileOps.ts";
+import { stripRanges } from "./textRanges.ts";
 
 const log = createLogger("taco:pin-aware-compact");
 
@@ -114,6 +123,41 @@ function applyPinExtraction(prep: CompactionPreparation): PinExtraction {
     };
 }
 
+const PINNED_HEADER_RE = /\n*=== PINNED \(verbatim — do not paraphrase\) ===\s*$/;
+
+/**
+ * Strip retired `<skill_body name="…">` blocks from `previousSummary` (where a
+ * prior compaction's verbatim pin tail lives) so they are neither re-fed into
+ * the next summary nor silently dropped without an index entry.
+ */
+function stripRetiredSkillsFromPreviousSummary(
+    previousSummary: string | undefined,
+    isFreshlyInvoked: ((name: string) => boolean) | undefined,
+): { summary: string | undefined; retiredNames: string[] } {
+    if (!previousSummary?.includes("<skill_body")) {
+        return { summary: previousSummary, retiredNames: [] };
+    }
+    const matches = findBalancedTagsSkippingFences(previousSummary, "skill_body");
+    if (matches.length === 0) {
+        return { summary: previousSummary, retiredNames: [] };
+    }
+    const ranges: Array<readonly [number, number]> = [];
+    const retiredNames: string[] = [];
+    for (const m of matches) {
+        const name = m.attrs.name;
+        if (name && isFreshlyInvoked?.(name)) continue;
+        ranges.push(m.range);
+        if (name && !retiredNames.includes(name)) {
+            retiredNames.push(name);
+        }
+    }
+    if (ranges.length === 0) {
+        return { summary: previousSummary, retiredNames: [] };
+    }
+    const cleaned = stripRanges(previousSummary, ranges).replace(PINNED_HEADER_RE, "").trimEnd();
+    return { summary: cleaned || undefined, retiredNames };
+}
+
 // ─── hook factory ───────────────────────────────────────────────────────────
 
 export interface PinAwareCompactHookOptions {
@@ -134,11 +178,24 @@ export interface PinAwareCompactHookOptions {
      */
     readonly getRetryPolicy: () => Promise<RetryPolicy>;
     /**
-     * Summarization entry. Production uses pi's `compact`; tests inject a
-     * stub so the `customInstructions` merge can be asserted without a
+     * Summarization entry. Production uses taco's `summarizeCompaction`; tests
+     * inject a stub so the `customInstructions` merge can be asserted without a
      * provider round-trip.
      */
     readonly compact?: typeof defaultCompact;
+    /** Tracks `pinOnce` instances already preserved by an earlier compaction. */
+    readonly pinOnceConsumer?: PinOnceConsumer;
+    /**
+     * True when a skill was freshly invoked since the last compaction, allowing
+     * a re-activated skill to be pinned verbatim for a new cycle.
+     */
+    readonly isSkillFreshlyInvoked?: (name: string) => boolean;
+    /**
+     * Skill names retiring on this compaction from `skillReinjector` (whose
+     * bodies are context-hook injections rather than persisted entries), so the
+     * summary still emits the 1-line reload index.
+     */
+    readonly getRetiringSkills?: () => readonly string[];
 }
 
 export function buildPinAwareCompactHook(
@@ -161,49 +218,103 @@ export function buildPinAwareCompactHook(
 
             // Extract pin content from both message pools; strip from text so
             // the summarizer does not paraphrase bodies that will be appended.
-            const { pinned, stripped } = applyPinExtraction(preparation);
+            const { pinned, stripped: rawStripped } = applyPinExtraction(preparation);
 
-            // Pin handling rides on pi's `customInstructions` (`Additional
-            // focus:`), not a conversation preface — the latter is serialized
-            // as session content. Auto-compact and manual RPC share this path.
+            // Also strip retired `<skill_body>` blocks carried inside the prior
+            // compaction's summary tail so they do not leak across compactions.
+            const prevCleanup = stripRetiredSkillsFromPreviousSummary(
+                rawStripped.previousSummary,
+                opts.isSkillFreshlyInvoked,
+            );
+            const stripped: CompactionPreparation =
+                prevCleanup.summary === rawStripped.previousSummary
+                    ? rawStripped
+                    : { ...rawStripped, previousSummary: prevCleanup.summary };
+
+            // Partition `pinOnce` segments: an already-consumed skill_body that
+            // was not freshly re-invoked is retired to a 1-line index instead of
+            // being pinned verbatim forever.
+            const activePinned: PinnedSegment[] = [];
+            const activeSkillNames = new Set<string>();
+            const retiredSkills: string[] = [];
+            const addRetiredSkill = (name: string | undefined): void => {
+                if (name && !activeSkillNames.has(name) && !retiredSkills.includes(name)) {
+                    retiredSkills.push(name);
+                }
+            };
+            for (const segment of pinned) {
+                const isPinOnce =
+                    (tagRegistry[segment.name]?.compression as { kind: string } | undefined)
+                        ?.kind === "pinOnce";
+                const skillName = segment.name === "skill_body" ? segment.attrs.name : undefined;
+                const alreadyConsumed =
+                    isPinOnce &&
+                    (opts.pinOnceConsumer?.isConsumed(segment.instanceId) ?? false) &&
+                    !(
+                        skillName !== undefined &&
+                        (opts.isSkillFreshlyInvoked?.(skillName) ?? false)
+                    );
+                if (alreadyConsumed) {
+                    addRetiredSkill(skillName);
+                    continue;
+                }
+                activePinned.push(segment);
+                if (skillName) activeSkillNames.add(skillName);
+            }
+            for (const name of prevCleanup.retiredNames) {
+                addRetiredSkill(name);
+            }
+            for (const name of opts.getRetiringSkills?.() ?? []) {
+                addRetiredSkill(name);
+            }
+
+            // Pin handling rides on `customInstructions` (`Additional focus:`),
+            // not a conversation preface — the latter is serialized as session
+            // content. Auto-compact and manual RPC share this path.
             const customInstructions = mergeCompactionInstructions(
                 event.customInstructions,
-                pinned.map((p) => String(p.name)),
+                activePinned.map((p) => String(p.name)),
             );
 
-            // Reuse pi's default compaction (seven-section summary + fileOps).
-            // thinkingLevel left undefined — pin handling is in
-            // customInstructions, so the default summary path runs unchanged.
             // A retry-policy read failure is tolerated rather than fatal:
             // losing resilience is better than losing pin handling.
             const retry: RetryPolicy | undefined = await opts
                 .getRetryPolicy()
                 .catch(() => undefined);
-            const runCompact = opts.compact ?? defaultCompact;
-            const compactRes = await runCompact(
-                stripped,
-                opts.models,
-                model,
-                customInstructions,
-                undefined,
-                retry,
-                undefined,
-                harnessContext,
-            );
+            const compactRes = opts.compact
+                ? await opts.compact(
+                      stripped,
+                      opts.models,
+                      model,
+                      customInstructions,
+                      undefined,
+                      retry,
+                      undefined,
+                      harnessContext,
+                  )
+                : await summarizeCompaction(
+                      stripped,
+                      opts.models,
+                      model,
+                      customInstructions,
+                      retry,
+                      harnessContext,
+                  );
             if (!compactRes.ok) {
-                log.error("pi compact() failed:", compactRes.error);
+                log.error("compaction summarizer failed:", compactRes.error);
                 return undefined; // fall back to harness default
             }
             const base = compactRes.value;
 
             const textMessages = collectTextMessages(preparation);
             const extended = extractExtendedFileOps(textMessages);
-            const tail = buildPinnedTail(pinned);
+            const tail = buildPinnedTail(activePinned) + buildRetiredSkillsNote(retiredSkills);
 
-            const consumedPinOnceInstances = pinned
+            const consumedPinOnceInstances = activePinned
                 .filter(
                     (p) =>
-                        (tagRegistry[p.name]?.compression as { kind: string }).kind === "pinOnce",
+                        (tagRegistry[p.name]?.compression as { kind: string } | undefined)?.kind ===
+                        "pinOnce",
                 )
                 .map((p) => p.instanceId);
 

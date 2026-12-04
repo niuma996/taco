@@ -78,15 +78,15 @@ const BUILTIN_TAG_REGISTRY = {
             "Injected askUser answer (questions + selected answers) — model-visible, hidden in TUI",
     }),
 
-    /** Injected skill body content — survives compaction via reinjector. */
+    /** Injected skill body content — pinned across its first compaction, then compressible. */
     skill_body: defineTag({
         name: "skill_body",
         scope: "system",
-        compression: { kind: "pin", dedupAttr: "name" },
+        compression: { kind: "pinOnce", dedupAttr: "name" },
         tuiVisibility: "hidden",
         parser: { kind: "xml-balanced" },
         description:
-            "Injected skill body — pinned per `name` attr so multiple skills survive compaction",
+            "Injected skill body — pinned once per `name` attr so active skills survive compaction without leaking forever",
     }),
 
     /** User-level memory from ~/.taco/memory/MEMORY.md. */
@@ -297,7 +297,7 @@ export function registerExtensionTag(spec: TagSpec): boolean {
     if (!TAG_SCOPES.has(spec.scope as string)) return false;
     if (!COMPRESSION_KINDS.has(spec.compression.kind as string)) return false;
     if (
-        spec.compression.kind === "pin" &&
+        (spec.compression.kind === "pin" || spec.compression.kind === "pinOnce") &&
         spec.compression.dedupAttr !== undefined &&
         (typeof spec.compression.dedupAttr !== "string" || spec.compression.dedupAttr.length === 0)
     ) {

@@ -329,6 +329,93 @@ describe("buildSkillReinjector", () => {
         const result = hook({ messages });
         assert.equal(result.messages, messages, "should return the same array reference");
     });
+
+    it("retires an invoked skill after exceeding its compaction survival window, and refreshes on re-invoke", () => {
+        const { hook, handle } = buildSkillReinjector(
+            { skills: [mkReinjectSkill("demo")] },
+            { maxCompactionsSurvived: 1 },
+        );
+        handle.markInvoked("demo");
+        assert.equal(handle.isFreshlyInvoked?.("demo"), true);
+
+        // First compaction: still active (compactionsSurvived = 1 <= 1).
+        assert.deepEqual(handle.getRetiringSkills?.(), []);
+        handle.onCompaction?.();
+        assert.equal(handle.isFreshlyInvoked?.("demo"), false);
+        assert.deepEqual(
+            handle.getRetiringSkills?.(),
+            ["demo"],
+            "skill about to exceed maxCompactionsSurvived should be reported for summary indexing",
+        );
+        const afterFirst = hook({
+            messages: [{ role: "user", content: "turn 2", timestamp: 2 } as AgentMessage],
+        });
+        assert.ok(
+            afterFirst.messages.some((m) =>
+                String((m as { content?: unknown }).content).includes('<skill_body name="demo">'),
+            ),
+            "should still reinject after 1st compaction",
+        );
+
+        // Second compaction: retired (compactionsSurvived = 2 > 1).
+        handle.onCompaction?.();
+        assert.deepEqual(handle.getRetiringSkills?.(), []);
+        const afterSecond = hook({
+            messages: [{ role: "user", content: "turn 3", timestamp: 3 } as AgentMessage],
+        });
+        assert.equal(
+            afterSecond.messages.some((m) =>
+                String((m as { content?: unknown }).content).includes('<skill_body name="demo">'),
+            ),
+            false,
+            "should stop reinjecting after 2nd compaction",
+        );
+
+        // Explicit re-invocation refreshes the active window.
+        handle.markInvoked("demo");
+        assert.equal(handle.isFreshlyInvoked?.("demo"), true);
+        const afterReinvoke = hook({
+            messages: [{ role: "user", content: "turn 4", timestamp: 4 } as AgentMessage],
+        });
+        assert.ok(
+            afterReinvoke.messages.some((m) =>
+                String((m as { content?: unknown }).content).includes('<skill_body name="demo">'),
+            ),
+            "re-invoked skill should reinject again",
+        );
+    });
+
+    it("retires an invoked skill after maxIdleTurns user turns without re-invocation", () => {
+        const { hook, handle } = buildSkillReinjector(
+            { skills: [mkReinjectSkill("demo")] },
+            { maxIdleTurns: 2 },
+        );
+        handle.markInvoked("demo");
+
+        // Turn 1 (baseline user message)
+        hook({ messages: [{ role: "user", content: "t1", timestamp: 1 } as AgentMessage] });
+        // Turn 2 (idle = 1)
+        hook({ messages: [{ role: "user", content: "t2", timestamp: 2 } as AgentMessage] });
+        // Turn 3 (idle = 2 — still active)
+        const turn3 = hook({
+            messages: [{ role: "user", content: "t3", timestamp: 3 } as AgentMessage],
+        });
+        assert.ok(
+            turn3.messages.some((m) =>
+                String((m as { content?: unknown }).content).includes('<skill_body name="demo">'),
+            ),
+        );
+        // Turn 4 (idle = 3 > 2 — retired)
+        const turn4 = hook({
+            messages: [{ role: "user", content: "t4", timestamp: 4 } as AgentMessage],
+        });
+        assert.equal(
+            turn4.messages.some((m) =>
+                String((m as { content?: unknown }).content).includes('<skill_body name="demo">'),
+            ),
+            false,
+        );
+    });
 });
 
 describe("officecli missing binary", () => {

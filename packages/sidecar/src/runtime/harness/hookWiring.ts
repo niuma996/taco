@@ -233,14 +233,9 @@ export interface HookWiringOptions {
     /**
      * Wiring point for `pinOnce` tags: a tag whose content is injected ONCE as
      * persisted conversation content, folded verbatim into the summary by the
-     * first compaction, and not re-injected afterwards. A hook for such a tag
-     * takes this consumer and checks `isConsumed(instanceId)` before injecting.
-     *
-     * Currently unused — no tag registers `pinOnce`. `memory` used to, but it
-     * is a per-request overlay that never persists, so compaction never saw it
-     * and the check was always false; it is `drop`/resident now. The consumer
-     * is still constructed and refreshed (see CompactionController) so the next
-     * genuine pinOnce tenant only has to read this option.
+     * first compaction, and retired afterwards unless re-activated (`skill_body`
+     * uses this via `buildPinAwareCompactHook`; `CompactionController` refreshes
+     * it on `compaction_end`).
      */
     pinOnceConsumer?: PinOnceConsumer;
     /**
@@ -486,15 +481,15 @@ export async function wireHarnessHooks(
     }
 
     // ── session_before_compact hook (trusted, not wrapped) ──
-    // 7. pin-aware compression: extractAndStripPinned + pi's default compact()
-    //    (pin handling on customInstructions) + extended file ops + verbatim
-    //    pin tail. One LLM call. Throws fall back to the harness's default
-    //    compaction path (never blocks the call).
+    // 7. pin-aware compression: extractAndStripPinned + taco's
+    //    `summarizeCompaction` (rolling chunking + parallel split-turn + pin
+    //    instructions on customInstructions) + extended file ops + verbatim pin
+    //    tail + retired-skill reload index. Throws fall back to the harness's
+    //    default compaction path (never blocks the call).
     //    On success, arms the per-session compaction reminder (single
-    //    `<compaction_reminder>` next context build). The reminder handle is
-    //    created per wireHarnessHooks call so its flag is isolated to this
-    //    harness — module-level state would leak across the many sessions
-    //    a single sidecar multiplexes.
+    //    `<compaction_reminder>` next context build). Skill survival counters
+    //    advance on `compaction_end` (completed) so fallback compactions also
+    //    retire expired skills instead of leaking them forever.
     const compactionReminder = buildCompactionReminderHook();
     const pinAwareCompact = buildPinAwareCompactHook({
         models: opts.models,
@@ -502,14 +497,27 @@ export async function wireHarnessHooks(
         // The harness-level policy, which is the same source pi's default
         // summarization path retries with.
         getRetryPolicy: () => harness.getRetryPolicy(harnessContext),
+        pinOnceConsumer: opts.pinOnceConsumer,
+        isSkillFreshlyInvoked: (name) => skillReinjector?.isFreshlyInvoked?.(name) ?? false,
+        getRetiringSkills: () => skillReinjector?.getRetiringSkills?.() ?? [],
     });
     disposers.push(
         harness.hooks.on("before_compaction", async (event) => {
             const result = await pinAwareCompact(event);
-            if (result?.compaction) compactionReminder.notify();
+            if (result?.compaction) {
+                compactionReminder.notify();
+            }
             return result;
         }),
     );
+    if (skillReinjector) {
+        const reinjector = skillReinjector;
+        disposers.push(
+            harness.events.on("compaction_end", (event) => {
+                if (event.status === "completed") reinjector.onCompaction?.();
+            }),
+        );
+    }
 
     // ── memory context hook — injects the <memory> tag on every context build.
     // Runs after protocol hooks so memory is the outermost user-context layer.

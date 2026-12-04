@@ -13,7 +13,9 @@
 
 export {
     clampThinkingLevel,
+    contentText,
     normalizeContext,
+    retryAssistantCall,
 } from "@earendil-works/pi-ai";
 export { estimateContextTokens as estimateApiContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 export {
@@ -21,15 +23,18 @@ export {
     BACKGROUND_CONTEXT,
     CompactionError,
     compact,
+    convertToLlm,
     createBranchSummaryMessage,
     createCompactionSummaryMessage,
     createEditTool,
     createReadTool,
     createWriteTool,
     DEFAULT_COMPACTION_SETTINGS,
+    err,
     estimateContextTokens,
     estimateTokens,
     getOrThrow,
+    getTelemetryContext,
     InMemoryTelemetryContext,
     JsonlSessionRepo,
     LaneBusy,
@@ -39,8 +44,10 @@ export {
     NoActiveOperation,
     NothingToCompact,
     NothingToResume,
+    ok,
     prepareCompaction,
     Result,
+    serializeConversation,
     setDefaultStreamFn,
     uuidv7,
     value,

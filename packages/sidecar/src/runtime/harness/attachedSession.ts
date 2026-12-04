@@ -1136,7 +1136,7 @@ export class AttachedSession extends EventEmitter {
         await compactionController.syncSettings();
 
         // Auto-compaction scheduling, plus maintaining the pinOnce consumed set
-        // for pinOnce tenants (currently none — see wireHooks.pinOnceConsumer).
+        // for pinOnce tenants (e.g. `skill_body` — see wireHooks.pinOnceConsumer).
         disposers.push(...compactionController.subscribe());
 
         attached.unsubscribe = () => disposeInOrder([...disposers, unwireHooks]);

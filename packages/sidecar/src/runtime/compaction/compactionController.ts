@@ -522,7 +522,7 @@ export class CompactionController {
      *    `lane.waitForIdle` so it does not race a queued steer / follow-up
      *    turn, nor a compaction or navigation operation)
      *  - `compaction_end` → maintain the pinOnce consumed set for pinOnce
-     *    tenants (currently none; see `wireHooks.pinOnceConsumer`)
+     *    tenants (such as `skill_body`; see `wireHooks.pinOnceConsumer`)
      */
     subscribe(): Array<() => void> {
         const disposers: Array<() => void> = [];
@@ -535,10 +535,9 @@ export class CompactionController {
 
         disposers.push(
             this.harness.events.on("compaction_end", () => {
-                // Maintain the consumed set for pinOnce tenants: a pinOnce tag's
-                // hook skips re-injection once its instance lands here. No tag
-                // registers pinOnce today, so this keeps the set warm rather
-                // than feeding a live consumer.
+                // Maintain the consumed set for pinOnce tenants (e.g. `skill_body`)
+                // so subsequent compactions retire them to a 1-line index unless
+                // freshly re-invoked.
                 if (!this.pinOnceConsumer) return;
                 const consumer = this.pinOnceConsumer;
                 this.getSessionEntries()
@@ -652,7 +651,7 @@ export class CompactionController {
      * read off the committed entry named by that event, so they are only
      * available on success.
      *
-     * Bounded by `COMPACT_TIMEOUT_MS` (30s). `signal` aborting, the timeout
+     * Bounded by `COMPACT_TIMEOUT_MS` (90s). `signal` aborting, the timeout
      * elapsing, and a classified harness rejection all resolve to
      * `{ ok: false, reason }` so callers need not parse logs. Retention is
      * sized from current usage, not the auto-compact trigger, so Compact on a
@@ -670,7 +669,7 @@ export class CompactionController {
         customInstructions?: string,
         signal?: AbortSignal,
     ): Promise<SessionCompactResult> {
-        const COMPACT_TIMEOUT_MS = 30_000;
+        const COMPACT_TIMEOUT_MS = 90_000;
         let lastCompaction: { tokensBefore: number; fromHook: boolean } | undefined;
         const wait = waitForEvent({
             timeoutMs: COMPACT_TIMEOUT_MS,

@@ -6,9 +6,9 @@
  * merged from past `CompactionEntry.details.consumedPinOnceInstances`. This
  * means the consumer is accurate even after an AttachedSession restart.
  *
- * No tag registers `pinOnce` today, so nothing reads `isConsumed()` yet: the
- * set is maintained for the next tenant, which must inject persisted content
- * (compaction only sees persisted entries) for consumption to ever fire.
+ * `skill_body` registers as `pinOnce` (deduped per `name`) and reads
+ * `isConsumed()` in `buildPinAwareCompactHook` to retire previously pinned
+ * skill bodies after their first compaction unless freshly re-invoked.
  */
 
 import type { Entry } from "../pi/types.ts";

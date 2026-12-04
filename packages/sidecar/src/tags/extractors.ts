@@ -24,10 +24,10 @@ function getPinNames(): TagName[] {
         .map((s) => s.name);
 }
 
-/** Return the configured per-instance dedup attribute for a `pin` tag, if any. */
+/** Return the configured per-instance dedup attribute for a `pin` / `pinOnce` tag, if any. */
 function getPinDedupAttr(name: TagName): string | undefined {
     const policy = tagRegistry[name]?.compression;
-    return policy?.kind === "pin" ? policy.dedupAttr : undefined;
+    return policy?.kind === "pin" || policy?.kind === "pinOnce" ? policy.dedupAttr : undefined;
 }
 
 /** Generate a stable instanceId for a pinned segment. */

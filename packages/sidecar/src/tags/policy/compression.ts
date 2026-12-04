@@ -43,3 +43,13 @@ export function mergeCompactionInstructions(
     if (customInstructions && pin) return `${customInstructions}\n\n${pin}`;
     return customInstructions ?? pin ?? undefined;
 }
+
+/**
+ * Lightweight 1-line index for skills whose verbatim `<skill_body>` has expired
+ * out of its active pin window. Lets the model know which skills were used
+ * earlier and reload them via the Skill tool if the task resumes.
+ */
+export function buildRetiredSkillsNote(skillNames: ReadonlyArray<string>): string {
+    if (skillNames.length === 0) return "";
+    return `\n\nPreviously loaded skills (reload via Skill tool if needed): ${skillNames.join(", ")}`;
+}

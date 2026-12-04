@@ -13,7 +13,12 @@ export type CompressionPolicy =
            *  skills each survive compaction). Omitted = singleton per tag name. */
           readonly dedupAttr?: string;
       }
-    | { readonly kind: "pinOnce" }
+    | {
+          readonly kind: "pinOnce";
+          /** Optional attribute name for per-instance deduplication and
+           *  consumption tracking (e.g. `"name"` on `skill_body`). */
+          readonly dedupAttr?: string;
+      }
     | { readonly kind: "summarize" }
     | { readonly kind: "drop" };
 

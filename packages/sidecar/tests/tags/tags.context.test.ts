@@ -10,6 +10,7 @@ import {
     revokeArtifactExecution,
     withArtifactExecution,
 } from "../../src/artifacts/artifactOrigin.ts";
+import { PinOnceConsumer } from "../../src/runtime/compaction/pinOnceConsumer.ts";
 import type {
     AgentMessage,
     CompactionPreparation,
@@ -469,6 +470,92 @@ describe("buildPinAwareCompactHook customInstructions", () => {
             compact: stubCompact({}),
         });
         assert.equal(await hook({ preparation: pinnedPrep() }), undefined);
+    });
+
+    it("retires already-consumed skill_body to a 1-line index unless freshly re-invoked", async () => {
+        const consumer = new PinOnceConsumer([
+            {
+                type: "compaction",
+                id: "c1",
+                parentId: null,
+                seq: 1,
+                timestamp: 1,
+                summary: "prev",
+                tokensBefore: 100,
+                fromHook: true,
+                retainedTail: [],
+                details: { consumedPinOnceInstances: ["skill_body:rule"] },
+            } as never,
+        ]);
+
+        const retiredHook = buildPinAwareCompactHook({
+            models: {} as Models,
+            getModel: async () => ({ id: "m" }) as Model<never>,
+            getRetryPolicy: async () => ({}) as never,
+            compact: stubCompact({}),
+            pinOnceConsumer: consumer,
+            isSkillFreshlyInvoked: () => false,
+        });
+        const retired = await retiredHook({ preparation: pinnedPrep() });
+        assert.ok(retired?.compaction);
+        assert.equal(retired.compaction.summary.includes("NEVER touch prod"), false);
+        assert.match(
+            retired.compaction.summary,
+            /Previously loaded skills \(reload via Skill tool if needed\): rule/,
+        );
+
+        const refreshedHook = buildPinAwareCompactHook({
+            models: {} as Models,
+            getModel: async () => ({ id: "m" }) as Model<never>,
+            getRetryPolicy: async () => ({}) as never,
+            compact: stubCompact({}),
+            pinOnceConsumer: consumer,
+            isSkillFreshlyInvoked: (name) => name === "rule",
+        });
+        const refreshed = await refreshedHook({ preparation: pinnedPrep() });
+        assert.ok(refreshed?.compaction);
+        assert.match(refreshed.compaction.summary, /NEVER touch prod/);
+    });
+
+    it("emits the retired-skill index in production when skill_body came from reinjector or previousSummary", async () => {
+        let seenPrevSummary: string | undefined;
+        const compactStub = (async (prep: CompactionPreparation) => {
+            seenPrevSummary = prep.previousSummary;
+            const value: CompactResult = {
+                summary: "updated-summary",
+                tokensBefore: 0,
+                retainedTail: [],
+                details: { readFiles: [], modifiedFiles: [] },
+            };
+            return Result.ok(value);
+        }) as typeof import("../../src/runtime/pi/values.ts").compact;
+
+        const prep = emptyPrep();
+        prep.previousSummary =
+            "old summary\n\n=== PINNED (verbatim — do not paraphrase) ===\n\n" +
+            '<skill_body name="officecli">HUGE SKILL DOC</skill_body>\n';
+
+        const hook = buildPinAwareCompactHook({
+            models: {} as Models,
+            getModel: async () => ({ id: "m" }) as Model<never>,
+            getRetryPolicy: async () => ({}) as never,
+            compact: compactStub,
+            getRetiringSkills: () => ["impeccable"],
+            isSkillFreshlyInvoked: () => false,
+        });
+
+        const result = await hook({ preparation: prep });
+        assert.ok(result?.compaction);
+        assert.equal(
+            seenPrevSummary?.includes("HUGE SKILL DOC"),
+            false,
+            "retired skill_body must be stripped from previousSummary before LLM summarization",
+        );
+        assert.equal(seenPrevSummary, "old summary");
+        assert.match(
+            result.compaction.summary,
+            /Previously loaded skills \(reload via Skill tool if needed\): officecli, impeccable/,
+        );
     });
 });
 

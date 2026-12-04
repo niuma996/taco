@@ -14,6 +14,10 @@ import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
 import { createSkillBodyMessage } from "./skillMessages.ts";
 
 const PENDING_TTL_MS = 5 * 60 * 1000; // 5 minutes
+/** Default number of compactions an invoked skill survives before becoming compressible. */
+export const DEFAULT_MAX_SKILL_COMPACTIONS = 1;
+/** Default number of idle user turns after which an invoked skill stops auto-reinjecting. */
+export const DEFAULT_MAX_SKILL_IDLE_TURNS = 8;
 
 // ─── content text extraction ───────────────────────────────────────────────────
 
@@ -72,6 +76,53 @@ export interface SkillReinjectorHandle {
     markInvoked(name: string): void;
     /** Enqueue a skill body message for injection on the next context pass. */
     enqueueInlineInjection(msg: AgentMessage): void;
+    /**
+     * Advance compaction survival counters and retire skills that have exceeded
+     * their active window so they stop re-injecting verbatim forever.
+     */
+    onCompaction?: () => void;
+    /**
+     * True when `name` was invoked (or re-invoked) since the last compaction,
+     * allowing a re-activated skill to be pinned verbatim for a fresh cycle.
+     */
+    isFreshlyInvoked?: (name: string) => boolean;
+    /**
+     * Skill names retiring on the next compaction (either already retired by
+     * idle turns or about to exceed `maxCompactionsSurvived`) so the compaction
+     * summary can record a 1-line reload index.
+     */
+    getRetiringSkills?: () => string[];
+}
+
+interface InvokedSkillState {
+    invokedAt: number;
+    compactionsSurvived: number;
+    turnsSinceUsed: number;
+}
+
+function isSkillBodyMessage(msg: AgentMessage): boolean {
+    const content = (msg as { content?: unknown }).content;
+    if (typeof content === "string") return content.includes("<skill_body");
+    if (Array.isArray(content)) {
+        return content.some(
+            (block) =>
+                block?.type === "text" &&
+                typeof block.text === "string" &&
+                block.text.includes("<skill_body"),
+        );
+    }
+    return false;
+}
+
+function findLastUserTurnKey(messages: readonly AgentMessage[]): string | undefined {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i];
+        if (msg?.role === "user" && !isSkillBodyMessage(msg)) {
+            const ts = (msg as { timestamp?: unknown }).timestamp;
+            return `${i}:${typeof ts === "number" ? ts : ""}`;
+        }
+    }
+    return undefined;
 }
 
 /**
@@ -83,22 +134,61 @@ export interface SkillReinjectorHandle {
  */
 export function buildSkillReinjector(
     store: SkillStore,
-    options?: { commandOnPath?: (name: string) => boolean },
+    options?: {
+        commandOnPath?: (name: string) => boolean;
+        maxCompactionsSurvived?: number;
+        maxIdleTurns?: number;
+    },
 ): {
     hook: (event: { messages: AgentMessage[] }) => { messages: AgentMessage[] };
     handle: SkillReinjectorHandle;
 } {
+    const maxCompactionsSurvived = options?.maxCompactionsSurvived ?? DEFAULT_MAX_SKILL_COMPACTIONS;
+    const maxIdleTurns = options?.maxIdleTurns ?? DEFAULT_MAX_SKILL_IDLE_TURNS;
+
     /** Skills marked as invoked in this session. */
-    const invokedSkills = new Map<string, number>();
+    const invokedSkills = new Map<string, InvokedSkillState>();
+    /** Skills retired by idle-turn expiry awaiting inclusion in the next compaction summary index. */
+    const retiredForIndex = new Set<string>();
     /** One-shot messages to inject on the next context pass. */
     const pendingInjections: AgentMessage[] = [];
+    let lastUserTurnKey: string | undefined;
 
     const handle: SkillReinjectorHandle = {
         markInvoked(name) {
-            invokedSkills.set(name, Date.now());
+            retiredForIndex.delete(name);
+            invokedSkills.set(name, {
+                invokedAt: Date.now(),
+                compactionsSurvived: 0,
+                turnsSinceUsed: 0,
+            });
         },
         enqueueInlineInjection(msg) {
             pendingInjections.push(msg);
+        },
+        onCompaction() {
+            for (const [name, state] of invokedSkills.entries()) {
+                state.compactionsSurvived += 1;
+                if (state.compactionsSurvived > maxCompactionsSurvived) {
+                    invokedSkills.delete(name);
+                }
+            }
+            retiredForIndex.clear();
+            // Reset turn-key tracking across compaction since message indices shift.
+            lastUserTurnKey = undefined;
+        },
+        isFreshlyInvoked(name) {
+            const state = invokedSkills.get(name);
+            return state !== undefined && state.compactionsSurvived === 0;
+        },
+        getRetiringSkills() {
+            const retiring = new Set<string>(retiredForIndex);
+            for (const [name, state] of invokedSkills.entries()) {
+                if (state.compactionsSurvived + 1 > maxCompactionsSurvived) {
+                    retiring.add(name);
+                }
+            }
+            return [...retiring];
         },
     };
 
@@ -108,6 +198,21 @@ export function buildSkillReinjector(
         }
 
         const now = Date.now();
+
+        // Advance idle-turn counters when a new user turn arrives.
+        const currentUserTurnKey = findLastUserTurnKey(event.messages);
+        if (currentUserTurnKey !== undefined && currentUserTurnKey !== lastUserTurnKey) {
+            if (lastUserTurnKey !== undefined) {
+                for (const [name, state] of invokedSkills.entries()) {
+                    state.turnsSinceUsed += 1;
+                    if (state.turnsSinceUsed > maxIdleTurns) {
+                        invokedSkills.delete(name);
+                        retiredForIndex.add(name);
+                    }
+                }
+            }
+            lastUserTurnKey = currentUserTurnKey;
+        }
 
         // 1. Drop stale pending injections
         while (
@@ -120,7 +225,7 @@ export function buildSkillReinjector(
         // 2. Drain one-shot injections
         const drained = pendingInjections.splice(0, pendingInjections.length);
 
-        // 3. Find skills that were compacted away
+        // 3. Find active skills that were compacted away
         const inContext = findInjectedSkillNames(event.messages);
         const toReinject: AgentMessage[] = [];
         for (const name of invokedSkills.keys()) {
