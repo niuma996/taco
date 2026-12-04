@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@taco-ai/extension-api": "workspace:*",
-    "@taco-ai/pi-harness": "0.2.1",
+    "@taco-ai/pi-harness": "0.3.0",
     "pdf-lib": "1.17.1",
     "typebox": "^1.4.7"
   },

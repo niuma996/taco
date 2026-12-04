@@ -27,8 +27,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
-    "@taco-ai/pi-harness": "0.2.1",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@taco-ai/pi-harness": "0.3.0",
     "@taco-ai/protocol": "workspace:*",
     "typebox": "^1.4.7"
   },

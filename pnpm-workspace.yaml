@@ -38,6 +38,13 @@ minimumReleaseAgeExclude:
   - '@taco-ai/pi-harness@0.2.0'
   - '@taco-ai/pi-harness@0.2.1'
   - '@tanstack/query-core@5.108.4'
+  # The Pi 1.8.0 peer set and pi-harness 0.3.0 were published less than 24h
+  # before this upgrade landed. Drop these entries once those versions are older.
+  - '@earendil-works/chord@1.8.0'
+  - '@earendil-works/pi-ai@1.8.0'
+  - '@earendil-works/pi-schema@1.8.0'
+  - '@earendil-works/pi-telemetry@1.8.0'
+  - '@taco-ai/pi-harness@0.3.0'
 peerDependencyRules:
   ignoreMissing:
     - "@earendil-works/*"
@@ -53,4 +60,4 @@ peerDependencyRules:
     # noise on every install. Revisit when madge widens its own range.
     madge>typescript: ">=5"
 patchedDependencies:
-  '@taco-ai/pi-harness@0.2.1': patches/@taco-ai__pi-harness@0.2.1.patch
+  '@taco-ai/pi-harness@0.3.0': patches/@taco-ai__pi-harness@0.3.0.patch
