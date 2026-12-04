@@ -1,7 +1,7 @@
 /** Consolidated from 5 test files; behaviour unchanged. */
 
 import assert from "node:assert/strict";
-import { before, describe, it } from "node:test";
+import { afterEach, before, describe, it } from "node:test";
 import type { RpcResponse } from "@taco-ai/protocol";
 import {
     agentsContentSchema,
@@ -97,11 +97,20 @@ describe("initialize", () => {
         });
     }
 
+    const bootedServers: SidecarServer[] = [];
+
+    afterEach(async () => {
+        while (bootedServers.length > 0) {
+            await bootedServers.pop()?.stop();
+        }
+    });
+
     /** Boots a server on an in-memory transport. */
     async function bootServer(): Promise<{ server: SidecarServer; transport: InMemoryTransport }> {
         const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
         const transport = new InMemoryTransport();
-        await server.start(transport, []);
+        await server.start(transport, [], { deferBackground: true });
+        bootedServers.push(server);
         return { server, transport };
     }
 
@@ -145,7 +154,7 @@ describe("initialize", () => {
             assert.equal(result.serverCapabilities.pushes.includes("sidecar.hello"), false);
             assert.deepEqual(result.protocolVersion, SIDECAR_PROTOCOL_VERSION);
             // Pinned separately: a bump must be a deliberate edit here too.
-            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 31 });
+            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 32 });
             assert.equal(typeof result.instanceId, "string");
             assert.equal(typeof result.pid, "number");
         });
@@ -317,7 +326,7 @@ describe("initialize", () => {
                 true,
             );
             await server.stop();
-            await server.start(transport, []);
+            await server.start(transport, [], { deferBackground: true });
             const afterStop = await sendLine(
                 transport,
                 JSON.stringify({

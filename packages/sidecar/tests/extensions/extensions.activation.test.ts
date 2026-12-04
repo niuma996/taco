@@ -1181,7 +1181,7 @@ describe("officeCli", () => {
 
     describe("officeCli extension — evaluation", () => {
         it("allows an officecli command and still asks for unrelated ones", () => {
-            const config = { mode: "ask" as const, rules: [OFFICECLI_RULE] };
+            const config = { mode: "ask" as const, allow: [OFFICECLI_RULE] };
             assert.equal(
                 evaluateCommand("officecli set deck.pptx / --prop text=hi", config).behavior,
                 "allow",
