@@ -71,6 +71,18 @@ function artifactProtocolUrl(previewRoute: string): string {
     return `${origin}/${clean}`;
 }
 
+/**
+ * Fallback derivation for an older running daemon that returns `localEntryPath`
+ * without `previewRoute`: extract `<scope>/<id>/<entry>` from the snapshot path.
+ */
+function previewRouteFromLocalPath(localEntryPath: string | undefined): string | undefined {
+    if (!localEntryPath) return undefined;
+    const normalized = localEntryPath.replace(/\\/g, "/");
+    const match = normalized.match(/\/artifacts\/([a-f0-9]{64})\/([a-f0-9]{64})\/content\/(.+)$/);
+    if (!match) return undefined;
+    return `${match[1]}/${match[2]}/${match[3]}`;
+}
+
 function inlineDisplayKind(artifact: ArtifactSummary): InlineDisplayKind {
     if (artifact.kind === "directory") {
         return typeof artifact.htmlEntry === "string" && artifact.htmlEntry.length > 0
@@ -267,9 +279,11 @@ export function ArtifactCard({
         view?.preview?.kind === "image" && IMAGE_MIMES.has(view.artifact.mimeType)
             ? `data:${view.artifact.mimeType};base64,${view.preview.data}`
             : undefined;
+    const resolvedPreviewRoute =
+        view?.previewRoute ?? previewRouteFromLocalPath(view?.localEntryPath);
     const htmlUrl =
-        (effectiveKind === "html" || effectiveKind === "htmlDir") && view?.previewRoute
-            ? artifactProtocolUrl(view.previewRoute)
+        (effectiveKind === "html" || effectiveKind === "htmlDir") && resolvedPreviewRoute
+            ? artifactProtocolUrl(resolvedPreviewRoute)
             : effectiveKind === "htmlDir" && view?.localEntryPath
               ? convertFileSrc(view.localEntryPath)
               : undefined;

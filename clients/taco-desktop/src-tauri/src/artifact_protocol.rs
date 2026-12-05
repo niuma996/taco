@@ -21,12 +21,16 @@ use std::path::{Component, Path, PathBuf};
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::UriSchemeContext;
 
-const ARTIFACT_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; \
-    script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; \
-    style-src 'self' 'unsafe-inline'; \
-    img-src 'self' data: blob:; \
-    font-src 'self' data:; \
-    media-src 'self' data: blob:; \
+// Note: inside `<iframe sandbox="allow-scripts">` (without `allow-same-origin`),
+// the document has an opaque `null` origin, so CSP `'self'` matches NOTHING.
+// Allow the `taco-artifact:` scheme explicitly so relative `./style.css`,
+// `./index.js`, and assets within the artifact load while external hosts stay blocked.
+const ARTIFACT_CSP: &str = "default-src taco-artifact: http://taco-artifact.localhost 'unsafe-inline' data: blob:; \
+    script-src taco-artifact: http://taco-artifact.localhost 'unsafe-inline' 'unsafe-eval' blob:; \
+    style-src taco-artifact: http://taco-artifact.localhost 'unsafe-inline'; \
+    img-src taco-artifact: http://taco-artifact.localhost data: blob:; \
+    font-src taco-artifact: http://taco-artifact.localhost data:; \
+    media-src taco-artifact: http://taco-artifact.localhost data: blob:; \
     connect-src 'none'; \
     frame-ancestors 'self' tauri: http://tauri.localhost https://tauri.localhost http://localhost:1420";
 
