@@ -1,10 +1,11 @@
 ---
 name: fan-out-agents
-description: Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies. Dispatches one `agent` tool call per problem domain inside a single turn so each spawns its own sub-session and they execute concurrently. Inline only — must not be loaded as a subagent skill.
+description: Use when facing 2+ independent tasks without shared state or sequential dependencies that can be investigated or executed concurrently in one turn.
+whenToUse: Dispatch parallel agent calls across disjoint domains; for multi-lens review of the same diff, use deep-review.
 runAs: inline
 inlineOnly: true
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Fan-Out Agents
@@ -13,41 +14,29 @@ metadata:
 
 You delegate independent tasks to specialised subagents by issuing multiple `agent` tool calls in the **same assistant turn**. Each call spawns its own sub-session with an isolated tool whitelist; they run concurrently through the harness's parallel-execution path. You construct exactly what each subagent needs — they never inherit your session context or history, which keeps your main context free for coordination.
 
-When you have multiple unrelated failures (different test files, different subsystems, different bugs), investigating them sequentially wastes turns. Each investigation is independent and can happen in parallel.
+When you have multiple unrelated tasks (independent test failures, separate packages to explore, disjoint modules to edit or verify), handling them sequentially wastes turns. Each independent unit can run in parallel.
 
 **Core principle:** dispatch one `agent` call per independent problem domain, all inside one turn. The harness runs them concurrently — your turn does not block on each one in series.
 
 ## When to Use
 
-```dot
-digraph when_to_use {
-  "Multiple failures?" [shape=diamond];
-  "Are they independent?" [shape=diamond];
-  "Investigate sequentially" [shape=box];
-  "One agent per problem domain" [shape=box];
-  "Can they work in parallel?" [shape=diamond];
-  "Sequential dispatch across turns" [shape=box];
-  "Fan-out in one turn" [shape=box];
-
-  "Multiple failures?" -> "Are they independent?" [label="yes"];
-  "Are they independent?" -> "Investigate sequentially" [label="no - related"];
-  "Are they independent?" -> "Can they work in parallel?" [label="yes"];
-  "Can they work in parallel?" -> "Fan-out in one turn" [label="yes"];
-  "Can they work in parallel?" -> "Sequential dispatch across turns" [label="no - shared state"];
-}
-```
+Decision rule:
+1. Are there **2+ tasks**? If not, handle it inline or with one agent.
+2. Are their domains **independent** (no shared root cause, no overlapping file writes, no shared mutable resource)? If related, investigate together first.
+3. Do they all target the **same diff from different angles**? If yes, use `deep-review` instead — `fan-out-agents` is for disjoint domains.
+4. Otherwise, fan out in **one turn**.
 
 **Use when:**
-- 3+ test files failing with different root causes
-- Multiple subsystems broken independently
-- Each problem can be understood without context from others
-- No shared state between investigations (different files, different modules, different bugs)
+- 2+ test files failing with different root causes
+- Multiple subsystems or packages need parallel exploration, auditing, or independent edits
+- Each task can be understood from a self-contained prompt without context from siblings
+- No shared mutable state between subagents (disjoint files, ports, and fixtures)
 
 **Don't use when:**
-- Failures are related (fixing one might fix others — investigate together first)
+- Failures or tasks are related (fixing one may fix others — investigate together first)
 - You need full-system context the subagent cannot reconstruct from a self-contained prompt
 - Subagents would interfere with each other (editing the same files, racing on the same resource)
-- The task is exploratory — you don't yet know what's broken
+- The task is exploratory — you don't yet know what's broken or how to partition it
 
 ## The Pattern
 
@@ -64,10 +53,12 @@ Each domain is independent — fixing the tool-approval flow does not affect abo
 
 Match the subagent type by capability, not by tool overlap. The harness enforces per-depth tool whitelists; pick the narrowest type that can finish the job:
 
-- `explorer` — read-only search/tracing; **cannot modify files** (right for diagnosis: read code, summarise findings)
-- `verification` — adversarial tester; runs builds, tests, checks; returns PASS/FAIL/PARTIAL verdict
+- `explorer` — read-only search/tracing; **cannot modify files** (right for diagnosis, mapping callers, and codebase research)
+- `implementer` — writable scoped worker; edits only the disjoint files assigned to it and runs targeted checks
+- `verification` — adversarial tester; runs builds, tests, checks without modifying project files; returns PASS/FAIL/PARTIAL verdict
+- `reviewer` — read-only code reviewer (for multi-lens review of the **same** change, prefer `deep-review`)
 
-If neither built-in matches, list available types via the system prompt's `<available_agents>` block — user-defined `.taco/agents/<name>.md` entries appear there too.
+If no built-in matches, check `<available_agents>` in the system prompt — user-defined `.taco/agents/<name>.md` entries appear there too.
 
 ### 3. Compose Self-Contained Prompts
 
@@ -92,7 +83,7 @@ agent(subagent_type=explorer, description="...", prompt="...")   # tc-3
 
 > **Important — prerequisites go in an earlier turn.** Calls in the same turn start together with no ordering between them. If the subagents need something done first (a `git diff` to paste in, a file written), do it in the **previous** turn — a prerequisite placed in the fan-out turn races the agents it was meant to feed.
 
-> **Important — `parentToolCallId` is unique per call.** Each `agent` invocation carries a different `toolCallId`, so the harness routes every subagent's `subagent.spawned` push and live `session.event` stream to the right card on the desktop. You do not need to coordinate IDs.
+> **Synchronous by default.** Omit `background` when you need all fan-out results before integrating. Use `background: true` only when the main session has unrelated work to continue while the subagents run.
 
 ### 5. Review and Integrate
 
@@ -151,26 +142,35 @@ Return: the root cause, proposed changes with file:line references, and any rema
 **Exploratory debugging** — you do not yet know what is broken.
 **Shared mutable state** — subagents would race on the same files, ports, env vars.
 
-## Real Example
+## Real Examples
 
-**Scenario:** six test failures across three files after a major refactor.
+### Example A — Independent test failures
 
-**Failures:**
-- `agent.test.ts`: 3 failures (timing issues)
-- `chatToAgent.test.ts`: 2 failures (tools not executing)
-- `sessionSnapshot.test.ts`: 1 failure (execution count = 0)
-
-**Decision:** independent domains — abort logic separate from batch completion separate from race conditions.
+**Scenario:** six test failures across three files after a refactor (`agent.test.ts`, `chatToAgent.test.ts`, `sessionSnapshot.test.ts`).
 
 **Dispatch (all in one turn):**
 
-```
+```text
 agent(subagent_type=explorer, description="diag agent.test.ts timing", prompt="...paste failing test names + paths...")
 agent(subagent_type=explorer, description="diag chatToAgent batch", prompt="...paste failing test names + paths...")
 agent(subagent_type=explorer, description="diag sessionSnapshot count", prompt="...paste failing test names + paths...")
 ```
 
-**Integration:** review the independent diagnoses, apply confirmed corrections in the parent session, and run the relevant checks.
+**Integration:** review the independent diagnoses, apply confirmed corrections in the parent session (or delegate disjoint edits to `implementer`), and run the relevant checks.
+
+### Example B — Parallel exploration or disjoint edits across packages
+
+**Scenario:** migrating a config field across three independent packages (`packages/protocol`, `packages/sidecar`, `clients/taco-desktop`).
+
+**Dispatch (all in one turn):**
+
+```text
+agent(subagent_type=explorer, description="map protocol config refs", prompt="List all references to ...")
+agent(subagent_type=explorer, description="map sidecar config refs",  prompt="List all references to ...")
+agent(subagent_type=explorer, description="map desktop config refs",  prompt="List all references to ...")
+```
+
+Once the file lists are confirmed disjoint, you can similarly dispatch `implementer` per package (only when files do not overlap), then run a shared build/test check in the parent session.
 
 ## Verification
 

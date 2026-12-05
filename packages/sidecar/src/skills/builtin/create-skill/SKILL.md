@@ -1,8 +1,9 @@
 ---
 name: create-skill
 description: Use when creating a new skill, adding scripts or reference files to one, editing an existing skill's behavior, or troubleshooting why a skill isn't loading or triggering.
+whenToUse: Covers SKILL.md structure, scripts, frontmatter keys, and hot-reload debugging.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Creating a skill
@@ -13,17 +14,20 @@ A skill is a `SKILL.md` plus optional supporting files. The runtime watches the 
 
 The `description` is always in context; the body is loaded only after invocation. So the description is a **trigger**, not a summary. A description that describes the procedure trains the model to act from the description and never read the body.
 
+Keep `description` concise (≤ 220 chars): the system prompt truncates `description` at **250 characters**. If you want an extra routing or disambiguation hint, put it in the optional `whenToUse` frontmatter key (rendered separately with its own **120-character** budget).
+
 ```yaml
-# Bad — summarizes the workflow
+# Bad — summarizes the workflow (and risks truncation)
 description: Reads the changelog, groups commits by type, writes release notes.
 
 # Good — names the situations that should fire it
 description: Use when drafting release notes, summarizing what shipped, or turning a commit range into a changelog entry.
+whenToUse: Prefer over manual git log summaries when preparing a release or tag.
 ```
 
 ## Where it goes
 
-Read the resolved paths off the `skill` tool's description rather than guessing — they depend on `TACO_HOME` and the workspace. The default is the user-wide `$TACO_HOME/skills/` (typically `~/.taco/skills/`), so the skill is available across every workspace. Drop the file under `<workspace>/.taco/skills/` only when the user explicitly asks for a project-local skill.
+Read the resolved paths off the `skill` tool's description rather than guessing — they depend on `TACO_HOME` and the workspace. In a local main session outside plan mode, default to the user-wide `$TACO_HOME/skills/` (typically `~/.taco/skills/`) for reusable personal skills, and use `<workspace>/.taco/skills/` for project-specific skills (or in IM/subagent sessions, which do not have the global authoring grant).
 
 The directory name should equal `name` in the frontmatter — a mismatch doesn't drop the skill, but it surfaces as an `invalid_metadata` diagnostic, and the skill falls back to the directory name when `name` is absent. What actually drops a skill is a missing or empty `description`.
 
@@ -72,6 +76,8 @@ By default a skill runs **inline**: its body is injected into the current sessio
 With `runAs: subagent`, the body becomes a fresh session's prompt. Cleaner for big mechanical jobs, but the subagent starts with no conversation context and cannot invoke skills itself. Reach for it when the skill is self-contained and verbose; stay inline otherwise.
 
 If a skill only makes sense inline — because it needs to see the conversation, or dispatches subagents of its own — mark it `inlineOnly: true` so a subagent invocation fails loudly instead of running a broken shape.
+
+When a caller passes `args` to the `skill` tool, any `$ARGUMENTS` placeholder in the body is replaced with `args` (otherwise `args` is appended). Use `$ARGUMENTS` if your skill accepts a target path, branch, or query.
 
 ## The loop
 

@@ -1,7 +1,7 @@
 // Builtin skill contract tests: deep-review, taco-configure, fan-out agents, frontmatter parsing.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -213,7 +213,7 @@ describe("taco-configure builtin skill", () => {
         assert.equal(parentDir, fm.name, "parent directory must equal frontmatter name");
     });
 
-    it("frontmatter is parseable via the cached readSkillFrontmatter path and uses no taco-private keys", () => {
+    it("frontmatter is parseable via the cached readSkillFrontmatter path and uses default execution settings", () => {
         const skill: Skill = {
             name: "taco-configure",
             description: "stub",
@@ -222,8 +222,9 @@ describe("taco-configure builtin skill", () => {
         } as Skill;
         preloadSkillFrontmatter([skill]);
         const fm = readSkillFrontmatter(TC_SKILL_PATH);
-        // If taco-private keys get added here, this test will surface them —
-        // the umbrella should use defaults, not override them.
+        // `whenToUse` is allowed for prompt routing, while execution-override
+        // keys stay unset so the umbrella uses default inline execution.
+        assert.ok(typeof fm.whenToUse === "string" && fm.whenToUse.length > 0);
         assert.equal(fm.runAs, undefined);
         assert.equal(fm.inlineOnly, undefined);
         assert.equal(fm.allowedTools, undefined);
@@ -343,5 +344,64 @@ model: opus
     it("normalizes CRLF line endings", () => {
         const out = parseYamlFrontmatter("---\r\nname: my-skill\r\n---\r\n");
         assert.equal(out.name, "my-skill");
+    });
+});
+
+const BUILTIN_SKILLS_DIR = join(DR_HERE, "..", "..", "src", "skills", "builtin");
+
+describe("all builtin skills — prompt budget & metadata contracts", () => {
+    const skillDirs = readdirSync(BUILTIN_SKILLS_DIR, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort();
+
+    it("includes the expected builtin skills", () => {
+        assert.deepEqual(skillDirs, [
+            "create-agent",
+            "create-skill",
+            "deep-review",
+            "fan-out-agents",
+            "plan-work",
+            "ship",
+            "systematic-debug",
+            "taco-configure",
+        ]);
+    });
+
+    it("keeps every builtin skill description <= 250 chars and whenToUse <= 120 chars", () => {
+        for (const dir of skillDirs) {
+            const skillPath = join(BUILTIN_SKILLS_DIR, dir, "SKILL.md");
+            const fm = parseYamlFrontmatter(readFileSync(skillPath, "utf-8"));
+            assert.equal(fm.name, dir, `${dir}: frontmatter name must match directory`);
+            assert.ok(
+                typeof fm.description === "string" && fm.description.length > 0,
+                `${dir}: description must be non-empty`,
+            );
+            assert.ok(
+                fm.description.length <= 250,
+                `${dir}: description (${fm.description.length} chars) exceeds 250-char prompt cap`,
+            );
+            if (fm.whenToUse !== undefined) {
+                assert.ok(
+                    typeof fm.whenToUse === "string" && fm.whenToUse.length <= 120,
+                    `${dir}: whenToUse (${String(fm.whenToUse).length} chars) exceeds 120-char prompt cap`,
+                );
+            }
+        }
+    });
+
+    it("marks main-session workflow skills inlineOnly and leaves create-agent default inline", () => {
+        for (const name of ["systematic-debug", "plan-work", "ship"]) {
+            const fm = parseYamlFrontmatter(
+                readFileSync(join(BUILTIN_SKILLS_DIR, name, "SKILL.md"), "utf-8"),
+            );
+            assert.equal(fm.runAs, "inline", `${name} must declare runAs: inline`);
+            assert.equal(fm.inlineOnly, true, `${name} must declare inlineOnly: true`);
+        }
+        const ca = parseYamlFrontmatter(
+            readFileSync(join(BUILTIN_SKILLS_DIR, "create-agent", "SKILL.md"), "utf-8"),
+        );
+        assert.equal(ca.runAs, undefined, "create-agent uses default inline");
+        assert.equal(ca.inlineOnly, undefined, "create-agent should not be inlineOnly");
     });
 });

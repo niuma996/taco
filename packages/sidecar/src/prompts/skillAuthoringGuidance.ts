@@ -57,10 +57,11 @@ export function formatSkillAuthoringGuidance(
     const lines = [
         "Skill search locations (checked in order, first match by name wins):",
         ...userLocations.map((p, i) => `  ${i + 1}. ${escapeTagText(p)}`),
-        "Search locations are not write grants. Prefer a project skill under .taco/skills/<name>/SKILL.md. " +
-            "A local main session may also write under the runtime's $TACO_HOME/skills outside plan mode. " +
-            "Other user search locations are writable only when already within the workspace or its associated directories. " +
-            "IM and subagent sessions do not receive the global authoring grant. Follow plan-mode restrictions and runtime refusals.",
+        "Search locations are not write grants. In a local main session outside plan mode, default to " +
+            "$TACO_HOME/skills/<name>/SKILL.md for reusable personal skills, and use .taco/skills/<name>/SKILL.md " +
+            "for project-specific skills. Other user search locations are writable only when already within the " +
+            "workspace or its associated directories. IM and subagent sessions do not receive the global authoring " +
+            "grant (use .taco/skills/ when a workspace is writable). Follow plan-mode restrictions and runtime refusals.",
     ];
     if (associatedLocations.length > 0) {
         lines.push(

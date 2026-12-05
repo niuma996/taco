@@ -1,13 +1,14 @@
 ---
 name: taco-configure
-description: Use when changing the application's own setup — installing a skill from a URL, writing an agent definition, or editing the global config (default model, thinking level, system prompt, instructions, command permissions). For authoring a new skill from scratch, prefer the `create-skill` skill.
+description: Use when changing the application's setup — installing a skill from a URL, or editing global config (default model, thinking level, system prompt, instructions, command permissions).
+whenToUse: For authoring a new skill use create-skill; for authoring a custom agent use create-agent.
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Configuring the application
 
-`create-skill` covers writing a skill from scratch. This skill covers the rest: installing a skill someone else wrote, defining agents, and patching the global config. Reach for it when the ask touches global state rather than one SKILL.md.
+`create-skill` covers writing a skill from scratch, and `create-agent` covers designing custom agent definitions. This skill covers global setup: installing a skill someone else wrote, managing agent/skill locations, and patching the global config. Reach for it when the ask touches application-wide setup rather than authoring a single skill or agent.
 
 ## Read first
 
@@ -60,13 +61,17 @@ For body composition, frontmatter keys, scripts-vs-body tradeoffs, and `runAs` /
 
 Agents are `*.md` files, one agent per file, in one of four user directories: `~/.claude/agents/`, `~/.pi/agents/`, `$TACO_HOME/agents/` (default `~/.taco/agents/`), and `<workspace>/.taco/agents/`. Agent resolution is last-wins, the opposite of skills: a project-local agent overrides a global one of the same name for that workspace. Name the file after the `name` frontmatter so it is greppable.
 
-Default to the global directory (`$TACO_HOME/agents/`) for personal agents; use the project-local one only when the agent is bound to this repo's conventions. In an IM conversation there is no project directory, so write global only. Before writing a global agent, check whether a project-local one of the same name exists — it would shadow the new copy in that workspace.
+Default to the global directory (`$TACO_HOME/agents/`) for personal agents in a local desktop main session; use `<workspace>/.taco/agents/` when the agent is bound to this repo's conventions. IM and subagent sessions do **not** receive the global authoring grant (`$TACO_HOME/agents/` is not writable there) — in an IM session, ask the user to create global agents from the desktop app, or write to `<workspace>/.taco/agents/` only when a project directory is bound and writable. Before writing a global agent, check whether a project-local one of the same name exists — it would shadow the new copy in that workspace.
 
 Frontmatter the runtime reads: `name` (the only required key), `description`, `whenToUse`, `tools` (a whitelist of tool names), `maxTurns`, `timeoutMinutes`, `context` (`independent`, or `fork` to hand the subagent this conversation's transcript), `runtime` (`standard`, `claude-code`, `codex`), `permissionMode`, `cwd`, `fewShots` (a YAML list of `{ user, assistant }` pairs injected ahead of the body), and a `codex` block of codex-runtime options.
 
 `whenToUse` is a one-line hint shown in the system prompt's `<available_agents>` listing — prefer it over `description`, which is only metadata.
 
+**Read-only shell caveat:** Only the built-in `explorer` and `reviewer` agent types get the read-only shell broker. A user-defined agent that includes `shell` in `tools` receives a **writable** shell — if you are writing a read-only custom agent, omit `shell` from `tools`.
+
 A `runtime: claude-code` agent takes `cwd`: the absolute directory it always runs in, fixed when the definition is written. Pick the workspace directory or one of its associated directories, and ask the user which one when it is not obvious. Omitted = the calling workspace's directory. The path applies from every workspace that calls the agent, so a global agent with a `cwd` sends every caller — IM conversations included — into that directory; say so before writing one.
+
+For designing a custom agent's prompt, runtime choice, and tool whitelist in depth, defer to the `create-agent` skill.
 
 ## Installing a skill from a URL
 
@@ -79,7 +84,7 @@ Ask for the target with the same `scope` question used for local creation.
 ## The loop
 
 1. Read what is there — the config via `configGet`, the candidate skill/agent directories, any same-named entry that would be shadowed.
-2. Confirm scope and target with `askUser` when ambiguous — no narration.
+2. Confirm scope and target when ambiguous — no narration (use `askUser` in desktop sessions; ask in plain text on IM channels).
 3. Make the change. Skills/agents: write the file. Config: `configPatch`. Remote install: stage, validate, copy.
 4. Verify. The sidecar picks a config change up as soon as it is written, but a new default model applies to new sessions — not to the chat that asked for it. A new skill lands in `<available_skills>` after the reload; start a new session if the running one does not list it.
 5. If something does not load, read the sidecar log or ask what the SkillsPane diagnostics show. A missing or empty `description` is the one failure that drops a skill outright, and the pane names it.

@@ -612,6 +612,22 @@ describe("readOnlyShellGate", () => {
                 "writes",
                 "verification can write through its shell",
             );
+            assert.equal(
+                writeCapability(byType.get("implementer")?.tools, "implementer"),
+                "writes",
+                "implementer has direct write/edit tools and writable shell",
+            );
+        });
+
+        it("implementer has write/edit tools and defaults to independent context", async () => {
+            const agents = await loadAgents({ builtinDir: BUILTIN_DIR, userDirs: [] });
+            const implementer = agents.find((a) => a.agentType === "implementer");
+            assert.ok(implementer, "expected the implementer builtin");
+            assert.ok(implementer.tools?.includes("write"), "implementer must have write");
+            assert.ok(implementer.tools?.includes("edit"), "implementer must have edit");
+            assert.ok(implementer.tools?.includes("shell"), "implementer must have shell");
+            assert.equal(implementer.context, "independent");
+            assert.equal(READ_ONLY_SHELL_AGENT_TYPES.has("implementer"), false);
         });
 
         it("reviewer defaults to forked context", async () => {

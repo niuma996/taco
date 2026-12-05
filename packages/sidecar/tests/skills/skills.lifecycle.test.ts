@@ -407,7 +407,7 @@ describe("create-skill builtin skill", () => {
         assert.equal(parentDir, fm.name, "parent directory must equal frontmatter name");
     });
 
-    it("frontmatter is parseable via the cached readSkillFrontmatter path and uses no taco-private keys", () => {
+    it("frontmatter is parseable via the cached readSkillFrontmatter path and uses default execution settings", () => {
         const skill: Skill = {
             name: "create-skill",
             description: "stub",
@@ -416,8 +416,9 @@ describe("create-skill builtin skill", () => {
         } as Skill;
         preloadSkillFrontmatter([skill]);
         const fm = readSkillFrontmatter(SKILL_PATH);
-        // If taco-private keys get added here, this test will surface them —
-        // the meta-skill should use defaults, not override them.
+        // `whenToUse` is allowed for prompt routing, while execution-override
+        // keys stay unset so the meta-skill uses default inline execution.
+        assert.ok(typeof fm.whenToUse === "string" && fm.whenToUse.length > 0);
         assert.equal(fm.runAs, undefined);
         assert.equal(fm.inlineOnly, undefined);
         assert.equal(fm.allowedTools, undefined);

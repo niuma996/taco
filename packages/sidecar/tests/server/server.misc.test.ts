@@ -29,7 +29,7 @@ describe("server.agents", () => {
             // to avoid host-fs drift on dev machines contaminating the builtin assertions.
             const agents = await loadAgents({ builtinDir, userDirs: [] });
             const types = agents.map((a) => a.agentType).sort();
-            assert.deepEqual(types, ["explorer", "reviewer", "verification"]);
+            assert.deepEqual(types, ["explorer", "implementer", "reviewer", "verification"]);
         });
     });
 });

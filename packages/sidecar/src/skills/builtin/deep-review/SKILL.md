@@ -1,10 +1,11 @@
 ---
 name: deep-review
-description: Use when reviewing a change too large or too interconnected for one pass — many files, several modules, or high blast radius. Dispatches 2-5 `reviewer` subagents in a single turn, each carrying a different lens (concern, module, or role), then cross-checks their findings against each other and the actual files and synthesizes one ranked review. Optionally pairs with `verification` to empirically settle testable claims. Inline only.
+description: Use when reviewing a large, multi-module, or high-blast-radius change that warrants multiple independent review lenses rather than a single pass.
+whenToUse: Dispatches 2-5 parallel reviewer subagents and synthesizes one ranked review; skip for small self-contained diffs.
 runAs: inline
 inlineOnly: true
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # Deep Review
@@ -35,11 +36,16 @@ Corroboration is a by-product: when two independent lenses flag the same line, c
 
 ### 1. Scope the change yourself, first
 
-Establish the file list in your **own** session before dispatching anything:
+Establish the file list in your **own** session before dispatching anything. Match the git command to where the changes live:
 
 ```text
-git diff --stat main...HEAD
-git diff --name-only main...HEAD
+# Branch diff against the repo's base branch (e.g. main, master, develop):
+git diff --stat <base>...HEAD
+git diff --name-only <base>...HEAD
+
+# Uncommitted working-tree changes (staged, unstaged, or untracked):
+git status --short
+git diff --stat
 ```
 
 Do **not** delegate this. If each reviewer runs its own `git diff`, they each burn turns rediscovering the same list, and worse, they may disagree about the boundary and review different things while reporting as if they reviewed the same change.
@@ -193,4 +199,4 @@ If a question above is clean, say so in one line. Do not pad the list.
 
 ## Mode Constraint
 
-This skill is **inline-only**. Its body must land in your current context so it can shape the tool calls of the same turn. It must not run as a subagent: a subagent cannot see your session state, and the `agent` tool is stripped at depth ≥ 1, so it could not dispatch the fan-out at all. If you find this skill executing inside a subagent, that is a misconfiguration — load it in the main session instead.
+This skill is **inline-only** (`inlineOnly: true`): it must run in the main session so it can dispatch `agent` calls and synthesize the results.
