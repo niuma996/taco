@@ -301,8 +301,8 @@ workspace 的 catalog。
 `anthropicCompatibility` 是自定义 Anthropic 网关的能力声明，可写在
 `customProviders[]` 上作为默认值，也可写在单个 model 上覆盖。三个字段都是可选
 布尔值；不写则保持当前请求形态。模型字段按字段覆盖 provider，`false` 可以关掉
-provider 上的 `true`。它需要协议 2.32；2.31 的 daemon 在 `settings.write` 时会
-丢掉该字段却仍然返回成功。
+provider 上的 `true`。它需要协议 2.33；低于 2.32 的 daemon 在
+`settings.write` 时会丢掉该字段却仍然返回成功。
 
 | 字段 | `true` 的含义 |
 |---|---|

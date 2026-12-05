@@ -8,6 +8,75 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.4.9] — 2026-12-05
+
+This release renders artifacts inline in the conversation, gives the plan
+approval card a full set of exits, and ships a broader set of built-in
+subagents and skills.
+
+### Added
+
+- Artifacts render inline in the conversation: an artifact card can now show a
+  single-file HTML page, an HTML directory, Markdown, an image, or a CSV table
+  without leaving the chat. HTML renders in a sandboxed frame with its own
+  scripts and relative CSS / JS / ES modules intact, and the preview dialog
+  offers "Rendered / Source", "Open in browser", and — for directories — a file
+  list. — `desktop` + `sidecar` + `protocol`
+- The plan approval card shows the plan itself: exiting plan mode now snapshots
+  `.taco/plans/<slug>.md` and attaches it to the card, so you can read the plan
+  before you decide. The card also offers a "Cancel" option that discards the
+  plan and leaves plan mode, the plan-mode indicator in the header can be
+  dismissed at any time, and the card is now translated into English and
+  Chinese. — `desktop` + `sidecar` + `protocol`
+- A built-in `implementer` subagent and four new built-in skills: the built-in
+  catalog can now edit code, not just read it, and the new `systematic-debug`,
+  `plan-work`, `ship`, and `create-agent` skills cover a full
+  debug-to-delivery workflow. — `sidecar`
+- A custom Anthropic gateway can be configured from the desktop app: the
+  provider settings gained an "Anthropic compatibility" group for adaptive
+  thinking, empty thinking signatures, and disabling thinking. — `desktop`
+- Interactive HTML deliverables can be staged outside your repository: the
+  agent can write a report into a private per-session staging directory
+  instead of your working tree, and plan mode allows writing there too. —
+  `sidecar`
+
+### Changed
+
+- Compaction summarizes faster and truer: Taco now summarizes a conversation
+  itself — tool results are trimmed, long conversations are summarized in
+  parallel chunks, the summary follows the language you are speaking in, and
+  the reported token usage is more accurate. A manual compaction is allowed 90
+  seconds instead of 30, and an expired skill body is reduced to a one-line
+  reload hint. — `sidecar`
+- The model picker behaves better near the edges: the dropdown is no longer
+  clipped by the panel around it, flips away from the window edge, and returns
+  focus to the button when it closes. — `desktop`
+
+### Fixed
+
+- Manual compaction no longer fails with "nothing to compact": the amount kept
+  is now measured from the content that can actually be compacted rather than
+  from provider-reported usage. — `sidecar`
+- Claude Code and Codex subagents can work in a subdirectory: a custom subagent
+  could only run when its directory was exactly the granted root; any
+  subdirectory of that root now works. — `sidecar`
+- Read-only git checks no longer ask for approval in ask mode: commands like
+  `git --no-pager log`, `diff`, `show`, and `status` are let through without a
+  prompt. — `sidecar`
+
+### Breaking changes
+
+- Wire protocol 2.32 → 2.33: a 2.33 client refuses any daemon below 2.33 at
+  handshake. 2.33 adds `session.exitPlan`, the RPC behind the manual plan mode
+  exit, and the `htmlEntry` / `previewRoute` fields on artifacts. — `sidecar` + `desktop`
+
+### Upgrade notes
+
+- Upgrade the desktop and the sidecar together (protocol 2.33). The desktop
+  replaces an outdated daemon on its own; if you registered the daemon as a
+  system service with `taco install`, upgrade it with `taco upgrade` or restart
+  it — otherwise the desktop refuses the connection.
+
 ## [0.4.8] — 2026-12-04
 
 This release lets an associated directory share its agents and skills, and lets

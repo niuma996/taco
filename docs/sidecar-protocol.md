@@ -1,6 +1,6 @@
 # Taco Sidecar Protocol
 
-> **版本**: 0.4.8
+> **版本**: 0.4.9
 > **传输**: NDJSON over stdio 或 daemon data socket
 > **来源**: 源码为唯一权威来源——`packages/protocol/src/rpcContract/`（RPC method 名、参数、返回值与 schema）和 `packages/protocol/src/push.ts`（PushMethods）。v2 起客户端走 `initialize` 拿 server capabilities。
 
@@ -129,6 +129,7 @@ because a registered system-service daemon can outlive a desktop upgrade.
 | 2.30 | `settings.get` / `settings.write` support the global `artifactRetentionDays` policy; older daemons ignore this field. `artifact.read` returns `invalid_params` for a directory in the owning session (use `artifact.inspect` for its entries); unavailable or out-of-scope snapshots still return `not_found`. |
 | 2.31 | Per-directory configuration grants on associated directories: `workspace.associations.get` / `.set` / `.resolve` carry `entries[]` with per-directory `grants` (`agents` / `skills`) beside the existing `roots`. The `associated` scope joins `CatalogScope`; `skills.write` / `skills.delete` create and remove SKILL.md files; `skills.list` gains `editable`, `associatedDirs` and per-entry `associatedDir`; `skills.list` / `skills.content` / `agents.list` / `agents.content` accept `dir` to select one granted root; `agents.write` / `agents.delete` accept `dir` / `previousDir`. A 2.30 daemon ignores the grants and lacks the two new skill methods. |
 | 2.32 | optional `anthropicCompatibility` on `customProviders[]` and their models; a 2.31 daemon drops it on `settings.write` |
+| 2.33 | `session.exitPlan` leaves plan mode on the user's behalf; `ArtifactSummary.htmlEntry` names a directly renderable HTML entry and `ArtifactInspectResult.localEntryPath` / `.previewRoute` point a local client at the snapshot. A 2.32 daemon answers `unknown_method` for `session.exitPlan`. |
 
 Adding a value to an existing response enum is potentially breaking: older clients
 may index exhaustive maps with it. Such values require connection-scoped capability

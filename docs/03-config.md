@@ -309,8 +309,8 @@ image switch would not stick.
 may sit on `customProviders[]` as the default and on one model as an override.
 All three fields are optional booleans; leaving them unset keeps the current
 request shape. A model overrides the provider field by field, and `false`
-turns off a provider-level `true`. It needs protocol 2.32; a 2.31 daemon drops
-the field on `settings.write` and still answers ok.
+turns off a provider-level `true`. It needs protocol 2.33; a daemon below 2.32
+drops the field on `settings.write` and still answers ok.
 
 | Field | Meaning of `true` |
 |---|---|

@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "taco-desktop"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "dirs 7.0.0",
  "dunce",

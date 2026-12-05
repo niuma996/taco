@@ -129,8 +129,12 @@ export type CompactionFailureReason =
  *  2.32 adds `anthropicCompatibility` on custom providers and their models;
  *  a 2.31 daemon drops it on `settings.write`, so a saved gateway capability
  *  would never take effect.
+ *  2.33 adds `session.exitPlan` (the desktop's manual plan-mode exit) and the
+ *  `htmlEntry` / `localEntryPath` / `previewRoute` fields on artifact
+ *  summaries and inspect results; a 2.32 daemon answers `unknown_method` for
+ *  `session.exitPlan`, so the desktop must not talk to it.
  */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 32 } as const;
+export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 33 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but
