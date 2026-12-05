@@ -3755,6 +3755,8 @@ dependencies = [
 name = "taco-desktop"
 version = "0.4.8"
 dependencies = [
+ "dirs 7.0.0",
+ "dunce",
  "libc",
  "objc2",
  "objc2-app-kit",

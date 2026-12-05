@@ -8,32 +8,30 @@ use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-/// Strip the Windows verbatim prefix (`\\?\`). `current_exe()` and
-/// `resource_dir()` on Windows may return paths of that shape; Rust's own
-/// `std::fs` handles them, but passing them as argv to a child breaks Node's
-/// `realpath` (it interprets `\\?\D:` as a directory and crashes the sidecar
-/// with `EISDIR`). Strip once before the value crosses a `Command`.
+/// Strip the Windows verbatim drive prefix (`\\?\C:\...`) when safe, leaving
+/// UNC paths (`\\?\UNC\...`), reserved device names, and long paths untouched
+/// so they are never corrupted. `current_exe()` and `resource_dir()` on Windows
+/// may return verbatim paths; Rust's own `std::fs` handles them, but passing
+/// `\\?\D:\...` as argv to a child breaks Node's `realpath` (`EISDIR`). Strip
+/// once before the value crosses a `Command`.
 pub(crate) fn strip_win_verbatim(p: &Path) -> PathBuf {
-    let s = p.to_string_lossy();
-    match s.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => p.to_path_buf(),
-    }
+    dunce::simplified(p).to_path_buf()
 }
 
 /// Hash a runtime directory into the 16-hex slug used in Windows pipe names.
 ///
-/// Must stay in lockstep with `packages/cli/lib/paths.ts::windowsPipeSlug` —
-/// the sidecar is a separate process that derives the same pipe name on its
+/// Must stay in lockstep with `packages/shared/daemonPaths.ts::windowsPipeSlug`
+/// — the sidecar is a separate process that derives the same pipe name on its
 /// own: slash direction is folded first, then the `\\?\` prefix is dropped,
 /// then trailing separators are trimmed, then the case fold is **ASCII-only**
 /// (`make_ascii_lowercase`, *not* `str::to_lowercase`, which would split
 /// `C:\Users\Ü…` from the TS side's `[A-Z]`-only fold).
 pub(crate) fn windows_pipe_slug(runtime_dir: &Path) -> String {
     let slashed = runtime_dir.to_string_lossy().replace('/', "\\");
-    let mut normalized = strip_win_verbatim(Path::new(&slashed))
-        .to_string_lossy()
-        .into_owned();
+    let mut normalized = slashed
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&slashed)
+        .to_owned();
     while normalized.ends_with('\\') {
         normalized.pop();
     }

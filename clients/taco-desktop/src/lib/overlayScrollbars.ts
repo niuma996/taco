@@ -27,7 +27,7 @@ const VIEWPORTS = [
     ".work-groups",
     ".settings-pane-content",
     ".provider-detail-models",
-    ".model-menu-popup",
+    ".model-menu-scroll",
     ".topbar-workspace-menu",
     ".ui-modal-body",
     ".ui-popover-panel__body",

@@ -95,8 +95,7 @@ fn resolve_log_path() -> Option<PathBuf> {
             }
         }
         _ => {
-            #[allow(deprecated)]
-            let home = std::env::home_dir()?;
+            let home = dirs::home_dir()?;
             home.join(".taco")
         }
     };

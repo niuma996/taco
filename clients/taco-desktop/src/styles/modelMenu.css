@@ -20,24 +20,24 @@
     flex-shrink: 0.2;
 }
 
-/* Model custom popup. */
+/* Model popover anchor and portal content. */
 .model-menu {
-    position: relative;
     /* Can shrink below min-content; long model names truncate via ellipsis inside the trigger,
        preventing the trigger from being pushed out and clipped by input-card's overflow:hidden. */
     min-width: 0;
     max-width: 100%;
 }
 .model-menu-popup {
-    position: absolute;
-    bottom: calc(100% + 0.4rem);
-    left: 0;
+    display: flex;
+    flex-direction: column;
     min-width: 22rem;
     max-height: 22rem;
-    overflow-y: auto;
+    padding: 0;
+    overflow: hidden;
     box-sizing: border-box;
-    /* Plain conditional render (no Radix), so this is entrance only. */
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+    /* Above modal overlay/content (1000/1001, e.g. onboarding ModelStep) and below toast (2000),
+       matching Radix Select (1100); Radix Popover copies this z-index onto its popper wrapper. */
+    z-index: 1100;
 }
 /* Model names are the content of this list. The shared .ui-menu-item tone
    (--fg-dim) is for secondary menus — here it would leave the model name no
@@ -48,19 +48,18 @@
 .model-menu-popup .ui-menu-item[aria-checked="true"] .ui-menu-label {
     font-weight: var(--weight-medium);
 }
-/* settings pane: trigger is near the top, flip to downward popup to avoid pane overflow clipping. */
-.model-menu--down .model-menu-popup {
-    bottom: auto;
-    top: calc(100% + 0.4rem);
-}
-/* Sticky search row at the top of the popup. */
+/* Pinned search row outside the scrollable list so scrolled items never bleed above it. */
 .model-menu-search {
-    position: sticky;
-    top: 0;
-    padding: 0.4rem;
+    flex-shrink: 0;
+    padding: 0.45rem;
     background: var(--bg-float);
     border-bottom: 1px solid var(--divider-section);
-    z-index: 1;
+}
+.model-menu-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-1);
 }
 .model-menu-section {
     display: flex;

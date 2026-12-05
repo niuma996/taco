@@ -16,6 +16,7 @@ import {
     type Socket,
 } from "node:net";
 import { dirname, join } from "node:path";
+import { parseArgs as parseNodeArgs } from "node:util";
 import { sweepStaging } from "./attachments/attachmentStore.ts";
 import { ConversationRouter } from "./channels/conversationRouter.ts";
 import { defaultSessionsRoot, resolveConfig, THINKING_LEVELS, tacoHome } from "./config/config.ts";
@@ -59,23 +60,22 @@ function parseThinkingLevel(raw: string | undefined): ThinkingLevel | undefined 
     return raw as ThinkingLevel;
 }
 
-function parseArgs() {
-    const args: Record<string, string> = {};
-    const argv = process.argv.slice(2);
-    for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
-        if (a.startsWith("--")) {
-            const key = a.slice(2);
-            const next = argv[i + 1];
-            if (next && !next.startsWith("--")) {
-                args[key] = next;
-                i++;
-            } else {
-                args[key] = "true";
-            }
-        }
-    }
-    return args;
+function parseArgs(argv = process.argv.slice(2)) {
+    const { values } = parseNodeArgs({
+        args: argv,
+        strict: true,
+        allowPositionals: false,
+        options: {
+            "default-model": { type: "string" },
+            "default-provider": { type: "string" },
+            "sessions-root": { type: "string" },
+            "system-prompt": { type: "string" },
+            "thinking-level": { type: "string" },
+            "anthropic-api-key": { type: "string" },
+            "openai-api-key": { type: "string" },
+        },
+    });
+    return values;
 }
 
 interface ResolvedDeps {
@@ -94,6 +94,7 @@ interface ResolvedDeps {
 function resolveCliConfig(args: ReturnType<typeof parseArgs>): ReturnType<typeof resolveConfig> {
     return resolveConfig({
         defaultModel: args["default-model"],
+        defaultProvider: args["default-provider"],
         sessionsRoot: args["sessions-root"],
         systemPrompt: args["system-prompt"],
         thinkingLevel: parseThinkingLevel(args["thinking-level"]),

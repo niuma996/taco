@@ -1,15 +1,15 @@
 /**
- * ModelMenu — custom popover listing selectable models grouped by provider,
- * with a search filter at the top and an optional thinking-level slider at
- * the bottom (chat-input scenario).
+ * ModelMenu — searchable popover listing selectable models grouped by provider,
+ * with an optional thinking-level slider at the bottom (chat-input scenario).
  *
- * Outside-click to close: a document capture-phase listener checks the pointerdown
- * target — only close when the target is outside the anchor subtree.
+ * Uses Radix Popover for portal escape (avoiding overflow clipping in panes),
+ * collision flipping, Escape/outside-click dismissal, and focus restoration.
  */
 
+import * as Popover from "@radix-ui/react-popover";
 import type { ThinkingLevel } from "@taco-ai/protocol";
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useT } from "../../i18n/useI18n.ts";
 import { Divider } from "../ui/Divider.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
@@ -45,37 +45,12 @@ interface ModelMenuProps {
 export function ModelMenu(props: ModelMenuProps) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
-    const anchorRef = useRef<HTMLDivElement | null>(null);
     const { t } = useT();
 
-    useEffect(() => {
-        if (!open) return;
-        // Capture phase: when clicking inside the popup (a descendant of the anchor),
-        // the target is still within the anchor subtree, so anchorRef.contains(target)
-        // is true and we skip the close branch — onClick fires normally.
-        function onPointerDown(e: PointerEvent) {
-            if (anchorRef.current?.contains(e.target as Node)) return;
-            setOpen(false);
-        }
-        function onKey(e: KeyboardEvent) {
-            if (e.key === "Escape") setOpen(false);
-        }
-        document.addEventListener("pointerdown", onPointerDown, true);
-        document.addEventListener("keydown", onKey);
-        return () => {
-            document.removeEventListener("pointerdown", onPointerDown, true);
-            document.removeEventListener("keydown", onKey);
-        };
-    }, [open]);
-
-    // Clear the filter whenever the popup closes so the next open starts clean.
-    useEffect(() => {
-        if (!open) setQuery("");
-    }, [open]);
-
-    function toggle() {
-        if (!open) props.onOpen?.();
-        setOpen((v) => !v);
+    function handleOpenChange(next: boolean) {
+        if (next) props.onOpen?.();
+        else setQuery("");
+        setOpen(next);
     }
 
     const placement = props.placement ?? "up";
@@ -114,118 +89,136 @@ export function ModelMenu(props: ModelMenuProps) {
     }
 
     return (
-        <div
-            className={`model-menu${placement === "down" ? " model-menu--down" : ""}`}
-            ref={anchorRef}
-        >
-            <button
-                type="button"
-                className={`prompt-button model-trigger${props.compact ? " model-trigger--compact" : ""}`}
-                aria-haspopup="menu"
-                aria-expanded={open}
-                disabled={props.disabled}
-                onClick={toggle}
-                title={props.pendingNote ? t("modelMenu.takesEffectNextTurn") : undefined}
-            >
-                <span className="model-trigger-label">{label}</span>
-                {props.value?.provider && (
-                    <>
-                        {/* Flex gap separates the two visually; this space only
-                            keeps the button's text readable when copied. */}{" "}
-                        <span className="model-trigger-provider">· {props.value.provider}</span>
-                    </>
-                )}
-            </button>
-            {open && (
-                <div className="ui-menu model-menu-popup" role="menu">
-                    <div className="model-menu-search">
-                        <TextInput
-                            type="text"
-                            value={query}
-                            placeholder={t("modelMenu.search")}
-                            autoFocus
-                            onChange={(e) => setQuery(e.target.value)}
-                        />
-                    </div>
-                    {canClear && (
-                        <>
-                            <div className="model-menu-section">
-                                <button
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={props.value === undefined}
-                                    className="ui-menu-item"
-                                    onClick={() => {
-                                        props.onClear?.();
-                                        setOpen(false);
-                                    }}
-                                >
-                                    <span className="ui-menu-label">{props.clearLabel}</span>
-                                    {props.value === undefined && (
-                                        <Check size={14} aria-hidden="true" />
-                                    )}
-                                </button>
-                            </div>
-                            <Divider tone="section" className="model-menu-divider" />
-                        </>
-                    )}
-                    <div className="model-menu-section">
-                        {groups.size === 0 && (
-                            <div className="model-menu-empty">{t("modelMenu.noMatch")}</div>
+        <div className="model-menu">
+            <Popover.Root open={open} onOpenChange={handleOpenChange}>
+                <Popover.Trigger asChild>
+                    <button
+                        type="button"
+                        className={`prompt-button model-trigger${props.compact ? " model-trigger--compact" : ""}`}
+                        aria-haspopup="menu"
+                        disabled={props.disabled}
+                        title={props.pendingNote ? t("modelMenu.takesEffectNextTurn") : undefined}
+                    >
+                        <span className="model-trigger-label">{label}</span>
+                        {props.value?.provider && (
+                            <>
+                                {/* Flex gap separates the two visually; this space only
+                                    keeps the button's text readable when copied. */}{" "}
+                                <span className="model-trigger-provider">
+                                    · {props.value.provider}
+                                </span>
+                            </>
                         )}
-                        {[...groups.entries()].map(([provider, opts]) => (
-                            <div key={provider} className="model-menu-group">
-                                <div className="model-menu-group-header">
-                                    <ProviderIcon providerId={provider} name={provider} size={12} />
-                                    <span>{provider}</span>
-                                </div>
-                                {opts.map((opt) => {
-                                    const selected =
-                                        props.value !== undefined &&
-                                        opt.provider === props.value.provider &&
-                                        opt.id === props.value.id;
-                                    return (
+                    </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                    <Popover.Content
+                        className="ui-menu model-menu-popup"
+                        role="menu"
+                        side={placement === "down" ? "bottom" : "top"}
+                        sideOffset={6}
+                        align="start"
+                        collisionPadding={8}
+                    >
+                        <div className="model-menu-search">
+                            <TextInput
+                                type="text"
+                                value={query}
+                                placeholder={t("modelMenu.search")}
+                                autoFocus
+                                onChange={(e) => setQuery(e.target.value)}
+                            />
+                        </div>
+                        <div className="model-menu-scroll">
+                            {canClear && (
+                                <>
+                                    <div className="model-menu-section">
                                         <button
-                                            key={`${opt.provider}|${opt.id}`}
                                             type="button"
                                             role="menuitemradio"
-                                            aria-checked={selected}
+                                            aria-checked={props.value === undefined}
                                             className="ui-menu-item"
                                             onClick={() => {
-                                                props.onModelChange({
-                                                    provider: opt.provider,
-                                                    id: opt.id,
-                                                });
-                                                setOpen(false);
+                                                props.onClear?.();
+                                                handleOpenChange(false);
                                             }}
                                         >
                                             <span className="ui-menu-label">
-                                                {opt.name ?? opt.id}
+                                                {props.clearLabel}
                                             </span>
-                                            {selected && <Check size={14} aria-hidden="true" />}
+                                            {props.value === undefined && (
+                                                <Check size={14} aria-hidden="true" />
+                                            )}
                                         </button>
-                                    );
-                                })}
-                            </div>
-                        ))}
-                    </div>
-                    {props.thinkingValue !== undefined && props.onThinkingChange && (
-                        <>
-                            <Divider tone="section" className="model-menu-divider" />
+                                    </div>
+                                    <Divider tone="section" className="model-menu-divider" />
+                                </>
+                            )}
                             <div className="model-menu-section">
-                                <div className="model-menu-header">
-                                    {t("modelMenu.thinkingSection")}
-                                </div>
-                                <ThinkingSlider
-                                    value={props.thinkingValue}
-                                    onChange={props.onThinkingChange}
-                                    disabled={props.disabled}
-                                />
+                                {groups.size === 0 && (
+                                    <div className="model-menu-empty">{t("modelMenu.noMatch")}</div>
+                                )}
+                                {[...groups.entries()].map(([provider, opts]) => (
+                                    <div key={provider} className="model-menu-group">
+                                        <div className="model-menu-group-header">
+                                            <ProviderIcon
+                                                providerId={provider}
+                                                name={provider}
+                                                size={12}
+                                            />
+                                            <span>{provider}</span>
+                                        </div>
+                                        {opts.map((opt) => {
+                                            const selected =
+                                                props.value !== undefined &&
+                                                opt.provider === props.value.provider &&
+                                                opt.id === props.value.id;
+                                            return (
+                                                <button
+                                                    key={`${opt.provider}|${opt.id}`}
+                                                    type="button"
+                                                    role="menuitemradio"
+                                                    aria-checked={selected}
+                                                    className="ui-menu-item"
+                                                    onClick={() => {
+                                                        props.onModelChange({
+                                                            provider: opt.provider,
+                                                            id: opt.id,
+                                                        });
+                                                        handleOpenChange(false);
+                                                    }}
+                                                >
+                                                    <span className="ui-menu-label">
+                                                        {opt.name ?? opt.id}
+                                                    </span>
+                                                    {selected && (
+                                                        <Check size={14} aria-hidden="true" />
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                ))}
                             </div>
-                        </>
-                    )}
-                </div>
-            )}
+                            {props.thinkingValue !== undefined && props.onThinkingChange && (
+                                <>
+                                    <Divider tone="section" className="model-menu-divider" />
+                                    <div className="model-menu-section">
+                                        <div className="model-menu-header">
+                                            {t("modelMenu.thinkingSection")}
+                                        </div>
+                                        <ThinkingSlider
+                                            value={props.thinkingValue}
+                                            onChange={props.onThinkingChange}
+                                            disabled={props.disabled}
+                                        />
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </Popover.Content>
+                </Popover.Portal>
+            </Popover.Root>
         </div>
     );
 }
