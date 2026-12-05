@@ -306,6 +306,12 @@ jobs:
             exit 1
           fi
           cp "$FOUND" "${ARTIFACT}.dmg"
+          # Tauri always installs a custom volume icon (.VolumeIcon.icns) and has
+          # no switch to skip it. It is the full-bleed app artwork, which Finder
+          # draws unmasked — a white square on the mounted image, plus the file
+          # itself in the install window. Rewrite the dmg before computing size
+          # and signing.
+          node clients/taco-desktop/scripts/stripDmgVolumeIcon.mjs "${ARTIFACT}.dmg"
           # The updater expects a gzip-compressed tar containing Taco.app;
           # the DMG is retained only for manual installation.
           tar -C clients/taco-desktop/src-tauri/target/release/bundle/macos -czf "${ARTIFACT}.app.tar.gz" Taco.app
