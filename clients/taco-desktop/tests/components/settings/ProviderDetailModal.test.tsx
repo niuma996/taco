@@ -1295,3 +1295,246 @@ describe("ProviderDetailModal — save contracts", () => {
         expect(screen.getByDisplayValue(cfg.baseUrl)).toBeTruthy();
     });
 });
+
+describe("ProviderDetailModal — anthropicCompatibility", () => {
+    const adaptiveSwitch = () =>
+        screen.getByRole("switch", { name: "settings.customProviderForceAdaptiveThinking" });
+    const emptySigSwitch = () =>
+        screen.getByRole("switch", { name: "settings.customProviderAllowEmptySignature" });
+    const thinkingOffSwitch = () =>
+        screen.getByRole("switch", { name: "settings.customProviderSupportsThinkingOff" });
+
+    async function selectApi(user: ReturnType<typeof userEvent.setup>, optionKey: string) {
+        await user.click(screen.getByRole("combobox", { name: "settings.customProviderApi" }));
+        await user.click(await screen.findByRole("option", { name: optionKey }));
+    }
+
+    async function fillCreateFields(user: ReturnType<typeof userEvent.setup>, name: string) {
+        await user.type(
+            screen.getByPlaceholderText("settings.customProviderNamePlaceholder"),
+            name,
+        );
+        await fillPrerequisites(user);
+        await user.type(
+            screen.getByPlaceholderText("settings.providerModelAddPlaceholder"),
+            "claude-sonnet{Enter}",
+        );
+    }
+
+    it("defaults both switches ON when creating a custom anthropic provider and persists them", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSaveCustom = vi.fn().mockResolvedValue(undefined);
+        render(
+            <ProviderDetailModal
+                client={{} as TacoClient}
+                workspace={WS}
+                existingIds={[]}
+                saving={false}
+                onSaveCustom={onSaveCustom}
+                onClose={vi.fn()}
+            />,
+        );
+
+        // Hidden for chatcomplete by default.
+        expect(
+            screen.queryByRole("group", { name: "settings.customProviderAnthropicCompat" }),
+        ).toBeNull();
+
+        await selectApi(user, "settings.customProviderApiAnthropic");
+        expect(adaptiveSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(emptySigSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(thinkingOffSwitch().getAttribute("aria-checked")).toBe("true");
+
+        await fillCreateFields(user, "Anthropic Relay");
+        await clickSave(user);
+
+        await waitFor(() => expect(onSaveCustom).toHaveBeenCalledTimes(1));
+        expect(onSaveCustom.mock.calls[0][0]).toMatchObject({
+            name: "Anthropic Relay",
+            api: "anthropic",
+            baseUrl: "https://api.example.com/v1",
+            anthropicCompatibility: {
+                forceAdaptiveThinking: true,
+                allowEmptySignature: true,
+            },
+        });
+    });
+
+    it("persists explicit false values when toggled off during create", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSaveCustom = vi.fn().mockResolvedValue(undefined);
+        render(
+            <ProviderDetailModal
+                client={{} as TacoClient}
+                workspace={WS}
+                existingIds={[]}
+                saving={false}
+                onSaveCustom={onSaveCustom}
+                onClose={vi.fn()}
+            />,
+        );
+
+        await selectApi(user, "settings.customProviderApiAnthropic");
+        await user.click(adaptiveSwitch());
+        await user.click(thinkingOffSwitch());
+        expect(adaptiveSwitch().getAttribute("aria-checked")).toBe("false");
+        expect(emptySigSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(thinkingOffSwitch().getAttribute("aria-checked")).toBe("false");
+
+        await fillCreateFields(user, "Anthropic Relay");
+        await clickSave(user);
+
+        await waitFor(() => expect(onSaveCustom).toHaveBeenCalledTimes(1));
+        expect(onSaveCustom.mock.calls[0][0].anthropicCompatibility).toEqual({
+            forceAdaptiveThinking: false,
+            allowEmptySignature: true,
+            supportsThinkingOff: false,
+        });
+    });
+
+    it("omits anthropicCompatibility when switching away from anthropic before saving", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSaveCustom = vi.fn().mockResolvedValue(undefined);
+        render(
+            <ProviderDetailModal
+                client={{} as TacoClient}
+                workspace={WS}
+                existingIds={[]}
+                saving={false}
+                onSaveCustom={onSaveCustom}
+                onClose={vi.fn()}
+            />,
+        );
+
+        await selectApi(user, "settings.customProviderApiAnthropic");
+        await selectApi(user, "settings.customProviderApiChatcomplete");
+        expect(
+            screen.queryByRole("group", { name: "settings.customProviderAnthropicCompat" }),
+        ).toBeNull();
+
+        await fillCreateFields(user, "OpenAI Relay");
+        await clickSave(user);
+
+        await waitFor(() => expect(onSaveCustom).toHaveBeenCalledTimes(1));
+        expect("anthropicCompatibility" in onSaveCustom.mock.calls[0][0]).toBe(false);
+    });
+
+    it("reflects actual OFF state when editing a legacy anthropic provider without flags", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSaveCustom = vi.fn().mockResolvedValue(undefined);
+        const legacyProvider: ProviderView = {
+            id: "custom:legacy-ant",
+            name: "Legacy Anthropic",
+            configured: true,
+            custom: true,
+            api: "anthropic",
+            baseUrl: "https://relay.example.com",
+            models: [{ provider: "custom:legacy-ant", id: "claude-sonnet", origin: "extra" }],
+        };
+        const legacyCfg: CustomProviderConfig = {
+            id: "custom:legacy-ant",
+            name: "Legacy Anthropic",
+            api: "anthropic",
+            baseUrl: "https://relay.example.com",
+            models: [{ id: "claude-sonnet" }],
+        };
+
+        render(
+            <ProviderDetailModal
+                client={{} as TacoClient}
+                workspace={WS}
+                provider={legacyProvider}
+                cfg={legacyCfg}
+                existingIds={["custom:legacy-ant"]}
+                saving={false}
+                onSaveCustom={onSaveCustom}
+                onClose={vi.fn()}
+            />,
+        );
+
+        // Must reflect daemon's actual runtime behavior: forceAdaptive/allowEmpty OFF, supportsThinkingOff ON.
+        expect(adaptiveSwitch().getAttribute("aria-checked")).toBe("false");
+        expect(emptySigSwitch().getAttribute("aria-checked")).toBe("false");
+        expect(thinkingOffSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(
+            screen.queryByText("settings.customProviderAnthropicCompatModelOverrideHint"),
+        ).toBeNull();
+
+        // Saving without toggling keeps anthropicCompatibility omitted.
+        await clickSave(user);
+        await waitFor(() => expect(onSaveCustom).toHaveBeenCalledTimes(1));
+        expect("anthropicCompatibility" in onSaveCustom.mock.calls[0][0]).toBe(false);
+    });
+
+    it("preserves supportsThinkingOff and updates toggled flags when editing an anthropic provider", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSaveCustom = vi.fn().mockResolvedValue(undefined);
+        const existingProvider: ProviderView = {
+            id: "custom:ant",
+            name: "Anthropic Relay",
+            configured: true,
+            custom: true,
+            api: "anthropic",
+            baseUrl: "https://relay.example.com",
+            models: [{ provider: "custom:ant", id: "claude-sonnet", origin: "extra" }],
+        };
+        const existingCfg: CustomProviderConfig = {
+            id: "custom:ant",
+            name: "Anthropic Relay",
+            api: "anthropic",
+            baseUrl: "https://relay.example.com",
+            anthropicCompatibility: {
+                forceAdaptiveThinking: true,
+                allowEmptySignature: true,
+                supportsThinkingOff: false,
+            },
+            models: [
+                {
+                    id: "claude-sonnet",
+                    anthropicCompatibility: { forceAdaptiveThinking: false },
+                },
+            ],
+        };
+
+        render(
+            <ProviderDetailModal
+                client={{} as TacoClient}
+                workspace={WS}
+                provider={existingProvider}
+                cfg={existingCfg}
+                existingIds={["custom:ant"]}
+                saving={false}
+                onSaveCustom={onSaveCustom}
+                onClose={vi.fn()}
+            />,
+        );
+
+        expect(adaptiveSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(emptySigSwitch().getAttribute("aria-checked")).toBe("true");
+        expect(thinkingOffSwitch().getAttribute("aria-checked")).toBe("false");
+        // Warns when any model carries per-model anthropicCompatibility overrides.
+        expect(
+            screen.getByText("settings.customProviderAnthropicCompatModelOverrideHint"),
+        ).toBeTruthy();
+
+        await user.click(adaptiveSwitch());
+        await user.click(thinkingOffSwitch());
+        await clickSave(user);
+
+        await waitFor(() => expect(onSaveCustom).toHaveBeenCalledTimes(1));
+        expect(onSaveCustom.mock.calls[0][0]).toMatchObject({
+            id: "custom:ant",
+            anthropicCompatibility: {
+                forceAdaptiveThinking: false,
+                allowEmptySignature: true,
+                supportsThinkingOff: true,
+            },
+            models: [
+                {
+                    id: "claude-sonnet",
+                    anthropicCompatibility: { forceAdaptiveThinking: false },
+                },
+            ],
+        });
+    });
+});

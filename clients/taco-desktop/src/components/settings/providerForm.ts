@@ -1,4 +1,5 @@
 import type {
+    AnthropicCompatibility,
     CustomModelEntry,
     CustomProviderApi,
     CustomProviderConfig,
@@ -6,6 +7,17 @@ import type {
 } from "@taco-ai/protocol";
 import { CUSTOM_PROVIDER_PREFIX } from "@taco-ai/protocol";
 import { parseModelWindow } from "../../lib/modelWindow.ts";
+
+/**
+ * Default Anthropic compatibility switches when creating a new custom provider
+ * in the UI. Edit mode reads the provider's actual configured values instead,
+ * so existing configs never show a switch as ON while the daemon runs OFF.
+ */
+const DEFAULT_NEW_ANTHROPIC_COMPATIBILITY = {
+    forceAdaptiveThinking: true,
+    allowEmptySignature: true,
+    supportsThinkingOff: true,
+} as const;
 
 export const WINDOW_PRESETS = [32_000, 128_000, 200_000, 256_000, 512_000, 1_000_000] as const;
 export const WINDOW_DEFAULT = "default";
@@ -23,6 +35,11 @@ export interface ProviderFormDraft {
     api: CustomProviderApi;
     baseUrl: string;
     keyInput: string;
+    anthropicCompatibility: {
+        forceAdaptiveThinking: boolean;
+        allowEmptySignature: boolean;
+        supportsThinkingOff: boolean;
+    };
     models: ProviderModelDraft[];
     hidden: string[];
     manualId: string;
@@ -58,11 +75,39 @@ export function modelPayload({
     return images === "on" ? { ...rest, input: ["text", "image"] } : rest;
 }
 
+/**
+ * Assemble the provider-level `anthropicCompatibility` payload to persist.
+ * Writes explicit booleans for create-mode defaults that differ from unset
+ * runtime behavior (`forceAdaptiveThinking`, `allowEmptySignature`), persists
+ * `supportsThinkingOff` when disabled or previously declared, and avoids
+ * introducing noise on legacy edit saves when flags stay at their defaults.
+ */
+export function buildAnthropicCompatibility(
+    draft: ProviderFormDraft["anthropicCompatibility"],
+    existing: AnthropicCompatibility | undefined,
+    isCreate: boolean,
+): AnthropicCompatibility | undefined {
+    const merged: AnthropicCompatibility = {
+        ...existing,
+        ...(draft.forceAdaptiveThinking || existing?.forceAdaptiveThinking !== undefined || isCreate
+            ? { forceAdaptiveThinking: draft.forceAdaptiveThinking }
+            : {}),
+        ...(draft.allowEmptySignature || existing?.allowEmptySignature !== undefined || isCreate
+            ? { allowEmptySignature: draft.allowEmptySignature }
+            : {}),
+        ...(!draft.supportsThinkingOff || existing?.supportsThinkingOff !== undefined
+            ? { supportsThinkingOff: draft.supportsThinkingOff }
+            : {}),
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
 export function providerDefaults(
     provider?: ProviderView,
     cfg?: CustomProviderConfig,
 ): ProviderFormDraft {
-    const custom = provider === undefined || provider.custom;
+    const isCreate = provider === undefined;
+    const custom = isCreate || provider.custom;
     const models = custom
         ? (cfg?.models ?? [])
         : provider.models
@@ -88,6 +133,14 @@ export function providerDefaults(
         api: cfg?.api ?? "chatcomplete",
         baseUrl: cfg?.baseUrl ?? "",
         keyInput: "",
+        anthropicCompatibility: isCreate
+            ? { ...DEFAULT_NEW_ANTHROPIC_COMPATIBILITY }
+            : {
+                  forceAdaptiveThinking:
+                      cfg?.anthropicCompatibility?.forceAdaptiveThinking === true,
+                  allowEmptySignature: cfg?.anthropicCompatibility?.allowEmptySignature === true,
+                  supportsThinkingOff: cfg?.anthropicCompatibility?.supportsThinkingOff !== false,
+              },
         models: models.map(modelDraft),
         hidden: custom
             ? []

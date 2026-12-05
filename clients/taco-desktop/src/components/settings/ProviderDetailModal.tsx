@@ -19,7 +19,7 @@ import type {
 } from "@taco-ai/protocol";
 import { CUSTOM_PROVIDER_APIS, CUSTOM_PROVIDER_PREFIX } from "@taco-ai/protocol";
 import { CircleCheck, CircleX, Eye, EyeOff } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
@@ -30,10 +30,16 @@ import { IconButton } from "../ui/IconButton.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { SecretInput } from "../ui/SecretInput.tsx";
 import { Select } from "../ui/Select.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 
 import { ProviderModelFields } from "./ProviderModelFields.tsx";
-import { modelPayload, type ProviderFormDraft, providerDefaults } from "./providerForm.ts";
+import {
+    buildAnthropicCompatibility,
+    modelPayload,
+    type ProviderFormDraft,
+    providerDefaults,
+} from "./providerForm.ts";
 
 export interface ProviderDetailModalProps {
     client: TacoClient;
@@ -86,6 +92,9 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
     const provider = props.provider;
     const isCreate = provider === undefined;
     const isCustom = isCreate || provider.custom;
+    const adaptiveThinkingLabelId = useId();
+    const emptySignatureLabelId = useId();
+    const supportsThinkingOffLabelId = useId();
 
     const defaultValues = useMemo(
         () => providerDefaults(provider, props.cfg),
@@ -197,12 +206,21 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
         const payloadModels = draft.models.map(modelPayload);
         try {
             if (isCustom) {
+                const anthropicCompatibility =
+                    draft.api === "anthropic"
+                        ? buildAnthropicCompatibility(
+                              draft.anthropicCompatibility,
+                              props.cfg?.anthropicCompatibility,
+                              isCreate,
+                          )
+                        : undefined;
                 await props.onSaveCustom?.(
                     {
                         id: draft.id,
                         name: draft.name.trim(),
                         api: draft.api,
                         baseUrl: draft.baseUrl.trim(),
+                        ...(anthropicCompatibility ? { anthropicCompatibility } : {}),
                         models: payloadModels,
                     },
                     draft.keyInput.trim(),
@@ -389,6 +407,99 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
                             placeholder={t("settings.customProviderBaseUrlPlaceholder")}
                         />
                     </FormField>
+                    {api === "anthropic" && (
+                        <FormField
+                            label={t("settings.customProviderAnthropicCompat")}
+                            group
+                            hint={
+                                models.some(
+                                    (m) =>
+                                        m.anthropicCompatibility !== undefined &&
+                                        Object.keys(m.anthropicCompatibility).length > 0,
+                                )
+                                    ? t("settings.customProviderAnthropicCompatModelOverrideHint")
+                                    : undefined
+                            }
+                        >
+                            <div className="provider-detail-compat">
+                                <div className="provider-detail-compat-row">
+                                    <div className="provider-detail-compat-text">
+                                        <span
+                                            id={adaptiveThinkingLabelId}
+                                            className="provider-detail-compat-label"
+                                        >
+                                            {t("settings.customProviderForceAdaptiveThinking")}
+                                        </span>
+                                        <span className="provider-detail-compat-hint">
+                                            {t("settings.customProviderForceAdaptiveThinkingHint")}
+                                        </span>
+                                    </div>
+                                    <Controller
+                                        control={control}
+                                        name="anthropicCompatibility.forceAdaptiveThinking"
+                                        render={({ field }) => (
+                                            <Switch
+                                                labelledBy={adaptiveThinkingLabelId}
+                                                checked={field.value}
+                                                disabled={saving}
+                                                onChange={field.onChange}
+                                            />
+                                        )}
+                                    />
+                                </div>
+                                <div className="provider-detail-compat-row">
+                                    <div className="provider-detail-compat-text">
+                                        <span
+                                            id={emptySignatureLabelId}
+                                            className="provider-detail-compat-label"
+                                        >
+                                            {t("settings.customProviderAllowEmptySignature")}
+                                        </span>
+                                        <span className="provider-detail-compat-hint">
+                                            {t("settings.customProviderAllowEmptySignatureHint")}
+                                        </span>
+                                    </div>
+                                    <Controller
+                                        control={control}
+                                        name="anthropicCompatibility.allowEmptySignature"
+                                        render={({ field }) => (
+                                            <Switch
+                                                labelledBy={emptySignatureLabelId}
+                                                checked={field.value}
+                                                disabled={saving}
+                                                onChange={field.onChange}
+                                            />
+                                        )}
+                                    />
+                                </div>
+                                <div className="provider-detail-compat-row">
+                                    <div className="provider-detail-compat-text">
+                                        <span
+                                            id={supportsThinkingOffLabelId}
+                                            className="provider-detail-compat-label"
+                                        >
+                                            {t("settings.customProviderSupportsThinkingOff")}
+                                        </span>
+                                        <span className="provider-detail-compat-hint">
+                                            {t("settings.customProviderSupportsThinkingOffHint")}
+                                        </span>
+                                    </div>
+                                    <Controller
+                                        control={control}
+                                        name="anthropicCompatibility.supportsThinkingOff"
+                                        render={({ field }) => (
+                                            <Switch
+                                                labelledBy={supportsThinkingOffLabelId}
+                                                checked={field.value}
+                                                disabled={saving}
+                                                onChange={field.onChange}
+                                            />
+                                        )}
+                                    />
+                                </div>
+                            </div>
+                        </FormField>
+                    )}
                 </>
             )}
 
