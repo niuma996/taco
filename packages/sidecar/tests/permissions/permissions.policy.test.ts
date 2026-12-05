@@ -88,6 +88,27 @@ describe("commandPolicy", () => {
             assert.equal(result.behavior, "allow");
         });
 
+        it("skips approval for strict read-only git inspections in ask mode", () => {
+            for (const cmd of [
+                "git status",
+                "git diff --stat",
+                "git log --oneline",
+                "git --no-pager status",
+                "git --no-pager diff --stat",
+                "git --no-pager log --oneline",
+            ]) {
+                assert.equal(evaluateCommand(cmd, askConfig).behavior, "allow", cmd);
+            }
+            // Non-git read-only utilities and unsafe git forms stay approval-gated.
+            for (const cmd of [
+                "ls -la",
+                "git diff --output=/tmp/out.patch",
+                "git -C /tmp status",
+            ]) {
+                assert.equal(evaluateCommand(cmd, askConfig).behavior, "ask", cmd);
+            }
+        });
+
         it("auto-allows common read-only git inspection commands in auto mode", () => {
             for (const cmd of [
                 "git branch",

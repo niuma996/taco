@@ -827,7 +827,7 @@ function evaluateParsed(
             );
             continue;
         }
-        if (strict && (config.mode === "auto" || MANUAL_SAFE.test(text))) {
+        if (strict && (config.mode === "auto" || MANUAL_SAFE.test(stripSafeGitGlobals(text)))) {
             values.push(
                 result("allow", "recognized read-only command", {
                     source: "mode",
