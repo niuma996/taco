@@ -16,6 +16,7 @@ import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { createMutationGateHook } from "../../src/permissions/mutationGate.ts";
 import { createPlanModeState, enterPlanMode } from "../../src/plan/planModeState.ts";
 import { createPlanExitTool } from "../../src/tools/planExit.ts";
+import { invokeTool } from "../_helpers/invokeTool.ts";
 
 async function fixture(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), "taco-artifact-"));
@@ -246,18 +247,15 @@ test("planExit automatically snapshots .taco/plans/<slug>.md while general publi
     const planState = createPlanModeState();
     enterPlanMode(planState, "2026-12-05-abc123");
     const planExit = createPlanExitTool(planState, f.cwd, f.store);
-    const res = await planExit.execute(
-        "tc-plan-1",
+    const res = await invokeTool(
+        planExit,
         {},
-        undefined,
         {
             workspace: f.workspace,
             sessionId: f.sessionId,
             sessionKind: "main",
             env: { cwd: f.cwd },
-        } as never,
-        { invocationId: "inv-plan-1" } as never,
-        {} as never,
+        },
     );
     const details = res.details as { artifact?: { id: string; mimeType: string; title?: string } };
     assert.ok(details.artifact, "expected planExit to attach a plan artifact");

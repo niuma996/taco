@@ -188,6 +188,7 @@ test("every facade method serializes a payload accepted by its registered schema
         toolCallId: asToolCallId("tool"),
         answers: { q: "answer" },
     });
+    await client.sessionExitPlan({ workspace, sessionId: id });
     await client.sessionAbort({ workspace, sessionId: id });
     await client.subagentAbort({ workspace, subSessionId: id });
     await client.sessionSetModel({

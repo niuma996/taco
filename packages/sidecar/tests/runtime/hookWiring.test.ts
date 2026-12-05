@@ -101,6 +101,11 @@ function makeHarness(): {
                 return () => {};
             },
         },
+        events: {
+            on(_type: string, _handler: (event: unknown) => unknown) {
+                return () => {};
+            },
+        },
     };
     return {
         harness: harness as unknown as AgentHarness<never>,
