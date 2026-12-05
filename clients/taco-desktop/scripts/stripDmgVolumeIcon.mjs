@@ -39,6 +39,28 @@ function detachVolume(mountDir) {
     run("hdiutil", ["detach", "-force", mountDir]);
 }
 
+function stripVolumeIcon(mountDir) {
+    let primaryError;
+    try {
+        rmSync(join(mountDir, ".VolumeIcon.icns"), { force: true });
+        // The bundle script marks the volume as carrying a custom icon;
+        // clearing that attribute is what makes Finder fall back.
+        run("SetFile", ["-a", "c", mountDir]);
+    } catch (error) {
+        primaryError = error;
+    }
+    try {
+        detachVolume(mountDir);
+    } catch (detachError) {
+        // A detach failure must not mask the error that got us here.
+        if (!primaryError) throw detachError;
+        console.error(
+            `[stripDmgVolumeIcon] detach failed during cleanup: ${detachError instanceof Error ? detachError.message : String(detachError)}`,
+        );
+    }
+    if (primaryError) throw primaryError;
+}
+
 function main() {
     const target = process.argv[2];
     const dmgPath = target ? resolve(target) : "";
@@ -58,28 +80,7 @@ function main() {
         run("hdiutil", ["convert", dmgPath, "-format", "UDRW", "-o", writable]);
         mkdirSync(mountDir);
         run("hdiutil", ["attach", "-nobrowse", "-mountpoint", mountDir, writable]);
-        let primaryError;
-        try {
-            rmSync(join(mountDir, ".VolumeIcon.icns"), { force: true });
-            // The bundle script marks the volume as carrying a custom icon;
-            // clearing that attribute is what makes Finder fall back.
-            run("SetFile", ["-a", "c", mountDir]);
-        } catch (error) {
-            primaryError = error;
-            throw error;
-        } finally {
-            try {
-                detachVolume(mountDir);
-            } catch (detachError) {
-                if (primaryError) {
-                    console.error(
-                        `[stripDmgVolumeIcon] detach failed during cleanup: ${detachError instanceof Error ? detachError.message : String(detachError)}`,
-                    );
-                } else {
-                    throw detachError;
-                }
-            }
-        }
+        stripVolumeIcon(mountDir);
         run("hdiutil", [
             "convert",
             writable,
