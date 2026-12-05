@@ -749,6 +749,39 @@ describe("planExit tool", () => {
 
         rmSync(testDir, { recursive: true, force: true });
     });
+
+    it("offers Approve, Reject, and Cancel options and reports cancellation after server exit", async () => {
+        enterPlanMode(state, "test-plan");
+        const plansDir = join(testDir, ".taco", "plans");
+        mkdirSync(plansDir, { recursive: true });
+        writeFileSync(join(plansDir, "test-plan.md"), "# Plan\n\nDo stuff.");
+
+        const tool = createPlanExitTool(state, testDir);
+        const first = await invokeTool(
+            tool,
+            { planSlug: "test-plan" },
+            { env: new NodeExecutionEnv({ cwd: "/" }) },
+        );
+        const labels = (first.details as PlanExitToolDetails).questions?.[0].options.map(
+            (o) => o.label,
+        );
+        assert.deepEqual(labels, ["Approve", "Reject", "Cancel"]);
+
+        exitPlanMode(state);
+        const second = await invokeTool(
+            tool,
+            { planSlug: "test-plan", answers: { "Approve this plan?": "Cancel" } },
+            { env: new NodeExecutionEnv({ cwd: "/" }) },
+            { toolCallId: "tc-cancel" },
+        );
+        assert.equal(second.content[0].type, "text");
+        if (second.content[0].type === "text") {
+            assert.match(second.content[0].text, /Plan cancelled/);
+        }
+        assert.equal((second.details as PlanExitToolDetails).approved, false);
+
+        rmSync(testDir, { recursive: true, force: true });
+    });
 });
 
 describe("planExit tool — schema robustness", () => {

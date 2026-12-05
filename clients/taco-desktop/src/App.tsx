@@ -854,6 +854,14 @@ export default function App() {
                             cwd={asWorkspaceId(activeCwd)}
                             sid={activeSid}
                             workspaces={workspaces}
+                            onExitPlan={() => {
+                                void client
+                                    .sessionExitPlan({
+                                        workspace: asWorkspaceId(activeCwd),
+                                        sessionId: asSessionId(activeSid),
+                                    })
+                                    .catch(() => undefined);
+                            }}
                         />
                     )}
                     <div className="drag-spacer" data-tauri-drag-region />

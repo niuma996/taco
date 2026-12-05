@@ -185,6 +185,8 @@ export const sessionCompactSchema = Type.Object({
 
 export const sessionContextInfoSchema = Type.Object(sessionTarget);
 
+export const sessionExitPlanSchema = Type.Object(sessionTarget);
+
 export const sessionSubmitAnswersSchema = Type.Object({
     ...sessionTarget,
     toolCallId: toolCallIdSchema,

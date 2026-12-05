@@ -32,7 +32,20 @@ function normalizeAnswers(raw: unknown): AskUserAnswers {
     return out;
 }
 
-export function AskUserToolView({ tool }: ToolViewProps) {
+export interface AskUserDisplayFormatter {
+    header?: (header: string) => string;
+    question?: (question: string) => string;
+    option?: (opt: { label: string; description: string }) => {
+        label: string;
+        description: string;
+    };
+    selectedValue?: (value: string) => string;
+}
+
+export function AskUserToolView({
+    tool,
+    displayFormatter,
+}: ToolViewProps & { displayFormatter?: AskUserDisplayFormatter }) {
     const { answerAskUser, setAskUserAnswers } = useAskUser();
     const { t } = useT();
 
@@ -135,11 +148,24 @@ export function AskUserToolView({ tool }: ToolViewProps) {
 
                 return (
                     <div key={q.question} className="askuser-question">
-                        {q.header && <span className="askuser-header">{q.header}</span>}
-                        <p className="askuser-text">{q.question}</p>
+                        {q.header && (
+                            <span className="askuser-header">
+                                {displayFormatter?.header
+                                    ? displayFormatter.header(q.header)
+                                    : q.header}
+                            </span>
+                        )}
+                        <p className="askuser-text">
+                            {displayFormatter?.question
+                                ? displayFormatter.question(q.question)
+                                : q.question}
+                        </p>
                         <div className="askuser-options">
                             {q.options.map((opt) => {
                                 const isSelected = selected.includes(opt.label);
+                                const shown = displayFormatter?.option
+                                    ? displayFormatter.option(opt)
+                                    : opt;
                                 return (
                                     <button
                                         key={opt.label}
@@ -162,14 +188,14 @@ export function AskUserToolView({ tool }: ToolViewProps) {
                                                 applySingleAnswer(q.question, opt.label);
                                             }
                                         }}
-                                        title={opt.description}
+                                        title={shown.description}
                                     >
                                         <div className="askuser-option-main">
                                             <span className="askuser-option-label">
-                                                {opt.label}
+                                                {shown.label}
                                             </span>
                                             <span className="askuser-option-desc">
-                                                {opt.description}
+                                                {shown.description}
                                             </span>
                                             {opt.preview && (
                                                 <pre className="askuser-option-preview">
@@ -192,8 +218,16 @@ export function AskUserToolView({ tool }: ToolViewProps) {
                             <p className="askuser-answer-note">
                                 {t("activity.askUserSelected", {
                                     value: Array.isArray(current)
-                                        ? `[${current.join(", ")}]`
-                                        : current,
+                                        ? `[${current
+                                              .map((v) =>
+                                                  displayFormatter?.selectedValue
+                                                      ? displayFormatter.selectedValue(v)
+                                                      : v,
+                                              )
+                                              .join(", ")}]`
+                                        : displayFormatter?.selectedValue
+                                          ? displayFormatter.selectedValue(current)
+                                          : current,
                                 })}
                             </p>
                         )}

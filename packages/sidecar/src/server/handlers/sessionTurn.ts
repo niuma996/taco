@@ -38,7 +38,11 @@ import {
     resolveAskUserQuestions,
     wrapAskUserContext,
 } from "../../tools/askUserInjectionText.ts";
-import { PLAN_APPROVAL_LABEL, PLAN_APPROVAL_QUESTION } from "../../tools/planExit.ts";
+import {
+    PLAN_APPROVAL_LABEL,
+    PLAN_APPROVAL_QUESTION,
+    PLAN_CANCEL_LABEL,
+} from "../../tools/planExit.ts";
 import { withWorktreeTurn } from "../../worktree/turnContext.ts";
 import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { ensureAttached, requireAttached } from "./attachGuard.ts";
@@ -54,11 +58,11 @@ const log = createLogger("session:turn");
  */
 const COMPACTION_WAIT_MS = 35_000;
 
-/** True when the user approved the plan on a `planExit` question card. */
-function isPlanApproved(answers: Record<string, string | string[]>): boolean {
+/** True when the user chose to exit plan mode (Approve or Cancel) on a `planExit` card. */
+function shouldExitPlanMode(answers: Record<string, string | string[]>): boolean {
     const answer = answers[PLAN_APPROVAL_QUESTION];
     const label = Array.isArray(answer) ? answer[0] : answer;
-    return label === PLAN_APPROVAL_LABEL;
+    return label === PLAN_APPROVAL_LABEL || label === PLAN_CANCEL_LABEL;
 }
 
 /**
@@ -333,7 +337,7 @@ export function registerSessionTurnHandlers(): void {
                             formatAskUserContextBody(toolName, questions, answers),
                         ),
                         ...(toolName === "planExit" &&
-                        isPlanApproved(answers) &&
+                        shouldExitPlanMode(answers) &&
                         attached.planState.currentSlug !== null
                             ? { approvedPlanSlug: attached.planState.currentSlug }
                             : {}),
@@ -422,6 +426,20 @@ export function registerSessionTurnHandlers(): void {
                 ...(discardedQuotes.length > 0 ? { discardedQuotes } : {}),
             };
             return result;
+        },
+        { command: true },
+    );
+
+    registerMethod(
+        "sessionExitPlan",
+        true,
+        async ({ workspace, params }) => {
+            const attached = await ensureAttached(workspace, params.sessionId);
+            if (attached.planState.active) {
+                exitPlanMode(attached.planState);
+                workspace.publishCurrentPlanSnapshot(params.sessionId);
+            }
+            return null;
         },
         { command: true },
     );

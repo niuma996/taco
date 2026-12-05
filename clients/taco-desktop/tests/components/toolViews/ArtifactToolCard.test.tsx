@@ -468,6 +468,7 @@ it("renders the attached plan Markdown artifact inside PlanExitToolView", async 
         artifact: planArtifact,
         preview: { kind: "text" as const, data: "# Implementation Plan\n\n- Step A" },
     }));
+    const dispatchAskUser = vi.fn();
     render(
         <ArtifactViewContext.Provider
             value={{
@@ -483,7 +484,7 @@ it("renders the attached plan Markdown artifact inside PlanExitToolView", async 
             <AskUserProvider
                 cwd="/workspace"
                 sid="session"
-                dispatchAskUser={vi.fn()}
+                dispatchAskUser={dispatchAskUser}
                 setAskUserAnswers={vi.fn()}
             >
                 <ToolCardShell
@@ -503,6 +504,7 @@ it("renders the attached plan Markdown artifact inside PlanExitToolView", async 
                                     options: [
                                         { label: "Approve", description: "Go ahead" },
                                         { label: "Reject", description: "Revise" },
+                                        { label: "Cancel", description: "Discard" },
                                     ],
                                     multiSelect: false,
                                 },
@@ -514,5 +516,13 @@ it("renders the attached plan Markdown artifact inside PlanExitToolView", async 
         </ArtifactViewContext.Provider>,
     );
     expect(await screen.findByRole("heading", { name: "Implementation Plan" })).toBeTruthy();
-    expect(screen.getByText("Approve this plan?")).toBeTruthy();
+    expect(screen.getByText("plan.approvalQuestion")).toBeTruthy();
+    expect(screen.getByText("plan.approveLabel")).toBeTruthy();
+    expect(screen.getByText("plan.rejectLabel")).toBeTruthy();
+    await userEvent.click(screen.getByText("plan.cancelLabel"));
+    expect(dispatchAskUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+            answers: { "Approve this plan?": "Cancel" },
+        }),
+    );
 });

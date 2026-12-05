@@ -1108,7 +1108,17 @@
     "cancelUndoEdits": "取消"
   },
   "plan": {
-    "modeTooltip": "Plan 模式:仅 plan 文档与只读 shell 命令可写;扩展贡献的工具不在约束范围内,使用前请人工核查其输出。"
+    "modeLabel": "计划模式",
+    "modeTooltip": "Plan 模式:仅 plan 文档与只读 shell 命令可写;扩展贡献的工具不在约束范围内,使用前请人工核查其输出。",
+    "exitTooltip": "退出计划模式",
+    "cardHeader": "计划审批",
+    "approvalQuestion": "是否批准此计划？",
+    "approveLabel": "批准并执行",
+    "approveDesc": "批准计划、退出计划模式并开始实施。",
+    "rejectLabel": "拒绝并修改",
+    "rejectDesc": "拒绝计划，留在计划模式中继续修改。",
+    "cancelLabel": "放弃并退出",
+    "cancelDesc": "放弃该计划并直接退出计划模式。"
   },
   "schedules": {
     "empty": "暂无定时任务。",

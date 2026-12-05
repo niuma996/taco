@@ -1108,7 +1108,17 @@
     "cancelUndoEdits": "Cancel"
   },
   "plan": {
-    "modeTooltip": "Plan mode: only the plan document and shell inspection (read-only commands) are writable. Tools contributed by extensions are not gated — review their output before relying on it."
+    "modeLabel": "Plan mode",
+    "modeTooltip": "Plan mode: only the plan document and shell inspection (read-only commands) are writable. Tools contributed by extensions are not gated — review their output before relying on it.",
+    "exitTooltip": "Exit plan mode",
+    "cardHeader": "Plan approval",
+    "approvalQuestion": "Approve this plan?",
+    "approveLabel": "Approve",
+    "approveDesc": "Approve the plan, exit plan mode, and start implementation.",
+    "rejectLabel": "Reject",
+    "rejectDesc": "Reject the plan and stay in plan mode to revise it.",
+    "cancelLabel": "Cancel",
+    "cancelDesc": "Discard the plan and exit plan mode without implementing."
   },
   "schedules": {
     "empty": "No schedules yet.",

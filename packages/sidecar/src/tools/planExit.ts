@@ -20,6 +20,8 @@ const log = createLogger("plan");
 /** Approval question shown on the desktop; the server matches these labels. */
 export const PLAN_APPROVAL_QUESTION = "Approve this plan?";
 export const PLAN_APPROVAL_LABEL = "Approve";
+export const PLAN_REJECT_LABEL = "Reject";
+export const PLAN_CANCEL_LABEL = "Cancel";
 
 /**
  * planExit parameter schema:
@@ -65,8 +67,12 @@ function buildApprovalQuestion(planSlug: string, planContent: string) {
                         description: "Approve the plan, exit plan mode, and start implementation.",
                     },
                     {
-                        label: "Reject",
-                        description: "Reject the plan and stay in plan mode.",
+                        label: PLAN_REJECT_LABEL,
+                        description: "Reject the plan and stay in plan mode to revise it.",
+                    },
+                    {
+                        label: PLAN_CANCEL_LABEL,
+                        description: "Discard the plan and exit plan mode without implementing.",
                     },
                 ],
                 multiSelect: false,
@@ -111,13 +117,27 @@ export function createPlanExitTool(
             const answered = answers !== undefined && Object.keys(answers).length > 0;
 
             if (!isPlanModeActive(state)) {
-                // The approval decision is made by the server
-                // (`session.submitAnswers`), the only channel that can prove a
-                // person answered. By the time the model re-invokes this tool
-                // with the submitted answers, plan mode is already off. A
-                // fresh call without answers is still a misuse.
+                // The exit decision is made by the server
+                // (`session.submitAnswers` / `session.exitPlan`), the only
+                // channel that can prove a person answered. By the time the
+                // model re-invokes this tool with the submitted answers, plan
+                // mode is already off. A fresh call without answers is still a
+                // misuse.
                 if (!answered) {
                     throw new Error("Not in plan mode. Use planEnter first to enter plan mode.");
+                }
+                const rawChoice = answers[PLAN_APPROVAL_QUESTION];
+                const choice = Array.isArray(rawChoice) ? rawChoice[0] : rawChoice;
+                if (choice === PLAN_CANCEL_LABEL) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: "Plan cancelled. Exited plan mode. Do not implement the discarded plan; wait for the user's next instruction.",
+                            },
+                        ],
+                        details: { planContent: "", approved: false },
+                    };
                 }
                 return {
                     content: [

@@ -791,6 +791,25 @@ button.topbar-context-indicator {
     background: currentColor;
 }
 
+.plan-mode-exit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    margin-left: 2px;
+    border: none;
+    border-radius: var(--radius-circle);
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+}
+
+.plan-mode-exit-btn:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
 /* TaskPanel — task list panel on the right side of the main area.
    Width comes from --right-panel-width, shared and draggable across the
    task / files / subagent panels (see useDragResize / useRightPanel). */

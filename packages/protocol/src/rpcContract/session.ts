@@ -20,6 +20,7 @@ import {
     sessionDeleteSchema,
     sessionDetachSchema,
     sessionEventsGetSchema,
+    sessionExitPlanSchema,
     sessionFollowUpSchema,
     sessionHistorySchema,
     sessionInterruptAndSendQueuedSchema,
@@ -203,6 +204,7 @@ const sessionRows = {
         "workspace",
         sessionSubmitAnswersSchema,
     ),
+    sessionExitPlan: row<null>()("session.exitPlan", "workspace", sessionExitPlanSchema),
 };
 
 export const sessionMethods = domainMethods(sessionRows);
