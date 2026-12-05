@@ -401,7 +401,7 @@ function handleToolEnd(
     // Without the merge, the UI falls back to "Waiting for questions…"
     // or an empty plan preview.
     const prevDetails = clonedTool.details as
-        | { questions?: unknown; planContent?: unknown }
+        | { questions?: unknown; planContent?: unknown; artifact?: unknown }
         | undefined;
     const newDetails = ev.result?.details;
     if (name === "askUser" || name === "planExit") {
@@ -419,6 +419,13 @@ function handleToolEnd(
             if (merged.planContent === undefined || merged.planContent === "") {
                 merged.planContent = prevDetails.planContent;
             }
+        }
+        if (
+            name === "planExit" &&
+            prevDetails?.artifact !== undefined &&
+            merged.artifact === undefined
+        ) {
+            merged.artifact = prevDetails.artifact;
         }
         clonedTool.details = merged;
     } else {

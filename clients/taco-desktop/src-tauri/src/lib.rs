@@ -26,7 +26,8 @@ use tokio::sync::{mpsc, Mutex};
 pub mod log_file;
 pub use log_file::LogFiles;
 
-pub mod boot_trace;
+pub mod artifact_protocol;
+mod boot_trace;
 mod daemon_reap;
 mod paths;
 mod sidecar_launcher;
@@ -1676,6 +1677,7 @@ pub fn run() {
     boot_trace::init();
     boot_trace::mark_rust("run.enter");
     let app = tauri::Builder::default()
+        .register_uri_scheme_protocol("taco-artifact", artifact_protocol::handle)
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // Second launch of the UI: surface the existing window instead of
             // spinning up a duplicate process.

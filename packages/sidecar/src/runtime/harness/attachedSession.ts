@@ -25,6 +25,7 @@ import type {
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
 import { activeArtifactOutput, revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
+import { sessionArtifactStagingDir } from "../../artifacts/artifactStaging.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";
@@ -866,6 +867,15 @@ export class AttachedSession extends EventEmitter {
         });
 
         const artifactWorkspace = args.isIm ? args.getToolContext().workspace : undefined;
+        const artifactStagingDir =
+            args.sessionKind === "main" &&
+            !args.isIm &&
+            args.tools.some((t) => t.name === "publishArtifact")
+                ? sessionArtifactStagingDir(
+                      args.getToolContext().workspace,
+                      args.session.metadata.id,
+                  )
+                : undefined;
         // The `attached` reference must exist before wireHarnessHooks — the
         // getUiLocale / getCompactionThreshold thunks close over it.
         const attached = new AttachedSession(
@@ -999,6 +1009,9 @@ export class AttachedSession extends EventEmitter {
                 // The workspace's associated directories — the `<associated_workspaces>`
                 // tag names them for the model.
                 getAssociatedRoots: args.getAssociatedRoots,
+                // Session-private artifact staging dir for local main sessions so
+                // visual HTML reports can be written without dirtying the workspace.
+                ...(artifactStagingDir ? { getArtifactStagingDir: () => artifactStagingDir } : {}),
                 resolveExtensionFileAccess: resolveExtension,
                 extensionContextHooks: args.extensionContextHooks,
                 extensionToolCallHooks: args.extensionToolCallHooks,
@@ -1028,6 +1041,9 @@ export class AttachedSession extends EventEmitter {
                     args.sessionKind === "main" && !args.isIm
                         ? [join(tacoHome(), "skills"), join(tacoHome(), "agents")]
                         : undefined,
+                mutationGatePlanSafeWriteRoots: artifactStagingDir
+                    ? [artifactStagingDir]
+                    : undefined,
                 // The workspace's associated directories — they widen the set
                 // of directories a write may target and a shell command may
                 // `cd` into. Subagents inherit them: the grant belongs to the

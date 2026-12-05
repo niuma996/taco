@@ -14,6 +14,7 @@
 
 import type { TacoTool as ExtensionTool, TacoToolMetadata } from "@taco-ai/extension-api";
 import type { SessionId } from "@taco-ai/protocol";
+import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import { commandOnPath } from "../lib/commandOnPath.ts";
 import type { PermissionBroker } from "../permissions/permissionBroker.ts";
 import type { PlanModeState } from "../plan/planModeState.ts";
@@ -181,6 +182,7 @@ export function defaultToolsWithTasks(
     sessionId: SessionId,
     permissionBroker?: PermissionBroker,
     disabledTools?: string[],
+    artifactStore?: ArtifactStore,
 ): TacoTool[] {
     const tools = defaultTools({ permissionBroker, sessionId, disabledTools });
     tools.push(createTodoWriteTool(store, baseDir, taskAdapter, sessionId));
@@ -188,7 +190,7 @@ export function defaultToolsWithTasks(
     tools.push(createTaskUpdateTool(store, baseDir, taskAdapter, sessionId));
     tools.push(createTaskListTool(store));
     tools.push(createPlanEnterTool(planState, projectDir, planPublisher, sessionId));
-    tools.push(createPlanExitTool(planState, projectDir));
+    tools.push(createPlanExitTool(planState, projectDir, artifactStore));
     tools.push(...createJobsTools());
     return orderTools(tools);
 }

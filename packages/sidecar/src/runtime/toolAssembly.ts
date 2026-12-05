@@ -120,6 +120,7 @@ export function createWorkspaceToolBuilder(
                 sessionId,
                 options.permissionBroker,
                 undefined,
+                options.artifactStore,
             );
         const policy = options.resolveImPolicy();
         const artifactStore = options.artifactStore;

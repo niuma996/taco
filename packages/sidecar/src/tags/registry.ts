@@ -56,6 +56,17 @@ const BUILTIN_TAG_REGISTRY = {
             "Per-turn private artifact output directory directive — injected for authorized IM turns only",
     }),
 
+    /** Session-private artifact staging directory for local main sessions. */
+    artifact_staging: defineTag({
+        name: "artifact_staging",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Session-private artifact staging directory (outside the workspace) — injected for local main sessions",
+    }),
+
     /** Per-turn language directive from the desktop UI. */
     reply_language: defineTag({
         name: "reply_language",

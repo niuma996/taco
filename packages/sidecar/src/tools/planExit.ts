@@ -1,11 +1,21 @@
 import { readFileSync } from "node:fs";
-import type { AskUserQuestion } from "@taco-ai/protocol";
+import type { ArtifactSummary, AskUserQuestion } from "@taco-ai/protocol";
 import type { Static } from "typebox";
 import { Type } from "typebox";
+import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import { createLogger } from "../lib/logger.ts";
 import { isPlanModeActive, type PlanModeState } from "../plan/planModeState.ts";
 import { getPlanPath, getPlansDir } from "../plan/planPersistence.ts";
-import type { AgentHarnessTool, ExecutionToolContext, TextContent } from "../runtime/pi/types.ts";
+import type {
+    AgentHarnessTool,
+    Context,
+    ExecutionToolContext,
+    TextContent,
+} from "../runtime/pi/types.ts";
 import { askUserAnswersSchema } from "./askUser.ts";
+import type { TacoToolContext } from "./context.ts";
+
+const log = createLogger("plan");
 
 /** Approval question shown on the desktop; the server matches these labels. */
 export const PLAN_APPROVAL_QUESTION = "Approve this plan?";
@@ -36,6 +46,7 @@ export interface PlanExitToolDetails {
     planContent: string;
     approved?: boolean;
     waiting?: boolean;
+    artifact?: ArtifactSummary;
 }
 
 /** First call: show plan + return question, ask for user approval. */
@@ -67,13 +78,14 @@ function buildApprovalQuestion(planSlug: string, planContent: string) {
 export function createPlanExitTool(
     state: PlanModeState,
     projectDir: string,
+    artifactStore?: ArtifactStore,
 ): AgentHarnessTool<ExecutionToolContext> {
     return {
         name: "planExit",
         label: "planExit",
         description:
             "Exit Plan mode and present the plan document to the user for approval. " +
-            "Your plan document has been written and stored at .taco/plans/<slug>.md. " +
+            "Your plan document has been written and stored at .taco/plans/<slug>.md; calling planExit automatically snapshots and attaches it as a viewable Markdown artifact. " +
             "First call: pass {planSlug} (optional — defaults to the slug from planEnter). " +
             "Second call (user has answered): pass {answers}; planSlug may be omitted.",
         parameters: planExitSchema,
@@ -84,9 +96,12 @@ export function createPlanExitTool(
             awaitsUser: true,
         },
         async execute(
-            _toolCallId: string,
+            toolCallId: string,
             params: PlanExitInput,
             _onUpdate: unknown,
+            context?: ExecutionToolContext,
+            invocation?: { invocationId?: string },
+            piContext?: Context,
         ): Promise<{
             content: TextContent[];
             details: PlanExitToolDetails;
@@ -149,6 +164,30 @@ export function createPlanExitTool(
                 );
             }
 
+            const tacoCtx = context as TacoToolContext | undefined;
+            let artifact: ArtifactSummary | undefined;
+            if (
+                artifactStore &&
+                tacoCtx?.sessionKind === "main" &&
+                tacoCtx.workspace &&
+                tacoCtx.sessionId
+            ) {
+                try {
+                    const snapshot = await artifactStore.publishPlan({
+                        workspace: tacoCtx.workspace,
+                        sessionId: tacoCtx.sessionId,
+                        invocationId: invocation?.invocationId ?? toolCallId,
+                        cwd: projectDir,
+                        planPath,
+                        title: `Plan: ${slug}`,
+                        signal: piContext?.abortSignal,
+                    });
+                    artifact = snapshot.artifact;
+                } catch (error) {
+                    log.warn("failed to publish plan artifact", String(error));
+                }
+            }
+
             const { text, questions } = buildApprovalQuestion(slug, planContent);
             return {
                 content: [{ type: "text", text }],
@@ -156,6 +195,7 @@ export function createPlanExitTool(
                     questions,
                     planContent,
                     waiting: true,
+                    ...(artifact ? { artifact } : {}),
                 },
                 terminate: true,
             };

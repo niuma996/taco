@@ -1,5 +1,6 @@
 import { type Static, Type } from "typebox";
 import { artifactExecution } from "../artifacts/artifactOrigin.ts";
+import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import type { TacoTool } from "./index.ts";
 
@@ -7,7 +8,8 @@ const schema = Type.Object(
     {
         path: Type.String({
             minLength: 1,
-            description: "The file or directory to deliver, relative to the workspace.",
+            description:
+                "The file or directory to deliver — workspace-relative, or inside `<artifact_staging>` when present in context.",
         }),
         kind: Type.Union([Type.Literal("file"), Type.Literal("directory")]),
         title: Type.Optional(Type.String({ maxLength: 255 })),
@@ -21,7 +23,9 @@ export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
         name: "publishArtifact",
         label: "publishArtifact",
         description:
-            "Declare one final file or directory as a user-facing deliverable. Use only after it is complete; this snapshots it for desktop preview and, for an authorized IM request, channel delivery.",
+            "Declare one final file or directory as a user-facing deliverable. Use only after it is complete; this snapshots it for desktop preview and, for an authorized IM request, channel delivery. " +
+            "Desktop renders single-file HTML, directories with a top-level index.html, Markdown, images, SVG, and CSV inline in chat (code files stay compact cards). " +
+            "When `<artifact_staging>` is present in context, you may write ephemeral deliverables there (outside the workspace) and pass that path here.",
         parameters: schema,
         executionMode: "sequential",
         replay: "safe",
@@ -39,12 +43,16 @@ export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
                 context.sessionId,
                 invocation.operationId,
             );
+            const stagingRoot = !context.isIm
+                ? sessionArtifactStagingDir(context.workspace, context.sessionId)
+                : undefined;
             const record = await store.publish({
                 workspace: context.workspace,
                 sessionId: context.sessionId,
                 invocationId: invocation.invocationId,
                 cwd: context.env.cwd,
                 ...params,
+                ...(stagingRoot ? { stagingRoot } : {}),
                 signal: piContext.abortSignal,
                 ...(origin
                     ? {

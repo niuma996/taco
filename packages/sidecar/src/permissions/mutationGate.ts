@@ -134,6 +134,12 @@ export interface MutationGateOptions {
      */
     readonly extraWriteRoots?: readonly string[];
     /**
+     * Session-private directories outside `root` (e.g. artifact staging) that
+     * built-in write/edit tools may target both outside AND inside plan mode
+     * without touching the user's workspace or triggering plan-write approvals.
+     */
+    readonly planSafeWriteRoots?: readonly string[];
+    /**
      * True when the tool is a built-in declaring `taco.mutates === false`.
      * Exempts `read` / `grep` / `glob` from the unknown-tool path fence —
      * they legitimately accept absolute paths outside the root. Production
@@ -244,6 +250,15 @@ async function containWrite(
     // decodes `file://…` before writing, so checking the raw string
     // let `~/.taco/taco.json` pass as if it were inside the root.
     const target = normalizeBuiltinToolPath(raw);
+    if (opts.planSafeWriteRoots?.length) {
+        const absoluteTarget = resolve(opts.root, target);
+        for (const safeRoot of opts.planSafeWriteRoots) {
+            const inSafe = await resolveWithinRoot(safeRoot, absoluteTarget);
+            if (inSafe.ok) {
+                return inSafe;
+            }
+        }
+    }
     let resolved = await resolveWithinRootSet(opts.root, opts.getAssociatedRoots?.() ?? [], target);
     if (!resolved.ok && !planState.active && opts.extraWriteRoots?.length) {
         const absoluteTarget = resolve(opts.root, target);

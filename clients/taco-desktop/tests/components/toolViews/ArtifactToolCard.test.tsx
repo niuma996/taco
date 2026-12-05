@@ -2,15 +2,21 @@ import { type ArtifactSummary, ErrorCodes } from "@taco-ai/protocol";
 import { RpcRemoteError } from "@taco-ai/shared";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ToolCardShell } from "../../../src/components/ToolCardShell";
 import "../../../src/components/toolViews/artifactView";
+import "../../../src/components/toolViews/planExitView";
 import { ArtifactViewContext } from "../../../src/hooks/useArtifactViewContext";
+import { AskUserProvider } from "../../../src/hooks/useAskUser";
 
 vi.mock("../../../src/i18n/useI18n", () => ({ useT: () => ({ t: (key: string) => key }) }));
 
+vi.mock("@tauri-apps/api/core", () => ({
+    convertFileSrc: (path: string) => `asset://${path}`,
+}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn() }));
 
@@ -224,4 +230,289 @@ it("opens the right-side files drawer for directories when available", async () 
     await userEvent.click(screen.getByRole("button", { name: "artifact.openDirectory" }));
     expect(onOpenFilesDrawer).toHaveBeenCalledOnce();
     expect(artifactInspect).not.toHaveBeenCalled();
+});
+
+it("renders single-file HTML inline via taco-artifact protocol when previewRoute is present", async () => {
+    const htmlFile: ArtifactSummary = {
+        ...artifact,
+        kind: "file",
+        name: "walkthrough.html",
+        title: "Architecture Walkthrough",
+        mimeType: "text/html",
+        size: 32,
+        entryCount: 0,
+    };
+    const scope = "f".repeat(64);
+    const artifactInspect = vi.fn(async () => ({
+        artifact: htmlFile,
+        preview: { kind: "text" as const, data: "<h1>Interactive Flow</h1>" },
+        previewRoute: `${scope}/${htmlFile.id}/walkthrough.html`,
+    }));
+    const { container } = render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "tool-html",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: htmlFile },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame?.getAttribute("src")).toBe(
+        `taco-artifact://localhost/${scope}/${htmlFile.id}/walkthrough.html`,
+    );
+    expect(frame?.getAttribute("srcdoc")).toBeNull();
+});
+
+it("renders a directory artifact with htmlEntry inline via taco-artifact protocol", async () => {
+    const webDir: ArtifactSummary = {
+        ...artifact,
+        kind: "directory",
+        name: "demo-site",
+        title: "Interactive Demo",
+        htmlEntry: "index.html",
+    };
+    const scope = "e".repeat(64);
+    const artifactInspect = vi.fn(async () => ({
+        artifact: webDir,
+        entries: ["index.html", "index.js", "style.css"],
+        localEntryPath: "/taco/artifacts/scope/id/content/index.html",
+        previewRoute: `${scope}/${webDir.id}/index.html`,
+    }));
+    const { container } = render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "tool-dir",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: webDir },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame?.getAttribute("src")).toBe(
+        `taco-artifact://localhost/${scope}/${webDir.id}/index.html`,
+    );
+});
+
+it("falls back to HTML iframe preview in modal for legacy directories without htmlEntry in summary", async () => {
+    const scope = "9".repeat(64);
+    const artifactInspect = vi.fn(async () => ({
+        artifact,
+        entries: ["index.html", "index.js"],
+        localEntryPath: "/taco/artifacts/scope/id/content/index.html",
+        previewRoute: `${scope}/${artifact.id}/index.html`,
+    }));
+    render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "tool-legacy-dir",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    expect(artifactInspect).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "artifact.open" }));
+    await waitFor(() => expect(document.querySelector("iframe.artifact-modal-html")).toBeTruthy());
+    const frame = document.querySelector("iframe.artifact-modal-html");
+    expect(frame?.getAttribute("src")).toBe(
+        `taco-artifact://localhost/${scope}/${artifact.id}/index.html`,
+    );
+});
+
+it("renders Markdown and SVG inline while keeping JSON code files compact", async () => {
+    const mdFile: ArtifactSummary = {
+        ...artifact,
+        kind: "file",
+        name: "plan.md",
+        mimeType: "text/markdown",
+        size: 24,
+        entryCount: 0,
+    };
+    const svgFile: ArtifactSummary = {
+        ...artifact,
+        id: "b".repeat(64),
+        kind: "file",
+        name: "arch.svg",
+        mimeType: "image/svg+xml",
+        size: 32,
+        entryCount: 0,
+    };
+    const jsonFile: ArtifactSummary = {
+        ...artifact,
+        id: "c".repeat(64),
+        kind: "file",
+        name: "config.json",
+        mimeType: "application/json",
+        size: 16,
+        entryCount: 0,
+    };
+    const artifactInspect = vi.fn(async ({ artifactId }: { artifactId: string }) => {
+        if (artifactId === mdFile.id) {
+            return {
+                artifact: mdFile,
+                preview: { kind: "text" as const, data: "## Plan Heading" },
+            };
+        }
+        return {
+            artifact: svgFile,
+            preview: { kind: "image" as const, data: btoa("<svg></svg>") },
+        };
+    });
+    render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+            }}
+        >
+            <ToolCardShell
+                tool={{
+                    id: "t-md",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: mdFile },
+                }}
+            />
+            <ToolCardShell
+                tool={{
+                    id: "t-svg",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: svgFile },
+                }}
+            />
+            <ToolCardShell
+                tool={{
+                    id: "t-json",
+                    name: "publishArtifact",
+                    status: "ok",
+                    args: {},
+                    details: { artifact: jsonFile },
+                }}
+            />
+        </ArtifactViewContext.Provider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Plan Heading" })).toBeTruthy();
+    const svgImg = await screen.findByAltText("arch.svg");
+    expect(svgImg.getAttribute("src")).toContain("data:image/svg+xml;base64,");
+    // JSON code file should not eagerly inspect on mount.
+    expect(artifactInspect).toHaveBeenCalledTimes(2);
+});
+
+it("renders the attached plan Markdown artifact inside PlanExitToolView", async () => {
+    const planArtifact: ArtifactSummary = {
+        ...artifact,
+        id: "d".repeat(64),
+        kind: "file",
+        name: "2026-12-05-abc123.md",
+        title: "Plan: 2026-12-05-abc123",
+        mimeType: "text/markdown",
+        size: 30,
+        entryCount: 0,
+    };
+    const artifactInspect = vi.fn(async () => ({
+        artifact: planArtifact,
+        preview: { kind: "text" as const, data: "# Implementation Plan\n\n- Step A" },
+    }));
+    render(
+        <ArtifactViewContext.Provider
+            value={{
+                cwd: "/workspace",
+                sid: "session",
+                client: {
+                    artifactInspect,
+                    artifactRead: vi.fn(),
+                    getServerCapabilities: () => undefined,
+                },
+            }}
+        >
+            <AskUserProvider
+                cwd="/workspace"
+                sid="session"
+                dispatchAskUser={vi.fn()}
+                setAskUserAnswers={vi.fn()}
+            >
+                <ToolCardShell
+                    tool={{
+                        id: "t-plan-exit",
+                        name: "planExit",
+                        status: "ok",
+                        args: {},
+                        details: {
+                            waiting: true,
+                            planContent: "# Implementation Plan",
+                            artifact: planArtifact,
+                            questions: [
+                                {
+                                    question: "Approve this plan?",
+                                    header: "planExit",
+                                    options: [
+                                        { label: "Approve", description: "Go ahead" },
+                                        { label: "Reject", description: "Revise" },
+                                    ],
+                                    multiSelect: false,
+                                },
+                            ],
+                        },
+                    }}
+                />
+            </AskUserProvider>
+        </ArtifactViewContext.Provider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Implementation Plan" })).toBeTruthy();
+    expect(screen.getByText("Approve this plan?")).toBeTruthy();
 });

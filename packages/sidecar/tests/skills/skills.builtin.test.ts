@@ -365,6 +365,7 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
             "ship",
             "systematic-debug",
             "taco-configure",
+            "visual-explain",
         ]);
     });
 
@@ -391,7 +392,7 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
     });
 
     it("marks main-session workflow skills inlineOnly and leaves create-agent default inline", () => {
-        for (const name of ["systematic-debug", "plan-work", "ship"]) {
+        for (const name of ["systematic-debug", "plan-work", "ship", "visual-explain"]) {
             const fm = parseYamlFrontmatter(
                 readFileSync(join(BUILTIN_SKILLS_DIR, name, "SKILL.md"), "utf-8"),
             );

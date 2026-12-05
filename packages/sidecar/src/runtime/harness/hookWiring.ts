@@ -37,6 +37,7 @@ import {
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
     buildArtifactOutputContextHook,
+    buildArtifactStagingContextHook,
     buildAssociatedWorkspacesContextHook,
     buildCoalesceTailTagsContextHook,
     buildCompactionReminderHook,
@@ -133,6 +134,12 @@ export interface HookWiringOptions {
      */
     getArtifactOutputDir?: () => string | undefined;
     /**
+     * Lazy accessor for a local main session's private artifact staging
+     * directory (under `$TACO_HOME/artifact-staging/`). `undefined` for IM or
+     * subagent sessions — the hook injects nothing.
+     */
+    getArtifactStagingDir?: () => string | undefined;
+    /**
      * The workspace's associated directories, resolved on every LLM call so
      * a grant added or removed mid-session reaches the next turn. The
      * `<associated_workspaces>` context tag names them for the model.
@@ -198,6 +205,8 @@ export interface HookWiringOptions {
      * them; AttachedSession grants them to local main sessions only.
      */
     mutationGateExtraWriteRoots?: readonly string[];
+    /** Session-private write roots allowed even in plan mode (e.g. artifact staging). */
+    mutationGatePlanSafeWriteRoots?: readonly string[];
     /**
      * The workspace's associated directories (see
      * `MutationGateOptions.getAssociatedRoots`). They widen the set of
@@ -439,6 +448,9 @@ export async function wireHarnessHooks(
             onContext(buildAssociatedWorkspacesContextHook({ getRoots: opts.getAssociatedRoots })),
         );
     }
+    if (opts.getArtifactStagingDir) {
+        disposers.push(onContext(buildArtifactStagingContextHook(opts.getArtifactStagingDir)));
+    }
     // 3b. append `<im_channel>` (channel type + id) for IM sessions only. The
     //     getter yields undefined for non-IM workspaces so this is a no-op there.
     if (opts.getImChannelContext) {
@@ -604,6 +616,7 @@ export async function wireHarnessHooks(
             root: opts.mutationGateRoot,
             resolveExtensionFileAccess: opts.resolveExtensionFileAccess,
             extraWriteRoots: opts.mutationGateExtraWriteRoots,
+            planSafeWriteRoots: opts.mutationGatePlanSafeWriteRoots,
             getAssociatedRoots: opts.getMutationGateAssociatedRoots,
             readRoots: opts.mutationGateReadRoots,
             getPlanState: () => getActiveTasksState().planState,

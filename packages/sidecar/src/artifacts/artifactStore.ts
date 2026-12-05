@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, createWriteStream } from "node:fs";
+import { type BigIntStats, constants, createWriteStream } from "node:fs";
 import {
     lstat,
     mkdir,
@@ -24,6 +24,7 @@ import type {
 import { detectMimeType, isModelImageMime } from "../attachments/mimeType.ts";
 
 import { createLogger } from "../lib/logger.ts";
+import { getPlansDir } from "../plan/planPersistence.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
 import {
@@ -31,6 +32,7 @@ import {
     fileIdentity,
     type ManagedItem,
 } from "./artifactOutputRetention.ts";
+import { sessionArtifactStagingDir } from "./artifactStaging.ts";
 
 const log = createLogger("artifacts");
 const MAX_BYTES = 48 * 1024 * 1024;
@@ -73,7 +75,47 @@ interface PublishInput {
     kind: ArtifactSummary["kind"];
     title?: string;
     signal?: AbortSignal;
+    /** Optional session-private staging root allowed for absolute paths (local main sessions only). */
+    stagingRoot?: string;
     outbound?: { root: string; target: ArtifactTarget; allowed(): boolean };
+}
+
+interface PublishPlanInput {
+    workspace: string;
+    sessionId: string;
+    invocationId: string;
+    cwd: string;
+    planPath: string;
+    title?: string;
+    signal?: AbortSignal;
+}
+
+const PREVIEW_IMAGE_MIMES: ReadonlySet<string> = new Set(["image/svg+xml", "image/bmp"]);
+
+function isPreviewImageMime(mimeType: string): boolean {
+    return isModelImageMime(mimeType) || PREVIEW_IMAGE_MIMES.has(mimeType);
+}
+
+function textPreviewLimit(mimeType: string): number {
+    if (mimeType === "text/html") return 1024 * 1024;
+    if (mimeType === "text/markdown") return 512 * 1024;
+    if (mimeType.startsWith("text/") || mimeType === "application/json") return 256 * 1024;
+    return 0;
+}
+
+function findHtmlEntry(entries: readonly string[]): string | undefined {
+    return entries.find((entry) => !entry.includes("/") && entry.toLowerCase() === "index.html");
+}
+
+function isSafeSingleEntry(name: string | undefined): name is string {
+    return (
+        typeof name === "string" &&
+        name.length > 0 &&
+        name !== "." &&
+        name !== ".." &&
+        !name.includes("/") &&
+        !name.includes("\\")
+    );
 }
 
 function artifactKey(...parts: string[]): string {
@@ -156,10 +198,123 @@ export class ArtifactStore {
         this.sweeping ??= (async () => {
             await this.scan(true);
             await this.outputs?.sweep(Date.now() - this.retentionMs());
+            await this.sweepStagingDirs();
         })().finally(() => {
             this.sweeping = undefined;
         });
         return this.sweeping;
+    }
+
+    /** Remove expired per-session artifact-staging directories older than STAGING_TTL. */
+    private async sweepStagingDirs(): Promise<void> {
+        if (!this.options.home) return;
+        const stagingRoot = join(this.options.home, "artifact-staging");
+        const cutoff = Date.now() - STAGING_TTL;
+        for (const entry of await this.children(stagingRoot)) {
+            const dir = join(stagingRoot, entry);
+            try {
+                let latest = (await stat(dir)).mtimeMs;
+                for (const child of await readdir(dir)) {
+                    const childStat = await lstat(join(dir, child)).catch(() => undefined);
+                    if (childStat && childStat.mtimeMs > latest) latest = childStat.mtimeMs;
+                }
+                if (latest < cutoff) {
+                    await rm(dir, { recursive: true, force: true });
+                }
+            } catch {
+                // Best-effort cleanup; ignore vanished or unreadable entries.
+            }
+        }
+    }
+
+    /**
+     * Enforce per-session and global artifact count/byte quotas while sweeping
+     * expired records, returning the remaining byte budget for one new artifact.
+     */
+    private async computeBudget(scope: string): Promise<number> {
+        await mkdir(scope, { recursive: true, mode: 0o700 });
+        let retained = 0;
+        let count = 0;
+        let total = 0;
+        let totalCount = 0;
+        for (const scopeDir of await this.children(this.root)) {
+            if (!ID.test(scopeDir)) continue;
+            const scopePath = join(this.root, scopeDir);
+            for (const child of await this.children(scopePath)) {
+                if (!ID.test(child)) continue;
+                const old = await this.metadata(join(scopePath, child));
+                if (!old) continue;
+                if (this.expired(old)) {
+                    await rm(join(scopePath, child), { recursive: true, force: true });
+                } else {
+                    total += old.artifact.size;
+                    totalCount++;
+                    if (scopePath === scope) {
+                        retained += old.artifact.size;
+                        count++;
+                    }
+                }
+            }
+        }
+        if (totalCount >= MAX_STORE_ARTIFACTS) throw new Error("Artifact storage is full.");
+        if (count >= MAX_SESSION_ARTIFACTS) {
+            throw new Error("This session has reached its artifact limit.");
+        }
+        return Math.min(MAX_BYTES, MAX_SESSION_BYTES - retained, MAX_STORE_BYTES - total);
+    }
+
+    /**
+     * Safely copy one verified regular file into a snapshot staging path using
+     * `O_NOFOLLOW`, inode/device identity verification, and strict byte cap.
+     */
+    private async copyRegularFile(
+        from: string,
+        to: string,
+        desc: BigIntStats,
+        remaining: number,
+        signal?: AbortSignal,
+    ): Promise<number> {
+        if (!desc.isFile() || desc.nlink > 1n) {
+            throw new Error("Artifact contains a special file or hard link.");
+        }
+        const handle = await open(
+            from,
+            constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+        );
+        let written = 0;
+        try {
+            const opened = await handle.stat({ bigint: true });
+            if (
+                !opened.isFile() ||
+                opened.nlink > 1n ||
+                opened.ino !== desc.ino ||
+                opened.dev !== desc.dev ||
+                (await realpath(from)) !== from
+            ) {
+                throw new Error("Artifact source changed while being snapshotted.");
+            }
+            if (opened.size > remaining) {
+                throw new Error("Artifact exceeds its size or session storage limit.");
+            }
+            const stream = handle.createReadStream({ autoClose: false, end: remaining });
+            await pipeline(
+                stream,
+                async function* (chunks: AsyncIterable<Buffer>) {
+                    for await (const chunk of chunks) {
+                        written += chunk.length;
+                        if (written > remaining) {
+                            throw new Error("Artifact exceeds its size or session storage limit.");
+                        }
+                        yield chunk;
+                    }
+                },
+                createWriteStream(to, { flags: "wx", mode: 0o600 }),
+                { signal },
+            );
+            return written;
+        } finally {
+            await handle.close();
+        }
     }
 
     startMaintenance(): void {
@@ -250,10 +405,32 @@ export class ArtifactStore {
             const dir = this.recordDir(workspace, sessionId, id);
             const existing = await this.metadata(dir);
             if (existing) return existing;
-            if (isAbsolute(input.path) || /^[A-Za-z]:|^\\/.test(input.path))
-                throw new Error("Use a workspace-relative artifact path.");
-            const root = await realpath(input.cwd);
-            const source = resolve(root, input.path);
+            let root: string;
+            let source: string;
+            const pathLooksAbsolute = isAbsolute(input.path) || /^[A-Za-z]:|^\\/.test(input.path);
+            if (pathLooksAbsolute) {
+                if (!input.stagingRoot) {
+                    throw new Error("Use a workspace-relative artifact path.");
+                }
+                const realStaging = await realpath(input.stagingRoot).catch(() => undefined);
+                if (!realStaging) {
+                    throw new Error("Use a workspace-relative artifact path.");
+                }
+                const lexicalStaging = resolve(input.stagingRoot);
+                const candidate = resolve(input.path);
+                if (within(realStaging, candidate)) {
+                    root = realStaging;
+                    source = candidate;
+                } else if (within(lexicalStaging, candidate)) {
+                    root = realStaging;
+                    source = resolve(realStaging, relative(lexicalStaging, candidate));
+                } else {
+                    throw new Error("Use a workspace-relative artifact path.");
+                }
+            } else {
+                root = await realpath(input.cwd);
+                source = resolve(root, input.path);
+            }
             const info = await checkedPath(root, source);
             if (
                 (input.kind === "file" && !info.isFile()) ||
@@ -272,38 +449,7 @@ export class ArtifactStore {
                     : undefined;
             const managed: ManagedItem[] = [];
             const scope = this.scope(workspace, sessionId);
-            await mkdir(scope, { recursive: true, mode: 0o700 });
-            let retained = 0;
-            let count = 0;
-            let total = 0;
-            let totalCount = 0;
-            for (const dir of await this.children(this.root)) {
-                if (!ID.test(dir)) continue;
-                const path = join(this.root, dir);
-                for (const child of await this.children(path)) {
-                    if (!ID.test(child)) continue;
-                    const old = await this.metadata(join(path, child));
-                    if (!old) continue;
-                    if (this.expired(old))
-                        await rm(join(path, child), { recursive: true, force: true });
-                    else {
-                        total += old.artifact.size;
-                        totalCount++;
-                        if (path === scope) {
-                            retained += old.artifact.size;
-                            count++;
-                        }
-                    }
-                }
-            }
-            if (totalCount >= MAX_STORE_ARTIFACTS) throw new Error("Artifact storage is full.");
-            const budget = Math.min(
-                MAX_BYTES,
-                MAX_SESSION_BYTES - retained,
-                MAX_STORE_BYTES - total,
-            );
-            if (count >= MAX_SESSION_ARTIFACTS)
-                throw new Error("This session has reached its artifact limit.");
+            const budget = await this.computeBudget(scope);
             const temporary = await mkdtemp(join(scope, ".staging-"));
             const content = join(temporary, "content");
             const entries: string[] = [];
@@ -350,50 +496,14 @@ export class ArtifactStore {
                     }
                     return;
                 }
-                if (!desc.isFile() || desc.nlink > 1n)
-                    throw new Error("Artifact contains a special file or hard link.");
-                const handle = await open(
-                    from,
-                    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
-                );
-                try {
-                    const opened = await handle.stat({ bigint: true });
-                    if (
-                        !opened.isFile() ||
-                        opened.nlink > 1n ||
-                        opened.ino !== desc.ino ||
-                        opened.dev !== desc.dev ||
-                        (await realpath(from)) !== from
-                    )
-                        throw new Error("Artifact source changed while being snapshotted.");
-                    const allowed = budget - size;
-                    if (opened.size > allowed)
-                        throw new Error("Artifact exceeds its size or session storage limit.");
-                    const stream = handle.createReadStream({ autoClose: false, end: allowed });
-                    await pipeline(
-                        stream,
-                        async function* (chunks: AsyncIterable<Buffer>) {
-                            for await (const chunk of chunks) {
-                                size += chunk.length;
-                                if (size > budget)
-                                    throw new Error(
-                                        "Artifact exceeds its size or session storage limit.",
-                                    );
-                                yield chunk;
-                            }
-                        },
-                        createWriteStream(to, { flags: "wx", mode: 0o600 }),
-                        { signal },
-                    );
-                    if (relativeName) entries.push(relativeName);
-                } finally {
-                    await handle.close();
-                }
+                size += await this.copyRegularFile(from, to, desc, budget - size, signal);
+                if (relativeName) entries.push(relativeName);
             };
             try {
                 await copy(source, content, "", 0);
                 const name = basename(source);
                 const title = input.title?.replace(/\p{Cc}/gu, "").trim();
+                const htmlEntry = input.kind === "directory" ? findHtmlEntry(entries) : undefined;
                 const artifact: ArtifactSummary = {
                     version: 1,
                     id,
@@ -406,6 +516,7 @@ export class ArtifactStore {
                             : "application/x-directory",
                     size,
                     entryCount: entries.length,
+                    ...(htmlEntry ? { htmlEntry } : {}),
                 };
                 const now = Date.now();
                 const record: Snapshot = {
@@ -450,6 +561,91 @@ export class ArtifactStore {
         return result;
     }
 
+    /**
+     * Controlled internal snapshot path for `.taco/plans/<slug>.md` documents
+     * published automatically by `planExit`. Keeps `.taco` blocked for general
+     * `publishArtifact` calls while snapshotting verified plan markdown files
+     * for local desktop viewing.
+     */
+    async publishPlan(input: PublishPlanInput): Promise<Snapshot> {
+        return this.exclusive(async () => {
+            const { workspace, sessionId, signal } = input;
+            signal?.throwIfAborted();
+            const id = artifactKey(workspace, sessionId, input.invocationId);
+            const dir = this.recordDir(workspace, sessionId, id);
+            const existing = await this.metadata(dir);
+            if (existing) return existing;
+
+            const lexicalPlansRoot = resolve(getPlansDir(input.cwd));
+            const plansRoot = await realpath(lexicalPlansRoot);
+            const candidate = resolve(input.planPath);
+            let source: string;
+            if (within(plansRoot, candidate) && candidate !== plansRoot) {
+                source = candidate;
+            } else if (within(lexicalPlansRoot, candidate) && candidate !== lexicalPlansRoot) {
+                source = resolve(plansRoot, relative(lexicalPlansRoot, candidate));
+            } else {
+                throw new Error("Plan artifact path must be inside the plans directory.");
+            }
+            const name = basename(source);
+            if (!name.toLowerCase().endsWith(".md")) {
+                throw new Error("Plan artifact must be a Markdown (.md) file.");
+            }
+            const rel = relative(plansRoot, source);
+            let cursor = plansRoot;
+            for (const part of rel.split(sep)) {
+                checkName(part);
+                cursor = join(cursor, part);
+                if ((await lstat(cursor)).isSymbolicLink()) {
+                    throw new Error("Plan artifact contains a symbolic link.");
+                }
+            }
+            const actual = await realpath(source);
+            if (actual !== source) {
+                throw new Error("Plan artifact resolves through a link.");
+            }
+            const desc = await lstat(source, { bigint: true });
+            if (!desc.isFile() || desc.nlink > 1n) {
+                throw new Error("Plan artifact must be a regular file.");
+            }
+
+            const scope = this.scope(workspace, sessionId);
+            const budget = await this.computeBudget(scope);
+            const temporary = await mkdtemp(join(scope, ".staging-"));
+            const content = join(temporary, "content");
+            try {
+                const size = await this.copyRegularFile(source, content, desc, budget, signal);
+
+                const title = input.title?.replace(/\p{Cc}/gu, "").trim();
+                const artifact: ArtifactSummary = {
+                    version: 1,
+                    id,
+                    kind: "file",
+                    name,
+                    ...(title ? { title } : {}),
+                    mimeType: "text/markdown",
+                    size,
+                    entryCount: 0,
+                };
+                const record: Snapshot = {
+                    artifact,
+                    workspace,
+                    sessionId,
+                    entries: [],
+                    createdAt: Date.now(),
+                };
+                await writeFile(join(temporary, "record.json"), JSON.stringify(record), {
+                    mode: 0o600,
+                });
+                signal?.throwIfAborted();
+                await rename(temporary, dir);
+                return record;
+            } finally {
+                await rm(temporary, { recursive: true, force: true });
+            }
+        });
+    }
+
     async inspect(
         workspace: string,
         sessionId: string,
@@ -462,20 +658,33 @@ export class ArtifactStore {
             artifact,
             ...(delivery ? { delivery: delivery.status } : {}),
         };
-        if (artifact.kind === "directory") result.entries = entries;
-        else if (isModelImageMime(artifact.mimeType) && artifact.size <= 1024 * 1024)
+        const scopeHash = artifactKey(record.workspace, record.sessionId);
+        if (artifact.kind === "directory") {
+            result.entries = entries;
+            const entryName = isSafeSingleEntry(artifact.htmlEntry)
+                ? artifact.htmlEntry
+                : findHtmlEntry(entries);
+            if (entryName && entries.includes(entryName)) {
+                result.localEntryPath = join(this.content(record), entryName);
+                result.previewRoute = `${scopeHash}/${artifact.id}/${encodeURIComponent(entryName)}`;
+            }
+        } else if (isPreviewImageMime(artifact.mimeType) && artifact.size <= 1024 * 1024) {
             result.preview = {
                 kind: "image",
                 data: (await readBytes(this.content(record), artifact.size)).toString("base64"),
             };
-        else if (
-            (artifact.mimeType.startsWith("text/") || artifact.mimeType === "application/json") &&
-            artifact.size <= 256 * 1024
-        )
-            result.preview = {
-                kind: "text",
-                data: (await readBytes(this.content(record), artifact.size)).toString("utf8"),
-            };
+        } else {
+            if (artifact.mimeType === "text/html" && isSafeSingleEntry(artifact.name)) {
+                result.previewRoute = `${scopeHash}/${artifact.id}/${encodeURIComponent(artifact.name)}`;
+            }
+            const limit = textPreviewLimit(artifact.mimeType);
+            if (limit > 0 && artifact.size <= limit) {
+                result.preview = {
+                    kind: "text",
+                    data: (await readBytes(this.content(record), artifact.size)).toString("utf8"),
+                };
+            }
+        }
         return result;
     }
 
@@ -558,8 +767,14 @@ export class ArtifactStore {
     }
 
     async removeSession(workspace: string, sessionId: string): Promise<void> {
-        await this.exclusive(() =>
-            rm(this.scope(workspace, sessionId), { recursive: true, force: true }),
-        );
+        await this.exclusive(async () => {
+            await rm(this.scope(workspace, sessionId), { recursive: true, force: true });
+            if (this.options.home) {
+                await rm(sessionArtifactStagingDir(workspace, sessionId, this.options.home), {
+                    recursive: true,
+                    force: true,
+                });
+            }
+        });
     }
 }
