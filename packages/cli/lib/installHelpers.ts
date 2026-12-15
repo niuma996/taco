@@ -19,28 +19,14 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { bundleHasDaemonMode, type PlatformPkgPaths, probePkgDir } from "./platformPkg.ts";
 import { findRepoRoot } from "./sidecarLauncher.ts";
 import { currentTriple, PLATFORM_KEYS } from "./upgradePlatform.ts";
 
-export interface PlatformPkgPaths {
-    /** Absolute path to the @taco-ai/sidecar-<platform>/ package directory. */
-    pkgDir: string;
-    /** Absolute path to the bundled `taco-sidecar-node` (or .exe on Windows). */
-    nodeBin: string;
-    /** Absolute path to the bundled sidecar entry (`lib/index.mjs`). */
-    bundle: string;
-    /** Absolute path that should be exported as TACO_SIDECAR_RESOURCES — the
-     *  directory containing `agents/` and `skills/`. Currently equals pkgDir. */
-    resources: string;
-    /** True when the bundle was built with daemon-mode support (manifest
-     *  advertises `daemonMode: true`). A missing/false value means the
-     *  bundle is stale (pre-daemon) — `taco install` must refuse to
-     *  register a daemon that will silently boot into stdio mode. */
-    daemonMode: boolean;
-}
+export { bundleHasDaemonMode, type PlatformPkgPaths, probePkgDir } from "./platformPkg.ts";
 
 /** Locate the @taco-ai/sidecar-<platform>/lib/index.mjs + bundled node binary.
  *  Returns null when no matching pkg is installed (the caller surfaces a
@@ -61,6 +47,7 @@ export function findPlatformPkg(): PlatformPkgPaths | null {
                 nodeBin,
                 bundle,
                 resources,
+                sidecarVersion: null,
                 daemonMode: bundleHasDaemonMode(bundle),
             };
         }
@@ -88,51 +75,6 @@ export function findPlatformPkg(): PlatformPkgPaths | null {
         if (probed) return probed;
     }
     return null;
-}
-
-/** Validate a directory that claims to hold a sidecar runtime and lift it into
- *  `PlatformPkgPaths`. Returns null when any required artifact is missing, so
- *  callers can fall through to the next resolution strategy. Shared by the
- *  platform-package and dev-checkout branches — they differ only in how the
- *  directory is located, not in what makes it valid.
- *
- *  Exported for unit tests; production callers should reach for
- *  `findPlatformPkg`, which applies the three resolution strategies in order. */
-export function probePkgDir(pkgDir: string): PlatformPkgPaths | null {
-    const manifestPath = join(pkgDir, "manifest.json");
-    if (!existsSync(manifestPath)) return null;
-    let manifest: { target?: string; daemonMode?: boolean };
-    try {
-        manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as typeof manifest;
-    } catch {
-        return null;
-    }
-    const nodeBin = join(
-        pkgDir,
-        "bin",
-        manifest.target?.endsWith("-pc-windows-msvc")
-            ? "taco-sidecar-node.exe"
-            : "taco-sidecar-node",
-    );
-    if (!existsSync(nodeBin)) return null;
-    const bundle = join(pkgDir, "lib", "index.mjs");
-    if (!existsSync(bundle)) return null;
-    const daemonMode = manifest.daemonMode === true ? true : bundleHasDaemonMode(bundle);
-    return { pkgDir, nodeBin, bundle, resources: pkgDir, daemonMode };
-}
-
-/** Cheap daemon-mode probe: read the bundle and look for the env var the
- *  runtime gates on. Older manifests lack the `daemonMode` field, so
- *  install must fall back to this rather than reject. Bundle read is
- *  ~4MB — fine for `taco install`, not something to do per-RPC. Exported
- *  for unit tests; production callers should reach for `findPlatformPkg`
- *  which consults the manifest first. */
-export function bundleHasDaemonMode(bundlePath: string): boolean {
-    try {
-        return readFileSync(bundlePath, "utf8").includes("TACO_DAEMON_MODE");
-    } catch {
-        return false;
-    }
 }
 
 export interface ExecResult {

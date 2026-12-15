@@ -29,7 +29,7 @@ before(async () => {
     server = createServer((sock) => {
         sock.on("data", (chunk) => {
             const req = JSON.parse(chunk.toString("utf8").trim()) as { id: string };
-            sock.write(`${JSON.stringify({ id: req.id, ok: true, result: {} })}\n`);
+            sock.write(`${JSON.stringify({ jsonrpc: "2.0", id: req.id, result: {} })}\n`);
         });
     });
     await new Promise<void>((resolve) => server.listen(join(runtimeDir, "sidecar.sock"), resolve));

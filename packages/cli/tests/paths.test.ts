@@ -44,36 +44,10 @@ test("blank runtime override defaults to the shared home run directory", () => {
     strictEqual(resolveTacoRuntimeDir("/profiles/team-a", "  "), join("/profiles/team-a", "run"));
 });
 
-test("windowsPipeSlug is stable across slash, case, trailing-sep, and verbatim prefixes", () => {
-    const canonical = "C:\\Users\\test\\.taco-dev\\run";
-    strictEqual(windowsPipeSlug(canonical), "3046aa052e73dbd5");
-    strictEqual(windowsPipeSlug("c:/Users/test/.taco-dev/run"), "3046aa052e73dbd5");
-    strictEqual(windowsPipeSlug("\\\\?\\C:\\Users\\test\\.taco-dev\\run"), "3046aa052e73dbd5");
-    strictEqual(windowsPipeSlug("//?/C:/Users/test/.taco-dev/run"), "3046aa052e73dbd5");
-    strictEqual(windowsPipeSlug("C:\\Users\\test\\.taco-dev\\run\\"), "3046aa052e73dbd5");
-    ok(windowsPipeSlug("C:\\Users\\test\\.taco\\run") !== windowsPipeSlug(canonical));
-});
-
-test("windowsPipeSlug folds ASCII only, matching the Rust twin's make_ascii_lowercase", () => {
-    strictEqual(
-        windowsPipeSlug("C:\\Users\\ÜNDREA\\.taco-dev\\run"),
-        windowsPipeSlug("c:\\users\\ÜNDREA\\.taco-dev\\run"),
-    );
-    ok(
-        windowsPipeSlug("C:\\Users\\ÜNDREA\\.taco-dev\\run") !==
-            windowsPipeSlug("C:\\Users\\ündrea\\.taco-dev\\run"),
-    );
-});
-
 // ─── installId ──────────────────────────────────────────────────────────────
-
-test("computeInstallId is deterministic and bounded to 16 hex chars", () => {
-    const a = computeInstallId("/usr/local/share/taco/sidecar", "/Users/x/.taco");
-    const b = computeInstallId("/usr/local/share/taco/sidecar", "/Users/x/.taco");
-    strictEqual(a, b);
-    strictEqual(a.length, 16);
-    ok(/^[0-9a-f]{16}$/.test(a), "must be lowercase hex");
-});
+// windowsPipeSlug and the computeInstallId golden vector are pinned in
+// `packages/shared/tests/daemonPaths.test.ts`, which owns the implementation;
+// the tests below keep only the CLI-specific contracts.
 
 test("computeInstallId differs across install roots", () => {
     const a = computeInstallId("/install-a/sidecar", "/Users/x/.taco");
@@ -85,14 +59,6 @@ test("computeInstallId differs across taco homes", () => {
     const a = computeInstallId("/install/sidecar", "/Users/x/.taco");
     const b = computeInstallId("/install/sidecar", "/Users/y/.taco");
     ok(a !== b, "different taco homes must produce different ids");
-});
-
-test("computeInstallId must stay byte-for-byte compatible with the sidecar copy", () => {
-    // Hard-coded golden vector. If this ever changes, both the sidecar
-    // and the CLI have to be updated in lockstep — failing this test is
-    // the loud failure mode for that drift.
-    const id = computeInstallId("/repo/packages/sidecar/src", "/home/dev/.taco");
-    strictEqual(id, "c8ffd7d5d75fcb04");
 });
 
 test("parsePidFile accepts the JSON record format", () => {
@@ -190,7 +156,7 @@ test("pidRecordIsStale: version gate only ever applies to our own daemon", () =>
     strictEqual(pidRecordIsStale(record(own, "0.1.0"), own, "0.1.2"), true);
     // Ours, pre-field record (no version) → stale: older than any comparing launcher.
     strictEqual(pidRecordIsStale(record(own, null), own, "0.1.2"), true);
-    // Legacy bare-int (null install_id) → owned by migration rule, and stale.
+    // Parsed record with no install_id → owned by migration rule, and stale.
     strictEqual(pidRecordIsStale(record(null, null), own, "0.1.2"), true);
     // Foreign install → never stale FOR US; the sibling install owns its daemon.
     strictEqual(pidRecordIsStale(record("ffff000000000000", "0.0.1"), own, "0.1.2"), false);

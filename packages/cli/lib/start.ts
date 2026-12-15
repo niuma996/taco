@@ -35,6 +35,7 @@ import {
     launchSidecar,
     prodSidecarVersion,
 } from "./sidecarLauncher.ts";
+import { attemptSocketConnect } from "./socketWait.ts";
 import { acquireStartLock, readStartLock } from "./startLock.ts";
 import { upgradeApplyCommand } from "./upgradeApply.ts";
 import { markerTargetsInstall, readUpgradeMarker } from "./upgradeMarker.ts";
@@ -59,7 +60,7 @@ type DaemonProbe = "ready" | "absent" | "wedged";
  *  must stay self-contained (see probeDaemonInitialize). An incompatible
  *  version still gets an error response, which proves liveness — bump in
  *  lockstep when the major changes. */
-const PROBE_PROTOCOL_VERSION = { major: 2, minor: 0 };
+const PROBE_PROTOCOL_VERSION = { major: 3, minor: 0 };
 
 /** True readiness probe: connect to the NDJSON socket, send a literal
  *  `initialize` request, and wait for its RPC response. A bare TCP connect
@@ -89,6 +90,7 @@ function probeDaemonInitialize(path: string, timeoutMs = 5_000): Promise<DaemonP
         }
         sock.on("connect", () => {
             const req = {
+                jsonrpc: "2.0",
                 id: "probe",
                 commandId: "probe",
                 method: "initialize",
@@ -105,18 +107,19 @@ function probeDaemonInitialize(path: string, timeoutMs = 5_000): Promise<DaemonP
             // `session.*` / IM / channel frames ahead of the probe's RPC
             // response (push fan-out to late-attaching connections), and the
             // probe must not mistake those for an unresponsive event loop.
-            // Only the response carrying id === "probe" + ok:boolean settles.
+            // Only the response carrying id === "probe" and one of
+            // `result` / `error` settles.
             let nl = buf.indexOf("\n");
             while (nl !== -1) {
                 const line = buf.slice(0, nl);
                 buf = buf.slice(nl + 1);
-                let frame: { id?: unknown; ok?: unknown };
+                let frame: { id?: unknown; result?: unknown; error?: unknown };
                 try {
-                    frame = JSON.parse(line) as { id?: unknown; ok?: unknown };
+                    frame = JSON.parse(line) as { id?: unknown; result?: unknown; error?: unknown };
                 } catch {
                     continue;
                 }
-                if (typeof frame.id !== "string" || typeof frame.ok !== "boolean") continue;
+                if (frame.id !== "probe" || !("result" in frame || "error" in frame)) continue;
                 // Any RPC response (success or error) means the event loop
                 // reached our request and answered — the daemon is alive and
                 // serving frames, regardless of protocol-version outcome.
@@ -132,11 +135,11 @@ function probeDaemonInitialize(path: string, timeoutMs = 5_000): Promise<DaemonP
 /** Reap a daemon that accepts connections but won't serve them.
  *
  *  Order matters:
- *    1. Read pid file with `parsePidFile` (JSON record preferred, bare-int
- *       legacy accepted for backward compat).
- *    2. Skip reap if the file's `install_id` (when present) does not match
- *       this CLI's own install id — otherwise we'd kill a sibling taco
- *       install that happens to share $TACO_HOME.
+ *    1. Read pid file with `parsePidFile`. Only a version-1 JSON record
+ *       parses — a bare-int file is not a pid record and yields null.
+ *    2. Skip reap if the record's `install_id` does not match this CLI's own
+ *       install id — otherwise we'd kill a sibling taco install that happens
+ *       to share $TACO_HOME. A record with no `install_id` counts as ours.
  *    3. SIGTERM via the pid, grace window, then SIGKILL — SIGKILL skips
  *       the daemon's exit handlers so we unlink sockets + pid file
  *       ourselves, otherwise the next daemon's single-instance probe
@@ -157,10 +160,8 @@ async function killWedgedDaemon(
     } catch {
         parsed = null;
     }
-    // install_id is null for legacy bare-int files. We reap those — a
-    // pre-PR-A daemon is the only thing that could have written them,
-    // and the migration to the new format happens naturally on the next
-    // fresh spawn.
+    // A parsed record with no `install_id` is reaped as ours. A non-JSON pid
+    // file never parses, so it leaves `parsed` null and nothing is reaped.
     const ownerMatches =
         parsed !== null && (parsed.installId === null || parsed.installId === ownInstallId);
     if (parsed !== null && ownerMatches) {
@@ -206,7 +207,8 @@ export class ForeignDaemonError extends Error {
 }
 
 /** Throw when the pid file names a live daemon owned by a different install.
- *  A dead pid or a legacy record (no install_id) is ours to clean up. */
+ *  A dead pid, an unparseable file, or a record with no `install_id` is ours
+ *  to clean up. */
 function assertDaemonOwned(runtimeDir: string, ownInstallId: string): void {
     let parsed: ReturnType<typeof parsePidFile> | null = null;
     try {
@@ -226,14 +228,7 @@ async function waitForSocket(path: string, timeoutMs: number): Promise<void> {
     let lastError: unknown;
     while (Date.now() < deadline) {
         try {
-            await new Promise<void>((resolve, reject) => {
-                const sock: Socket = connect(path);
-                sock.once("connect", () => {
-                    sock.destroy();
-                    resolve();
-                });
-                sock.once("error", reject);
-            });
+            await attemptSocketConnect(path);
             return;
         } catch (e) {
             lastError = e;
@@ -248,6 +243,11 @@ export interface StartOptions {
     tacoHome?: string;
     /** Override the daemon runtime directory (defaults to $TACO_RUNTIME_DIR or $TACO_HOME/run). */
     runtimeDir?: string;
+    /**
+     * Suppress the stdout socket-path line. Used by `taco acp`, whose stdout
+     * belongs to the ACP JSON-RPC channel.
+     */
+    quiet?: boolean;
 }
 
 /** If an upgrade marker targets this CLI's own install root, apply it.
@@ -327,13 +327,20 @@ async function applyOwnedPendingUpgrade(tacoHome: string): Promise<void> {
     }
 }
 
-export async function startCommand(opts: StartOptions = {}): Promise<void> {
+export async function startCommand(opts: StartOptions = {}): Promise<string> {
     const tacoHome = opts.tacoHome ?? TACO_HOME;
     const runtimeDir = resolveTacoRuntimeDir(tacoHome, opts.runtimeDir);
     await ensureDirs(tacoHome, runtimeDir);
 
     const socket = ndjsonSocketPath(runtimeDir);
     const control = controlSocketPath(runtimeDir);
+    // `taco start` prints the socket path as its last stdout line (the Rust
+    // side parses it that way); `taco acp` keeps stdout for ACP frames and
+    // takes the path from the return value instead.
+    const announce = (path: string): string => {
+        if (opts.quiet !== true) process.stdout.write(`${path}\n`);
+        return path;
+    };
 
     // Fast path: a healthy daemon already owns this runtime directory. The desktop
     // reaches `taco start` from more than one place, so this is the common
@@ -381,9 +388,8 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
             );
         }
         if (staleReason === null) {
-            process.stdout.write(`${socket}\n`);
             process.stderr.write(`[taco] sidecar daemon already running (socket=${socket})\n`);
-            return;
+            return announce(socket);
         }
         // A live daemon we are not allowed to kill must stop the restart here.
         // killWedgedDaemon refuses a foreign record but still unlinks the
@@ -428,9 +434,8 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
                 `another process (pid=${holder?.pid ?? "unknown"}) holds the start lock but its daemon did not become ready: ${String(err)}`,
             );
         }
-        process.stdout.write(`${socket}\n`);
         process.stderr.write(`[taco] sidecar daemon started by pid=${holder?.pid ?? "unknown"}\n`);
-        return;
+        return announce(socket);
     }
 
     try {
@@ -480,10 +485,10 @@ export async function startCommand(opts: StartOptions = {}): Promise<void> {
 
         // Last line of stdout = NDJSON socket path. The Rust side parses this
         // with .lines().last() — do not add trailing stdout output.
-        process.stdout.write(`${socket}\n`);
         process.stderr.write(
             `[taco] sidecar daemon started (dev=${dev}, socket=${socket}, control=${control}, tacoHome=${tacoHome})\n`,
         );
+        return announce(socket);
     } finally {
         // Release on every exit path, including the early throw above —
         // otherwise a failed start wedges every later attempt until the TTL.

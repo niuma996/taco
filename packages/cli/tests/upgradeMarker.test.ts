@@ -1,16 +1,16 @@
 /**
- * Upgrade-marker round-trip tests for the CLI side. Both CLI and sidecar
- * delegate to `@taco-ai/shared/daemonPaths`; these tests verify the CLI
- * wrapper surface and end-to-end compatibility with the sidecar reader.
+ * CLI-side upgrade-marker tests. The shared implementation is covered by
+ * `packages/shared/tests/daemonPaths.test.ts` and the sidecar orchestrator
+ * suite; this file keeps only the CLI wrapper surface and the cross-package
+ * compatibility smoke check.
  */
 
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-    clearUpgradeMarker,
     markerTargetsInstall,
     readUpgradeMarker,
     writeUpgradeMarker,
@@ -34,41 +34,6 @@ function sampleMarker(): UpgradeMarker {
         written_at: "2026-01-01T00:00:00.000Z",
     };
 }
-
-test("write + read round-trip preserves all fields", async () => {
-    await withTmp(async (dir) => {
-        const path = join(dir, "marker.json");
-        const marker = sampleMarker();
-        await writeUpgradeMarker(path, marker);
-        const round = await readUpgradeMarker(path);
-        deepStrictEqual(round, marker);
-    });
-});
-
-test("readUpgradeMarker returns null for a missing file", async () => {
-    await withTmp(async (dir) => {
-        strictEqual(await readUpgradeMarker(join(dir, "missing.json")), null);
-    });
-});
-
-test("readUpgradeMarker returns null + warns on malformed JSON", async () => {
-    await withTmp(async (dir) => {
-        const path = join(dir, "marker.json");
-        await mkdir(dir, { recursive: true });
-        await writeFile(path, "{not-json", "utf8");
-        strictEqual(await readUpgradeMarker(path), null);
-    });
-});
-
-test("clearUpgradeMarker is idempotent (missing file does not throw)", async () => {
-    await withTmp(async (dir) => {
-        await clearUpgradeMarker(join(dir, "missing.json"));
-        const path = join(dir, "marker.json");
-        await writeUpgradeMarker(path, sampleMarker());
-        await clearUpgradeMarker(path);
-        strictEqual(await readUpgradeMarker(path), null);
-    });
-});
 
 test("writeUpgradeMarker creates the parent directory if missing", async () => {
     await withTmp(async (dir) => {
@@ -108,7 +73,7 @@ test("the sidecar's reader parses a marker the CLI wrote", async () => {
     // Both sides share `@taco-ai/shared/daemonPaths`; keep this smoke check
     // to verify the CLI and sidecar wrappers remain compatible end-to-end.
     const { readUpgradeMarker: readSidecarMarker } = await import(
-        "@taco-ai/sidecar/src/upgrader/marker.ts"
+        "@taco-ai/sidecar/src/upgrader/orchestrator.ts"
     );
     await withTmp(async (dir) => {
         const path = join(dir, "marker.json");

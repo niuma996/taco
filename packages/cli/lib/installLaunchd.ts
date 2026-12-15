@@ -3,11 +3,11 @@
  *  wrapper and XML-escaped only in the plist. */
 
 import { writeFileSync } from "node:fs";
-import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { InstallResult } from "./install.ts";
 import { execFile, type PlatformPkgPaths } from "./installHelpers.ts";
+import { attemptSocketConnect } from "./socketWait.ts";
 
 /** launchd label — appears in `launchctl list` + the LaunchAgents filename. */
 export const LAUNCHD_LABEL = "com.taco-ai.sidecar";
@@ -110,24 +110,16 @@ export interface InstallLaunchdInput {
     logDir: string;
 }
 
-/** Probe the NDJSON socket until a connect attempt succeeds or the deadline
- *  expires. Mirrors the CLI's waitForSocket (start.ts) so launchd and the
- *  desktop agree on the "ready" heuristic. */
+/** Retry the connect until it succeeds or the deadline passes. The timeout
+ *  wording is user-visible, so it stays local rather than moving into the
+ *  shared attempt helper. */
 function waitForSocket(path: string, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     return new Promise((resolve, reject) => {
         const attempt = () => {
-            const sock = connect(path);
-            const finish = (err?: Error) => {
-                sock.removeAllListeners();
-                sock.destroy();
-                if (err) reject(err);
-                else resolve();
-            };
-            sock.once("connect", () => finish());
-            sock.once("error", (e) => {
+            attemptSocketConnect(path).then(resolve, (e: Error) => {
                 if (Date.now() >= deadline) {
-                    finish(new Error(`socket ${path} not ready in ${timeoutMs}ms (${e.message})`));
+                    reject(new Error(`socket ${path} not ready in ${timeoutMs}ms (${e.message})`));
                 } else {
                     setTimeout(attempt, 100);
                 }

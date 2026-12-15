@@ -12,9 +12,11 @@
  *   uninstall            — reverse of install.
  *   upgrade              — fetch latest sidecar, stage it, write marker.
  *   upgrade --apply      — atomic swap of staged bundle into live install.
+ *   acp                  — serve an ACP client (editor) over stdio.
  *   connect              — debug stdio bridge (not implemented here).
  */
 
+import { parseArgs } from "node:util";
 import { installCommand } from "./install.ts";
 import { ForeignDaemonError, startCommand } from "./start.ts";
 import { statusCommand } from "./status.ts";
@@ -33,6 +35,7 @@ Usage:
   taco uninstall            Reverse of taco install; leaves wrapper in place.
   taco upgrade              Fetch latest sidecar, stage it, write upgrade marker.
   taco upgrade --apply      Atomic swap of staged bundle into the live install.
+  taco acp                  Serve an ACP client (Zed, JetBrains, ...) over stdio.
   taco help                 Show this message.
 
 Environment:
@@ -41,8 +44,48 @@ Environment:
                             @taco-ai/sidecar-<platform> bundle is installed.
 `;
 
+interface CliArgs {
+    positionals: string[];
+    values: { apply?: boolean; help?: boolean };
+}
+
+function parseCliArgs(args: string[]): CliArgs {
+    const { positionals, values } = parseArgs({
+        args,
+        strict: true,
+        allowPositionals: true,
+        options: {
+            apply: { type: "boolean" },
+            help: { type: "boolean", short: "h" },
+        },
+    });
+    return { positionals, values };
+}
+
 export async function run(argv: readonly string[]): Promise<number> {
-    const sub = argv[2];
+    let parsed: CliArgs;
+    try {
+        parsed = parseCliArgs(argv.slice(2));
+    } catch (err) {
+        // Unknown option (`--aply`), bad value, ... — a typo must not reach
+        // the entry's stack-trace handler.
+        const message = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`${message}\n\n${usage}`);
+        return 1;
+    }
+
+    const { positionals, values } = parsed;
+    const sub = positionals[0];
+
+    if (values.help || sub === "help") {
+        process.stdout.write(usage);
+        return 0;
+    }
+
+    if (values.apply && sub !== "upgrade") {
+        process.stderr.write(`--apply is only valid for "taco upgrade"\n\n${usage}`);
+        return 1;
+    }
 
     switch (sub) {
         case "start":
@@ -61,15 +104,21 @@ export async function run(argv: readonly string[]): Promise<number> {
             await uninstallCommand();
             return 0;
         case "upgrade":
-            if (argv.includes("--apply")) {
+            if (values.apply) {
                 await upgradeApplyCommand();
             } else {
                 await upgradeCommand();
             }
             return 0;
-        case "help":
-        case "--help":
-        case "-h":
+        case "acp": {
+            // stdout belongs to ACP; startCommand prints nothing in quiet mode.
+            const socket = await startCommand({ quiet: true });
+            // Dynamic import keeps the ACP SDK (and its zod) out of the CLI
+            // bundle — the launcher must stay small and dependency-free.
+            const { runAcpAgent } = await import("@taco-ai/acp");
+            await runAcpAgent({ socketPath: socket });
+            return 0;
+        }
         case undefined:
             process.stdout.write(usage);
             return 0;

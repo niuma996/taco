@@ -24,48 +24,33 @@ async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
     }
 }
 
-test("bundleHasDaemonMode returns true when the bundle contains the env-var gate", async () => {
+test("bundleHasDaemonMode greps the env-var gate from any position", async () => {
     await withTmp(async (dir) => {
         const bundle = join(dir, "index.mjs");
-        await writeFile(
-            bundle,
-            "// bundle\nif (process.env.TACO_DAEMON_MODE === '1') { /* daemon */ }\n",
-        );
-        strictEqual(bundleHasDaemonMode(bundle), true);
-    });
-});
+        const write = (body: string) => writeFile(bundle, body);
 
-test("bundleHasDaemonMode returns false for a pre-daemon bundle", async () => {
-    await withTmp(async (dir) => {
-        const bundle = join(dir, "index.mjs");
+        // Direct gate.
+        await write("// bundle\nif (process.env.TACO_DAEMON_MODE === '1') { /* daemon */ }\n");
+        strictEqual(bundleHasDaemonMode(bundle), true);
+
         // Mimics the stale bundle that triggered the regression — no
         // TACO_DAEMON_MODE string anywhere, so the runtime gates never
         // see it and the process always boots into stdio mode.
-        await writeFile(bundle, "// stdio-only sidecar\nrunStdio();\n");
+        await write("// stdio-only sidecar\nrunStdio();\n");
         strictEqual(bundleHasDaemonMode(bundle), false);
-    });
-});
 
-test("bundleHasDaemonMode returns false when the file does not exist", async () => {
-    await withTmp(async (dir) => {
         // install-time error handling: findPlatformPkg already filters out
         // missing files, but if we ever call this directly the helper must
         // not throw — "can't read" is indistinguishable from "no daemon
         // support" for our purposes, and the caller fails with the same
         // rebuild-either-way message.
         strictEqual(bundleHasDaemonMode(join(dir, "missing.mjs")), false);
-    });
-});
 
-test("bundleHasDaemonMode matches a substring anywhere in the bundle", async () => {
-    await withTmp(async (dir) => {
-        const bundle = join(dir, "index.mjs");
         // The string can show up anywhere — env-var read, string literal,
         // even a comment. We grep rather than AST-parse because the
         // bundle is minified; substring presence is the strongest signal
         // we can cheaply extract.
-        await writeFile(
-            bundle,
+        await write(
             "// preamble\nconst x = 1;\n// mode detection: TACO_DAEMON_MODE gates the daemon entry\n",
         );
         ok(bundleHasDaemonMode(bundle));
@@ -180,5 +165,27 @@ test("probePkgDir rejects a malformed manifest instead of throwing", async () =>
 test("probePkgDir returns null for a directory that does not exist", async () => {
     await withTmp(async (dir) => {
         strictEqual(probePkgDir(join(dir, "nope")), null);
+    });
+});
+
+test("probePkgDir returns null when manifest.json holds valid non-object JSON", async () => {
+    for (const manifest of ["null", "[]", '"str"']) {
+        await withTmp(async (dir) => {
+            await stageRuntime(dir, { manifest });
+            strictEqual(probePkgDir(dir), null, `expected null for manifest ${manifest}`);
+        });
+    }
+});
+
+test("probePkgDir with scanBundle: false omits daemonMode without reading the bundle", async () => {
+    await withTmp(async (dir) => {
+        await stageRuntime(dir, {
+            manifest: JSON.stringify({ target: "aarch64-apple-darwin", sidecarVersion: "0.4.9" }),
+            bundleBody: "// no daemon token here\n",
+        });
+        const found = probePkgDir(dir, { scanBundle: false });
+        ok(found);
+        strictEqual(found.sidecarVersion, "0.4.9");
+        strictEqual("daemonMode" in found, false);
     });
 });

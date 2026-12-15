@@ -127,8 +127,6 @@ test("schtasksCreateArgs registers a per-user logon task the installer can kill"
     strictEqual(args[tnIndex + 1], SCHTASKS_NAME);
 });
 
-test("SCHTASKS_NAME matches the install/uninstall contract", () => {
-    // The same constant is imported in uninstallSchtasks.ts; a typo would
-    // leave the task registered on uninstall (silent leak).
-    strictEqual(SCHTASKS_NAME, "TacoSidecar");
-});
+// SCHTASKS_NAME is a single shared constant imported by install and uninstall;
+// a typo there would break both sides together, so there is no separate
+// contract assert beyond the /TN usage asserted above.

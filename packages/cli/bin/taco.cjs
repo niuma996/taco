@@ -63,6 +63,16 @@ const child = spawn(process.execPath, [...resolveEntry(), ...process.argv.slice(
     windowsHide: true,
 });
 
+const forwardSignal = (signal) => {
+    if (child.exitCode === null && child.signalCode === null) {
+        child.kill(signal);
+    }
+};
+process.on("SIGINT", forwardSignal);
+process.on("SIGTERM", forwardSignal);
+
 child.on("exit", (code, sig) => {
+    process.off("SIGINT", forwardSignal);
+    process.off("SIGTERM", forwardSignal);
     process.exitCode = code ?? (sig === "SIGKILL" ? 137 : 1);
 });

@@ -27,6 +27,7 @@
     "test": "tsx --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
+    "@taco-ai/acp": "workspace:*",
     "@taco-ai/shared": "workspace:*",
     "@taco-ai/sidecar": "workspace:*",
     "tar": "^7.5.23"

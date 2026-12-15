@@ -22,10 +22,11 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { probePkgDir } from "./platformPkg.ts";
 import { PLATFORM_KEYS } from "./upgradePlatform.ts";
 
 export interface LaunchedBundle {
@@ -112,39 +113,26 @@ export function resolveDevLaunch(repoRoot: string): LaunchedBundle {
     };
 }
 
-/** Locate the @taco-ai/sidecar-<platform>/lib/index.mjs + bundled node binary. */
+/** Locate the @taco-ai/sidecar-<platform>/lib/index.mjs + bundled node binary.
+ *  Paths only — the bundle is not read, and there is no env override or
+ *  dist/runtime fallback here. */
 function prodBundlePaths(): BundlePaths | null {
     const req = createRequire(import.meta.url);
     for (const key of PLATFORM_KEYS) {
+        let pkgDir: string;
         try {
-            const pkgJsonPath = req.resolve(`@taco-ai/sidecar-${key}/package.json`);
-            const pkgDir = dirname(pkgJsonPath);
-            const manifestPath = join(pkgDir, "manifest.json");
-            if (!existsSync(manifestPath)) continue;
-            const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-                target?: string;
-                sidecarVersion?: string;
-            };
-            const nodeBin = join(
-                pkgDir,
-                "bin",
-                manifest.target?.endsWith("-pc-windows-msvc")
-                    ? "taco-sidecar-node.exe"
-                    : "taco-sidecar-node",
-            );
-            if (!existsSync(nodeBin)) continue;
-            const bundle = join(pkgDir, "lib", "index.mjs");
-            if (!existsSync(bundle)) continue;
-            return {
-                nodeBin,
-                bundle,
-                resources: pkgDir,
-                sidecarVersion:
-                    typeof manifest.sidecarVersion === "string" ? manifest.sidecarVersion : null,
-            };
+            pkgDir = dirname(req.resolve(`@taco-ai/sidecar-${key}/package.json`));
         } catch {
-            // not installed / wrong platform — try next
+            continue; // not installed / wrong platform — try next
         }
+        const probed = probePkgDir(pkgDir, { scanBundle: false });
+        if (!probed) continue;
+        return {
+            nodeBin: probed.nodeBin,
+            bundle: probed.bundle,
+            resources: probed.resources,
+            sidecarVersion: probed.sidecarVersion,
+        };
     }
     return null;
 }
