@@ -1,0 +1,38 @@
+{
+  "name": "@taco-ai/acp",
+  "version": "0.4.9",
+  "private": false,
+  "description": "ACP (Agent Client Protocol) bridge — serves editors over stdio JSON-RPC and forwards to the Taco daemon over its NDJSON socket.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "MIT",
+  "repository": "github:niuma996/taco",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "e2e": "node tests/e2e/acpServerFlow.mjs && node tests/e2e/acpSubagentFlow.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "@taco-ai/protocol": "workspace:*",
+    "@taco-ai/shared": "workspace:*",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "typescript": "^7.0.2"
+  }
+}
