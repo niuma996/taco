@@ -23,7 +23,6 @@ function work(over: Partial<WorkSummary> = {}): WorkSummary {
         createdAt: n,
         updatedAt: n,
         sessionId: "p",
-        parentSessionId: "p",
         childSessionId: `c${n}`,
         needsAttention: false,
         ...over,

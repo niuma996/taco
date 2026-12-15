@@ -35,8 +35,11 @@ import { PolicyExecutionDirPicker } from "./imPolicy/PolicyExecutionDirPicker.ts
 import { PolicyRuleLayers } from "./imPolicy/PolicyRuleLayers.tsx";
 import { PolicyValueCard } from "./imPolicy/PolicyValueCard.tsx";
 import { Button } from "./ui/Button.tsx";
+import { Callout } from "./ui/Callout.tsx";
+import { EmptyState } from "./ui/EmptyState.tsx";
 import { Modal } from "./ui/Modal.tsx";
 import { Select } from "./ui/Select.tsx";
+import { SettingsRow, SettingsSection } from "./ui/SettingsSection.tsx";
 import { Switch } from "./ui/Switch.tsx";
 
 export interface ImPolicyDialogProps {
@@ -435,20 +438,19 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
             }
         >
             {clientError !== null && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {clientError}
-                </div>
+                </Callout>
             )}
             {policy.error !== null && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {policy.error}
-                </div>
+                </Callout>
             )}
-            {policy.loading && <div className="pane-loading">{t("imPolicy.loading")}</div>}
+            {policy.loading && <EmptyState description={t("imPolicy.loading")} />}
 
             <div className="im-policy-body">
-                <h4 className="pane-section-title">{t("imPolicy.sectionFields")}</h4>
-                <div className="im-policy-fields">
+                <SettingsSection title={t("imPolicy.sectionFields")}>
                     <PolicyValueCard label={t("imPolicy.fsTools")} overridden={fsTools !== null}>
                         <Select
                             value={effectiveFsTools}
@@ -511,7 +513,6 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
 
                     <PolicyValueCard
                         label={t("imPolicy.executionCwd")}
-                        className="im-policy-field-wide"
                         overridden={execDir !== null}
                     >
                         <PolicyExecutionDirPicker
@@ -552,87 +553,88 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
 
                     <PolicyValueCard
                         label={t("imPolicy.inheritManagedGlobal")}
-                        className="im-policy-field-wide"
+                        layout="row"
                         overridden={inheritManagedGlobal !== null}
-                    >
-                        <div className="im-policy-memory-toggle">
-                            <Switch
-                                checked={sources.inheritManagedGlobal.value}
-                                onChange={(next) => {
-                                    markDirty();
-                                    setInheritManagedGlobal(
-                                        next === sources.inheritManagedGlobal.inherited.value
-                                            ? null
-                                            : next,
-                                    );
-                                }}
-                                disabled={formDisabled}
-                                label={t("imPolicy.inheritManagedGlobal")}
-                            />
-                            <div className="im-policy-memory-copy">
+                        description={
+                            <>
                                 <span>{t("imPolicy.inheritManagedGlobalHint")}</span>
                                 <span className="im-policy-memory-source">
                                     {t("imPolicy.sourceCurrent", {
                                         source: sourceLabel(sources.inheritManagedGlobal.source),
                                     })}
                                 </span>
-                            </div>
-                        </div>
+                            </>
+                        }
+                    >
+                        <Switch
+                            checked={sources.inheritManagedGlobal.value}
+                            onChange={(next) => {
+                                markDirty();
+                                setInheritManagedGlobal(
+                                    next === sources.inheritManagedGlobal.inherited.value
+                                        ? null
+                                        : next,
+                                );
+                            }}
+                            disabled={formDisabled}
+                            label={t("imPolicy.inheritManagedGlobal")}
+                        />
                     </PolicyValueCard>
-                </div>
+                </SettingsSection>
 
-                <h4 className="pane-section-title">{t("imPolicy.sectionRules")}</h4>
-                <div className="im-policy-rules-grid">
-                    <PolicyRuleLayers
-                        title={t("imPolicy.allowRules")}
-                        hint={t("imPolicy.rulesAppendHint")}
-                        groups={allowGroups}
-                        localRules={allowDraft}
-                        sourceLabels={ruleSourceLabels}
-                        emptyLabel={t("imPolicy.noLocalRules")}
-                        addLabel={t("imPolicy.addRule")}
-                        removeLabel={t("imPolicy.removeRule")}
-                        inputPlaceholder={t("imPolicy.rulePlaceholder")}
-                        disabled={formDisabled}
-                        onAdd={addRule("allow")}
-                        onRemove={(rule) => removeRule("allow", rule)}
-                    />
+                <SettingsSection title={t("imPolicy.sectionRules")}>
+                    <div className="im-policy-rules-grid">
+                        <PolicyRuleLayers
+                            title={t("imPolicy.allowRules")}
+                            hint={t("imPolicy.rulesAppendHint")}
+                            groups={allowGroups}
+                            localRules={allowDraft}
+                            sourceLabels={ruleSourceLabels}
+                            emptyLabel={t("imPolicy.noLocalRules")}
+                            addLabel={t("imPolicy.addRule")}
+                            removeLabel={t("imPolicy.removeRule")}
+                            inputPlaceholder={t("imPolicy.rulePlaceholder")}
+                            disabled={formDisabled}
+                            onAdd={addRule("allow")}
+                            onRemove={(rule) => removeRule("allow", rule)}
+                        />
 
-                    <PolicyRuleLayers
-                        title={t("imPolicy.denyRules")}
-                        hint={t("imPolicy.rulesAppendHint")}
-                        groups={denyGroups}
-                        localRules={denyDraft}
-                        sourceLabels={ruleSourceLabels}
-                        emptyLabel={t("imPolicy.noLocalRules")}
-                        addLabel={t("imPolicy.addRule")}
-                        removeLabel={t("imPolicy.removeRule")}
-                        inputPlaceholder={t("imPolicy.rulePlaceholder")}
-                        disabled={formDisabled}
-                        onAdd={addRule("deny")}
-                        onRemove={(rule) => removeRule("deny", rule)}
-                    />
-                </div>
+                        <PolicyRuleLayers
+                            title={t("imPolicy.denyRules")}
+                            hint={t("imPolicy.rulesAppendHint")}
+                            groups={denyGroups}
+                            localRules={denyDraft}
+                            sourceLabels={ruleSourceLabels}
+                            emptyLabel={t("imPolicy.noLocalRules")}
+                            addLabel={t("imPolicy.addRule")}
+                            removeLabel={t("imPolicy.removeRule")}
+                            inputPlaceholder={t("imPolicy.rulePlaceholder")}
+                            disabled={formDisabled}
+                            onAdd={addRule("deny")}
+                            onRemove={(rule) => removeRule("deny", rule)}
+                        />
+                    </div>
+                </SettingsSection>
 
                 {/* Channel-scope only: list every chat override so the
                         admin can see and clear orphan grants. */}
                 {isChannelScope && data && data.overrides.length > 0 && (
-                    <div className="im-policy-overrides">
-                        <h4 className="pane-section-title">{t("imPolicy.overridesTitle")}</h4>
-                        <ul className="im-policy-overrides-list">
-                            {data.overrides.map((entry) => {
-                                const label = entry.route
-                                    ? entry.route.peerId
-                                    : t("imPolicy.orphan");
-                                const confirming = confirmingKey === entry.key;
-                                return (
-                                    <li key={entry.key} className="im-policy-overrides-row">
+                    <SettingsSection title={t("imPolicy.overridesTitle")}>
+                        {data.overrides.map((entry) => {
+                            const label = entry.route ? entry.route.peerId : t("imPolicy.orphan");
+                            const confirming = confirmingKey === entry.key;
+                            return (
+                                <SettingsRow
+                                    key={entry.key}
+                                    title={
                                         <span
                                             className="im-policy-overrides-label"
                                             title={entry.key}
                                         >
                                             {label}
                                         </span>
+                                    }
+                                    control={
                                         <Button
                                             size="sm"
                                             variant={confirming ? "danger" : "ghost"}
@@ -649,11 +651,11 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
                                                 ? t("imPolicy.confirmClear")
                                                 : t("imPolicy.clearOverride")}
                                         </Button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
+                                    }
+                                />
+                            );
+                        })}
+                    </SettingsSection>
                 )}
             </div>
 

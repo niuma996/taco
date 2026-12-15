@@ -12,6 +12,8 @@ import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import { Button } from "./ui/Button.tsx";
+import { Callout } from "./ui/Callout.tsx";
+import { FormField } from "./ui/FormField.tsx";
 import { Modal } from "./ui/Modal.tsx";
 import { TextInput } from "./ui/TextInput.tsx";
 
@@ -144,9 +146,9 @@ export function ChannelBindDialog(props: ChannelBindDialogProps) {
             }}
         >
             {error && (
-                <p className="channel-bind-error" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </p>
+                </Callout>
             )}
 
             {state === "awaiting_scan" &&
@@ -188,20 +190,20 @@ export function ChannelBindDialog(props: ChannelBindDialogProps) {
                             label,
                         );
                         return (
-                            <TextInput
-                                key={field.key}
-                                ref={index === 0 ? inputRef : undefined}
-                                type={field.secret ? "password" : "text"}
-                                value={credValues[field.key] ?? ""}
-                                placeholder={placeholder}
-                                aria-label={label}
-                                onChange={(e) =>
-                                    setCredValues((prev) => ({
-                                        ...prev,
-                                        [field.key]: e.target.value,
-                                    }))
-                                }
-                            />
+                            <FormField key={field.key} label={label}>
+                                <TextInput
+                                    ref={index === 0 ? inputRef : undefined}
+                                    type={field.secret ? "password" : "text"}
+                                    value={credValues[field.key] ?? ""}
+                                    placeholder={placeholder}
+                                    onChange={(e) =>
+                                        setCredValues((prev) => ({
+                                            ...prev,
+                                            [field.key]: e.target.value,
+                                        }))
+                                    }
+                                />
+                            </FormField>
                         );
                     })}
                 </form>
@@ -221,15 +223,16 @@ export function ChannelBindDialog(props: ChannelBindDialogProps) {
                             ? t("channels.verifyCodeRetry")
                             : t("channels.verifyCodeHint")}
                     </p>
-                    <TextInput
-                        ref={inputRef}
-                        type="text"
-                        value={code}
-                        inputMode="numeric"
-                        placeholder={t("channels.verifyCodePlaceholder")}
-                        aria-label={t("channels.verifyCodePlaceholder")}
-                        onChange={(e) => setCode(e.target.value)}
-                    />
+                    <FormField label={t("channels.verifyCodePlaceholder")}>
+                        <TextInput
+                            ref={inputRef}
+                            type="text"
+                            value={code}
+                            inputMode="numeric"
+                            placeholder={t("channels.verifyCodePlaceholder")}
+                            onChange={(e) => setCode(e.target.value)}
+                        />
+                    </FormField>
                 </form>
             )}
 
@@ -244,16 +247,16 @@ export function ChannelBindDialog(props: ChannelBindDialogProps) {
                 )}
 
             {state === "expired" && (
-                <p className="channel-bind-error" role="status">
+                <Callout tone="warn" role="status">
                     {t("channels.expiredHint")}
-                </p>
+                </Callout>
             )}
 
             {state === "error" && (
                 // The pane-level `error` above already announces; both stay visible.
-                <p className="channel-bind-error" role={error ? undefined : "alert"}>
+                <Callout tone="warn" role={error ? undefined : "alert"}>
                     {channel?.message ?? t("channels.genericError")}
-                </p>
+                </Callout>
             )}
 
             {state === "connected" && !credsMode && (

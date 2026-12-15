@@ -521,3 +521,56 @@ describe("ImPolicyDialog — blacklist wrapper rules", () => {
         expect(screen.getByText("bash *")).toBeTruthy();
     });
 });
+
+describe("ImPolicyDialog — shared primitive layout", () => {
+    it("groups the policy fields into a settings section of named rows", async () => {
+        renderDialog(makeClient(makeResult({ rules: GLOBAL_RULES })));
+        await screen.findByText("imPolicy.sourceGlobal");
+
+        // The bands are settings sections, not hand-rolled headings.
+        expect(document.querySelectorAll(".ui-settings-section").length).toBeGreaterThanOrEqual(2);
+        // Every field keeps its accessible name, so the dropdown inside it
+        // still announces which field it belongs to.
+        for (const field of [
+            "imPolicy.fsTools",
+            "imPolicy.shell",
+            "imPolicy.commandMode",
+            "imPolicy.executionCwd",
+            "imPolicy.inheritManagedGlobal",
+        ]) {
+            expect(screen.getByRole("group", { name: field })).toBeTruthy();
+        }
+    });
+
+    it("marks a field once the current layer overrides the parent", async () => {
+        const client = makeClient(makeResult({ rules: GLOBAL_RULES }));
+        renderDialog(client);
+        const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+
+        await screen.findByText("imPolicy.sourceGlobal");
+        const card = screen.getByRole("group", { name: "imPolicy.commandMode" });
+        expect(within(card).queryByText("imPolicy.overridden")).toBeNull();
+
+        await choose(user, "imPolicy.commandMode", /imPolicy\.auto/);
+        expect(within(card).getByText("imPolicy.overridden")).toBeTruthy();
+    });
+
+    it("surfaces the inline validation error as an alert callout", async () => {
+        const client = makeClient(makeResult({ rules: GLOBAL_RULES }));
+        renderDialog(client);
+        const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+
+        await screen.findByText("imPolicy.sourceGlobal");
+        await choose(user, "imPolicy.executionCwd", /imPolicy\.executionDirCustom/);
+        const card = screen.getByRole("group", { name: "imPolicy.executionCwd" });
+        await user.type(
+            within(card).getByRole("textbox", { name: "imPolicy.executionDirCustom" }),
+            "relative/dir",
+        );
+        await user.click(screen.getAllByText("imPolicy.save")[0] as HTMLElement);
+        await user.click(screen.getAllByText("imPolicy.save")[1] as HTMLElement);
+
+        const error = await screen.findByText("imPolicy.invalidCwd");
+        expect(error.closest(".ui-callout")?.className).toContain("ui-callout--warn");
+    });
+});

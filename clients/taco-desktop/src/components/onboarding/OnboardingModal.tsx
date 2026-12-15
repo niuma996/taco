@@ -1,5 +1,5 @@
 import { asWorkspaceId } from "@taco-ai/protocol";
-import { useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useProviders } from "../../hooks/useProviders.js";
 import type { UseWorkspacesApi } from "../../hooks/useWorkspaces.js";
 import { useT } from "../../i18n/useI18n.js";
@@ -7,6 +7,7 @@ import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { type OnboardingStatus, writeDesktopConfig } from "../../lib/desktopConfig.js";
 import type { ModelSelection } from "../settings/ModelPicker.js";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { DoneStep } from "./DoneStep.js";
 import { ModelStep } from "./ModelStep.js";
@@ -180,18 +181,17 @@ export function OnboardingModal(props: OnboardingModalProps) {
             bare
             title={t("onboarding.dialogLabel")}
             className="onboarding-modal"
-            backdropClassName="onboarding-backdrop"
         >
             <div className="onboarding-header">
                 <div className="onboarding-steps">
                     {STEP_SEQUENCE.map((s, i, arr) => (
-                        <span key={s} style={{ display: "contents" }}>
+                        <Fragment key={s}>
                             <span className={`step${step === s ? " is-current" : ""}`}>
                                 <span className="step-num">{i + 1}</span>
                                 {t(`onboarding.step${s[0].toUpperCase()}${s.slice(1)}`)}
                             </span>
                             {i < arr.length - 1 && <span className="step-sep">·</span>}
-                        </span>
+                        </Fragment>
                     ))}
                 </div>
                 <Button variant="ghost" onClick={skip}>
@@ -217,11 +217,7 @@ export function OnboardingModal(props: OnboardingModalProps) {
                         }}
                     />
                 )}
-                {openError && step === "workspace" && (
-                    <div className="error-banner" role="alert">
-                        {openError}
-                    </div>
-                )}
+                {openError && step === "workspace" && <Callout tone="danger">{openError}</Callout>}
                 {/* Both steps query the sidecar per workspace, so neither
                     can render without one. `goNext` only leaves the
                     workspace step once `openWorkspace` succeeded, so this
@@ -259,14 +255,13 @@ export function OnboardingModal(props: OnboardingModalProps) {
                     </Button>
                 )}
                 {stepIndex >= 0 && step !== "welcome" && (
-                    <button
-                        type="button"
-                        className="onboarding-cta"
+                    <Button
+                        variant="primary"
                         onClick={goNext}
                         disabled={!canGoNext || goingNext || modelSaving}
                     >
                         {t("onboarding.next")}
-                    </button>
+                    </Button>
                 )}
             </div>
         </Modal>

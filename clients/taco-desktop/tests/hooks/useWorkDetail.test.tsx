@@ -20,7 +20,6 @@ function detail(revision = 0, resultText = "Saved review"): WorkGetResult {
         agentType: "reviewer",
         status: "completed",
         sessionId: "parent",
-        parentSessionId: "parent",
         createdAt: 1,
         updatedAt: 1,
         needsAttention: false,

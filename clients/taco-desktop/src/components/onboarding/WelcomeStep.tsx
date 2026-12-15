@@ -1,6 +1,7 @@
 import i18n from "../../i18n/index.ts";
 import { useT, useUiLanguage } from "../../i18n/useI18n.js";
 import { saveClientSettings } from "../../lib/clientSettings.js";
+import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 
 export interface WelcomeStepProps {
@@ -36,9 +37,9 @@ export function WelcomeStep(props: WelcomeStepProps) {
                     />
                 </div>
             </div>
-            <button type="button" className="onboarding-cta" onClick={props.onStart}>
+            <Button variant="primary" onClick={props.onStart}>
                 {t("onboarding.startSetup")}
-            </button>
+            </Button>
         </div>
     );
 }

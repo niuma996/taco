@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useT } from "../../i18n/useI18n.js";
 import { isValidWorkspaceCwd } from "../../lib/workspaceStorage.js";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
+import { TextInput } from "../ui/TextInput.tsx";
 
 export interface WorkspaceStepProps {
     defaultCwd: string;
@@ -45,21 +47,17 @@ export function WorkspaceStep(props: WorkspaceStepProps) {
             <p>{t("onboarding.workspaceBody")}</p>
             <div className="settings-row-block">
                 <span>{t("onboarding.workspaceDefaultPath")}</span>
-                <input type="text" value={cwd} readOnly />
+                <TextInput value={cwd} readOnly />
             </div>
             <div className="settings-row">
-                <button type="button" className="onboarding-cta" onClick={confirm}>
+                <Button variant="primary" onClick={confirm}>
                     {t("onboarding.workspaceUseDefault")}
-                </button>
+                </Button>
                 <Button variant="ghost" onClick={chooseFolder}>
                     {t("onboarding.workspaceChooseOther")}
                 </Button>
             </div>
-            {error && (
-                <div className="error-banner" role="alert">
-                    {error}
-                </div>
-            )}
+            {error && <Callout tone="danger">{error}</Callout>}
         </div>
     );
 }

@@ -4,6 +4,7 @@ import { useProviders } from "../../hooks/useProviders.js";
 import { useT } from "../../i18n/useI18n.js";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { ProviderSection } from "../settings/ProviderSection.js";
+import { Callout } from "../ui/Callout.tsx";
 
 export interface ProviderStepProps {
     client: TacoClient;
@@ -28,9 +29,9 @@ export function ProviderStep(props: ProviderStepProps) {
             <p>{t("onboarding.providerBody")}</p>
             <ProviderSection client={props.client} workspace={props.workspace} />
             {configuredCount === 0 && (
-                <div className="error-banner" role="status">
+                <Callout tone="danger" role="status">
                     {t("onboarding.providerRequired")}
-                </div>
+                </Callout>
             )}
         </div>
     );

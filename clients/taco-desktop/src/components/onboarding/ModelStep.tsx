@@ -11,6 +11,7 @@ import { defaultModelForNewSession } from "../../lib/globalConfig.ts";
 import { ModelMenu } from "../settings/ModelMenu.js";
 import type { ModelOption, ModelSelection } from "../settings/ModelPicker.js";
 import { ThinkingSlider } from "../settings/ThinkingSlider.tsx";
+import { Callout } from "../ui/Callout.tsx";
 
 export interface ModelStepProps {
     client: TacoClient;
@@ -119,15 +120,11 @@ export function ModelStep(props: ModelStepProps) {
             ) : (
                 <p className="settings-tab-desc">{t("settings.providerFirst")}</p>
             )}
-            {error && (
-                <div className="error-banner" role="alert">
-                    {error}
-                </div>
-            )}
+            {error && <Callout tone="danger">{error}</Callout>}
             {!value && filteredOptions.length > 0 && (
-                <div className="error-banner" role="status">
+                <Callout tone="danger" role="status">
                     {t("onboarding.modelRequired")}
-                </div>
+                </Callout>
             )}
         </div>
     );

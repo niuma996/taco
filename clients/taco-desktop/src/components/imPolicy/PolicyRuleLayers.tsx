@@ -14,7 +14,9 @@ import type { ImPolicyRuleGroup } from "@taco-ai/protocol";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
+import { RuleChip } from "../ui/RuleChip.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 
 export interface PolicyRuleLayersProps {
@@ -82,19 +84,19 @@ export function PolicyRuleLayers(props: PolicyRuleLayersProps): React.ReactEleme
                                 <ul className="permission-rule-list">
                                     {rules.map((rule) => (
                                         <li key={`${group.source}-${rule}`}>
-                                            <span className="permission-rule-text">
-                                                <code>{rule}</code>
-                                            </span>
-                                            {group.editable && (
-                                                <IconButton
-                                                    tone="danger"
-                                                    disabled={disabled}
-                                                    onClick={() => onRemove(rule)}
-                                                    aria-label={removeLabel}
-                                                >
-                                                    <X size={12} aria-hidden="true" />
-                                                </IconButton>
-                                            )}
+                                            <RuleChip>
+                                                {rule}
+                                                {group.editable && (
+                                                    <IconButton
+                                                        tone="danger"
+                                                        disabled={disabled}
+                                                        onClick={() => onRemove(rule)}
+                                                        aria-label={removeLabel}
+                                                    >
+                                                        <X size={12} aria-hidden="true" />
+                                                    </IconButton>
+                                                )}
+                                            </RuleChip>
                                         </li>
                                     ))}
                                 </ul>
@@ -104,9 +106,9 @@ export function PolicyRuleLayers(props: PolicyRuleLayersProps): React.ReactEleme
                 })}
             </div>
             {error !== null && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
             {/* Docked at the bottom of the card: the two rule editors then end
                 on the same line however many rules each one holds. */}

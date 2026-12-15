@@ -1,0 +1,497 @@
+import type { BotGroupMessage, BotGroupProfile, BotProfile } from "@taco-ai/protocol";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BotConfigDrawer } from "../../src/components/bots/BotConfigDrawer";
+import { ChannelBotRoutingRow } from "../../src/components/bots/ChannelBotRoutingRow";
+import { ToastProvider } from "../../src/components/ToastProvider";
+import { WorkspaceModeTabs } from "../../src/components/WorkspaceModeTabs";
+import { BotGroupDraftStore } from "../../src/lib/botGroupDraftStore";
+import type { TacoClient } from "../../src/lib/clients/tacoClient";
+import { splitStreamingMarkdownBlocks } from "../../src/lib/streamingMarkdownBlocks";
+import { BotGroupPane } from "../../src/views/BotGroupPane";
+import { BotsSidebar } from "../../src/views/BotsSidebar";
+import { queryWrapper } from "../helpers/queryWrapper";
+
+vi.mock("@tauri-apps/api/core", () => ({
+    convertFileSrc: (path: string) => `asset://${path}`,
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+    getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
+
+const SAMPLE_BOTS: BotProfile[] = [
+    {
+        id: "eng",
+        name: "Engineer",
+        handle: "eng",
+        description: "Builds code",
+        toolsPolicy: { fsTools: "allow", shell: "allow", subagents: "allow" },
+        inheritGlobalInstructions: false,
+        inheritGlobalMemory: false,
+        archived: false,
+        createdAt: 1,
+        updatedAt: 1,
+    },
+    {
+        id: "rev",
+        name: "Reviewer",
+        handle: "rev",
+        description: "Reviews specs",
+        toolsPolicy: { fsTools: "read-only", shell: "deny", subagents: "allow" },
+        inheritGlobalInstructions: false,
+        inheritGlobalMemory: false,
+        archived: false,
+        createdAt: 2,
+        updatedAt: 2,
+    },
+];
+
+const SAMPLE_GROUP: BotGroupProfile = {
+    id: "squad",
+    name: "Core Squad",
+    description: "Team room",
+    memberBotIds: ["eng", "rev"],
+    relayLimit: 4,
+    createdAt: 1,
+    updatedAt: 1,
+};
+
+describe("Bots desktop UI", () => {
+    afterEach(() => {
+        cleanup();
+    });
+    it("cycles through workspace -> im -> bot in WorkspaceModeTabs and skips disabled im", () => {
+        const onModeChange = vi.fn();
+        const { rerender } = render(
+            <WorkspaceModeTabs mode="workspace" onModeChange={onModeChange} />,
+        );
+        const group = screen.getByRole("radiogroup");
+        fireEvent.keyDown(group, { key: "ArrowRight" });
+        expect(onModeChange).toHaveBeenLastCalledWith("im");
+
+        rerender(
+            <WorkspaceModeTabs
+                mode="workspace"
+                onModeChange={onModeChange}
+                imDisabled
+                imDisabledReason="No channel"
+            />,
+        );
+        fireEvent.keyDown(group, { key: "ArrowRight" });
+        expect(onModeChange).toHaveBeenLastCalledWith("bot");
+    });
+
+    it("renders bots and groups in BotsSidebar and filters by query", () => {
+        const onSelectBot = vi.fn();
+        const onSelectGroup = vi.fn();
+        render(
+            <BotsSidebar
+                bots={SAMPLE_BOTS}
+                groups={[SAMPLE_GROUP]}
+                loading={false}
+                error={null}
+                activeCwd=""
+                activeGroupId={null}
+                memberStatusByGroup={{}}
+                onSelectBot={onSelectBot}
+                onSelectGroup={onSelectGroup}
+                onNewBot={vi.fn()}
+                onNewGroup={vi.fn()}
+                onEditBot={vi.fn()}
+                onEditGroup={vi.fn()}
+                onRetry={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText("Engineer")).toBeTruthy();
+        expect(screen.getByText("Core Squad")).toBeTruthy();
+
+        fireEvent.click(screen.getByText("Engineer"));
+        expect(onSelectBot).toHaveBeenCalledWith(SAMPLE_BOTS[0]);
+
+        fireEvent.click(screen.getByText("Core Squad"));
+        expect(onSelectGroup).toHaveBeenCalledWith(SAMPLE_GROUP);
+    });
+
+    it("shows @mention autocomplete and live member statuses in BotGroupPane", () => {
+        const onSend = vi.fn().mockResolvedValue(undefined);
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m1",
+                groupId: "squad",
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content: "Ready to review!",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 1,
+                createdAt: Date.now(),
+            },
+        ];
+
+        render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{
+                        rev: { state: "thinking", attention: "ambient", draftText: "" },
+                    }}
+                    onSend={onSend}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        expect(screen.getByText("Ready to review!")).toBeTruthy();
+        expect(screen.getByRole("status").textContent).toContain("Reviewer");
+
+        const textarea = screen.getByRole("combobox");
+        fireEvent.change(textarea, { target: { value: "Hi @", selectionStart: 4 } });
+        const listbox = screen.getByRole("listbox");
+        expect(within(listbox).getByText("@all")).toBeTruthy();
+        expect(within(listbox).getByText("@eng")).toBeTruthy();
+    });
+
+    it("supports quoting group messages and forwarding quotes on send", async () => {
+        const onSend = vi.fn().mockResolvedValue(undefined);
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m1",
+                groupId: "squad",
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content: "Initial architecture proposal",
+                attachments: [
+                    {
+                        name: "spec.pdf",
+                        mimeType: "application/pdf",
+                        size: 2048,
+                        path: "/tmp/spec.pdf",
+                        kind: "file",
+                    },
+                ],
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+        ];
+
+        render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={onSend}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        expect(screen.getByText("spec.pdf")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "bots.quoteMessage" }));
+        expect(screen.getByText("Engineer: Initial architecture proposal")).toBeTruthy();
+
+        const textarea = screen.getByRole("combobox");
+        fireEvent.change(textarea, { target: { value: "@eng LGTM", selectionStart: 9 } });
+        fireEvent.keyDown(textarea, { key: "Enter" });
+
+        await waitFor(() => {
+            expect(onSend).toHaveBeenCalledWith("@eng LGTM", {
+                quotes: [
+                    {
+                        role: "assistant",
+                        messageId: "m1",
+                        text: "Engineer: Initial architecture proposal",
+                    },
+                ],
+            });
+        });
+    });
+
+    it("renders BotConfigDrawer in bot mode with scheduled jobs and in group mode with members", async () => {
+        const mockClient = {
+            getServerCapabilities: () => ({ methods: ["botChannels.listBindings"] }),
+            callProcess: vi.fn().mockResolvedValue({
+                jobs: [
+                    {
+                        id: "job-1",
+                        name: "Daily Standup",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "bot://eng", prompt: "Summarize" },
+                        enabled: false,
+                        run_on_startup: false,
+                    },
+                ],
+            }),
+            botChannelsListBindings: vi.fn().mockResolvedValue({ bindings: [] }),
+            workspaceAssociationsGet: vi.fn().mockResolvedValue({ entries: [] }),
+        } as unknown as TacoClient;
+
+        // BotConfigDrawer renders BotAssociatedDirs, which reads workspace
+        // associations through React Query; the drawer needs a provider.
+        const { wrapper } = queryWrapper();
+        const { rerender } = render(
+            <BotConfigDrawer
+                open
+                client={mockClient}
+                bot={SAMPLE_BOTS[0]}
+                bots={SAMPLE_BOTS}
+                onClose={vi.fn()}
+                onEditBot={vi.fn()}
+                onEditGroup={vi.fn()}
+                onOpenBot={vi.fn()}
+                onManageAssociations={vi.fn()}
+                onOpenConfigView={vi.fn()}
+            />,
+            { wrapper },
+        );
+
+        expect(screen.getByText("Engineer")).toBeTruthy();
+        await waitFor(() => {
+            expect(screen.getByText("Daily Standup")).toBeTruthy();
+        });
+
+        rerender(
+            <BotConfigDrawer
+                open
+                client={mockClient}
+                group={SAMPLE_GROUP}
+                bots={SAMPLE_BOTS}
+                onClose={vi.fn()}
+                onEditBot={vi.fn()}
+                onEditGroup={vi.fn()}
+                onOpenBot={vi.fn()}
+                onManageAssociations={vi.fn()}
+                onOpenConfigView={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText("Core Squad")).toBeTruthy();
+        expect(screen.getByText("Reviewer")).toBeTruthy();
+    });
+
+    it("opens an image preview modal when clicking an image attachment in BotGroupPane", () => {
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m-img",
+                groupId: "squad",
+                sender: { kind: "user", id: "user", name: "User" },
+                content: "Check this screenshot",
+                attachments: [
+                    {
+                        name: "diagram.png",
+                        mimeType: "image/png",
+                        size: 4096,
+                        path: "/tmp/diagram.png",
+                        kind: "image",
+                    },
+                ],
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+        ];
+
+        render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const previewBtn = screen.getByRole("button", { name: "bots.previewAttachment" });
+        fireEvent.click(previewBtn);
+
+        const dialog = screen.getByRole("dialog");
+        const img = within(dialog).getByRole("img", { name: "diagram.png" });
+        expect(img.getAttribute("src")).toBe("asset:///tmp/diagram.png");
+    });
+
+    it("saves allowGroupChats and allowedPeerIds from ChannelBotRoutingRow", async () => {
+        const setBinding = vi.fn().mockResolvedValue({ binding: { id: "bcb-1" } });
+        const onChanged = vi.fn();
+        const mockClient = {
+            botChannelsSetBinding: setBinding,
+            botChannelsDeleteBinding: vi.fn(),
+        } as unknown as TacoClient;
+
+        render(
+            <ChannelBotRoutingRow
+                channelId="wecom"
+                client={mockClient}
+                bots={SAMPLE_BOTS}
+                groups={[SAMPLE_GROUP]}
+                binding={{
+                    id: "bcb-1",
+                    channelId: "wecom",
+                    target: { kind: "bot", botId: "eng" },
+                    enabled: true,
+                    allowGroupChats: false,
+                    allowedPeerIds: ["alice"],
+                    createdAt: 1,
+                    updatedAt: 1,
+                }}
+                onChanged={onChanged}
+            />,
+        );
+
+        const groupSwitch = screen.getByRole("switch");
+        fireEvent.click(groupSwitch);
+        await waitFor(() => {
+            expect(setBinding).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    channelId: "wecom",
+                    allowGroupChats: true,
+                }),
+            );
+        });
+
+        const peerInput = screen.getByLabelText("channels.botRoutingAllowedPeersLabel");
+        fireEvent.change(peerInput, { target: { value: "alice, bob" } });
+        fireEvent.click(screen.getByRole("button", { name: "bots.save" }));
+        await waitFor(() => {
+            expect(setBinding).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    channelId: "wecom",
+                    allowedPeerIds: ["alice", "bob"],
+                }),
+            );
+        });
+        expect(onChanged).toHaveBeenCalledTimes(2);
+    });
+
+    it("activates the bot-routing picker and the group switch from their row titles", async () => {
+        const setBinding = vi.fn().mockResolvedValue({ binding: { id: "bcb-1" } });
+        const mockClient = {
+            botChannelsSetBinding: setBinding,
+            botChannelsDeleteBinding: vi.fn(),
+        } as unknown as TacoClient;
+
+        const renderRow = () =>
+            render(
+                <ChannelBotRoutingRow
+                    channelId="wecom"
+                    client={mockClient}
+                    bots={SAMPLE_BOTS}
+                    groups={[SAMPLE_GROUP]}
+                    binding={{
+                        id: "bcb-1",
+                        channelId: "wecom",
+                        target: { kind: "bot", botId: "eng" },
+                        enabled: true,
+                        allowGroupChats: false,
+                        allowedPeerIds: ["alice"],
+                        createdAt: 1,
+                        updatedAt: 1,
+                    }}
+                    onChanged={vi.fn()}
+                />,
+            );
+
+        // The routing title opens the picker it labels.
+        renderRow();
+        fireEvent.click(screen.getByText("channels.botRoutingLabel"));
+        expect(await screen.findByRole("listbox")).toBeTruthy();
+        cleanup();
+
+        // The group-chats title toggles the switch it labels.
+        renderRow();
+        fireEvent.click(screen.getByText("channels.botRoutingAllowGroupsLabel"));
+        await waitFor(() => {
+            expect(setBinding).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    channelId: "wecom",
+                    allowGroupChats: true,
+                }),
+            );
+        });
+    });
+
+    it("renders isolated streaming drafts from BotGroupDraftStore, clears on idle, and toggles auto-relay pause", async () => {
+        const draftStore = new BotGroupDraftStore(10);
+        const onToggleAutoRelayPaused = vi.fn().mockResolvedValue(undefined);
+        let parentRenders = 0;
+
+        function Harness() {
+            parentRenders++;
+            return (
+                <ToastProvider>
+                    <BotGroupPane
+                        group={SAMPLE_GROUP}
+                        bots={SAMPLE_BOTS}
+                        messages={[]}
+                        hasMore={false}
+                        memberStatuses={{
+                            eng: { state: "speaking", attention: "mentioned", draftText: "" },
+                        }}
+                        draftStore={draftStore}
+                        onSend={vi.fn().mockResolvedValue(undefined)}
+                        onAbort={vi.fn().mockResolvedValue(undefined)}
+                        onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                        onEditGroup={vi.fn()}
+                        onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                        onToggleAutoRelayPaused={onToggleAutoRelayPaused}
+                    />
+                </ToastProvider>
+            );
+        }
+
+        render(<Harness />);
+        const rendersBeforeDeltas = parentRenders;
+
+        draftStore.appendDelta(SAMPLE_GROUP.id, "eng", "First paragraph\n\n");
+        draftStore.appendDelta(SAMPLE_GROUP.id, "eng", "Streaming tail");
+
+        await waitFor(() => {
+            expect(screen.getByText("First paragraph")).toBeTruthy();
+            expect(screen.getByText("Streaming tail")).toBeTruthy();
+        });
+        expect(parentRenders).toBe(rendersBeforeDeltas);
+
+        draftStore.clearBot(SAMPLE_GROUP.id, "eng");
+        await waitFor(() => {
+            expect(screen.queryByText("Streaming tail")).toBeNull();
+        });
+
+        const pauseBtn = screen.getByRole("button", { name: "bots.pauseAutoRelay" });
+        fireEvent.click(pauseBtn);
+        await waitFor(() => {
+            expect(onToggleAutoRelayPaused).toHaveBeenCalledWith(true);
+        });
+    });
+
+    it("splits completed markdown blocks while keeping open code fences and loose lists intact", () => {
+        const fenced = "Intro paragraph\n\n```ts\nconst a = 1;\n\nconst b = 2;";
+        expect(splitStreamingMarkdownBlocks(fenced)).toEqual({
+            completed: ["Intro paragraph"],
+            tail: "```ts\nconst a = 1;\n\nconst b = 2;",
+        });
+
+        const looseList = "Header\n\n1. First item\n\n2. Second item";
+        expect(splitStreamingMarkdownBlocks(looseList)).toEqual({
+            completed: ["Header"],
+            tail: "1. First item\n\n2. Second item",
+        });
+    });
+});

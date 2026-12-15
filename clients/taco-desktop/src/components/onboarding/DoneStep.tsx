@@ -1,5 +1,6 @@
 import { useT } from "../../i18n/useI18n.js";
 import type { ModelSelection } from "../settings/ModelPicker.js";
+import { Button } from "../ui/Button.tsx";
 
 export interface DoneStepProps {
     workspace: string;
@@ -28,9 +29,9 @@ export function DoneStep(props: DoneStepProps) {
                     <span>{props.model ? props.model.id : "—"}</span>
                 </li>
             </ul>
-            <button type="button" className="onboarding-done-cta" onClick={props.onFinish}>
+            <Button variant="primary" onClick={props.onFinish}>
                 {t("onboarding.openTaco")}
-            </button>
+            </Button>
         </div>
     );
 }

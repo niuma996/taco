@@ -34,7 +34,6 @@ const runningWork: WorkSummary = {
     status: "running",
     workspace: "/w",
     sessionId: "parent",
-    parentSessionId: "parent",
     childSessionId: "child",
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -253,7 +252,7 @@ it("shows waiting attention, bounds its description and opens the actual waiting
         />,
     );
     assert.ok(screen.getByText("work.group.attention"));
-    assert.ok(screen.getByText("work.status.waiting").className.includes("work-status--warn"));
+    assert.ok(screen.getByText("work.status.waiting").className.includes("ui-badge--warn"));
     const description = document.querySelector(".work-item-waiting");
     assert.ok(description);
     assert.ok((description.textContent?.length ?? 0) <= 240);
@@ -518,4 +517,29 @@ it("shows a deletion conflict and re-enables the action after refresh", async ()
     );
     assert.equal(button.disabled, false);
     assert.equal(view.refresh.mock.calls.length, 1);
+});
+
+it("renders bot delegation work with source bot label, worktree branch tag, and jump target", () => {
+    const onOpenSession = vi.fn();
+    renderWithQueries(
+        <WorkPane
+            client={{} as never}
+            overview={overview({
+                ...runningWork,
+                kind: "delegation",
+                title: "Refactor auth flow",
+                sourceBotId: "coder",
+                worktreeBranch: "worktree/auth-fix",
+                workspace: "/repo/wt-auth",
+                sessionId: "delegated-session-1",
+            })}
+            onOpenSession={onOpenSession}
+        />,
+    );
+    assert.ok(screen.getByText("work.kind.delegation · @coder"));
+    assert.ok(screen.getByText("worktree/auth-fix"));
+    fireEvent.click(screen.getByRole("button", { name: "work.openSession" }));
+    assert.deepEqual(onOpenSession.mock.calls, [
+        [{ workspace: "/repo/wt-auth", sessionId: "delegated-session-1" }],
+    ]);
 });

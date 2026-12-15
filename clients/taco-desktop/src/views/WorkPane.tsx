@@ -26,8 +26,9 @@ import {
     Trash2,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Badge, type BadgeTone } from "../components/ui/Badge";
+import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
-import { Tag } from "../components/ui/Tag";
 import { useAutoClearError } from "../hooks/primitives/useAutoClearError";
 import { useNow } from "../hooks/useNow";
 import { useWorkDetail } from "../hooks/useWorkDetail";
@@ -44,25 +45,25 @@ export interface WorkPaneProps {
     onOpenSession: (target: SessionTarget) => void;
 }
 
-const STATUS_TONE: Record<WorkSummary["status"], { tone?: "strong"; className?: string }> = {
-    running: {},
-    waiting: { className: "work-status--warn", tone: "strong" },
-    completed: { className: "work-status--ok" },
-    failed: { className: "work-status--bad" },
-    cancelled: { className: "work-status--muted" },
-    interrupted: { className: "work-status--bad", tone: "strong" },
+const STATUS_TONE: Record<WorkSummary["status"], BadgeTone> = {
+    running: "neutral",
+    waiting: "warn",
+    completed: "ok",
+    failed: "danger",
+    cancelled: "neutral",
+    interrupted: "danger",
 };
 
-function deliveryTone(delivery: WorkDeliverySummary): string {
+function deliveryTone(delivery: WorkDeliverySummary): BadgeTone {
     switch (delivery.status) {
         case "confirmed":
-            return "work-status--ok";
+            return "ok";
         case "retryExhausted":
         case "expired":
         case "permanentFailure":
-            return "work-status--bad";
+            return "danger";
         default:
-            return "work-status--muted";
+            return "neutral";
     }
 }
 
@@ -161,7 +162,6 @@ export function WorkPane({ client, overview, onOpenSession }: WorkPaneProps) {
                 : undefined;
         const isOpen = expanded === work.workId;
         const knownStatus = Object.hasOwn(STATUS_TONE, work.status);
-        const status = knownStatus ? STATUS_TONE[work.status] : {};
         const cancellable =
             (work.status === "running" || work.status === "waiting") &&
             work.canCancel === true &&
@@ -199,27 +199,36 @@ export function WorkPane({ client, overview, onOpenSession }: WorkPaneProps) {
                                 ? t("work.kind.scheduled")
                                 : work.kind === "inbound"
                                   ? t("work.kind.inbound")
-                                  : work.agentType}
+                                  : work.kind === "delegation"
+                                    ? work.sourceBotId
+                                        ? `${t("work.kind.delegation")} · @${work.sourceBotId}`
+                                        : t("work.kind.delegation")
+                                    : work.agentType}
                         </span>
                     </button>
                     <div className="work-item-badges">
+                        {work.worktreeBranch && (
+                            <Badge size="xs" title={work.worktreeBranch}>
+                                {work.worktreeBranch}
+                            </Badge>
+                        )}
                         {work.completeness === "partial" && (
-                            <Tag size="sm" className="work-status--warn">
+                            <Badge size="xs" tone="warn">
                                 {t("work.partial")}
-                            </Tag>
+                            </Badge>
                         )}
                         {work.delivery && (
-                            <Tag
-                                size="sm"
-                                className={deliveryTone(work.delivery)}
+                            <Badge
+                                size="xs"
+                                tone={deliveryTone(work.delivery)}
                                 title={work.delivery.lastError}
                             >
                                 {t(`work.delivery.${work.delivery.status}`)}
-                            </Tag>
+                            </Badge>
                         )}
-                        <Tag size="sm" className={status.className} tone={status.tone}>
+                        <Badge size="xs" tone={knownStatus ? STATUS_TONE[work.status] : "neutral"}>
                             {t(`work.status.${knownStatus ? work.status : "unknown"}`)}
-                        </Tag>
+                        </Badge>
                     </div>
                 </div>
 
@@ -343,7 +352,7 @@ export function WorkPane({ client, overview, onOpenSession }: WorkPaneProps) {
                 </div>
             );
         }
-        return <div className="pane-empty">{t("work.loading")}</div>;
+        return <EmptyState description={t("work.loading")} />;
     }
 
     const total = groups.reduce((n, g) => n + g.rows.length, 0);
