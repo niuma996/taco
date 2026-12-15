@@ -11,6 +11,7 @@ import { InboxStore } from "../../src/inbox/inboxStore.ts";
 import type { InboxBatch } from "../../src/inbox/inboxTypes.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
+import { stubInboundDispatch } from "../_helpers/inboundDispatch.ts";
 
 type SubmitInbound = (
     message: ChannelInboundMessage,
@@ -43,6 +44,7 @@ async function rig(t: TestContext, rejectPrompt = false, submitInbound?: SubmitI
         clear: async () => {},
         getDeliveryBinding: () => binding,
     };
+    const dispatch = stubInboundDispatch(hook);
     const ctx = new DefaultChannelContext(
         "wechat",
         hook,
@@ -50,8 +52,8 @@ async function rig(t: TestContext, rejectPrompt = false, submitInbound?: SubmitI
         config,
         createLogger("inbox-test"),
         inbox,
-        undefined,
-        submitInbound,
+        () => config.getDeliveryBinding?.(),
+        submitInbound ?? dispatch.submit,
     );
     const msg = (id: string): ChannelInboundMessage => ({
         channelId: "wechat",
@@ -76,8 +78,8 @@ async function rig(t: TestContext, rejectPrompt = false, submitInbound?: SubmitI
                 config,
                 createLogger("inbox-test"),
                 new InboxStore(join(root, "inbox")),
-                undefined,
-                submitInbound,
+                () => config.getDeliveryBinding?.(),
+                submitInbound ?? dispatch.submit,
             ),
     };
 }
@@ -162,7 +164,7 @@ it("does not adopt a download from an old binding after account replacement", as
     await assert.rejects(ctx.ingress.submit(msg("b")), /binding unavailable/);
 });
 
-it("records a rejected legacy dispatch as failure while acknowledging its durable receipt", async (t) => {
+it("records a rejected dispatch as failure while acknowledging its durable receipt", async (t) => {
     const { ctx, inbox, msg } = await rig(t, true);
     const result = await ctx.ingress.submit(msg("a"));
     assert.ok(result.sessionId);

@@ -7,7 +7,7 @@ import { describe, it, type TestContext } from "node:test";
 import { mockChannelManifest } from "@taco-ai/builtin-channels/mock";
 import { manifest as pdfEditManifest } from "@taco-ai/builtin-extensions/pdf-edit";
 import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
-import type { RpcRequest, RpcResponse } from "@taco-ai/protocol";
+import type { RpcCall, RpcResponse } from "@taco-ai/protocol";
 import {
     asSessionId,
     asWorkspaceId,
@@ -25,6 +25,7 @@ import type { ChannelConfig } from "../../src/channels/registry.ts";
 import { IM_SHELL_TOOL_NAME, makeImSessionsRoot } from "../../src/channels/virtualWorkspace.ts";
 import { activateExtensions } from "../../src/extensions/activation.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
+import { InboxStore } from "../../src/inbox/inboxStore.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
@@ -32,15 +33,18 @@ import { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
 import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
 import { ConnectionServer } from "../../src/server/connectionServer.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import { getBuiltinFileAccessToolNames } from "../../src/tools/fileAccess.ts";
 import { defaultTools } from "../../src/tools/index.ts";
 import { createPublishArtifactTool } from "../../src/tools/publishArtifact.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
+import { stubInboundDispatch } from "../_helpers/inboundDispatch.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { stubModelFetch } from "../_helpers/stubModelFetch.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+import { asCommandResponse, wireLine } from "../_helpers/wireReply.ts";
 
 describe("conversationRouter", () => {
     /** Minimal ServerRpcSurface stub: only implements what ConversationRouter uses. */
@@ -76,7 +80,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -91,6 +95,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -134,7 +141,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -149,6 +156,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             // No text and nothing stageable: without a note the prompt is
             // empty, so the model has nothing to answer and the sender gets
@@ -172,7 +182,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -187,6 +197,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -217,7 +230,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -232,6 +245,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -263,7 +279,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -278,6 +294,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -325,7 +344,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -340,6 +359,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -386,7 +408,7 @@ describe("conversationRouter", () => {
             const prompts: Array<Record<string, unknown>> = [];
             const recording = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.prompt") {
                         prompts.push(req.params as Record<string, unknown>);
                         return { ok: true, id: req.id, result: {} };
@@ -401,6 +423,9 @@ describe("conversationRouter", () => {
                 router,
                 {} as never,
                 createLogger("test"),
+                new InboxStore(join(home, "inbox")),
+                () => "bind-1",
+                stubInboundDispatch(recording).submit,
             );
             await ctx.ingress.submit({
                 channelId: "ch1",
@@ -472,7 +497,7 @@ describe("conversationRouter", () => {
             });
             const gated = {
                 ...hook,
-                dispatchRpc: async (req: RpcRequest) => {
+                dispatchRpc: async (req: RpcCall) => {
                     if (req.method === "session.create") await createGate;
                     return hook.dispatchRpc?.(req);
                 },
@@ -853,19 +878,12 @@ describe("daemonOwnership", () => {
     stubModelFetch();
 
     // Pushes may precede the reply, so frame count alone cannot identify an RPC response.
-    async function request(transport: InMemoryTransport, req: RpcRequest): Promise<RpcResponse> {
-        transport.simulateRequest(JSON.stringify(req));
-        const deadline = Date.now() + 5000;
-        for (;;) {
-            const response = transport.sent.find(
-                (frame): frame is RpcResponse => "ok" in frame && frame.id === req.id,
-            );
-            if (response) return response;
-            await transport.waitForPushCount(
-                transport.sent.length + 1,
-                Math.max(1, deadline - Date.now()),
-            );
-        }
+    async function request(transport: InMemoryTransport, req: RpcCall): Promise<CommandResponse> {
+        transport.simulateRequest(wireLine(req));
+        const frame = await transport.waitForFrame(
+            (f) => !("method" in f) && "id" in f && f.id === req.id,
+        );
+        return asCommandResponse(frame as RpcResponse);
     }
 
     async function startPair(t: TestContext) {

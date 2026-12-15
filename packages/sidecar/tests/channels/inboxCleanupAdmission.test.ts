@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import {
-    asWorkspaceId,
-    ErrorCodes,
-    makeImCwd,
-    RPC,
-    type RpcRequest,
-    type RpcResponse,
-} from "@taco-ai/protocol";
+import { asWorkspaceId, ErrorCodes, makeImCwd, RPC, type RpcRequest } from "@taco-ai/protocol";
 import type { ChannelInboundMessage } from "../../src/channels/types.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import { JsonlSessionRepo } from "../../src/runtime/pi/values.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import type { QueueInboundWork } from "../../src/work/workService.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
@@ -39,7 +33,7 @@ async function fixture(t: TestContext, channelId: string) {
     };
     t.after(close);
     // Keep transcript ownership and cleanup real; no model or agent turn is needed.
-    t.mock.method(server, "dispatchRpc", async (request: RpcRequest): Promise<RpcResponse> => {
+    t.mock.method(server, "dispatchRpc", async (request: RpcRequest): Promise<CommandResponse> => {
         const params = request.params as { sessionId: string };
         if (request.method === RPC.sessionCreate) {
             const session = await repo.create(

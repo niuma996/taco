@@ -28,7 +28,6 @@ import {
     type ImWorkspacePolicyDocument,
     type ImWorkspacePolicyPatch,
     mergeImWorkspacePolicyPatch,
-    migrateLegacyImPolicyDocument,
     resolveImWorkspacePolicyFromDocument,
     validatePartial,
 } from "./imWorkspacePolicy.ts";
@@ -70,73 +69,18 @@ function assertSafeExecutionDir(patch: ImWorkspacePolicyPatch, source: string): 
     }
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-    return v !== null && typeof v === "object" && !Array.isArray(v);
-}
-
 /**
- * Read-only normalization for pre-v0.3.0 on-disk policy layers that stored
- * `binding.executionCwd` or `perChatScratch` instead of `executionDir`.
- * Without this, an untouched file would silently fall back to the parent
- * layer's execution directory instead of honoring the saved path.
+ * A policy document is loadable only when it carries a current version.
+ *
+ * Before 0.2.11 `commands.mode: "auto"` only auto-passed strict read-only
+ * commands, while today's `auto` allows every command outside the deny
+ * lists. A version-less file therefore must not be parsed as today's
+ * policy — it is refused and the defaults apply. A higher version still
+ * loads, so a file written by a newer sidecar is not thrown away.
  */
-function normalizeLegacyExecutionDirLayer(raw: unknown): { value: unknown; changed: boolean } {
-    if (!isRecord(raw) || !("binding" in raw || "perChatScratch" in raw)) {
-        return { value: raw, changed: false };
-    }
-    const { binding, perChatScratch, ...rest } = raw;
-    if (rest.executionDir === undefined) {
-        if (
-            isRecord(binding) &&
-            typeof binding.executionCwd === "string" &&
-            path.isAbsolute(binding.executionCwd)
-        ) {
-            rest.executionDir = { mode: "custom", path: binding.executionCwd };
-        } else if (perChatScratch === true) {
-            rest.executionDir = { mode: "per-chat" };
-        } else if (perChatScratch === false) {
-            rest.executionDir = { mode: "shared" };
-        }
-    }
-    return { value: rest, changed: true };
-}
-
-function normalizeLegacyExecutionDirDocument(
-    doc: ImWorkspacePolicyDocument,
-    channelId: string,
-): ImWorkspacePolicyDocument {
-    let changed = false;
-    let nextDefault = doc.default;
-    if (doc.default !== undefined) {
-        const res = normalizeLegacyExecutionDirLayer(doc.default);
-        if (res.changed) {
-            changed = true;
-            nextDefault = res.value as ImWorkspacePolicyPatch;
-        }
-    }
-    let nextChats = doc.chats;
-    if (isRecord(doc.chats)) {
-        let chatsChanged = false;
-        const mapped: Record<string, ImWorkspacePolicyPatch> = {};
-        for (const [key, layer] of Object.entries(doc.chats)) {
-            const res = normalizeLegacyExecutionDirLayer(layer);
-            if (res.changed) chatsChanged = true;
-            mapped[key] = res.value as ImWorkspacePolicyPatch;
-        }
-        if (chatsChanged) {
-            changed = true;
-            nextChats = mapped;
-        }
-    }
-    if (!changed) return doc;
-    log.warn(
-        `normalized legacy binding/perChatScratch fields on read for channel ${channelId}; re-save policy to persist canonical executionDir`,
-    );
-    return {
-        ...doc,
-        ...(nextDefault !== undefined ? { default: nextDefault } : {}),
-        ...(nextChats !== undefined ? { chats: nextChats } : {}),
-    };
+function hasCurrentPolicyVersion(doc: Record<string, unknown>): boolean {
+    const version = doc.version;
+    return typeof version === "number" && version >= IM_POLICY_DOCUMENT_VERSION;
 }
 
 export class ImWorkspacePolicyStore {
@@ -220,10 +164,9 @@ export class ImWorkspacePolicyStore {
     /**
      * Wait for every queued write to finish.
      *
-     * A read can start a background migration write-back that the caller
-     * never awaits, so the disk is not necessarily quiet when a write call
-     * resolves. Anything that tears the store's directory down — a test, a
-     * daemon shutdown — needs to know when the writes have landed.
+     * Writes are queued, so the disk is not necessarily quiet when a write
+     * call resolves. Anything that tears the store's directory down — a test,
+     * a daemon shutdown — needs to know when the writes have landed.
      */
     async flush(): Promise<void> {
         await this.writes.run(async () => {});
@@ -250,30 +193,18 @@ export class ImWorkspacePolicyStore {
      * configure a policy, and a cached document would ignore that edit until
      * the sidecar restarted.
      */
-    private loadDocument(
-        channelId: string,
-        persistMigration = true,
-    ): ImWorkspacePolicyDocument | undefined {
+    private loadDocument(channelId: string): ImWorkspacePolicyDocument | undefined {
         try {
             const raw = fs.readFileSync(imWorkspacePoliciesPath(channelId, this.home), "utf8");
             const parsed: unknown = JSON.parse(raw);
             if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-                const doc = normalizeLegacyExecutionDirDocument(
-                    parsed as ImWorkspacePolicyDocument,
-                    channelId,
-                );
-                if (doc.version !== undefined) return doc;
-                // Write the migration back once so the file on disk stops
-                // describing the pre-0.2.11 (wider) auto semantics.
-                const migrated = migrateLegacyImPolicyDocument(doc);
-                if (persistMigration) {
-                    // Re-read inside the transaction: a queued admin write may already
-                    // have replaced this legacy snapshot by the time migration runs.
-                    this.updateDocument(channelId, (current) => current).catch((e: unknown) =>
-                        log.warn(`im policy migration write-back failed for ${channelId}: ${e}`),
-                    );
+                if (hasCurrentPolicyVersion(parsed as Record<string, unknown>)) {
+                    return parsed as ImWorkspacePolicyDocument;
                 }
-                return migrated;
+                log.warn(
+                    `im policy file for channel ${channelId} ignored: no current policy version (needs version >= ${IM_POLICY_DOCUMENT_VERSION})`,
+                );
+                return undefined;
             }
         } catch {
             // Missing or corrupt file resolves to defaults — never fatal.
@@ -286,7 +217,7 @@ export class ImWorkspacePolicyStore {
         mutate: (d: ImWorkspacePolicyDocument) => ImWorkspacePolicyDocument,
     ): Promise<void> {
         return this.writes.run(async () => {
-            const current = this.loadDocument(channelId, false) ?? {};
+            const current = this.loadDocument(channelId) ?? {};
             const next = mutate(current);
             const filePath = imWorkspacePoliciesPath(channelId, this.home);
             await fs.promises.mkdir(this.policiesDir, { recursive: true, mode: 0o700 });

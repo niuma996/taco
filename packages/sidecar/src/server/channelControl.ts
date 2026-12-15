@@ -274,7 +274,7 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             }
             // Login is deliberately not awaited: the QR flow needs many
             // seconds of human interaction, and progress is reported through
-            // `channel.status_changed` pushes instead. The wecom channel uses
+            // `channels.status_changed` pushes instead. The wecom channel uses
             // the same fire-and-forget path; the awaited surface just kicks
             // a (creds → store → connect) sequence in the background.
             void deps.channelRegistry.login(channelId, force, creds).catch((e: unknown) => {
@@ -299,7 +299,7 @@ export function createChannelControl(deps: ChannelControlDeps): ChannelControlSu
             }
             // Fire-and-forget for the same reason as `bind`: reconnect kicks
             // the SDK's WS retry cycle, and progress arrives through
-            // channel.status_changed pushes. Errors land in the broker's error
+            // channels.status_changed pushes. Errors land in the broker's error
             // state for the UI to surface.
             void deps.channelRegistry.retryWithStoredCreds(channelId).catch((e: unknown) => {
                 failChannel(deps, channelId, "retry", e);

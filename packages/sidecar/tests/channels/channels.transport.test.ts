@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it, type TestContext } from "node:test
 import type { MockChannelHandle } from "@taco-ai/builtin-channels/mock";
 import { MockChannel, mockChannelManifest } from "@taco-ai/builtin-channels/mock";
 import { chunkText, extractReplyText, interruptNoticeText } from "@taco-ai/builtin-channels/reply";
-import type { RpcRequest, RpcResponse, ServerPush } from "@taco-ai/protocol";
+import type { RpcCall, RpcId, RpcResponse, ServerPush } from "@taco-ai/protocol";
 import {
     asSessionId,
     asWorkspaceId,
@@ -31,15 +31,19 @@ import type {
     ChannelManifest,
     Logger,
 } from "../../src/channels/types.ts";
+import { InboxStore } from "../../src/inbox/inboxStore.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
 import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
 import { ConnectionServer } from "../../src/server/connectionServer.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import type { ServerFrame, Transport } from "../../src/server/transport.ts";
+import { type InboundDispatch, stubInboundDispatch } from "../_helpers/inboundDispatch.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { stubModelFetch } from "../_helpers/stubModelFetch.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+import { asCommandResponse } from "../_helpers/wireReply.ts";
 
 describe("channelConfigStore", () => {
     let home: string;
@@ -536,13 +540,21 @@ describe("ingress", () => {
         commandId: string | undefined;
     }
 
-    function makeLogger(warnings: string[]): Logger {
+    let home: string;
+
+    beforeEach(() => {
+        home = fs.mkdtempSync(path.join(os.tmpdir(), "taco-ingress-"));
+    });
+
+    afterEach(() => {
+        fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    function makeLogger(): Logger {
         const log: Logger = {
             debug: () => {},
             info: () => {},
-            warn: (msg) => {
-                warnings.push(msg);
-            },
+            warn: () => {},
             error: () => {},
             child: () => log,
         };
@@ -550,12 +562,17 @@ describe("ingress", () => {
     }
 
     function makeCtx(
-        respond: (req: RpcRequest, calls: RecordedCall[]) => RpcResponse,
-        warnings: string[],
-    ): { ctx: DefaultChannelContext; calls: RecordedCall[] } {
+        respond: (req: RpcCall, calls: RecordedCall[]) => CommandResponse,
+        submitInbound?: InboundDispatch["submit"],
+    ): {
+        ctx: DefaultChannelContext;
+        calls: RecordedCall[];
+        inbox: InboxStore;
+        dispatch: InboundDispatch;
+    } {
         const calls: RecordedCall[] = [];
         const hook = {
-            dispatchRpc: async (req: RpcRequest): Promise<RpcResponse> => {
+            dispatchRpc: async (req: RpcCall): Promise<CommandResponse> => {
                 calls.push({ method: req.method, commandId: req.commandId });
                 return respond(req, calls);
             },
@@ -568,8 +585,19 @@ describe("ingress", () => {
             set: async () => {},
             clear: async () => {},
         };
-        const ctx = new DefaultChannelContext("mock-1", hook, router, store, makeLogger(warnings));
-        return { ctx, calls };
+        const inbox = new InboxStore(path.join(home, "inbox"));
+        const dispatch = stubInboundDispatch(hook);
+        const ctx = new DefaultChannelContext(
+            "mock-1",
+            hook,
+            router,
+            store,
+            makeLogger(),
+            inbox,
+            () => "bind-1",
+            submitInbound ?? dispatch.submit,
+        );
+        return { ctx, calls, inbox, dispatch };
     }
 
     function submit(ctx: DefaultChannelContext, platformMessageId = "msg-1") {
@@ -582,88 +610,47 @@ describe("ingress", () => {
         });
     }
 
-    const ok = (id: string, result: unknown = {}): RpcResponse => ({ id, ok: true, result });
-    const err = (id: string, code: string): RpcResponse => ({
-        id,
-        ok: false,
-        error: { code, message: code },
+    const ok = (id: RpcId, result: unknown = {}): CommandResponse => ({ id, ok: true, result });
+
+    it("hands the frozen batch to submitInbound and dispatches the prompt once", async () => {
+        const { ctx, calls, inbox, dispatch } = makeCtx((req) => ok(req.id));
+        const res = await submit(ctx);
+        assert.equal(res.sessionId, SESSION_ID);
+        assert.equal(dispatch.delivered.length, 1);
+        const delivery = dispatch.delivered[0];
+        assert.equal(delivery?.message.text, "hello");
+        assert.equal(delivery?.batch.memberReceiptIds.length, 1);
+        assert.deepEqual(
+            calls.map((c) => c.method),
+            ["session.prompt"],
+        );
+        assert.equal((await inbox.list())[0]?.status, "completed");
     });
 
-    describe("ingress busy→followUp fallback", () => {
-        it("prompt ok → no followUp, no warnings", async () => {
-            const warnings: string[] = [];
-            const { ctx, calls } = makeCtx((req) => ok(req.id), warnings);
-            await submit(ctx);
-            assert.deepEqual(
-                calls.map((c) => c.method),
-                ["session.prompt"],
-            );
-            assert.deepEqual(warnings, []);
-        });
+    it("never dispatches a prompt itself — the delivery belongs to submitInbound", async () => {
+        const { ctx, calls } = makeCtx(
+            (req) => ok(req.id),
+            async (_message, target) => ({
+                sessionId: target.sessionId,
+            }),
+        );
+        await submit(ctx);
+        assert.deepEqual(
+            calls.map((c) => c.method),
+            [],
+        );
+    });
 
-        it("prompt session_busy → followUp enqueues (mode queued), no retry", async () => {
-            const warnings: string[] = [];
-            const { ctx, calls } = makeCtx((req) => {
-                if (req.method === "session.prompt") return err(req.id, "session_busy");
-                return ok(req.id, { mode: "queued" });
-            }, warnings);
-            const res = await submit(ctx);
-            assert.equal(res.sessionId, SESSION_ID);
-            assert.deepEqual(
-                calls.map((c) => c.method),
-                ["session.prompt", "session.followUp"],
-            );
-            // The follow-up gets its own commandId so dedup cannot replay the
-            // prompt's cached busy outcome.
-            assert.equal(calls[1]?.commandId, "msg-1:followUp");
-            assert.deepEqual(warnings, []);
-        });
-
-        it("prompt busy → followUp idle (run ended) → prompt retried once with a fresh commandId", async () => {
-            const warnings: string[] = [];
-            const { ctx, calls } = makeCtx((req, prev) => {
-                if (req.method === "session.followUp") return ok(req.id, { mode: "idle" });
-                // First prompt is busy; the retry succeeds.
-                if (req.method === "session.prompt" && prev.length === 1) {
-                    return err(req.id, "session_busy");
-                }
-                return ok(req.id);
-            }, warnings);
-            await submit(ctx);
-            assert.deepEqual(
-                calls.map((c) => c.method),
-                ["session.prompt", "session.followUp", "session.prompt"],
-            );
-            assert.equal(calls[2]?.commandId, "msg-1:retry");
-            assert.deepEqual(warnings, []);
-        });
-
-        it("followUp fallback rejected → warn logged, no retry", async () => {
-            const warnings: string[] = [];
-            const { ctx, calls } = makeCtx((req) => {
-                if (req.method === "session.prompt") return err(req.id, "session_busy");
-                return err(req.id, "internal");
-            }, warnings);
-            await submit(ctx);
-            assert.deepEqual(
-                calls.map((c) => c.method),
-                ["session.prompt", "session.followUp"],
-            );
-            assert.equal(warnings.length, 1);
-            assert.match(warnings[0] ?? "", /followUp fallback rejected/);
-        });
-
-        it("prompt failure other than busy → warn logged, no followUp", async () => {
-            const warnings: string[] = [];
-            const { ctx, calls } = makeCtx((req) => err(req.id, "internal"), warnings);
-            await submit(ctx);
-            assert.deepEqual(
-                calls.map((c) => c.method),
-                ["session.prompt"],
-            );
-            assert.equal(warnings.length, 1);
-            assert.match(warnings[0] ?? "", /prompt rejected/);
-        });
+    it("records a failed delivery on the receipt", async () => {
+        const { ctx, inbox } = makeCtx(
+            (req) => ok(req.id),
+            async (_message, target) => ({
+                sessionId: target.sessionId,
+                failed: true,
+            }),
+        );
+        await submit(ctx);
+        assert.equal((await inbox.list())[0]?.status, "failed");
     });
 });
 
@@ -690,7 +677,7 @@ describe("clientSinkFanout", () => {
             assert.equal(r.size(), 2);
 
             const frame: ServerFrame = {
-                kind: "push",
+                jsonrpc: "2.0",
                 method: "session.turn.started",
                 workspace: asWorkspaceId("im://ch/u/c"),
                 session: asSessionId("s"),
@@ -737,19 +724,11 @@ describe("clientSinkFanout", () => {
         });
     });
 
-    async function waitForFrame(
+    function waitForFrame(
         transport: InMemoryTransport,
         predicate: (frame: ServerFrame) => boolean,
     ): Promise<ServerFrame> {
-        const deadline = Date.now() + 5000;
-        for (;;) {
-            const frame = transport.sent.find(predicate);
-            if (frame) return frame;
-            await transport.waitForPushCount(
-                transport.sent.length + 1,
-                Math.max(1, deadline - Date.now()),
-            );
-        }
+        return transport.waitForFrame(predicate);
     }
 
     async function startOwnerWithSink(t: TestContext) {
@@ -769,6 +748,7 @@ describe("clientSinkFanout", () => {
         await connection.start();
         clientTransport.simulateRequest(
             JSON.stringify({
+                jsonrpc: "2.0",
                 id: "init-client",
                 method: "initialize",
                 params: { protocolVersion: SIDECAR_PROTOCOL_VERSION, clientCapabilities: {} },
@@ -776,9 +756,9 @@ describe("clientSinkFanout", () => {
         );
         const response = await waitForFrame(
             clientTransport,
-            (frame) => "ok" in frame && frame.id === "init-client",
+            (frame) => !("method" in frame) && "id" in frame && frame.id === "init-client",
         );
-        assert.ok("ok" in response && response.ok, JSON.stringify(response));
+        assert.ok(asCommandResponse(response as RpcResponse).ok, JSON.stringify(response));
         return { owner, ownerTransport, connection, clientTransport, sinkRegistry };
     }
 

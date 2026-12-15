@@ -9,19 +9,12 @@
 
 import type { ImPolicyGetResult, ImPolicyWriteResult } from "@taco-ai/protocol";
 import { ErrorCodes } from "@taco-ai/protocol";
-import type { ImPolicyControl, ServerRpcSurface } from "../../runtime/serverRpcSurface.ts";
-import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
+import { RpcHandlerError, registerServiceMethod } from "../methodRegistry.ts";
 
-/** IM policy control is wired at startup; absent means this host does not support it. */
-function requireImPolicy(server: ServerRpcSurface): ImPolicyControl {
-    if (!server.imPolicy) {
-        throw new RpcHandlerError(
-            ErrorCodes.InvalidState,
-            "imPolicy is not available on this server",
-        );
-    }
-    return server.imPolicy;
-}
+const imPolicyGuard = {
+    serviceErrorCode: ErrorCodes.InvalidState,
+    serviceLabel: "imPolicy is not available on this server",
+} as const;
 
 /**
  * Translate a store validation error (thrown from `validatePartial` inside
@@ -34,48 +27,49 @@ function mapInvalidPatchError(e: unknown): never {
 }
 
 export function registerImPolicyHandlers(): void {
-    registerMethod("imPolicyGet", false, async ({ server, params }): Promise<ImPolicyGetResult> => {
-        const imPolicy = requireImPolicy(server);
-        return imPolicy.get(params);
-    });
+    registerServiceMethod(
+        "imPolicyGet",
+        "imPolicy",
+        ({ service, params }): Promise<ImPolicyGetResult> => service.get(params),
+        imPolicyGuard,
+    );
 
-    registerMethod(
+    registerServiceMethod(
         "imPolicySetChannelDefault",
-        false,
-        async ({ server, params }): Promise<ImPolicyWriteResult> => {
-            const imPolicy = requireImPolicy(server);
+        "imPolicy",
+        async ({ service, params }): Promise<ImPolicyWriteResult> => {
             const channelId = params.channelId;
             try {
-                await imPolicy.setChannelDefault(channelId, params.patch);
+                await service.setChannelDefault(channelId, params.patch);
             } catch (e) {
                 mapInvalidPatchError(e);
             }
             return { channelId };
         },
+        imPolicyGuard,
     );
 
-    registerMethod(
+    registerServiceMethod(
         "imPolicySetChatOverride",
-        false,
-        async ({ server, params }): Promise<ImPolicyWriteResult> => {
-            const imPolicy = requireImPolicy(server);
+        "imPolicy",
+        async ({ service, params }): Promise<ImPolicyWriteResult> => {
             const channelId = params.channelId;
             const peerId = params.peerId;
             const chatId = params.chatId;
             try {
-                await imPolicy.setChatOverride({ channelId, peerId, chatId }, params.patch);
+                await service.setChatOverride({ channelId, peerId, chatId }, params.patch);
             } catch (e) {
                 mapInvalidPatchError(e);
             }
             return { channelId };
         },
+        imPolicyGuard,
     );
 
-    registerMethod(
+    registerServiceMethod(
         "imPolicyClearChatOverride",
-        false,
-        async ({ server, params }): Promise<ImPolicyWriteResult> => {
-            const imPolicy = requireImPolicy(server);
+        "imPolicy",
+        async ({ service, params }): Promise<ImPolicyWriteResult> => {
             const channelId = params.channelId;
             const hasTriple = !!(params.peerId && params.chatId);
             const hasKey = !!params.chatKey;
@@ -86,9 +80,9 @@ export function registerImPolicyHandlers(): void {
                 );
             }
             if (hasKey) {
-                await imPolicy.clearChatOverride({ chatKey: params.chatKey as string }, channelId);
+                await service.clearChatOverride({ chatKey: params.chatKey as string }, channelId);
             } else {
-                await imPolicy.clearChatOverride(
+                await service.clearChatOverride(
                     {
                         route: {
                             channelId,
@@ -101,5 +95,6 @@ export function registerImPolicyHandlers(): void {
             }
             return { channelId };
         },
+        imPolicyGuard,
     );
 }

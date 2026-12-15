@@ -1,25 +1,13 @@
 import { extname } from "node:path";
-import {
-    ATTACHMENT_MAX_BYTES,
-    ATTACHMENT_MAX_COUNT,
-    asSessionId,
-    asWorkspaceId,
-    createRpcRequest,
-    ErrorCodes,
-    type PromptParams,
-    RPC,
-    type SteerResult,
-} from "@taco-ai/protocol";
-import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@taco-ai/protocol";
 import { stageFromData } from "../attachments/attachmentStore.ts";
 import { extensionForMime, isModelImageMime, sniffImageMime } from "../attachments/mimeType.ts";
 import type { InboxStore } from "../inbox/inboxStore.ts";
 import type { InboxBatch } from "../inbox/inboxTypes.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
 import { resolveQuoteMedia, type StagedQuoteFile } from "../tags/imQuotes.ts";
-import { withInboundSender } from "../tags/messageMeta.ts";
 import type { ConversationRouter } from "./conversationRouter.ts";
-import { combineInbound, InboxIngress } from "./inboxIngress.ts";
+import { InboxIngress } from "./inboxIngress.ts";
 import type {
     ChannelConfigStore,
     ChannelContext,
@@ -33,34 +21,42 @@ import type {
  *  layer reverse-depending on server layer), instead injecting the narrow ServerRpcSurface
  *  interface and ConversationRouter. */
 export class DefaultChannelContext implements ChannelContext {
-    private readonly durableIngress?: InboxIngress;
+    private readonly durableIngress: InboxIngress;
     constructor(
         readonly channelId: string,
-        private readonly hook: ServerRpcSurface,
-        private readonly router: ConversationRouter,
+        hook: ServerRpcSurface,
+        router: ConversationRouter,
         private readonly store: ChannelConfigStore,
         readonly logger: Logger,
-        inbox?: InboxStore,
-        binding?: () => string | undefined,
-        submitInbound?: (
+        inbox: InboxStore,
+        binding: () => string | undefined,
+        submitInbound: (
             message: ChannelInboundMessage,
             target: { workspace: string; sessionId: string },
             batch: InboxBatch,
         ) => Promise<{ sessionId: string; failed?: boolean }>,
+        resolveRoute?: (
+            message: ChannelInboundMessage,
+        ) =>
+            | Promise<{ workspace: string; sessionId: string } | undefined>
+            | { workspace: string; sessionId: string }
+            | undefined,
     ) {
-        if (inbox)
-            this.durableIngress = new InboxIngress(
-                channelId,
-                inbox,
-                () => binding?.() ?? store.getDeliveryBinding?.(),
-                (message) =>
-                    router.route(hook, channelId, message.peerId, message.chatId, undefined, {
-                        recordActivity: submitInbound === undefined,
-                        chatType: message.chatType,
-                    }),
-                submitInbound ?? ((message) => this.submitLegacy(message, true)),
-                submitInbound !== undefined,
-            );
+        this.durableIngress = new InboxIngress(
+            channelId,
+            inbox,
+            () => binding() ?? store.getDeliveryBinding?.(),
+            async (message) =>
+                (await resolveRoute?.(message)) ??
+                router.route(hook, channelId, message.peerId, message.chatId, undefined, {
+                    // The durable path re-routes once the work item is admitted,
+                    // and that pass is the one that records the activity.
+                    recordActivity: false,
+                    chatType: message.chatType,
+                }),
+            submitInbound,
+            true,
+        );
     }
 
     get config(): ChannelConfigStore {
@@ -68,136 +64,7 @@ export class DefaultChannelContext implements ChannelContext {
     }
 
     get ingress(): ChannelIngress {
-        return (
-            this.durableIngress ?? {
-                submit: (message) => this.submitLegacy(message),
-                submitBatch: (messages) => this.submitLegacy(combineInbound(messages)),
-            }
-        );
-    }
-
-    private async submitLegacy(
-        msg: ChannelInboundMessage,
-        trusted = false,
-    ): Promise<{ sessionId: string; failed?: boolean }> {
-        // route() derives the sessionId from the (channelId, peerId, chatId)
-        // triple and returns it. Reusing the same triple across messages
-        // routes to the same session; the router persists the choice in
-        // routing.json so the peer+chat conversation has a stable UUID
-        // across restarts. Passing a caller-supplied sessionId here would
-        // race with that derivation and leak per-message ids into
-        // routing.json, so we deliberately do not.
-        const { workspace, sessionId } = await this.router.route(
-            this.hook,
-            msg.channelId,
-            msg.peerId,
-            msg.chatId,
-            undefined,
-            { chatType: msg.chatType },
-        );
-
-        // route() already created the empty session; here we separately deliver
-        // the real text prompt — two steps rather than session.create with an
-        // initialPrompt — so that route() can return a stable sessionId first
-        // and then this dispatches the actual message. platformMessageId is
-        // used as the RPC id for idempotency.
-        // platformMessageId doubles as both RPC id and commandId:
-        // id is used for frame-level response / tracing, commandId for sidecar command idempotency dedup.
-        const id = msg.platformMessageId;
-        const staged = await stageMedia(msg.media, workspace);
-        // A refusal is otherwise invisible: the prompt names only the
-        // attachments that arrived, and the sender is never told a
-        // file was lost. The note in the prompt and this log say so.
-        if (staged.refused > 0) {
-            this.logger.warn(
-                `media not staged (${msg.platformMessageId}): ${staged.refused} file(s)`,
-            );
-        }
-        const params: PromptParams = {
-            workspace: asWorkspaceId(workspace),
-            sessionId: asSessionId(sessionId),
-            text: withUndeliveredNote(msg.text, staged),
-            // Media travels as attachments only. The composer inlines
-            // an image when the model can see one and names the file
-            // in the hidden tag either way — inlining here as well
-            // would send the model the same picture twice.
-            attachments: staged.ids,
-        };
-        const dispatch = async () =>
-            withInboundSender(workspace, sessionId, msg.peerId, async () =>
-                this.hook.dispatchRpc?.(createRpcRequest(id, RPC.sessionPrompt, params, id)),
-            );
-        const res =
-            trusted && msg.bindingId
-                ? await withArtifactOrigin(
-                      {
-                          workspace,
-                          sessionId,
-                          target: {
-                              channelId: msg.channelId,
-                              peerId: msg.peerId,
-                              chatId: msg.chatId,
-                              bindingId: msg.bindingId,
-                          },
-                      },
-                      dispatch,
-                  )
-                : await dispatch();
-        // Without this the failure is invisible: submit() still returns a
-        // sessionId and the peer simply never receives a reply.
-        let failed = res?.ok === false;
-        if (res?.ok === false) {
-            if (res.error.code === ErrorCodes.SessionBusy) {
-                failed = !(await this.deliverAsFollowUp(id, params, sessionId));
-            } else {
-                this.logger
-                    .child({ sid: sessionId })
-                    .warn(`prompt rejected: ${res.error.code} ${res.error.message}`);
-            }
-        }
-
-        return failed ? { sessionId, failed: true } : { sessionId };
-    }
-
-    /**
-     * Deliver a message as a follow-up after session.prompt rejected with
-     * session_busy (a run is already in flight for this conversation).
-     *
-     * followUp rather than steer: a peer sending a second message while the
-     * agent works is asking for it to be handled next, not for the current work
-     * to be abandoned. steer would land at the next tool-batch checkpoint and
-     * redirect a run that is midway through something the peer already asked
-     * for — and a burst of chat messages would redirect it repeatedly.
-     *
-     * If the run ended between the rejection and the enqueue (mode "idle"),
-     * retry the prompt once so the message is not left sitting in the inbox
-     * unconsumed. Each attempt gets a fresh commandId: the dedup cache still
-     * holds the original commandId's outcome and would replay the busy
-     * rejection.
-     */
-    private async deliverAsFollowUp(
-        id: string,
-        params: PromptParams,
-        sessionId: string,
-    ): Promise<boolean> {
-        const log = this.logger.child({ sid: sessionId });
-        const queued = await this.hook.dispatchRpc?.(
-            createRpcRequest(`${id}:followUp`, RPC.sessionFollowUp, params, `${id}:followUp`),
-        );
-        if (queued?.ok === false) {
-            log.warn(`followUp fallback rejected: ${queued.error.code} ${queued.error.message}`);
-            return false;
-        }
-        if ((queued?.result as SteerResult | undefined)?.mode !== "idle") return true;
-        const retry = await this.hook.dispatchRpc?.(
-            createRpcRequest(`${id}:retry`, RPC.sessionPrompt, params, `${id}:retry`),
-        );
-        if (retry?.ok === false) {
-            log.warn(
-                `prompt retry after idle followUp rejected: ${retry.error.code} ${retry.error.message}`,
-            );
-        }
-        return retry?.ok !== false;
+        return this.durableIngress;
     }
 }
 

@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { SessionTarget } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX, type SessionTarget } from "@taco-ai/protocol";
 import { restrictOwner } from "../lib/fsPermissions.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
@@ -146,7 +146,13 @@ export class InboxStore {
     ): Promise<boolean> {
         return this.serial(async () => {
             const batch = await this.readBatch(id);
-            if (!batch || batch.workspace !== target.workspace)
+            const isValidBridgedTarget =
+                batch?.workspace.startsWith("im://") === true &&
+                ((target.workspace.startsWith(BOT_CWD_PREFIX) &&
+                    target.sessionId.startsWith("im-bridge-")) ||
+                    (target.workspace.startsWith("botgroup://") &&
+                        target.sessionId.startsWith("botgroup:")));
+            if (!batch || (batch.workspace !== target.workspace && !isValidBridgedTarget))
                 throw new Error("inbox batch target mismatch");
             if (batch.state && batch.state !== "frozen")
                 return (

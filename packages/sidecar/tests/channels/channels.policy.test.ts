@@ -244,6 +244,7 @@ describe("imWorkspacePolicy", () => {
                     peerId: liveRoute.peerId,
                     chatId: liveRoute.chatId,
                     sessionId: "s1",
+                    chatType: "group",
                     lastUsedAt: 1,
                 },
                 // A different channel — must not match.
@@ -252,6 +253,7 @@ describe("imWorkspacePolicy", () => {
                     peerId: liveRoute.peerId,
                     chatId: liveRoute.chatId,
                     sessionId: "s2",
+                    chatType: "group",
                     lastUsedAt: 1,
                 },
             ];
@@ -465,10 +467,7 @@ describe("imWorkspacePolicyStore", () => {
     });
 
     afterEach(async () => {
-        // Reading a legacy policy file starts a background migration
-        // write-back that the caller never awaits. Let those writes land
-        // before the directory goes away, otherwise the removal can fail
-        // with ENOTEMPTY.
+        // Writes are queued; let them land before the directory goes away.
         await store.flush();
         fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     });
@@ -629,7 +628,7 @@ describe("imWorkspacePolicyStore", () => {
             fs.mkdirSync(path.dirname(policyPath("wechat")), { recursive: true });
             fs.writeFileSync(
                 policyPath("wechat"),
-                JSON.stringify({ default: { tools: { shell: "allow" } } }),
+                JSON.stringify({ version: 2, default: { tools: { shell: "allow" } } }),
             );
 
             assert.equal(store.resolve(ROUTE).tools.shell, "allow");
@@ -674,6 +673,7 @@ describe("imWorkspacePolicyStore", () => {
             fs.writeFileSync(
                 policyPath("wechat"),
                 JSON.stringify({
+                    version: 2,
                     default: { executionDir: { mode: "per-chat" } },
                     chats: { [otherKey]: badChat },
                 }),
@@ -690,13 +690,13 @@ describe("imWorkspacePolicyStore", () => {
         it("rejects a write whose merged target layer is invalid and leaves the file untouched", async () => {
             const bad = { tools: { shell: "allow" }, commands: { allow: ["git status", 1] } };
             fs.mkdirSync(path.dirname(policyPath("wechat")), { recursive: true });
-            fs.writeFileSync(policyPath("wechat"), JSON.stringify({ default: bad }));
+            fs.writeFileSync(policyPath("wechat"), JSON.stringify({ version: 2, default: bad }));
 
             await assert.rejects(
                 store.setChannelDefault("wechat", { tools: { fsTools: "allow" } }),
                 /allow/,
             );
-            assert.deepEqual(store.readDocument("wechat"), { default: bad });
+            assert.deepEqual(store.readDocument("wechat"), { version: 2, default: bad });
         });
 
         it("namespaces per channelId", async () => {
@@ -749,23 +749,56 @@ describe("imWorkspacePolicyStore", () => {
             fs.writeFileSync(policyPath("wechat"), JSON.stringify(doc));
         }
 
-        it("turns a pre-0.2.11 auto whitelist into manual approval, keeping the allow list", () => {
+        it("refuses a version-less auto whitelist instead of applying it", () => {
             writeRaw({ default: { commands: { mode: "auto", allow: ["ls *"] } } });
-            assert.deepEqual(store.resolve(ROUTE).commands, { mode: "ask", allow: ["ls *"] });
+            const before = fs.readFileSync(policyPath("wechat"), "utf8");
+
+            const resolved = store.resolve(ROUTE);
+
+            assert.deepEqual(resolved, DEFAULT_IM_WORKSPACE_POLICY);
+            assert.equal(resolved.commands.mode, "ask");
+            assert.equal(resolved.commands.allow, undefined);
+            assert.deepEqual(store.readDocument("wechat"), {});
+            // A read must not rewrite the refused file.
+            assert.equal(fs.readFileSync(policyPath("wechat"), "utf8"), before);
+            const onDisk = JSON.parse(before);
+            assert.equal(onDisk.version, undefined);
+            assert.equal(onDisk.default.commands.mode, "auto");
         });
 
-        it("migrates plain auto layers too, since old auto only passed read-only commands", () => {
+        it("starts an explicit save from an empty document, not from the refused file", async () => {
+            writeRaw({ default: { commands: { mode: "auto", allow: ["ls *"] } } });
+
+            await store.setChannelDefault("wechat", { tools: { shell: "allow" } });
+
+            const doc = store.readDocument("wechat");
+            assert.equal(doc.version, 2);
+            assert.deepEqual(doc.default, { tools: { shell: "allow" } });
+            const resolved = store.resolve(ROUTE);
+            assert.equal(resolved.commands.mode, "ask");
+            assert.equal(resolved.commands.allow, undefined);
+        });
+
+        it("refuses version-less auto layers in both the channel and the chat layer", () => {
             writeRaw({
                 default: { commands: { mode: "auto" } },
                 chats: { [chatKey]: { commands: { allow: ["git *"] } } },
             });
-            assert.equal(store.resolve(ROUTE).commands.mode, "ask");
-            assert.equal(store.resolve({ ...ROUTE, chatId: "other" }).commands.mode, "ask");
+            assert.deepEqual(store.resolve(ROUTE), DEFAULT_IM_WORKSPACE_POLICY);
+            assert.deepEqual(
+                store.resolve({ ...ROUTE, chatId: "other" }),
+                DEFAULT_IM_WORKSPACE_POLICY,
+            );
         });
 
-        it("migrates an explicit auto chat layer under a non-auto channel", () => {
+        it("refuses a version-less auto chat layer under a non-auto channel", () => {
             writeRaw({ chats: { [chatKey]: { commands: { mode: "auto" } } } });
-            assert.equal(store.resolve(ROUTE).commands.mode, "ask");
+            assert.deepEqual(store.resolve(ROUTE), DEFAULT_IM_WORKSPACE_POLICY);
+        });
+
+        it("refuses a version 1 document", () => {
+            writeRaw({ version: 1, default: { commands: { mode: "auto" } } });
+            assert.deepEqual(store.resolve(ROUTE), DEFAULT_IM_WORKSPACE_POLICY);
         });
 
         it("leaves versioned files untouched", () => {
@@ -773,18 +806,12 @@ describe("imWorkspacePolicyStore", () => {
             assert.equal(store.resolve(ROUTE).commands.mode, "auto");
         });
 
-        it("writes the migration back on first read", async () => {
-            writeRaw({ default: { commands: { mode: "auto", allow: ["ls *"] } } });
-            store.resolve(ROUTE);
-            // Flush the store's write chain with a no-op write on another channel.
-            await store.clearChatOverrideByKey("other", "none");
-            const doc = JSON.parse(fs.readFileSync(policyPath("wechat"), "utf8"));
-            assert.equal(doc.version, 2);
-            assert.equal(doc.default.commands.mode, "ask");
-            assert.deepEqual(doc.default.commands.allow, ["ls *"]);
+        it("loads a document written by a newer version", () => {
+            writeRaw({ version: 3, default: { commands: { mode: "auto" } } });
+            assert.equal(store.resolve(ROUTE).commands.mode, "auto");
         });
 
-        it("normalizes legacy binding and perChatScratch fields on read without silent drift", () => {
+        it("does not map legacy binding and perChatScratch fields onto executionDir", () => {
             writeRaw({
                 version: 2,
                 default: { perChatScratch: true },
@@ -792,19 +819,17 @@ describe("imWorkspacePolicyStore", () => {
                     [chatKey]: { binding: { executionCwd: "/tmp/legacy-im-dir" } },
                 },
             });
-            assert.deepEqual(store.resolve(ROUTE).executionDir, {
-                mode: "custom",
-                path: "/tmp/legacy-im-dir",
-            });
+
+            // The legacy keys are not understood by the current validator, so
+            // both layers contribute nothing and the default directory wins.
+            assert.deepEqual(store.resolve(ROUTE).executionDir, { mode: "shared" });
             assert.deepEqual(store.resolve({ ...ROUTE, chatId: "other" }).executionDir, {
-                mode: "per-chat",
+                mode: "shared",
             });
+
             const doc = store.readDocument("wechat");
-            assert.deepEqual(doc.default?.executionDir, { mode: "per-chat" });
-            assert.deepEqual(doc.chats?.[chatKey]?.executionDir, {
-                mode: "custom",
-                path: "/tmp/legacy-im-dir",
-            });
+            assert.equal(doc.default?.executionDir, undefined);
+            assert.equal(doc.chats?.[chatKey]?.executionDir, undefined);
         });
     });
 });

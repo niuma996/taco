@@ -59,7 +59,7 @@ interface PendingVerify {
 
 /**
  * Emits `status` on every state transition; the server subscribes and turns it
- * into a `channel.status_changed` push.
+ * into a `channels.status_changed` push.
  */
 export class ChannelBindBroker extends EventEmitter {
     private readonly pending = new Map<string, PendingVerify>();
