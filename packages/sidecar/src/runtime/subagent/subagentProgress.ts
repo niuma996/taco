@@ -12,7 +12,8 @@
  *    result, so the child's session id travels in `content` (model-visible on
  *    interruption) rather than `details` (never sent to the model).
  *  - turn updates are live-only — they feed the desktop's running tool card and
- *    cost no durable write.
+ *    cost no durable write. Status notices (e.g. context compaction) ride the
+ *    same live-only channel.
  */
 
 import type { SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
@@ -232,6 +233,20 @@ export function failedResult(args: {
               "If the user wants to retry, call the tool again with a " +
               "prompt that says what was already done, so the new run does not repeat it.";
     return `${error}\n\n${progress}\n\n${followUp}`;
+}
+
+/** One live notice for work that does not complete a turn (e.g. context compaction). */
+export function subagentNoticeResult(args: {
+    subSessionId: SessionId;
+    agentType: string;
+    turns: number;
+    text: string;
+}): AgentToolResult<SubagentProgressDetails> {
+    const { subSessionId, agentType, turns, text } = args;
+    return {
+        content: [{ type: "text", text: `Subagent ${agentType}: ${text}` }],
+        details: { subSessionId, agentType, turns },
+    };
 }
 
 /** One live turn update: turn count plus a bounded tail of the child's latest message. */

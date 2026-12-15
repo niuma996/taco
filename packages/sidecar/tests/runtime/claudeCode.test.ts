@@ -243,6 +243,138 @@ describe("runClaudeCodeSubagent", () => {
         assert.match(r.resultText, /cannot be resumed/);
         assert.match(r.resultText, /call the tool again/);
     });
+
+    it("reports the CLI's error result when the SDK follows it with a nonzero process exit", async () => {
+        async function* failsThenExits(): AsyncIterable<SdkMessage> {
+            yield {
+                type: "assistant",
+                message: { id: "a1", content: [{ type: "text", text: "patched" }] },
+            };
+            yield {
+                type: "result",
+                subtype: "error_during_execution",
+                is_error: true,
+                result: "API Error: 400 aggregated model is unknown to CC Switch",
+                num_turns: 7,
+            };
+            throw new Error(
+                'Claude Code process exited with code 1. stderr: [claude-code:unrecognized_model] {"model":"x"}',
+            );
+        }
+        const r = await runClaudeCodeSubagent(baseArgs(fakeSdk(failsThenExits)));
+        assert.equal(r.isError, true);
+        assert.match(r.resultText, /API Error: 400 aggregated model is unknown/);
+        assert.match(r.resultText, /ran 1 turn before failing/);
+        assert.doesNotMatch(r.resultText, /unrecognized_model/);
+    });
+
+    it("surfaces compaction frames as progress notices and falls back to compact_error", async () => {
+        const notices: string[] = [];
+        async function* compactsThenFails(): AsyncIterable<SdkMessage> {
+            yield { type: "system", subtype: "status", status: "compacting" };
+            yield {
+                type: "system",
+                subtype: "compact_boundary",
+                compact_metadata: { trigger: "auto", pre_tokens: 180000, post_tokens: 4000 },
+            };
+            yield {
+                type: "assistant",
+                message: { id: "a1", content: [{ type: "text", text: "still working" }] },
+            };
+            yield { type: "system", subtype: "status", status: "compacting" };
+            yield {
+                type: "system",
+                subtype: "status",
+                status: null,
+                compact_result: "failed",
+                compact_error: "Prompt is too long",
+            };
+            yield {
+                type: "result",
+                subtype: "error_during_execution",
+                is_error: true,
+                result: "",
+                num_turns: 2,
+            };
+        }
+        const r = await runClaudeCodeSubagent({
+            ...baseArgs(fakeSdk(compactsThenFails)),
+            onUpdate: (update) => {
+                notices.push(JSON.stringify(update.content));
+            },
+        });
+        assert.equal(r.isError, true);
+        assert.match(r.resultText, /^Prompt is too long/);
+        assert.ok(notices.some((text) => text.includes("compacting context")));
+        assert.ok(notices.some((text) => text.includes("180000") && text.includes("4000")));
+        assert.ok(notices.some((text) => text.includes("compaction failed: Prompt is too long")));
+    });
+
+    it("uses the compaction error when the CLI exits without a result error", async () => {
+        async function* compactsAndExits(): AsyncIterable<SdkMessage> {
+            yield {
+                type: "system",
+                subtype: "status",
+                status: null,
+                compact_result: "failed",
+                compact_error: "context overflow",
+            };
+            throw new Error(
+                'Claude Code process exited with code 1. stderr: [claude-code:unrecognized_model] {"model":"x"}',
+            );
+        }
+        const r = await runClaudeCodeSubagent(baseArgs(fakeSdk(compactsAndExits)));
+        assert.equal(r.isError, true);
+        assert.match(r.resultText, /^context overflow/);
+        assert.doesNotMatch(r.resultText, /unrecognized_model/);
+    });
+
+    it("does not reuse an old compaction failure after a later compaction succeeds", async () => {
+        async function* failsThenSucceeds(): AsyncIterable<SdkMessage> {
+            yield {
+                type: "system",
+                subtype: "status",
+                status: null,
+                compact_result: "failed",
+                compact_error: "old failure",
+            };
+            yield {
+                type: "system",
+                subtype: "compact_boundary",
+                compact_metadata: { trigger: "auto", pre_tokens: 100, post_tokens: 10 },
+            };
+            yield {
+                type: "result",
+                subtype: "error_during_execution",
+                is_error: true,
+                result: "",
+                num_turns: 1,
+            };
+        }
+        const r = await runClaudeCodeSubagent(baseArgs(fakeSdk(failsThenSucceeds)));
+        assert.equal(r.isError, true);
+        assert.doesNotMatch(r.resultText, /old failure/);
+        assert.match(r.resultText, /Claude Code failed: error_during_execution/);
+    });
+
+    it("disables unknown-model window enforcement for the CLI unless the user set it", async () => {
+        const key = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT";
+        const previous = process.env[key];
+        delete process.env[key];
+        try {
+            const seen: { options?: SdkQueryOptions } = {};
+            await runClaudeCodeSubagent(baseArgs(fakeSdk(() => reply("ok"), seen)));
+            assert.equal(seen.options?.env[key], "1");
+
+            process.env[key] = "0";
+            const custom: { options?: SdkQueryOptions } = {};
+            await runClaudeCodeSubagent(baseArgs(fakeSdk(() => reply("ok"), custom)));
+            assert.equal(custom.options?.env[key], "0");
+        } finally {
+            if (previous === undefined) delete process.env[key];
+            else process.env[key] = previous;
+        }
+    });
 });
 
 const assistant = (id: string, content: unknown[]): SdkMessage =>

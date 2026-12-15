@@ -52,7 +52,20 @@ export type SdkMessage =
           user_message_uuids?: string[];
           queued_turn_count?: number;
       }
-    | { type: "system"; subtype: string; session_id?: string };
+    | {
+          type: "system";
+          subtype: string;
+          session_id?: string;
+          status?: "compacting" | "requesting" | null;
+          compact_result?: "success" | "failed";
+          compact_error?: string;
+          compact_metadata?: {
+              trigger?: string;
+              pre_tokens?: number;
+              post_tokens?: number;
+              duration_ms?: number;
+          };
+      };
 
 /** Streaming input slice of the SDK's SDKUserMessage. */
 export interface SdkUserMessage {

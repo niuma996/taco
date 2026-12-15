@@ -24,7 +24,12 @@ import { scrubbedProcessEnv } from "../../models/providerKeyStore.ts";
 import type { AgentMessage, Session } from "../../pi/types.ts";
 import { value } from "../../pi/values.ts";
 import { createNativeSubagentRunContext } from "../nativeRunContext.ts";
-import { partialResult, subagentStartedResult, subagentTurnResult } from "../subagentProgress.ts";
+import {
+    partialResult,
+    subagentNoticeResult,
+    subagentStartedResult,
+    subagentTurnResult,
+} from "../subagentProgress.ts";
 import {
     type ClaudeCodeCommunicationTools,
     claudeCodeCommunicationAllowedTools,
@@ -36,6 +41,7 @@ import {
     type ClaudeExecutableLookup,
     findClaudeExecutable,
     loadClaudeAgentSdk,
+    type SdkMessage,
 } from "./claudeCodeSdk.ts";
 import { ClaudeCodeTranscript } from "./claudeCodeTranscript.ts";
 
@@ -61,6 +67,28 @@ const DEFAULT_CLAUDE_CODE_PERMISSION_MODE: ClaudeCodePermissionMode = "auto";
 
 /** Turn cap when the agent definition sets none. */
 export const DEFAULT_CLAUDE_CODE_MAX_TURNS = 100;
+
+const UNKNOWN_MODEL_WINDOW_ENV = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT";
+
+/**
+ * Child env: taco-injected provider keys stay scrubbed, user env is kept.
+ * Unknown provider model ids get a guessed context window in Claude Code and
+ * can trigger auto-compact at the wrong threshold; default the guard off
+ * unless the user explicitly set it.
+ */
+function claudeCodeChildEnv(): Record<string, string> {
+    const env = scrubbedProcessEnv();
+    if (env[UNKNOWN_MODEL_WINDOW_ENV] === undefined) env[UNKNOWN_MODEL_WINDOW_ENV] = "1";
+    return env;
+}
+
+/** The SDK's wrapper around a nonzero CLI exit; its message only carries stderr. */
+function isProcessExitFailure(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    return /^Claude Code process (?:exited with code|terminated by signal|aborted by user)\b/.test(
+        message,
+    );
+}
 
 export interface RunClaudeCodeSubagentArgs {
     readonly subSessionId: SessionId;
@@ -130,6 +158,8 @@ export async function runClaudeCodeSubagent(
     let result: { subtype: string; isError: boolean; text: string; lastText: string } | undefined;
     let savedSessionId: string | undefined;
     let hasReply = false;
+    let compacting = false;
+    let compactFailure: string | undefined;
     // Appends are chained so the transcript lands in order even though the
     // SDK stream does not wait for them.
     const persist = (messages: AgentMessage[]): void => {
@@ -146,6 +176,72 @@ export async function runClaudeCodeSubagent(
                 }),
             );
         }
+    };
+
+    const onSystemFrame = (frame: Extract<SdkMessage, { type: "system" }>): void => {
+        if (frame.subtype === "status") {
+            if (frame.status === "compacting" && !compacting) {
+                compacting = true;
+                log.info("claude context compaction started", { subSessionId, turns });
+                publish(
+                    subagentNoticeResult({
+                        subSessionId,
+                        agentType,
+                        turns,
+                        text: "compacting context\u2026",
+                    }),
+                );
+            } else if (frame.status !== "compacting") {
+                compacting = false;
+            }
+            if (frame.compact_result === "failed") {
+                compacting = false;
+                compactFailure = frame.compact_error?.trim() || "context compaction failed";
+                log.warn("claude context compaction failed", {
+                    subSessionId,
+                    turns,
+                    error: compactFailure,
+                });
+                publish(
+                    subagentNoticeResult({
+                        subSessionId,
+                        agentType,
+                        turns,
+                        text: `context compaction failed: ${compactFailure}`,
+                    }),
+                );
+            } else if (frame.compact_result === "success") {
+                compacting = false;
+                compactFailure = undefined;
+            }
+            return;
+        }
+        if (frame.subtype !== "compact_boundary") return;
+        compacting = false;
+        compactFailure = undefined;
+        const meta = frame.compact_metadata;
+        const tokens =
+            meta?.pre_tokens !== undefined
+                ? meta.post_tokens !== undefined
+                    ? `${meta.pre_tokens} \u2192 ${meta.post_tokens} tokens`
+                    : `${meta.pre_tokens} tokens`
+                : undefined;
+        log.info("claude context compacted", {
+            subSessionId,
+            turns,
+            trigger: meta?.trigger,
+            preTokens: meta?.pre_tokens,
+            postTokens: meta?.post_tokens,
+            durationMs: meta?.duration_ms,
+        });
+        publish(
+            subagentNoticeResult({
+                subSessionId,
+                agentType,
+                turns,
+                text: tokens ? `context compacted (${tokens})` : "context compacted",
+            }),
+        );
     };
 
     const input = new ClaudeCodeInput((prompt) => {
@@ -184,7 +280,7 @@ export async function runClaudeCodeSubagent(
                 disallowedTools: [...CLAUDE_CODE_BLOCKED_TOOLS],
                 maxTurns,
                 abortController: args.abortController,
-                env: scrubbedProcessEnv(),
+                env: claudeCodeChildEnv(),
                 systemPrompt: {
                     type: "preset",
                     preset: "claude_code",
@@ -195,16 +291,18 @@ export async function runClaudeCodeSubagent(
         });
         args.onInputReady?.(input);
         for await (const frame of stream) {
-            if (
-                frame.type === "system" &&
-                frame.subtype === "init" &&
-                frame.session_id &&
-                args.onSessionId &&
-                frame.session_id !== savedSessionId
-            ) {
-                await args.onSessionId(frame.session_id);
-                savedSessionId = frame.session_id;
-                markResumable();
+            if (frame.type === "system") {
+                if (
+                    frame.subtype === "init" &&
+                    frame.session_id &&
+                    args.onSessionId &&
+                    frame.session_id !== savedSessionId
+                ) {
+                    await args.onSessionId(frame.session_id);
+                    savedSessionId = frame.session_id;
+                    markResumable();
+                }
+                onSystemFrame(frame);
             }
             if (
                 frame.type === "assistant" &&
@@ -251,12 +349,24 @@ export async function runClaudeCodeSubagent(
     const resumability = savedSessionId ? "resumable" : "not_resumable";
     // A run can fail after real work (an API error mid-task), so the failure
     // carries how far it got and offers recovery only after the host saved the ID.
-    if (thrown !== undefined)
-        return failAfter(thrown instanceof Error ? thrown.message : String(thrown), {
+    if (thrown !== undefined) {
+        const thrownMessage = thrown instanceof Error ? thrown.message : String(thrown);
+        // The SDK throws the nonzero-exit error after yielding the CLI's error
+        // result; its message only carries stderr (often a non-fatal warning),
+        // while the result text holds the real API error.
+        const resultError = result?.isError && result.text.trim() !== "" ? result.text : undefined;
+        const reported =
+            isProcessExitFailure(thrown) && resultError !== undefined
+                ? resultError
+                : isProcessExitFailure(thrown) && compactFailure !== undefined
+                  ? compactFailure
+                  : thrownMessage;
+        return failAfter(reported, {
             turns,
             lastText,
             resumability,
         });
+    }
     if (result?.subtype === "error_max_turns") {
         return {
             subSessionId,
@@ -265,11 +375,15 @@ export async function runClaudeCodeSubagent(
         };
     }
     if (result === undefined)
-        return failAfter("Claude Code ended without a result", { turns, lastText, resumability });
+        return failAfter(compactFailure ?? "Claude Code ended without a result", {
+            turns,
+            lastText,
+            resumability,
+        });
     // The CLI reports some failures (e.g. "Not logged in") as a successful
     // result whose text is the error, with no assistant reply to read.
     if (result.isError || result.subtype !== "success") {
-        return failAfter(result.text || `Claude Code failed: ${result.subtype}`, {
+        return failAfter(result.text || compactFailure || `Claude Code failed: ${result.subtype}`, {
             turns,
             lastText,
             resumability,
