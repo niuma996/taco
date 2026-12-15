@@ -500,7 +500,7 @@ function wireCompactionHooks(
     disposers.push(
         harness.hooks.on("before_compaction", async (event) => {
             const result = await pinAwareCompact(event);
-            if (result?.compaction) {
+            if (result && "compaction" in result) {
                 compactionReminder.notify();
             }
             return result;

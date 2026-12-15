@@ -48,6 +48,8 @@ import {
     withTelemetryContext,
 } from "../pi/values.ts";
 
+export const NO_MESSAGES_TO_SUMMARIZE = "No messages to summarize";
+
 /**
  * Maximum chars kept from a single `toolResult` text block during compaction.
  * Matches pi's `serializeConversation` 2,000-char ceiling so our head+tail
@@ -500,7 +502,7 @@ async function summarizeHistoryChunks(
         totalUsage = totalUsage ? addUsage(totalUsage, res.value.usage) : res.value.usage;
     }
     if (rollingSummary === undefined || totalUsage === undefined) {
-        return err(new CompactionError("summarization_failed", "No messages to summarize"));
+        return err(new CompactionError("summarization_failed", NO_MESSAGES_TO_SUMMARIZE));
     }
     return ok({ text: rollingSummary, usage: totalUsage });
 }

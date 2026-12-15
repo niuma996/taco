@@ -101,7 +101,7 @@ import {
     executePromptOperation,
     type PromptOperation,
 } from "./operationExecution.ts";
-import { resolvePromptReply } from "./promptReply.ts";
+import { resolveOperationTipEntry, resolvePromptReply } from "./promptReply.ts";
 import {
     ADD_TOOLS_TOOL_NAME,
     DefaultSessionToolController,
@@ -1302,17 +1302,22 @@ export class AttachedSession extends EventEmitter {
             throw toTerminalError("session.prompt", result.value);
         }
 
-        const tipId = result.value.tipId;
-        const entry =
-            tipId === null ? undefined : await this.session.getEntry(tipId, harnessContext);
+        const entry = await resolveOperationTipEntry(
+            this.session,
+            result.value.tipId,
+            result.value.fromTipId,
+            harnessContext,
+        );
         const reply = entry?.type === "message" ? entry.message : undefined;
 
         if (resolvePromptReply(reply, entry) === "reject") {
-            throw new Error(
-                `session.prompt expected an assistant reply, got role=${String(
-                    (reply as { role?: unknown } | undefined)?.role,
-                )}`,
-            );
+            const detail =
+                reply !== undefined
+                    ? `role=${String((reply as { role?: unknown }).role)}`
+                    : entry !== undefined
+                      ? `type=${entry.type}`
+                      : "role=undefined";
+            throw new Error(`session.prompt expected an assistant reply, got ${detail}`);
         }
         // pi's message types carry provider-specific extras (`api`, `deferred`,
         // …) that the protocol models loosely, so a single assertion still
@@ -1443,8 +1448,12 @@ export class AttachedSession extends EventEmitter {
 
     async getOperationText(operationId: string): Promise<string> {
         const outcome = await this.getOperationResult(operationId);
-        if (!outcome?.tipId || outcome.tipId === outcome.fromTipId) return "";
-        const entry = await this.session.getEntry(outcome.tipId, harnessContext);
+        const entry = await resolveOperationTipEntry(
+            this.session,
+            outcome?.tipId,
+            outcome?.fromTipId,
+            harnessContext,
+        );
         return entry?.type === "message" && entry.message.role === "assistant"
             ? textBlocks(entry.message.content).join("\n")
             : "";

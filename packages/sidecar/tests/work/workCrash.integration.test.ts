@@ -211,3 +211,78 @@ it("repairs the exact completed operation after SIGKILL without another driver o
     assert.equal(inspected.length, 1);
     assert.deepEqual(await readFile(metadata.path), beforeBytes);
 });
+
+it("recovers the assistant reply through workRuntimeAdapter when tipId is a compaction entry", async () => {
+    const adapter = workRuntimeAdapter(
+        async () =>
+            ({
+                sessionRegistry: {
+                    withSession: async <T>(
+                        _sessionId: string,
+                        read: (session: Session) => Promise<T>,
+                    ) => {
+                        const entries = new Map<string, unknown>([
+                            [
+                                "a1",
+                                {
+                                    id: "a1",
+                                    parentId: "u1",
+                                    seq: 2,
+                                    timestamp: 2,
+                                    type: "message",
+                                    message: {
+                                        role: "assistant",
+                                        content: [
+                                            { type: "text", text: "recovered across compact" },
+                                        ],
+                                        timestamp: 2,
+                                    },
+                                },
+                            ],
+                            [
+                                "c1",
+                                {
+                                    id: "c1",
+                                    parentId: "a1",
+                                    seq: 3,
+                                    timestamp: 3,
+                                    type: "compaction",
+                                    summary: "summary",
+                                    retainedTail: [],
+                                    tokensBefore: 100,
+                                    fromHook: true,
+                                },
+                            ],
+                        ]);
+                        return read({
+                            getValue: async () => ({
+                                value: {
+                                    operationId: "op-compact",
+                                    kind: "run",
+                                    status: "completed",
+                                    fromTipId: "u1",
+                                    tipId: "c1",
+                                    startedAt: 1,
+                                    endedAt: 3,
+                                },
+                            }),
+                            getEntry: async (id: string) => entries.get(id),
+                        } as unknown as Session);
+                    },
+                },
+            }) as unknown as WorkspaceRuntime,
+    );
+    const observed = await adapter.inspect({
+        workspace: "/ws",
+        sessionId: "sess-1",
+        lane: "main",
+        operationId: "op-compact",
+    });
+    assert.equal(observed.kind, "settled");
+    if (observed.kind !== "settled") return;
+    assert.equal(observed.outcome, "completed");
+    assert.equal(observed.message?.role, "assistant");
+    assert.deepEqual(observed.message?.content, [
+        { type: "text", text: "recovered across compact" },
+    ]);
+});

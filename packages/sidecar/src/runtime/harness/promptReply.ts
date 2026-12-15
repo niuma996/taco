@@ -6,7 +6,40 @@
  * tip it read back is a usable reply.
  */
 
-import type { AgentMessage, Entry } from "../pi/types.ts";
+import type { AgentMessage, Context, Entry } from "../pi/types.ts";
+
+const MAX_COMPACTION_HOPS = 16;
+
+/** Minimal session-entry lookup surface needed to resolve an operation's reply entry. */
+export interface EntryReader {
+    getEntry(id: string, context: Context): Promise<Entry | undefined>;
+}
+
+/**
+ * Walk back from `tipId` across any trailing `compaction` entries committed
+ * during the operation (e.g. an in-run threshold compaction at `may_finish`),
+ * stopping at `fromTipId` so a no-op turn never returns a previous turn's reply.
+ * `branch_summary` is deliberately not skipped: prompt runs never commit one.
+ */
+export async function resolveOperationTipEntry(
+    session: EntryReader,
+    tipId: string | null | undefined,
+    fromTipId: string | null | undefined,
+    context: Context,
+): Promise<Entry | undefined> {
+    if (!tipId || tipId === fromTipId) return undefined;
+    let currentId: string | null = tipId;
+    let hops = 0;
+    while (currentId !== null && currentId !== fromTipId) {
+        const entry = await session.getEntry(currentId, context);
+        if (entry === undefined) return undefined;
+        if (entry.type !== "compaction") return entry;
+        hops += 1;
+        if (hops > MAX_COMPACTION_HOPS) return undefined;
+        currentId = entry.parentId;
+    }
+    return undefined;
+}
 
 /**
  * Whether `prompt()` should accept a branch-tip entry as a valid reply, or

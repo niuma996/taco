@@ -12,6 +12,12 @@ import { isQueueTerminal, type WorkQueueEntry } from "./workQueueTypes.ts";
 
 const log = createLogger("sidecar.work.queue");
 const MIN_WAKE_DELAY_MS = 50;
+
+function formatFailureReason(error: unknown, code: string | undefined): string {
+    const raw = error instanceof Error ? error.message.trim() : "";
+    if (code && raw && raw !== code) return `${code}: ${raw}`;
+    return raw || code || "execution failed";
+}
 type QueueWorkStatus =
     | "running"
     | "waiting"
@@ -396,7 +402,7 @@ export class WorkQueue {
                 current,
                 code === "aborted" || current.cancelRequestedAt !== undefined ? "aborted" : "error",
                 undefined,
-                code ?? "execution failed",
+                formatFailureReason(error, code),
             );
             return true;
         }

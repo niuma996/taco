@@ -145,7 +145,9 @@ function newController(
     let settings: CompactionSettings = {
         enabled: true,
         reserveTokens: 16_384,
-        keepRecentTokens: 20_000,
+        // compactableEntries() totals ~4,054 estimated tokens, so 2,000 cuts m0
+        // during auto-compaction tests while still differing from syncSettings()'s 560.
+        keepRecentTokens: 2_000,
     };
     const harness = {
         events: {
@@ -373,6 +375,45 @@ describe("compaction lifecycle interlock", () => {
 
         assert.equal(compactCalls, 1);
         assert.deepEqual(frames, [], "a lost race must not toast or freeze the input");
+    });
+
+    it("skips auto-compaction without calling lane.compact when nothing is cuttable", async () => {
+        const { adapter, frames } = newAdapter();
+        let compactCalls = 0;
+        const shortEntry = {
+            type: "message",
+            id: "m0",
+            parentId: null,
+            seq: 1,
+            timestamp: 1,
+            message: {
+                role: "user",
+                content: [{ type: "text", text: "short message" }],
+                timestamp: 1,
+            },
+        } as unknown as Entry;
+        const { emitRunEnd, controller } = newController(
+            adapter,
+            async () => {
+                compactCalls += 1;
+            },
+            undefined,
+            COMPACTED_ENTRY_ID,
+            [shortEntry],
+        );
+        const lane = (controller as unknown as { lane: { compact: () => Promise<unknown> } }).lane;
+        const origCompact = lane.compact;
+        lane.compact = async () => {
+            compactCalls += 1;
+            return origCompact();
+        };
+
+        emitRunEnd();
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        assert.equal(compactCalls, 0);
+        assert.deepEqual(frames, []);
     });
 
     it("engages the interlock while compaction runs", async () => {

@@ -373,6 +373,7 @@ export class WorkController {
                       outcome: args.outcome,
                       completeness,
                       excerpt: excerpt(args.resultText),
+                      reason: args.reason,
                       path: args.path,
                   }),
                   directReply:
@@ -789,7 +790,34 @@ interface TemplateArgs {
     readonly outcome: SettleOutcome;
     readonly completeness: "full" | "partial" | "unavailable";
     readonly excerpt: string;
+    readonly reason?: string;
     readonly path?: string;
+}
+
+const MAX_NOTICE_REASON_CHARS = 200;
+
+/**
+ * Strip local filesystem paths and obvious credentials before placing a Work
+ * failure reason onto an IM notice (phones cannot use local paths, and raw
+ * errors may originate outside RPC's `redactUpstreamMessage`).
+ */
+function sanitizeNoticeReason(reason: string): string {
+    let s = reason.replace(/\s+/g, " ").trim();
+    if (s === "") return "";
+    s = s
+        .replace(/[A-Za-z]:[\\/][^\s"'`,;)\]]+/g, "[path]")
+        .replace(/\\\\[^\s"'`,;)\]]+/g, "[path]")
+        .replace(/(?<![A-Za-z0-9_])~\/[^\s"'`,;)\]]+/g, "[path]")
+        .replace(
+            /(?<![A-Za-z0-9:/])\/(?:(?:Users|home|tmp|var|etc|opt|private|Volumes|mnt|root|usr|bin|Library|Applications)(?:\/[^\s"'`,;)\]]*)?|[^\s"'`,;)\]]+\/[^\s"'`,;)\]]+)/g,
+            "[path]",
+        )
+        .replace(
+            /(?:\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_-]{8,}|\bsk-[A-Za-z0-9_-]{16,}|\bxox[baprs]-[A-Za-z0-9-]{8,})/g,
+            "[redacted]",
+        )
+        .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [redacted]");
+    return s.length <= MAX_NOTICE_REASON_CHARS ? s : `${s.slice(0, MAX_NOTICE_REASON_CHARS - 1)}…`;
 }
 
 /**
@@ -811,6 +839,9 @@ export function templateNotice(args: TemplateArgs): string {
     }
     if (args.excerpt !== "") {
         lines.push("", args.excerpt);
+    } else if (args.outcome === "error") {
+        const detail = args.reason ? sanitizeNoticeReason(args.reason) : "";
+        lines.push("", detail !== "" ? `Reason: ${detail}` : "No output was produced.");
     } else {
         lines.push("", "No output was produced.");
     }

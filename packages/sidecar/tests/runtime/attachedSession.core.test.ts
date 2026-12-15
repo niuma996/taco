@@ -25,7 +25,10 @@ import {
     DefaultDeferredToolRegistry,
     type ToolCandidate,
 } from "../../src/runtime/harness/deferredToolRegistry.ts";
-import { resolvePromptReply } from "../../src/runtime/harness/promptReply.ts";
+import {
+    resolveOperationTipEntry,
+    resolvePromptReply,
+} from "../../src/runtime/harness/promptReply.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type {
     AgentLane,
@@ -70,6 +73,8 @@ describe("attachedSession.streaming", () => {
             tokensPerSecond?: number;
             extensionSession?: SessionExtensionSet;
             extensionToolResultHooks?: ToolResultHookBuckets;
+            compaction?: { enabled: boolean; threshold?: number };
+            modelContextWindow?: number;
         } = {},
     ) {
         const env = new NodeExecutionEnv({ cwd: tmp });
@@ -78,6 +83,9 @@ describe("attachedSession.streaming", () => {
         // separate events, the test just does not wait out a simulated token rate.
         const faux = fauxProvider({
             provider: "faux",
+            ...(options.modelContextWindow === undefined
+                ? {}
+                : { models: [{ id: "faux-1", contextWindow: options.modelContextWindow }] }),
             tokensPerSecond: options.tokensPerSecond ?? 0,
             tokenSize: { min: 1, max: 1 },
         } as never);
@@ -98,7 +106,7 @@ describe("attachedSession.streaming", () => {
             tools: (options.tools ?? []) as never,
             resources: {},
             streamOptions: {},
-            compaction: { enabled: false },
+            compaction: options.compaction ?? { enabled: false },
             taskStore: {
                 lists: new Map(),
                 getTaskState: () => ({ planMode: false, currentTask: undefined }),
@@ -928,6 +936,47 @@ describe("attachedSession.streaming", () => {
         });
     });
 
+    describe("AttachedSession.prompt — tip is a compaction entry", () => {
+        it("returns the last assistant reply and operation text when threshold compaction commits at the branch tip", async () => {
+            const finalReplyText = `final assistant answer ${"x".repeat(3000)}`;
+            const attached = await makeAttached("unused", true, {
+                modelContextWindow: 5_000,
+                compaction: { enabled: true, threshold: 0.5 },
+                responses: [
+                    fauxAssistantMessage([fauxText("hello")]),
+                    fauxAssistantMessage([fauxText(finalReplyText)]),
+                    fauxAssistantMessage([fauxText("compaction summary")]),
+                ],
+            });
+            try {
+                // Turn 1 stays below the threshold window so it completes without compacting.
+                const firstReply = await attached.prompt("hi", undefined, undefined, undefined, {
+                    operationId: "op-1",
+                });
+                assert.equal(firstReply.role, "assistant");
+
+                // Turn 2 crosses both the threshold window and keepRecentTokens (2000),
+                // so pi commits a compaction entry as tipId on op-2.
+                const secondReply = await attached.prompt(
+                    "prompt-2 ".repeat(600),
+                    undefined,
+                    undefined,
+                    undefined,
+                    { operationId: "op-2" },
+                );
+                assert.equal(secondReply.role, "assistant");
+                assert.deepEqual(secondReply.content, [{ type: "text", text: finalReplyText }]);
+                assert.equal(await attached.getOperationText("op-2"), finalReplyText);
+                const outcome = await attached.getOperationResult("op-2");
+                assert.ok(outcome?.tipId);
+                const tipEntry = await attached.session.getEntry(outcome.tipId, harnessContext);
+                assert.equal(tipEntry?.type, "compaction");
+            } finally {
+                await attached.dispose();
+            }
+        });
+    });
+
     describe("resolvePromptReply — accepts a terminating toolResult, rejects every other non-assistant tip", () => {
         // Unit coverage for the branches a harness run cannot reach: the faux
         // provider throws `assistant_error` rather than producing a
@@ -1017,6 +1066,224 @@ describe("attachedSession.streaming", () => {
 
         it("rejects when there is no reply at all", () => {
             assert.equal(resolvePromptReply(undefined, undefined), "reject");
+        });
+    });
+
+    describe("resolveOperationTipEntry — walks back across compaction tips without crossing fromTipId", () => {
+        const assistantReply: AgentMessage = {
+            role: "assistant",
+            content: [{ type: "text", text: "ok" }],
+            api: "faux",
+            provider: "faux",
+            model: "faux-1",
+            usage: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 0,
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "stop",
+            timestamp: 0,
+        };
+        const terminatingToolResult: AgentMessage = {
+            role: "toolResult",
+            toolCallId: "tc-1",
+            toolName: "askUser",
+            content: [{ type: "text", text: "ask" }],
+            isError: false,
+            timestamp: 0,
+        };
+        const userMsg: AgentMessage = {
+            role: "user",
+            content: [{ type: "text", text: "hi" }],
+            timestamp: 0,
+        };
+
+        const storeReader = (entries: Record<string, Entry>) => ({
+            getEntry: async (id: string) => entries[id],
+        });
+
+        it("walks back through one or more compaction entries to the assistant reply", async () => {
+            const assistantEntry: Entry = {
+                id: "a1",
+                parentId: "u1",
+                seq: 2,
+                timestamp: 2,
+                type: "message",
+                message: assistantReply,
+            };
+            const comp1: Entry = {
+                id: "c1",
+                parentId: "a1",
+                seq: 3,
+                timestamp: 3,
+                type: "compaction",
+                summary: "s1",
+                retainedTail: [],
+                tokensBefore: 100,
+                fromHook: true,
+            };
+            const comp2: Entry = {
+                id: "c2",
+                parentId: "c1",
+                seq: 4,
+                timestamp: 4,
+                type: "compaction",
+                summary: "s2",
+                retainedTail: [],
+                tokensBefore: 100,
+                fromHook: true,
+            };
+            const reader = storeReader({ a1: assistantEntry, c1: comp1, c2: comp2 });
+            const resolved = await resolveOperationTipEntry(reader, "c2", "u1", harnessContext);
+            assert.equal(resolved?.id, "a1");
+            assert.equal(
+                resolvePromptReply(
+                    resolved?.type === "message" ? resolved.message : undefined,
+                    resolved,
+                ),
+                "accept",
+            );
+        });
+
+        it("preserves terminating toolResult entries behind a compaction tip", async () => {
+            const toolEntry: Entry = {
+                id: "tr1",
+                parentId: "a0",
+                seq: 2,
+                timestamp: 2,
+                type: "message",
+                message: terminatingToolResult,
+                terminate: true,
+            };
+            const comp: Entry = {
+                id: "c1",
+                parentId: "tr1",
+                seq: 3,
+                timestamp: 3,
+                type: "compaction",
+                summary: "s1",
+                retainedTail: [],
+                tokensBefore: 100,
+                fromHook: false,
+            };
+            const resolved = await resolveOperationTipEntry(
+                storeReader({ tr1: toolEntry, c1: comp }),
+                "c1",
+                "u1",
+                harnessContext,
+            );
+            assert.equal(resolved?.id, "tr1");
+            assert.equal(
+                resolvePromptReply(
+                    resolved?.type === "message" ? resolved.message : undefined,
+                    resolved,
+                ),
+                "accept",
+            );
+        });
+
+        it("surfaces user or branch_summary entries behind compaction so resolvePromptReply rejects them", async () => {
+            const userEntry: Entry = {
+                id: "u1",
+                parentId: "prev",
+                seq: 2,
+                timestamp: 2,
+                type: "message",
+                message: userMsg,
+            };
+            const branchEntry: Entry = {
+                id: "b1",
+                parentId: "prev",
+                seq: 2,
+                timestamp: 2,
+                type: "branch_summary",
+                fromId: "other",
+                summary: "branch",
+                fromHook: false,
+            };
+            const compUser: Entry = {
+                id: "cu",
+                parentId: "u1",
+                seq: 3,
+                timestamp: 3,
+                type: "compaction",
+                summary: "s",
+                retainedTail: [],
+                tokensBefore: 10,
+                fromHook: false,
+            };
+            const compBranch: Entry = {
+                id: "cb",
+                parentId: "b1",
+                seq: 3,
+                timestamp: 3,
+                type: "compaction",
+                summary: "s",
+                retainedTail: [],
+                tokensBefore: 10,
+                fromHook: false,
+            };
+            const reader = storeReader({
+                u1: userEntry,
+                b1: branchEntry,
+                cu: compUser,
+                cb: compBranch,
+            });
+            const resolvedUser = await resolveOperationTipEntry(
+                reader,
+                "cu",
+                "prev",
+                harnessContext,
+            );
+            assert.equal(resolvedUser?.id, "u1");
+            assert.equal(
+                resolvePromptReply(
+                    resolvedUser?.type === "message" ? resolvedUser.message : undefined,
+                    resolvedUser,
+                ),
+                "reject",
+            );
+
+            const resolvedBranch = await resolveOperationTipEntry(
+                reader,
+                "cb",
+                "prev",
+                harnessContext,
+            );
+            assert.equal(resolvedBranch?.id, "b1");
+            assert.equal(resolvePromptReply(undefined, resolvedBranch), "reject");
+        });
+
+        it("stops at fromTipId so a compaction tip never returns a prior turn's reply", async () => {
+            const prevAssistant: Entry = {
+                id: "prev-a",
+                parentId: null,
+                seq: 1,
+                timestamp: 1,
+                type: "message",
+                message: assistantReply,
+            };
+            const comp: Entry = {
+                id: "c1",
+                parentId: "prev-a",
+                seq: 2,
+                timestamp: 2,
+                type: "compaction",
+                summary: "s",
+                retainedTail: [],
+                tokensBefore: 10,
+                fromHook: false,
+            };
+            const resolved = await resolveOperationTipEntry(
+                storeReader({ "prev-a": prevAssistant, c1: comp }),
+                "c1",
+                "prev-a",
+                harnessContext,
+            );
+            assert.equal(resolved, undefined);
         });
     });
 });

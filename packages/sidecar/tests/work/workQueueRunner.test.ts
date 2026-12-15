@@ -291,3 +291,29 @@ it("links and settles the Work when cancellation races its preparation", async (
     assert.equal(cancelled?.status, "cancelled");
     assert.equal(cancelled?.work?.workId, "w-preparing");
 });
+
+it("preserves both error code and message in failure reason", async (t) => {
+    let settledReason: string | undefined;
+    const { store, queue } = await rig(t, {
+        execute: async (_entry, hooks) => {
+            await hooks.beforeAccept();
+            await hooks.afterAccept();
+            throw Object.assign(
+                new Error("[upstream] session.prompt expected an assistant reply"),
+                {
+                    code: "internal",
+                },
+            );
+        },
+        settle: async (_entry, outcome, _message, reason) => {
+            assert.equal(outcome, "error");
+            settledReason = reason;
+        },
+    });
+    const entry = (await store.enqueue(intent("fail-with-detail"))).entry;
+    await queue.start();
+    await queue.whenIdle();
+    const expected = "internal: [upstream] session.prompt expected an assistant reply";
+    assert.equal(settledReason, expected);
+    assert.equal((await store.get(entry.queueId))?.reason, expected);
+});

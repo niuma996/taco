@@ -1,6 +1,7 @@
 import { laneState, operationResult } from "@taco-ai/pi-harness/harness/session";
 import { type AgentMessage, asSessionId } from "@taco-ai/protocol";
 import { harnessContext } from "../lib/harnessContext.ts";
+import { resolveOperationTipEntry } from "../runtime/harness/promptReply.ts";
 import { SessionNotFoundError } from "../runtime/session/sessionLookup.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import type { WorkOperationObservation, WorkOperationRuntime } from "./workOperationTypes.ts";
@@ -20,9 +21,12 @@ export function workRuntimeAdapter(
                             await session.getValue(operationResult(ref.operationId), harnessContext)
                         )?.value;
                         if (stored) {
-                            const tip = stored.tipId
-                                ? await session.getEntry(stored.tipId, harnessContext)
-                                : undefined;
+                            const tip = await resolveOperationTipEntry(
+                                session,
+                                stored.tipId,
+                                stored.fromTipId,
+                                harnessContext,
+                            );
                             return {
                                 kind: "settled",
                                 outcome:

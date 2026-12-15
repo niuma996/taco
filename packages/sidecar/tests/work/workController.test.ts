@@ -785,5 +785,38 @@ describe("work.controller", () => {
             });
             assert.doesNotMatch(text, /\/Users\/|\.taco/);
         });
+
+        it("includes sanitized failure reason when error has no excerpt and falls back when absent", () => {
+            const withReason = templateNotice({
+                ...base,
+                outcome: "error",
+                excerpt: "",
+                reason: "internal: model unavailable",
+            });
+            assert.match(withReason, /Reason: internal: model unavailable/);
+            assert.doesNotMatch(withReason, /No output was produced/);
+
+            const withoutReason = templateNotice({
+                ...base,
+                outcome: "error",
+                excerpt: "",
+            });
+            assert.match(withoutReason, /No output was produced/);
+        });
+
+        it("redacts unix and windows paths from error reasons", () => {
+            const text = templateNotice({
+                ...base,
+                outcome: "error",
+                excerpt: "",
+                reason:
+                    "internal: failed reading /Users/alice/.taco/foo.ts, ~/.taco/bar, " +
+                    "C:\\Users\\alice\\work.json, and \\\\server\\share\\file (code=model_unavailable)",
+            });
+            assert.doesNotMatch(text, /\/Users\/|~\//);
+            assert.doesNotMatch(text, /C:\\\\?Users|\\\\server/);
+            assert.match(text, /\[path\]/);
+            assert.match(text, /model_unavailable/);
+        });
     });
 });

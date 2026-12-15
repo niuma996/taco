@@ -18,7 +18,7 @@ import type {
     Model,
     Models,
 } from "../../src/runtime/pi/types.ts";
-import { Result } from "../../src/runtime/pi/values.ts";
+import { CompactionError, Result } from "../../src/runtime/pi/values.ts";
 import { appendUserTag, buildCoalesceTailTagsContextHook } from "../../src/tags/appendUserTag.ts";
 import { buildArtifactOutputContextHook } from "../../src/tags/artifactOutputContext.ts";
 import { tagWrap } from "../../src/tags/builder.ts";
@@ -385,6 +385,18 @@ function emptyPrep(): CompactionPreparation {
     } as CompactionPreparation;
 }
 
+function plainPrep(): CompactionPreparation {
+    const prep = emptyPrep();
+    prep.messagesToSummarize = [
+        {
+            role: "user",
+            content: "hello",
+            timestamp: 0,
+        } as never,
+    ];
+    return prep;
+}
+
 function pinnedPrep(): CompactionPreparation {
     const prep = emptyPrep();
     prep.messagesToSummarize = [
@@ -426,10 +438,10 @@ describe("buildPinAwareCompactHook customInstructions", () => {
         const captured: { customInstructions?: string } = {};
         const hook = hookFor(stubCompact(captured));
         const result = await hook({
-            preparation: emptyPrep(),
+            preparation: plainPrep(),
             customInstructions: "be terse",
         });
-        assert.ok(result?.compaction);
+        assert.ok(result && "compaction" in result);
         assert.equal(captured.customInstructions, "be terse");
     });
 
@@ -456,7 +468,7 @@ describe("buildPinAwareCompactHook customInstructions", () => {
         const captured: { customInstructions?: string } = {};
         const hook = hookFor(stubCompact(captured));
         const result = await hook({ preparation: pinnedPrep() });
-        assert.ok(result?.compaction);
+        assert.ok(result && "compaction" in result);
         assert.ok(result.compaction.summary.startsWith("seven-section"));
         assert.match(result.compaction.summary, /PINNED \(verbatim/);
         assert.match(result.compaction.summary, /NEVER touch prod/);
@@ -497,7 +509,7 @@ describe("buildPinAwareCompactHook customInstructions", () => {
             isSkillFreshlyInvoked: () => false,
         });
         const retired = await retiredHook({ preparation: pinnedPrep() });
-        assert.ok(retired?.compaction);
+        assert.ok(retired && "compaction" in retired);
         assert.equal(retired.compaction.summary.includes("NEVER touch prod"), false);
         assert.match(
             retired.compaction.summary,
@@ -513,7 +525,7 @@ describe("buildPinAwareCompactHook customInstructions", () => {
             isSkillFreshlyInvoked: (name) => name === "rule",
         });
         const refreshed = await refreshedHook({ preparation: pinnedPrep() });
-        assert.ok(refreshed?.compaction);
+        assert.ok(refreshed && "compaction" in refreshed);
         assert.match(refreshed.compaction.summary, /NEVER touch prod/);
     });
 
@@ -530,7 +542,7 @@ describe("buildPinAwareCompactHook customInstructions", () => {
             return Result.ok(value);
         }) as typeof import("../../src/runtime/pi/values.ts").compact;
 
-        const prep = emptyPrep();
+        const prep = plainPrep();
         prep.previousSummary =
             "old summary\n\n=== PINNED (verbatim — do not paraphrase) ===\n\n" +
             '<skill_body name="officecli">HUGE SKILL DOC</skill_body>\n';
@@ -545,7 +557,7 @@ describe("buildPinAwareCompactHook customInstructions", () => {
         });
 
         const result = await hook({ preparation: prep });
-        assert.ok(result?.compaction);
+        assert.ok(result && "compaction" in result);
         assert.equal(
             seenPrevSummary?.includes("HUGE SKILL DOC"),
             false,
@@ -556,6 +568,58 @@ describe("buildPinAwareCompactHook customInstructions", () => {
             result.compaction.summary,
             /Previously loaded skills \(reload via Skill tool if needed\): officecli, impeccable/,
         );
+    });
+
+    it("declines empty compaction when both message pools are empty", async () => {
+        let modelLookups = 0;
+        let compactCalls = 0;
+        const hook = buildPinAwareCompactHook({
+            models: {} as Models,
+            getModel: async () => {
+                modelLookups += 1;
+                return { id: "m" } as Model<never>;
+            },
+            getRetryPolicy: async () => ({}) as never,
+            compact: (async () => {
+                compactCalls += 1;
+                return Result.ok({
+                    summary: "unused",
+                    tokensBefore: 0,
+                    retainedTail: [],
+                    details: { readFiles: [], modifiedFiles: [] },
+                });
+            }) as typeof import("../../src/runtime/pi/values.ts").compact,
+        });
+        const result = await hook({ preparation: emptyPrep() });
+        assert.deepEqual(result, { decline: true });
+        assert.equal(modelLookups, 0);
+        assert.equal(compactCalls, 0);
+    });
+
+    it("does not decline a split turn when turnPrefixMessages is non-empty", async () => {
+        const splitPrep = emptyPrep();
+        splitPrep.isSplitTurn = true;
+        splitPrep.turnPrefixMessages = [
+            { role: "user", content: "split turn prefix", timestamp: 0 } as never,
+        ];
+        let compactCalls = 0;
+        const stub = stubCompact({});
+        const hook = hookFor((async (...args: Parameters<typeof stub>) => {
+            compactCalls += 1;
+            return stub(...args);
+        }) as typeof stub);
+        const result = await hook({ preparation: splitPrep });
+        assert.ok(result && "compaction" in result);
+        assert.equal(compactCalls, 1);
+    });
+
+    it("declines instead of falling back to pi default when summarizer reports No messages to summarize", async () => {
+        const hook = hookFor((async () =>
+            Result.err(
+                new CompactionError("summarization_failed", "No messages to summarize"),
+            )) as typeof import("../../src/runtime/pi/values.ts").compact);
+        const result = await hook({ preparation: plainPrep() });
+        assert.deepEqual(result, { decline: true });
     });
 });
 

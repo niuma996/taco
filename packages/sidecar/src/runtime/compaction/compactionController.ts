@@ -632,6 +632,25 @@ export class CompactionController {
         // budget (see compactionSettings.ts), so borrowing it to express the
         // trigger would re-couple the two budgets this module just split.
         if (usedTokens <= triggerTokens(contextWindow, threshold)) return;
+        try {
+            const [current, entries] = await Promise.all([
+                this.harness.getCompactionSettings(harnessContext),
+                this.getSessionEntries(),
+            ]);
+            if (signal.aborted) return;
+            const prepared = prepareCompaction(entries, current);
+            if (!prepared.ok) {
+                log.error("maybeCompact: prepareCompaction failed:", prepared.error);
+                return;
+            }
+            if (prepared.value === undefined || countToSummarize(prepared.value) === 0) {
+                log.debug("maybeCompact: skipping empty compaction under current keepRecentTokens");
+                return;
+            }
+        } catch (e) {
+            if (!signal.aborted) log.error("maybeCompact: failed to prepare compaction:", e);
+            return;
+        }
         // Busy / another run_end already triggered it — log and retry on the
         // next run_end. `runCompact` reports rather than throws.
         const outcome = await this.runCompact({ kind: "auto", signal });

@@ -12,7 +12,10 @@
 
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
-import { summarizeCompaction } from "../../runtime/compaction/compactionSummarizer.ts";
+import {
+    NO_MESSAGES_TO_SUMMARIZE,
+    summarizeCompaction,
+} from "../../runtime/compaction/compactionSummarizer.ts";
 import type { PinOnceConsumer } from "../../runtime/compaction/pinOnceConsumer.ts";
 import type {
     AgentMessage,
@@ -198,23 +201,35 @@ export interface PinAwareCompactHookOptions {
     readonly getRetiringSkills?: () => readonly string[];
 }
 
+export type PinAwareCompactHookResult =
+    | { compaction: CompactResult }
+    | { decline: true }
+    | undefined;
+
 export function buildPinAwareCompactHook(
     opts: PinAwareCompactHookOptions,
 ): (event: {
     preparation: CompactionPreparation;
     customInstructions?: string;
-}) => Promise<{ compaction: CompactResult } | undefined> {
+}) => Promise<PinAwareCompactHookResult> {
     return async (event) => {
         try {
+            // pi's preparation already reflects the shared settings, so the
+            // cut-point is taken as-is rather than recomputed.
+            const preparation = event.preparation;
+            if (
+                preparation.messagesToSummarize.length === 0 &&
+                preparation.turnPrefixMessages.length === 0
+            ) {
+                log.debug("declining compaction: no messages to summarize");
+                return { decline: true };
+            }
+
             const model = await opts.getModel();
             if (model === undefined) {
                 // No model on the lane — decline and let pi's default path run.
                 return undefined;
             }
-
-            // pi's preparation already reflects the shared settings, so the
-            // cut-point is taken as-is rather than recomputed.
-            const preparation = event.preparation;
 
             // Extract pin content from both message pools; strip from text so
             // the summarizer does not paraphrase bodies that will be appended.
@@ -301,6 +316,12 @@ export function buildPinAwareCompactHook(
                       harnessContext,
                   );
             if (!compactRes.ok) {
+                if (compactRes.error.message === NO_MESSAGES_TO_SUMMARIZE) {
+                    log.debug(
+                        "declining compaction after pin extraction: no messages to summarize",
+                    );
+                    return { decline: true };
+                }
                 log.error("compaction summarizer failed:", compactRes.error);
                 return undefined; // fall back to harness default
             }
