@@ -94,7 +94,7 @@ it("does not report success if the SDK ends with unresolved legacy delivery afte
             input.send("second", "2");
         },
         appendMessages: async () => {},
-        findExecutable: () => "/usr/local/bin/claude",
+        findExecutable: () => ({ path: "/usr/local/bin/claude" }),
         loadSdk: async () => ({
             query: async function* () {
                 yield {
@@ -128,7 +128,7 @@ it("returns an uncertainty error, retains transcript, and closes the SDK without
         appendMessages: async (messages) => {
             appended.push(...messages);
         },
-        findExecutable: () => "/usr/local/bin/claude",
+        findExecutable: () => ({ path: "/usr/local/bin/claude" }),
         loadSdk: async () => ({
             query: ({ prompt }) => ({
                 close: () => {

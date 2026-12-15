@@ -34,7 +34,7 @@ function args(query: ClaudeAgentSdk["query"]): RunClaudeCodeSubagentArgs {
         abortController: new AbortController(),
         appendMessages: async () => {},
         loadSdk: async () => ({ query }),
-        findExecutable: () => "/usr/local/bin/claude",
+        findExecutable: () => ({ path: "/usr/local/bin/claude" }),
     };
 }
 

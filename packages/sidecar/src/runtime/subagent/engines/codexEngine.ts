@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition } from "../../../agents/types.ts";
@@ -9,7 +9,13 @@ import {
     type CodexCommunicationBridge,
     createCodexCommunicationBridge,
 } from "../codex/codexCommunication.ts";
-import { runCodexSubagent } from "../codex/codexRunner.ts";
+import {
+    type CodexState,
+    codexProfileIdentity,
+    readCodexState,
+    runCodexSubagent,
+    writeCodexState,
+} from "../codex/codexRunner.ts";
 import { codexRuntimeUnavailableMessage } from "../codex/codexRuntimeInstall.ts";
 import {
     CODEX_SDK_VERSION,
@@ -18,13 +24,12 @@ import {
     loadCodexSdk,
 } from "../codex/codexSdk.ts";
 import {
-    type CodexState,
-    codexProfileIdentity,
-    readCodexState,
-    writeCodexState,
-} from "../codex/codexState.ts";
-import { isInsideAllowedRoots } from "./allowedCwd.ts";
-import type { AgentEngine, EngineRunRequest, NativeEngineDeps } from "./types.ts";
+    type AgentEngine,
+    type EngineRunRequest,
+    filterCommunicationToolNames,
+    type NativeEngineDeps,
+    resolveAllowedEngineCwd,
+} from "./types.ts";
 
 const log = createLogger("sidecar.codexEngine");
 
@@ -71,12 +76,7 @@ async function runCodex(deps: CodexEngineDeps, args: EngineRunRequest) {
         approvalPolicy: args.codexConfig?.approvalPolicy ?? ("never" as const),
     };
     const skipGitRepoCheck = !(await isInsideGitWorktree(cwd));
-    const communicationNames = (["chatToAgent", "listAgentSessions"] as const).filter(
-        (name) =>
-            args.codexTools === undefined ||
-            args.codexTools.includes(name) ||
-            args.codexTools.includes(`mcp__taco__${name}`),
-    );
+    const communicationNames = filterCommunicationToolNames(args.codexTools);
     const profileIdentity = codexProfileIdentity(
         args.agentType,
         effectiveConfig,
@@ -172,21 +172,12 @@ async function runCodex(deps: CodexEngineDeps, args: EngineRunRequest) {
     }
 }
 
-async function resolveCodexCwd(deps: CodexEngineDeps, requested?: string): Promise<string> {
-    const fallback = deps.executionCwd();
-    const candidate = await realpath(requested ?? fallback).catch(() => undefined);
-    if (!candidate)
-        throw new Error(`Codex cwd is not an existing directory: ${requested ?? fallback}`);
-    const isDir = await stat(candidate)
-        .then((entry) => entry.isDirectory())
-        .catch(() => false);
-    if (!isDir) throw new Error(`Codex cwd is not an existing directory: ${candidate}`);
-    if (!(await isInsideAllowedRoots(candidate, deps.getAllowedCwds()))) {
-        throw new Error(
+function resolveCodexCwd(deps: CodexEngineDeps, requested?: string): Promise<string> {
+    return resolveAllowedEngineCwd(requested, deps.executionCwd(), deps.getAllowedCwds(), {
+        notDirectory: (path) => `Codex cwd is not an existing directory: ${path}`,
+        outsideAllowedRoots: (candidate) =>
             `Codex cwd must be inside the workspace directory or one of its associated directories: ${candidate}`,
-        );
-    }
-    return candidate;
+    });
 }
 
 async function isInsideGitWorktree(cwd: string): Promise<boolean> {

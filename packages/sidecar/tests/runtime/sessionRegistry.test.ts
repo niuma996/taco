@@ -4,7 +4,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { appendFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { asSessionId, type WorkspaceId } from "@taco-ai/protocol";
 import { agentToolPolicy } from "../../src/agents/filterTools.ts";
 import { WorkspaceExtensionSet } from "../../src/extensions/activation.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
+import { SessionMcpToolRegistry } from "../../src/mcp/sessionMcpRegistry.ts";
 import { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
 import { FileError, NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import { JsonlSessionRepo, uuidv7 } from "../../src/runtime/pi/values.ts";
@@ -124,6 +125,44 @@ describe("SessionRegistry", () => {
         });
         await assert.rejects(sr.attach(id), /harness construction failed/);
         assert.equal(disposed, 1);
+    });
+
+    it("mounts no session-level subagent tools when the access gate denies them", async (t) => {
+        const sr = makeRegistry({ resolveSubagentAccess: () => false });
+        const id = asSessionId(uuidv7());
+        await seedSession(repo, id);
+        let captured: string[] = [];
+        t.mock.method(AttachedSession, "create", async (args: { tools: { name: string }[] }) => {
+            captured = args.tools.map((tool: { name: string }) => tool.name);
+            throw new Error("stop after capture");
+        });
+        await assert.rejects(sr.attach(id), /stop after capture/);
+        // The whole subagent family is withheld at mount time — this is the
+        // single boundary that makes `subagents: "deny"` un-bypassable.
+        for (const name of ["agent", "chatToAgent", "listAgentSessions", "agentAbort"]) {
+            assert.ok(!captured.includes(name), `expected ${name} to be withheld`);
+        }
+        // Inline skills stay available; only their subagent mode is gated.
+        assert.ok(captured.includes("skill"));
+    });
+
+    it("mounts session-level subagent tools when the access gate allows them", async (t) => {
+        const sr = makeRegistry({
+            resolveSubagentAccess: () => true,
+            chatToAgent: async () => ({ text: "" }) as never,
+            listAgentSessions: async () => [],
+        });
+        const id = asSessionId(uuidv7());
+        await seedSession(repo, id);
+        let captured: string[] = [];
+        t.mock.method(AttachedSession, "create", async (args: { tools: { name: string }[] }) => {
+            captured = args.tools.map((tool: { name: string }) => tool.name);
+            throw new Error("stop after capture");
+        });
+        await assert.rejects(sr.attach(id), /stop after capture/);
+        for (const name of ["agent", "chatToAgent", "listAgentSessions", "agentAbort", "skill"]) {
+            assert.ok(captured.includes(name), `expected ${name} to be mounted`);
+        }
     });
 
     it("reads concurrently created sessions without listing unrelated sessions", async (t) => {
@@ -662,54 +701,6 @@ describe("SessionRegistry", () => {
         const meta = await sr.openSession(asSessionId(id));
         rmSync(meta.path, { force: true });
         assert.equal(await sr.getSessionActivityAt(asSessionId(id)), 1_700_000_000_000);
-    });
-
-    it("opening a v3 subagent session writes taco facts before the importer drops metadata", async () => {
-        const sr = makeRegistry();
-        const parentId = uuidv7();
-        const childId = uuidv7();
-        await seedSession(sr.repo, parentId);
-        const placeholder = await sr.repo.create({ id: childId, cwd }, harnessContext);
-        const childPath = placeholder.metadata.path;
-        await placeholder.close(harnessContext);
-        writeFileSync(
-            childPath,
-            `${JSON.stringify({
-                type: "session",
-                version: 3,
-                id: childId,
-                timestamp: "2026-08-13T16:17:40.770Z",
-                cwd,
-                metadata: {
-                    kind: "subagent",
-                    agentType: "explorer",
-                    parentSessionId: parentId,
-                    parentToolCallId: "call_1",
-                    depth: 1,
-                },
-            })}\n${JSON.stringify({
-                type: "message",
-                id: "m1",
-                parentId: null,
-                timestamp: "2026-08-13T16:17:40.795Z",
-                message: { role: "user", content: [{ type: "text", text: "explore" }] },
-            })}\n`,
-        );
-        sr.invalidateListCache();
-
-        const recovered = await sr.withSession(asSessionId(childId), (session) =>
-            readSessionFacts(session),
-        );
-        assert.equal(recovered.kind, "subagent");
-        assert.equal(recovered.agentType, "explorer");
-        assert.equal(recovered.parentSessionId, parentId);
-        assert.equal(recovered.parentToolCallId, "call_1");
-        assert.equal(recovered.depth, 1);
-
-        sr.invalidateListCache();
-        const again = await sr.getSessionFacts(asSessionId(childId));
-        assert.equal(again.kind, "subagent");
-        assert.equal(again.agentType, "explorer");
     });
 
     // pi's repo throws "Session is already open" on a second concurrent open of
@@ -1285,6 +1276,74 @@ describe("SessionRegistry", () => {
         }
     });
 
+    // Two clients can mount one session; closing either must not tear down a
+    // harness the other is still driving.
+    it("detaches only when the last connection releases its reference", async () => {
+        const sr = makeRegistry();
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+
+        const originalCreate = AttachedSession.create;
+        let disposed = 0;
+        AttachedSession.create = (async (args: Parameters<typeof AttachedSession.create>[0]) =>
+            ({
+                session: args.session,
+                on: () => undefined,
+                dispose: async () => {
+                    disposed++;
+                    await args.session.close(harnessContext);
+                },
+            }) as unknown as AttachedSession) as typeof AttachedSession.create;
+
+        try {
+            await sr.attach(id, { thinkingLevel: "off", connectionId: "a" });
+            await sr.attach(id, { thinkingLevel: "off", connectionId: "b" });
+
+            // A caller holding no reference cannot unmount someone else's session.
+            assert.equal(await sr.detach(id, "c"), true);
+            assert.equal(await sr.detach(id), true);
+            assert.equal(await sr.detach(id, "a"), true);
+            assert.equal(disposed, 0);
+            assert.ok(sr.getAttached(id));
+
+            assert.equal(await sr.detach(id, "b"), false);
+            assert.equal(disposed, 1);
+            assert.equal(sr.getAttached(id), undefined);
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.dispose();
+        }
+    });
+
+    it("keeps a session mounted when a connection closes", async () => {
+        const sr = makeRegistry();
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+
+        const originalCreate = AttachedSession.create;
+        AttachedSession.create = (async (args: Parameters<typeof AttachedSession.create>[0]) =>
+            ({
+                session: args.session,
+                on: () => undefined,
+                dispose: () => args.session.close(harnessContext),
+            }) as unknown as AttachedSession) as typeof AttachedSession.create;
+
+        try {
+            await sr.attach(id, { thinkingLevel: "off", connectionId: "a" });
+            sr.releaseConnection("a");
+
+            assert.ok(sr.getAttached(id));
+            // With no reference left, an in-process detach tears down as before.
+            assert.equal(await sr.detach(id), false);
+            assert.equal(sr.getAttached(id), undefined);
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.dispose();
+        }
+    });
+
     // deleteSession detaches, then removes the file. If the slot were released
     // between the two, a queued attach could reopen the handle and pi's
     // `delete` would throw "Session is open".
@@ -1434,7 +1493,7 @@ describe("SessionRegistry", () => {
         const sr = makeRegistry({
             toolsBuilder: (_sid, taskState) => {
                 seenByBuilder = taskState;
-                return [fakeTool("fake-tool")];
+                return { tools: [fakeTool("fake-tool")], policyBlocked: [] };
             },
         });
         const { tools, taskState } = await sr.toolsForChildSession(asSessionId(id));
@@ -1569,5 +1628,145 @@ describe("SessionRegistry system-prompt thunk", () => {
             "prompt v2 (rebuilt after a policy change)",
             "a session attached after the rebuild must see the current prompt, not the one captured when SessionRegistry was constructed",
         );
+    });
+});
+
+describe("SessionRegistry attach references", () => {
+    // The ephemeral overlay only needs to exist for the reference bookkeeping;
+    // skip real discovery so these tests never touch the network.
+    let originalPrepare: typeof SessionMcpToolRegistry.prototype.prepare;
+
+    beforeEach(() => {
+        cwd = mkdtempSync(join(tmpdir(), "taco-sr-cwd-"));
+        sessionsRoot = mkdtempSync(join(tmpdir(), "taco-sr-sessions-"));
+        env = new NodeExecutionEnv({ cwd });
+        repo = new JsonlSessionRepo({ fileSystem: env, sessionsRoot });
+        models = createModels();
+        originalPrepare = SessionMcpToolRegistry.prototype.prepare;
+        SessionMcpToolRegistry.prototype.prepare = async () => {};
+    });
+
+    afterEach(() => {
+        SessionMcpToolRegistry.prototype.prepare = originalPrepare;
+        rmSync(cwd, { recursive: true, force: true });
+        rmSync(sessionsRoot, { recursive: true, force: true });
+    });
+
+    /** Stub the harness so attach reaches the reference bookkeeping without a real model. */
+    function stubAttach(): void {
+        AttachedSession.create = (async (args: Parameters<typeof AttachedSession.create>[0]) =>
+            ({
+                session: args.session,
+                on: () => undefined,
+                dispose: () => args.session.close(harnessContext),
+            }) as unknown as AttachedSession) as typeof AttachedSession.create;
+    }
+
+    it("an attach that finishes after its connection dropped does not pin the session", async () => {
+        const originalCreate = AttachedSession.create;
+        let connectionLive = true;
+        const sr = makeRegistry({ isConnectionActive: () => connectionLive });
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+        stubAttach();
+        try {
+            // The connection drops while the mount is in flight.
+            connectionLive = false;
+            await assert.rejects(
+                sr.attach(id, { connectionId: "conn-dead" }),
+                /connection closed during session attach/,
+            );
+            // The mount was undone, so the session is not pinned to the dead
+            // connection: a live caller can attach and detach it cleanly.
+            connectionLive = true;
+            await sr.attach(id, { connectionId: "conn-live" });
+            assert.equal(await sr.detach(id, "conn-live"), false);
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.detach(id).catch(() => undefined);
+        }
+    });
+
+    it("releaseAttachRef drops only the named connection's reference", async () => {
+        const originalCreate = AttachedSession.create;
+        const sr = makeRegistry();
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+        stubAttach();
+        try {
+            await sr.attach(id, { connectionId: "conn-a" });
+            await sr.attach(id, { connectionId: "conn-b" });
+            // Rolling back one caller's failed attach leaves the other holder.
+            await sr.releaseAttachRef(id, "conn-a");
+            assert.equal(await sr.detach(id, "conn-b"), false, "last holder detaches");
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.detach(id).catch(() => undefined);
+        }
+    });
+
+    /** An ephemeral HTTP server needs no child process, so construction is inert. */
+    const ephemeral = [{ id: "ephemeral", transport: "http" as const, url: "http://127.0.0.1:9" }];
+
+    it("defers unmount while a turn runs, then reaps an unheld ephemeral session on settle", async () => {
+        const originalCreate = AttachedSession.create;
+        const sr = makeRegistry();
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+        let state: "idle" | "running" = "running";
+        const settled: (() => void)[] = [];
+        AttachedSession.create = (async (args: Parameters<typeof AttachedSession.create>[0]) =>
+            ({
+                session: args.session,
+                on: () => undefined,
+                once: (event: string, cb: () => void) => {
+                    if (event === "prompt.settled") settled.push(cb);
+                },
+                getExecutionState: async () => state,
+                dispose: () => args.session.close(harnessContext),
+            }) as unknown as AttachedSession) as typeof AttachedSession.create;
+        try {
+            await sr.attach(id, { connectionId: "acp", ephemeralMcpServers: ephemeral });
+            // A turn is in flight: the ACP connection's detach must not cut it off.
+            assert.equal(await sr.detach(id, "acp"), true);
+            assert.ok(sr.getAttached(id), "harness survives the turn");
+            // The turn settles; the deferred reap tears the unheld session down.
+            state = "idle";
+            for (const cb of settled) cb();
+            await sr.detach(id);
+            assert.equal(sr.getAttached(id), undefined, "reaped after the turn settled");
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.detach(id).catch(() => undefined);
+        }
+    });
+
+    it("reaps an idle session with an ephemeral overlay when its connection closes", async () => {
+        const originalCreate = AttachedSession.create;
+        const sr = makeRegistry();
+        const id = asSessionId(uuidv7());
+        await seedSession(sr.repo, id);
+        sr.invalidateListCache();
+        AttachedSession.create = (async (args: Parameters<typeof AttachedSession.create>[0]) =>
+            ({
+                session: args.session,
+                on: () => undefined,
+                once: () => undefined,
+                getExecutionState: async () => "idle" as const,
+                dispose: () => args.session.close(harnessContext),
+            }) as unknown as AttachedSession) as typeof AttachedSession.create;
+        try {
+            await sr.attach(id, { connectionId: "acp", ephemeralMcpServers: ephemeral });
+            sr.releaseConnection("acp");
+            // Drain the slot so the fire-and-forget reap finishes first.
+            await sr.detach(id);
+            assert.equal(sr.getAttached(id), undefined, "unheld ephemeral session is reaped");
+        } finally {
+            AttachedSession.create = originalCreate;
+            await sr.detach(id).catch(() => undefined);
+        }
     });
 });

@@ -6,14 +6,17 @@
 
 import type { SessionId } from "@taco-ai/protocol";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import { isBotGroupSessionId } from "../bots/botGroupPaths.ts";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import { IM_SHELL_TOOL_NAME } from "../channels/virtualWorkspace.ts";
 import type { WorkspaceExtensionSet } from "../extensions/index.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { PermissionBroker } from "../permissions/permissionBroker.ts";
-import type { PlanSnapshotPublisher } from "../plan/planPushAdapter.ts";
+import type { PlanSnapshotPublisher } from "../plan/planMode.ts";
 import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
+import { type BotClusterToolBridge, createBotClusterTools } from "../tools/botClusterTools.ts";
 import {
+    type FsToolsPolicy,
     isFsToolDenied,
     type ResolveExtensionFileAccess,
     type WorkspaceFileAccess,
@@ -58,26 +61,76 @@ function dedupOverride(
     ];
 }
 
+/** Session-level subagent tools, filtered by `filterToolsForPolicy` and by `SessionRegistry.attach()`. */
+export const SUBAGENT_TOOL_NAMES = new Set([
+    "agent",
+    "chatToAgent",
+    "listAgentSessions",
+    "botDelegateToWorkspace",
+]);
+
+/** Shared tool-access gate consumed by both IM policies and bot policies. */
+export interface ToolAccessPolicy {
+    readonly fsTools: FsToolsPolicy;
+    readonly shell: "allow" | "deny";
+    readonly subagents?: "allow" | "deny";
+}
+
+export function toolBlockedReason(
+    name: string,
+    policy: ToolAccessPolicy | undefined,
+    resolveExtension?: ResolveExtensionFileAccess,
+): string | undefined {
+    if (!policy) return undefined;
+    if (policy.shell === "deny" && name === IM_SHELL_TOOL_NAME) {
+        return "policy:shell-denied";
+    }
+    if (policy.subagents === "deny" && SUBAGENT_TOOL_NAMES.has(name)) {
+        return "policy:subagents-denied";
+    }
+    if (isFsToolDenied(name, policy.fsTools, resolveExtension)) {
+        return policy.fsTools === "read-only" ? "policy:fs-read-only" : "policy:fs-denied";
+    }
+    return undefined;
+}
+
 /**
- * Apply an IM workspace policy to a fully assembled tool set.
+ * Apply a tool-access policy to a fully assembled tool set.
  *
  * Runs LAST, after extension/custom tools have been merged, so a same-named
  * `shell` / `read` / `write` / `edit` / `grep` / `glob` contributed by an
- * extension cannot reintroduce a tool the policy denies. Non-fs tools
- * (agent, skill, todo_write, memory, ask_user) are never removed.
+ * extension cannot reintroduce a tool the policy denies.
  */
+export function filterToolsForPolicy(
+    tools: TacoTool[],
+    policy: ToolAccessPolicy,
+    resolveExtension?: ResolveExtensionFileAccess,
+): TacoTool[] {
+    const fsPolicy = policy.fsTools;
+    const denyShell = policy.shell === "deny";
+    const denySubagents = policy.subagents === "deny";
+    if (
+        (fsPolicy === undefined || fsPolicy === false || fsPolicy === "allow") &&
+        !denyShell &&
+        !denySubagents
+    ) {
+        return tools;
+    }
+    return tools.filter(
+        ({ name }) => toolBlockedReason(name, policy, resolveExtension) === undefined,
+    );
+}
+
+/** Apply an IM workspace policy to a fully assembled tool set. */
 export function filterToolsForImPolicy(
     tools: TacoTool[],
     policy: ImWorkspacePolicy,
     resolveExtension?: ResolveExtensionFileAccess,
 ): TacoTool[] {
-    const fsPolicy = policy.tools.fsTools;
-    const denyShell = policy.tools.shell === "deny";
-    if (fsPolicy === "allow" && !denyShell) return tools;
-    return tools.filter(
-        ({ name }) =>
-            !(denyShell && name === IM_SHELL_TOOL_NAME) &&
-            !isFsToolDenied(name, fsPolicy, resolveExtension),
+    return filterToolsForPolicy(
+        tools,
+        { fsTools: policy.tools.fsTools, shell: policy.tools.shell },
+        resolveExtension,
     );
 }
 
@@ -89,6 +142,10 @@ export interface WorkspaceToolBuilderOptions {
     permissionBroker: PermissionBroker;
     extensions?: Readonly<WorkspaceExtensionSet>;
     resolveImPolicy(): ImWorkspacePolicy | undefined;
+    /** Optional unified tool policy (used by bots; falls back to `resolveImPolicy`). */
+    resolveToolPolicy?: () => ToolAccessPolicy | undefined;
+    /** Bot cluster communication bridge; when present, injects the 5 bot cluster tools. */
+    botClusterBridge?: BotClusterToolBridge;
     /** The workspace's extension declarations; see `WorkspaceFileAccess`. */
     fileAccess?: WorkspaceFileAccess;
     isWorktreeAvailable(): boolean;
@@ -100,14 +157,33 @@ export interface WorkspaceToolBuilderOptions {
 export type WorkspaceToolsBuilder = (
     sessionId: SessionId,
     taskState: SessionTaskState,
-) => TacoTool[];
+) => AssembledToolSet;
+
+/**
+ * One assembled tool set: what the model may call, and what the access
+ * policy took away.
+ *
+ * The two halves are computed in a single pass over the merged tool set, so a
+ * listing can show a denied built-in without re-running the assembly (which
+ * mutates resident-access state as it merges).
+ */
+interface AssembledToolSet {
+    /** The tools the model may call. */
+    readonly tools: TacoTool[];
+    /**
+     * The built-in tools the access policy removed. The model cannot call
+     * them, but a listing must still show them: a policy that hides a tool is
+     * indistinguishable from a tool that never existed.
+     */
+    readonly policyBlocked: TacoTool[];
+}
 
 /** One builder for prompt placeholders and real per-session task/plan state. */
 export function createWorkspaceToolBuilder(
     options: WorkspaceToolBuilderOptions,
 ): WorkspaceToolsBuilder {
     const extensionTools = options.extensions?.toolsWithSource() ?? [];
-    return (sessionId: SessionId, taskState: SessionTaskState): TacoTool[] => {
+    return (sessionId: SessionId, taskState: SessionTaskState): AssembledToolSet => {
         const base =
             options.tools ??
             defaultToolsWithTasks(
@@ -123,15 +199,29 @@ export function createWorkspaceToolBuilder(
                 options.artifactStore,
             );
         const policy = options.resolveImPolicy();
+        const toolPolicy: ToolAccessPolicy | undefined =
+            options.resolveToolPolicy?.() ??
+            (policy ? { fsTools: policy.tools.fsTools, shell: policy.tools.shell } : undefined);
         const artifactStore = options.artifactStore;
         const publishAllowed =
             !options.tools &&
             artifactStore !== undefined &&
             (options.isPublishArtifactEnabled?.() ?? true) &&
-            (!policy || policy.executionDir.mode === "per-chat");
+            (!policy || policy.executionDir.mode === "per-chat") &&
+            (!toolPolicy ||
+                toolPolicy.fsTools === undefined ||
+                toolPolicy.fsTools === false ||
+                toolPolicy.fsTools === "allow");
         const publish =
             publishAllowed && artifactStore ? createPublishArtifactTool(artifactStore) : undefined;
-        const available = publish ? [...base, publish] : base;
+        const isBotGroupSession = isBotGroupSessionId(sessionId);
+        const botTools =
+            !options.tools && options.botClusterBridge
+                ? createBotClusterTools(options.botClusterBridge, {
+                      includeGroupNoReply: isBotGroupSession,
+                  })
+                : [];
+        const available = [...base, ...(publish ? [publish] : []), ...botTools];
         const merged =
             extensionTools.length > 0 ? dedupOverride(available, extensionTools) : available;
         // The resident set owns these names: an extension tool that overrides
@@ -153,23 +243,45 @@ export function createWorkspaceToolBuilder(
                 options.fileAccess?.withdrawResidentAccess(entry.tool.name, entry.name);
             }
         }
-        const filtered = policy
-            ? filterToolsForImPolicy(merged, policy, options.fileAccess?.resolver)
+        const allowedByPolicy = toolPolicy
+            ? filterToolsForPolicy(merged, toolPolicy, options.fileAccess?.resolver)
             : merged;
+        const allowedNames = new Set(allowedByPolicy.map(({ name }) => name));
+        const blockedByPolicy = toolPolicy
+            ? merged.filter(({ name }) => !allowedNames.has(name))
+            : [];
+        // Background bot group turns have no interactive askUser modal; strip it so
+        // group turns cannot stall waiting for a UI response that will never arrive.
+        // The strip is not a policy denial, so it happens before the partition:
+        // a stripped tool must stay out of the listing, not reappear as blocked.
+        const offered = isBotGroupSession
+            ? allowedByPolicy.filter((tool) => tool.name !== "askUser")
+            : allowedByPolicy;
+        const policyBlocked = isBotGroupSession
+            ? blockedByPolicy.filter((tool) => tool.name !== "askUser")
+            : blockedByPolicy;
         const worktreeTools = options.isWorktreeAvailable() ? [createWorktreeStartTool()] : [];
         if (worktreeTools.length > 0) {
             options.fileAccess?.addResidentNames(worktreeTools.map(({ name }) => name));
         }
-        return orderTools([...filtered, ...worktreeTools]);
+        return {
+            tools: orderTools([...offered, ...worktreeTools]),
+            policyBlocked: orderTools(policyBlocked),
+        };
     };
 }
 
 /** Shared live view for the main and subagent deferred-tool prompt catalogs. */
 export function listVisibleDeferredTools(
     registry: DeferredToolRegistry,
-    resolveImPolicy: () => ImWorkspacePolicy | undefined,
+    resolvePolicy: () => ImWorkspacePolicy | ToolAccessPolicy | undefined,
 ): { name: string; summary: string }[] {
-    const fsToolsPolicy = resolveImPolicy()?.tools.fsTools;
+    const resolved = resolvePolicy();
+    const fsToolsPolicy = resolved
+        ? "tools" in resolved
+            ? resolved.tools.fsTools
+            : resolved.fsTools
+        : undefined;
     return registry
         .listDeferred()
         .filter(
@@ -182,6 +294,7 @@ export function listVisibleDeferredTools(
 /** Workspace-level tools are prompt/filter inputs and must not mutate task state. */
 export function assembleWorkspaceTools(options: WorkspaceToolBuilderOptions): {
     tools: TacoTool[];
+    policyBlocked: TacoTool[];
     toolsBuilder: WorkspaceToolsBuilder;
 } {
     const toolsBuilder = createWorkspaceToolBuilder(options);
@@ -190,8 +303,10 @@ export function assembleWorkspaceTools(options: WorkspaceToolBuilderOptions): {
         planState: { active: false, currentSlug: null },
         tasksDir: "",
     };
+    const assembled = toolsBuilder("" as SessionId, ephemeralTaskState);
     return {
-        tools: toolsBuilder("" as SessionId, ephemeralTaskState),
+        tools: assembled.tools,
+        policyBlocked: assembled.policyBlocked,
         toolsBuilder,
     };
 }

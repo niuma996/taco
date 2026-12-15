@@ -42,11 +42,12 @@ import {
 import type { ChildAttachDeps } from "./childAttach.ts";
 import { findClaudeExecutable, loadClaudeAgentSdk } from "./claudeCode/claudeCodeSdk.ts";
 import { loadCodexSdk } from "./codex/codexSdk.ts";
+import { createAcpEngine } from "./engines/acpEngine.ts";
 import { createClaudeCodeEngine } from "./engines/claudeCodeEngine.ts";
 import { createCodexEngine } from "./engines/codexEngine.ts";
-import { normalizeSubagentRuntime } from "./engines/runtime.ts";
 import { createStandardEngine } from "./engines/standardEngine.ts";
 import type { AgentEngine, NativeEngineDeps } from "./engines/types.ts";
+import { normalizeSubagentRuntime } from "./engines/types.ts";
 import type { SubagentExecution } from "./subagentCoordination.ts";
 import { type ResumeSubagentArgs, runSubagentResume } from "./subagentResume.ts";
 import { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
@@ -68,8 +69,10 @@ export interface AgentSpawnerOptions {
      * them under the process cwd instead of beside the sessions.
      */
     readonly sessionsRoot: string;
-    /** Workspace/associated roots a Codex cwd may resolve into. */
+    /** Workspace/associated roots a Codex/ACP cwd may resolve into. */
     readonly getAllowedCwds?: () => readonly string[];
+    /** Returns a denial reason when the workspace/session policy forbids spawning external ACP runtimes. */
+    readonly checkAcpAllowed?: (parentSessionId?: SessionId) => string | undefined;
     readonly env: NodeExecutionEnv;
     readonly models: MutableModels;
     /**
@@ -255,6 +258,11 @@ export class AgentSpawner extends EventEmitter {
                 ...nativeDeps,
                 getAllowedCwds: () => this.getAllowedCwds(),
                 loadCodexSdkForRun: () => this.loadCodexSdkForRun(),
+            }),
+            acp: createAcpEngine({
+                ...nativeDeps,
+                getAllowedCwds: () => this.getAllowedCwds(),
+                checkAcpAllowed: options.checkAcpAllowed,
             }),
         };
         const execution: SubagentExecution = {

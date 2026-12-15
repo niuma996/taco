@@ -19,8 +19,8 @@ import {
 } from "../session/sessionFacts.ts";
 import type { SessionRegistry } from "../session/sessionRegistry.ts";
 import type { AgentConversationRuntime } from "./agentConversationRuntime.ts";
-import { normalizeSubagentRuntime } from "./engines/runtime.ts";
 import type { AgentEngine, EngineRunRequest } from "./engines/types.ts";
+import { normalizeSubagentRuntime } from "./engines/types.ts";
 import type {
     BackgroundSubagentLauncher,
     SubagentEvents,
@@ -28,7 +28,7 @@ import type {
 } from "./subagentCoordination.ts";
 import type { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
-import { subagentStartupFailure } from "./subagentStartupFailure.ts";
+import { subagentStartupFailure } from "./subagentRunner.ts";
 import type { SubagentSessionArgs } from "./subagentTypes.ts";
 
 export interface SubagentSpawnCoordinatorOptions {
@@ -269,6 +269,9 @@ export class SubagentSpawnCoordinator {
                       ...(def.codex !== undefined ? { codexConfig: def.codex } : {}),
                       ...(def.tools !== undefined ? { codexTools: def.tools } : {}),
                   }
+                : {}),
+            ...(normalizeSubagentRuntime(def.runtime) === "acp"
+                ? { ...(def.acp !== undefined ? { acpConfig: def.acp } : {}) }
                 : {}),
         };
         if (!args.background) {

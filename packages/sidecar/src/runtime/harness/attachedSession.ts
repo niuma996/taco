@@ -26,6 +26,7 @@ import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
 import { activeArtifactOutput, revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
 import { sessionArtifactStagingDir } from "../../artifacts/artifactStaging.ts";
+import { resolveMasterTacoHomeAccess } from "../../bots/masterAccessPolicy.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";
@@ -43,8 +44,11 @@ import { createLogger } from "../../lib/logger.ts";
 import { textBlocks } from "../../lib/textBlocks.ts";
 import { createTopicUsageTracker } from "../../memory/dream/usageTracker.ts";
 import { MemoryExtractorImpl, type MemoryStore } from "../../memory/index.ts";
-import type { PlanWriteApprover } from "../../permissions/mutationGate.ts";
-import type { PlanModeState } from "../../plan/planModeState.ts";
+import type {
+    MutationGateUnattendedMode,
+    PlanWriteApprover,
+} from "../../permissions/mutationGate.ts";
+import type { PlanModeState } from "../../plan/planMode.ts";
 import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
 import type { ImChannelContext } from "../../tags/index.ts";
@@ -234,12 +238,17 @@ export interface AttachedSessionOptions {
      * Absent in contexts with no approval UI; the gate then keeps refusing.
      */
     requestPlanWriteApproval?: PlanWriteApprover;
+    /** Resolve effective unattended governance mode for the current turn. */
+    resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /** User-level memory store — drives extraction + context injection. */
     memoryStore?: MemoryStore;
     /** Read-through store for inherited context; defaults to `memoryStore`. */
     memoryContextStore?: MemoryContextSource;
     /** True for IM workspaces; disables title summarization and channel-unsafe path hints. */
     isIm?: boolean;
+    isBotScope?: boolean;
+    /** True only for the singleton Master Bot (`id === MASTER_BOT_ID`). */
+    isMasterBot?: boolean;
     /**
      * Resolves the optional lightweight model for one bounded auxiliary
      * scenario. Called on each request rather than captured, so a
@@ -1039,8 +1048,13 @@ export class AttachedSession extends EventEmitter {
                 // $TACO_HOME itself (taco.json) stays out of reach.
                 mutationGateExtraWriteRoots:
                     args.sessionKind === "main" && !args.isIm
-                        ? [join(tacoHome(), "skills"), join(tacoHome(), "agents")]
+                        ? args.isMasterBot
+                            ? resolveMasterTacoHomeAccess().writableRoots
+                            : !args.isBotScope
+                              ? [join(tacoHome(), "skills"), join(tacoHome(), "agents")]
+                              : undefined
                         : undefined,
+                mutationGateAcpProtectedAgentsDir: join(tacoHome(), "agents"),
                 mutationGatePlanSafeWriteRoots: artifactStagingDir
                     ? [artifactStagingDir]
                     : undefined,
@@ -1049,20 +1063,36 @@ export class AttachedSession extends EventEmitter {
                 // `cd` into. Subagents inherit them: the grant belongs to the
                 // workspace, not to one session.
                 getMutationGateAssociatedRoots: args.getAssociatedRoots,
-                // An IM conversation is driven by a third party, so its reads
-                // are fenced to the workspace's own directory plus the
-                // directories the user associated with it. A local session's
-                // reads stay unfenced.
-                mutationGateReadRoots: args.isIm
-                    ? {
-                          primary: args.env.cwd,
-                          getAssociated: args.getAssociatedRoots,
-                          extra: [args.attachmentsDir],
-                      }
-                    : undefined,
+                // Both IM and bot conversations can be driven by third parties
+                // or unattended triggers, so their reads are fenced to the
+                // workspace's own directory plus explicitly associated roots.
+                // Master Bot additionally receives tiered `$TACO_HOME` access
+                // (sessions/bots/groups/work/policies read-only; workspace/skills/agents/memory writable)
+                // while credential files (`taco.json`, `channels/`) stay fenced out.
+                mutationGateReadRoots:
+                    args.isIm || args.isBotScope
+                        ? {
+                              primary: args.env.cwd,
+                              getAssociated: args.getAssociatedRoots,
+                              extra: [
+                                  args.attachmentsDir,
+                                  ...(artifactStagingDir ? [artifactStagingDir] : []),
+                                  ...(args.isMasterBot
+                                      ? (() => {
+                                            const access = resolveMasterTacoHomeAccess();
+                                            return [
+                                                ...access.writableRoots,
+                                                ...access.readOnlyPaths,
+                                            ];
+                                        })()
+                                      : []),
+                              ],
+                          }
+                        : undefined,
                 // Plan mode's one escape hatch: the user approves a write
                 // outside the plan document through the desktop prompt.
                 requestPlanWriteApproval: args.requestPlanWriteApproval,
+                resolveUnattendedMode: args.resolveUnattendedMode,
                 checkpointManager: attached.checkpoints,
                 // Passed through, not currently read: keeps the pinOnce wiring
                 // live end-to-end so a future pinOnce tag only touches its hook.
@@ -1337,6 +1367,14 @@ export class AttachedSession extends EventEmitter {
         return model?.input.includes("image") ?? false;
     }
 
+    /** Current model identity (async — owned by the lane). */
+    async getModelIdentity(): Promise<
+        { readonly provider: string; readonly modelId: string } | undefined
+    > {
+        const model = await this.lane.getModel(harnessContext);
+        return model ? { provider: model.provider, modelId: model.id } : undefined;
+    }
+
     /** Switch model (persisted to the session). */
     async setModel(model: Model<Api>): Promise<void> {
         // pi 0.85 takes a ModelIdentity (provider + id) rather than the full
@@ -1518,7 +1556,12 @@ export class AttachedSession extends EventEmitter {
 
     /** Fetch current session context info. Delegates to ContextInfoService. */
     async getContextInfo(): Promise<SessionContextInfoResult> {
-        return await this.contextInfo.getContextInfo();
+        // The service owns context accounting; the thinking level lives on the
+        // attached session, so it is merged here rather than threaded through.
+        return {
+            ...(await this.contextInfo.getContextInfo()),
+            thinkingLevel: this.getThinkingLevel(),
+        };
     }
 
     async dispose(): Promise<void> {

@@ -10,7 +10,7 @@
  * search output puts the best matches at the start.
  */
 
-import type { ToolResultEvent, ToolResultPatch } from "../../extensions/types.ts";
+import type { ToolResultEvent, ToolResultPatch } from "@taco-ai/extension-api";
 
 /** ~25k tokens at the usual 2-4 chars/token — a few of these still fit a 200k window. */
 const TOOL_RESULT_MAX_CHARS = 100_000;

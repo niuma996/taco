@@ -9,11 +9,11 @@ import {
     fauxProvider,
     fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import type { ToolResultHook } from "@taco-ai/extension-api";
 import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
 import type { SubagentSpawnContext } from "../../src/agents/types.ts";
-import type { ToolResultHook } from "../../src/extensions/types.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
-import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { createPlanModeState } from "../../src/plan/planMode.ts";
 import { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";

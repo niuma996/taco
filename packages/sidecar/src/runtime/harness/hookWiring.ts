@@ -32,13 +32,16 @@ import type { MemoryContextSource } from "../../memory/types.ts";
 import {
     createMutationGateHook,
     type MutationGateOptions,
+    type MutationGateUnattendedMode,
     type PlanWriteApprover,
 } from "../../permissions/mutationGate.ts";
+import { readSkillFrontmatter } from "../../skills/skillFrontmatter.ts";
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
     buildArtifactOutputContextHook,
     buildArtifactStagingContextHook,
     buildAssociatedWorkspacesContextHook,
+    buildBotGroupContextHook,
     buildCoalesceTailTagsContextHook,
     buildCompactionReminderHook,
     buildDropPolicyContextHook,
@@ -205,6 +208,8 @@ export interface HookWiringOptions {
      * them; AttachedSession grants them to local main sessions only.
      */
     mutationGateExtraWriteRoots?: readonly string[];
+    /** Global agents dir whose `runtime: acp` definitions cannot be written/edited by model tools. */
+    mutationGateAcpProtectedAgentsDir?: string;
     /** Session-private write roots allowed even in plan mode (e.g. artifact staging). */
     mutationGatePlanSafeWriteRoots?: readonly string[];
     /**
@@ -232,6 +237,8 @@ export interface HookWiringOptions {
      * contexts with no approval UI, where the gate keeps refusing.
      */
     requestPlanWriteApproval?: PlanWriteApprover;
+    /** Resolve effective unattended mode for non-interactive bot/delegated turns. */
+    resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /**
      * Turn-scoped pre-write snapshots. When present, the mutation gate captures
      * each allowed `write` / `edit` target before it changes, so a turn's edits
@@ -333,42 +340,39 @@ export interface WireHarnessResult {
     skillReinjector?: SkillReinjectorHandle;
 }
 
-export async function wireHarnessHooks(
-    harness: AgentHarness<ExecutionToolContext>,
-    lane: AgentLane,
-    opts: HookWiringOptions,
-): Promise<WireHarnessResult> {
-    const disposers: Array<() => void> = [];
-    let skillReinjector: SkillReinjectorHandle | undefined;
+interface HookAdapters {
+    onContext: (
+        hook: (event: ContextEvent) => ContextHookResult | Promise<ContextHookResult>,
+    ) => () => void;
+    onToolCall: (
+        hook: (
+            event: ToolCallEvent,
+        ) => ToolCallResult | undefined | Promise<ToolCallResult | undefined>,
+    ) => () => void;
+    onToolResult: (
+        hook: (
+            event: ToolResultEvent,
+            runId: string,
+        ) => ToolResultPatch | undefined | Promise<ToolResultPatch | undefined>,
+    ) => () => void;
+}
 
+function createHookAdapters(harness: AgentHarness<ExecutionToolContext>): HookAdapters {
     /**
      * Adapt a sidecar context hook to pi's `transform_context` contract.
-     *
-     * The two differ in one way that matters: pi's event also carries
-     * `systemPrompt`, and its handlers chain. Our hooks only ever rewrite
-     * `messages`, so returning just that field leaves the system prompt to
-     * whichever hook (if any) owns it.
+     * Returning just `messages` leaves `systemPrompt` to whichever hook owns it.
      */
-    const onContext = (
-        hook: (event: ContextEvent) => ContextHookResult | Promise<ContextHookResult>,
-    ): (() => void) =>
+    const onContext: HookAdapters["onContext"] = (hook) =>
         harness.hooks.on("transform_context", async (event) => {
             const result = await hook({ messages: event.messages });
             return result?.messages === undefined ? undefined : { messages: result.messages };
         });
 
     /**
-     * Adapt a sidecar tool-call hook to pi's `before_tool` contract.
-     *
-     * Two shape differences: the extension API names the arguments `input`
-     * (pi: `args`) and reports refusal as a flat `{block, reason}` (pi: a
-     * nested `{block: {reason}}`, whose presence alone is the refusal).
+     * Adapt a sidecar tool-call hook to pi's `before_tool` contract (`input` vs
+     * `args`, flat `{block, reason}` vs nested `{block: {reason}}`).
      */
-    const onToolCall = (
-        hook: (
-            event: ToolCallEvent,
-        ) => ToolCallResult | undefined | Promise<ToolCallResult | undefined>,
-    ): (() => void) =>
+    const onToolCall: HookAdapters["onToolCall"] = (hook) =>
         harness.hooks.on("before_tool", async (event, context) => {
             const signal = (context as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
             const result = await hook({
@@ -384,17 +388,8 @@ export async function wireHarnessHooks(
 
     /**
      * Adapt a sidecar tool-result hook to pi's `after_tool` contract.
-     *
-     * `details` is `unknown` on our side but must be `JsonValue` for pi, which
-     * persists it on the entry. The cast is safe in practice — hooks only ever
-     * put JSON-serialisable data there — and pi validates on commit.
      */
-    const onToolResult = (
-        hook: (
-            event: ToolResultEvent,
-            runId: string,
-        ) => ToolResultPatch | undefined | Promise<ToolResultPatch | undefined>,
-    ): (() => void) =>
+    const onToolResult: HookAdapters["onToolResult"] = (hook) =>
         harness.hooks.on("after_tool", async (event) => {
             const result = await hook(
                 {
@@ -421,28 +416,29 @@ export async function wireHarnessHooks(
             };
         });
 
-    // ── protocol context hooks (trusted, not wrapped) ──
+    return { onContext, onToolCall, onToolResult };
+}
+
+function wireProtocolContextHooks(
+    opts: HookWiringOptions,
+    onContext: HookAdapters["onContext"],
+): { disposers: Array<() => void>; skillReinjector?: SkillReinjectorHandle } {
+    const disposers: Array<() => void> = [];
+    let skillReinjector: SkillReinjectorHandle | undefined;
+
     // 1. strip `drop` policy tags before LLM conversion
     disposers.push(onContext(buildDropPolicyContextHook()));
-    // 2. append `<instructions>` (CLAUDE.md) when missing or changed. The tag
-    //    is `drop` at compaction, so the next call after a compact re-injects.
-    //    Append, not unshift: putting this at messages[0] and then skipping it
-    //    on later turns rewrote the prompt-cache prefix every 20 calls.
+    // 2. append `<instructions>` (CLAUDE.md) when missing or changed.
     disposers.push(
         onContext(
             buildInstructionsContextHook({
                 cwd: opts.cwd,
                 sources: opts.configSources,
-                // Fall back to "no config" (= defaults) when the caller did
-                // not supply a thunk — preserves the documented behavior
-                // for tests / older call sites that don't pass it through.
                 getConfig: opts.getInstructionsConfig ?? (() => undefined),
             }),
         ),
     );
-    // 3a. append `<associated_workspaces>` — the directories the workspace is
-    //     associated with. The model needs to know they exist to use them;
-    //     the hook injects nothing when the set is empty.
+    // 3a. append `<associated_workspaces>` and `<artifact_staging>`
     if (opts.getAssociatedRoots) {
         disposers.push(
             onContext(buildAssociatedWorkspacesContextHook({ getRoots: opts.getAssociatedRoots })),
@@ -451,36 +447,23 @@ export async function wireHarnessHooks(
     if (opts.getArtifactStagingDir) {
         disposers.push(onContext(buildArtifactStagingContextHook(opts.getArtifactStagingDir)));
     }
-    // 3b. append `<im_channel>` (channel type + id) for IM sessions only. The
-    //     getter yields undefined for non-IM workspaces so this is a no-op there.
+    // 3b. append `<im_channel>` and `<bot_group>`
     if (opts.getImChannelContext) {
         disposers.push(onContext(buildImChannelContextHook(opts.getImChannelContext)));
     }
+    disposers.push(onContext(buildBotGroupContextHook()));
     // 4. append `<reply_language>` whenever getUiLocale() returns a value.
-    //    Tail placement keeps messages[0] stable across locale-stable turns.
     if (opts.getUiLocale) {
         disposers.push(onContext(buildReplyLanguageContextHook(opts.getUiLocale)));
     }
-    // 5. strip signature-bearing ThinkingContent blocks when thinkingLevel === "off",
-    //    preventing Anthropic from triggering signature replay with
-    //    thinking={type:"disabled"}. The thunk reads harness state live so
-    //    `setThinkingLevel` takes effect on the next LLM call; session storage
-    //    is untouched and history remains visible.
+    // 5. strip signature-bearing ThinkingContent blocks when thinkingLevel === "off"
     disposers.push(onContext(buildStripThinkingContextHook(opts.getThinkingLevel)));
-    // 6. plan mode directive: while plan mode is active, inject a read-only
-    //    planning prompt that guides the model to use the explorer subagent.
+    // 6. plan mode directive
     const getActiveTasksState = opts.getActiveTasksState;
     if (getActiveTasksState) {
         disposers.push(onContext(buildPlanModeContextHook(() => getActiveTasksState().planState)));
     }
     // 7. skill body reinjection: drain pending queue + restore compacted-away skill bodies
-    //
-    // Gated on the thunk being supplied at all, not on it being non-empty right
-    // now: a workspace that starts with zero skills but gets one hot-loaded
-    // later needs this hook installed from the start, since it is wired once
-    // per harness and cannot be added after attach. `SkillStore.skills` is a
-    // getter (not a captured array) so every hook invocation re-reads the
-    // live list through `getSkills`.
     const getSkills = opts.getSkills;
     if (getSkills) {
         const { hook, handle } = buildSkillReinjector({
@@ -492,22 +475,23 @@ export async function wireHarnessHooks(
         skillReinjector = handle;
     }
 
-    // ── session_before_compact hook (trusted, not wrapped) ──
-    // 7. pin-aware compression: extractAndStripPinned + taco's
-    //    `summarizeCompaction` (rolling chunking + parallel split-turn + pin
-    //    instructions on customInstructions) + extended file ops + verbatim pin
-    //    tail + retired-skill reload index. Throws fall back to the harness's
-    //    default compaction path (never blocks the call).
-    //    On success, arms the per-session compaction reminder (single
-    //    `<compaction_reminder>` next context build). Skill survival counters
-    //    advance on `compaction_end` (completed) so fallback compactions also
-    //    retire expired skills instead of leaking them forever.
+    return { disposers, skillReinjector };
+}
+
+function wireCompactionHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    lane: AgentLane,
+    opts: HookWiringOptions,
+    skillReinjector: SkillReinjectorHandle | undefined,
+): {
+    disposers: Array<() => void>;
+    compactionReminderHook: ReturnType<typeof buildCompactionReminderHook>["hook"];
+} {
+    const disposers: Array<() => void> = [];
     const compactionReminder = buildCompactionReminderHook();
     const pinAwareCompact = buildPinAwareCompactHook({
         models: opts.models,
         getModel: () => lane.getModel(harnessContext),
-        // The harness-level policy, which is the same source pi's default
-        // summarization path retries with.
         getRetryPolicy: () => harness.getRetryPolicy(harnessContext),
         pinOnceConsumer: opts.pinOnceConsumer,
         isSkillFreshlyInvoked: (name) => skillReinjector?.isFreshlyInvoked?.(name) ?? false,
@@ -530,32 +514,28 @@ export async function wireHarnessHooks(
             }),
         );
     }
+    return { disposers, compactionReminderHook: compactionReminder.hook };
+}
 
-    // ── memory context hook — injects the <memory> tag on every context build.
-    // Runs after protocol hooks so memory is the outermost user-context layer.
-    // Appended at the tail (see appendUserTag) so injection never rewrites
-    // messages[0] and busts the prompt-cache prefix. Resident by design: the
-    // tag is a per-request overlay, so it survives compaction for free.
+function wireTailContextHooks(
+    opts: HookWiringOptions,
+    onContext: HookAdapters["onContext"],
+    compactionReminderHook: ReturnType<typeof buildCompactionReminderHook>["hook"],
+): Array<() => void> {
+    const disposers: Array<() => void> = [];
+
     if (opts.memoryStore) {
         disposers.push(onContext(buildMemoryContextHook(opts.memoryStore)));
     }
-
-    // ── task-driven context hooks (both gated on getActiveTasksState) ──
-    //  - active_tasks: continuation guidance for unfinished tasks
-    //  - todo_reminder: nags when TodoWrite unused 10+ assistant turns
     if (opts.getActiveTasksState) {
         const getState = opts.getActiveTasksState;
         disposers.push(onContext(buildActiveTasksContextHook(getState)));
         disposers.push(onContext(buildTodoWriteReminderContextHook(() => getState().store)));
     }
-
-    // ── subagent budget hook — injects <subagent_budget> near a limit.
-    //    A subagent session only; a main session has no run budget.
     if (opts.getSubagentBudget) {
         disposers.push(onContext(buildSubagentBudgetContextHook(opts.getSubagentBudget)));
     }
 
-    // ── extension context hooks (wrapped, errors → undefined) ──
     const extCtxHooks = opts.extensionContextHooks ?? { builtins: [], external: [] };
     const allExtCtxHooks = [
         ...extCtxHooks.builtins.map((h) => wrapContextHook(h, "ext-builtin")),
@@ -565,35 +545,26 @@ export async function wireHarnessHooks(
         disposers.push(onContext(wrapped));
     }
 
-    // ── artifact_output context hook — appends `<artifact_output>` for active
-    //    authorized IM turns. Placed after stable tail tags (memory, extensions)
-    //    because the per-turn directory name changes every turn, and before
-    //    `<env>` so it stays stable across minute boundaries within a turn.
     if (opts.getArtifactOutputDir) {
         disposers.push(onContext(buildArtifactOutputContextHook(opts.getArtifactOutputDir)));
     }
-
-    // ── env context hook — appends `<env as_of="…">` (current local time).
-    //    Placed after stable tail tags (instructions, memory, extensions, …)
-    //    so minute-by-minute timestamp changes sit at the very end of the
-    //    context window instead of invalidating stable tail blocks before it.
     disposers.push(onContext(buildEnvContextHook()));
-
-    // ── compaction_reminder context hook — fires once after each compaction.
-    //    Registered after all content hooks so it sees the fully transformed
-    //    message list, then appends at the tail (does not rewrite messages[0]).
-    disposers.push(onContext(compactionReminder.hook));
-
-    // ── coalesce trailing synthetic tail tags by TagSource ──
-    //    Registered LAST so all protocol, task, and extension tail tags share
-    //    one framing header per source instead of emitting 6-10 user messages.
+    disposers.push(onContext(compactionReminderHook));
+    // Registered LAST so all protocol, task, and extension tail tags share
+    // one framing header per source instead of emitting 6-10 user messages.
     disposers.push(onContext(buildCoalesceTailTagsContextHook()));
 
-    // ── extension tool_call / tool_result hooks (wrapped) ──
-    // before_tool fails CLOSED: `undefined` means "allow", so a gatekeeper hook
-    // that hangs or throws would silently permit the very call it exists to
-    // block. Timing out into a `block` is the safe direction — the tool call is
-    // refused with a reason instead of slipping through.
+    return disposers;
+}
+
+function wireToolCallHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    opts: HookWiringOptions,
+    onToolCall: HookAdapters["onToolCall"],
+): Array<() => void> {
+    const disposers: Array<() => void> = [];
+    // before_tool fails CLOSED: a gatekeeper hook that hangs or throws blocks
+    // the tool call instead of silently allowing it.
     for (const hook of opts.extensionToolCallHooks ?? []) {
         disposers.push(
             onToolCall(
@@ -604,36 +575,48 @@ export async function wireHarnessHooks(
             ),
         );
     }
-    // ── mutation gate (trusted) ──
-    // Registration order is no longer a correctness requirement for blocking:
-    // pi 0.85's `before_tool` short-circuits on the first hook that returns a
-    // `block`, so an extension can no longer overwrite the gate's refusal (the
-    // pre-0.85 bus was last-writer-wins, which is why the gate had to be last).
-    // It stays last so arg rewrites from extensions are visible to the gate.
+    const getActiveTasksState = opts.getActiveTasksState;
     if (opts.mutationGateRoot && getActiveTasksState) {
         const checkpoints = opts.checkpointManager;
         const gate = createMutationGateHook({
             root: opts.mutationGateRoot,
             resolveExtensionFileAccess: opts.resolveExtensionFileAccess,
             extraWriteRoots: opts.mutationGateExtraWriteRoots,
+            acpProtectedAgentsDir: opts.mutationGateAcpProtectedAgentsDir,
             planSafeWriteRoots: opts.mutationGatePlanSafeWriteRoots,
             getAssociatedRoots: opts.getMutationGateAssociatedRoots,
             readRoots: opts.mutationGateReadRoots,
             getPlanState: () => getActiveTasksState().planState,
             requestPlanWriteApproval: opts.requestPlanWriteApproval,
+            resolveUnattendedMode: opts.resolveUnattendedMode,
             captureBeforeWrite: checkpoints
                 ? (path) => checkpoints.captureBeforeWrite(path)
                 : undefined,
             onSnapshotFailure: (path, reason) => {
                 log.error(`checkpoint snapshot failed for ${path}: ${reason}`);
             },
-            // Unknown-tool path fence exemption. Resolved live from the
-            // harness toolset (not a captured list) so toolset refreshes —
-            // deferred tools, addTools, skill packs — are reflected. MCP and
-            // extension tools carry no `taco` metadata, so they are fenced.
             isKnownReadOnly: async (toolName) => {
                 const tools = await harness.getTools(harnessContext);
                 return tools.find((t) => t.name === toolName)?.taco?.mutates === false;
+            },
+            isAllowedInReadOnlyTurn: async (toolName, input) => {
+                if (toolName === "botSendMessage" || toolName === "botSendToGroup") {
+                    return true;
+                }
+                if (toolName === "agent" || toolName === "chatToAgent") {
+                    const tools = await harness.getTools(harnessContext);
+                    return tools.some((t) => t.name === toolName);
+                }
+                if (toolName === "skill") {
+                    const requested = typeof input.skill === "string" ? input.skill : "";
+                    const skill = opts.getSkills?.().find((s) => s.name === requested);
+                    if (!skill) return true;
+                    const runAs = readSkillFrontmatter(skill.filePath).runAs ?? "inline";
+                    if (runAs !== "subagent") return true;
+                    const tools = await harness.getTools(harnessContext);
+                    return tools.some((t) => t.name === "agent");
+                }
+                return false;
             },
         });
         disposers.push(
@@ -646,8 +629,6 @@ export async function wireHarnessHooks(
                         reason: "mutation gate failed or timed out; blocking to fail closed",
                     }),
                     {
-                        // Only an approval wait needs the long deadline; without
-                        // an approver the gate keeps the ordinary hook budget.
                         timeoutMs: opts.requestPlanWriteApproval
                             ? PLAN_WRITE_APPROVAL_HOOK_TIMEOUT_MS
                             : undefined,
@@ -656,11 +637,18 @@ export async function wireHarnessHooks(
             ),
         );
     }
+    return disposers;
+}
 
-    // pi's AgentToolResult does not declare isError; a normally returned
-    // agent failure therefore reaches after_tool as a successful execution.
-    // Bridge the agent's details contract through the explicit patch channel
-    // before extensions run, so their patches retain the final say.
+function wireToolResultHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    lane: AgentLane,
+    opts: HookWiringOptions,
+    onToolResult: HookAdapters["onToolResult"],
+): Array<() => void> {
+    const disposers: Array<() => void> = [];
+
+    // Bridge agent failure details through the explicit patch channel before extensions run.
     disposers.push(
         harness.hooks.on("after_tool", (event) => {
             if (event.toolName !== "agent") return undefined;
@@ -680,8 +668,6 @@ export async function wireHarnessHooks(
     const extToolResultHooks = opts.extensionToolResultHooks ?? { builtins: [], external: [] };
     const runScoped = extToolResultHooks.runScopedBuiltins ?? [];
     if (runScoped.length > 0) {
-        // Take the snapshot at the admitted operation's first drive, not from an
-        // event delivered later. The operation ID is stable across retries and resumes.
         let run: { id: string; enabled: boolean[] } | undefined;
         disposers.push(
             harness.hooks.on("before_drive", (event) => {
@@ -709,13 +695,18 @@ export async function wireHarnessHooks(
     for (const hook of extToolResultHooks.external) {
         disposers.push(onToolResult(wrapHook(hook, "tool_result:external")));
     }
-    // Registered last: pi chains after_tool handlers in order, so the cap sees
-    // what extensions produced and nothing after it can re-inflate the result.
+    // Registered last so nothing after it can re-inflate the tool result.
     disposers.push(onToolResult((event) => capToolResult(event)));
 
-    // ── prompt-cache fingerprint (always on; hashes only, no payload body) ──
-    // Logs system / tools / messages[0] hashes so a later cacheRead≈128 miss
-    // can name which field moved. Does not rewrite the payload.
+    return disposers;
+}
+
+function wirePayloadHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    opts: HookWiringOptions,
+): Array<() => void> {
+    const disposers: Array<() => void> = [];
+
     disposers.push(
         harness.hooks.on("before_payload", (event) => {
             const key = opts.fingerprintKey ?? event.lane;
@@ -724,22 +715,8 @@ export async function wireHarnessHooks(
         }),
     );
 
-    // ── debug hook (gated by TACO_DEBUG_LLM_PAYLOAD=1) ──
-    // stderr → sidecar-log event → desktop Console / LLM Dump panel. Off by
-    // default to avoid polluting production stderr.
-    //
-    // Single-line constraint: each stderr line MUST keep the `[taco:llm]`
-    // prefix at column 0 — the desktop matches it with `startsWith` and the
-    // logger's `<ts> [level] [scope]` format would break that. This is a
-    // structured debug channel that borrows stderr, not a log: it writes
-    // stderr directly and deliberately bypasses `lib/logger.ts`.
-    // Tauri's `BufReader::lines()` splits on `\n`, so multi-line content
-    // gets truncated and later lines lose the prefix and are dropped.
-    // Fix: escape `\n` / `\r` to literal `\\n` / `\\r` before printing;
-    // the desktop unescapes on display.
-    //
-    // Safety: even with debug on, logs must not leak raw API keys — reuse
-    // `secretRedaction.redactString` to scrub before fold.
+    // Debug hook (gated by TACO_DEBUG_LLM_PAYLOAD=1): writes single-line
+    // redacted `[taco:llm]` records directly to stderr for the desktop Debug panel.
     if (process.env.TACO_DEBUG_LLM_PAYLOAD) {
         disposers.push(
             harness.hooks.on("before_payload", (event) => {
@@ -748,15 +725,9 @@ export async function wireHarnessHooks(
                     messages?: Array<{ role: string; content: string | unknown[] }>;
                 };
                 const fold = (s: string): string => s.replace(/\r/g, "\\r").replace(/\n/g, "\\n");
-                // `content` may be string or block array; normalize to one
-                // line (cap raised so system prompt / long messages stay visible).
                 const render = (c: string | unknown[]): string => {
                     const raw = typeof c === "string" ? c : JSON.stringify(c);
                     const capped = raw.length > 2000 ? `${raw.slice(0, 2000)}…` : raw;
-                    // Scrub API keys / tokens BEFORE fold so [taco:llm] prefix
-                    // is preserved and line breaks stay escaped. redactString
-                    // returns the redacted text unchanged on miss (zero overhead
-                    // when there's nothing to redact).
                     const [scrubbed] = redactString(capped);
                     return fold(scrubbed);
                 };
@@ -764,8 +735,6 @@ export async function wireHarnessHooks(
                     process.stderr.write(`[taco:llm] ${s}\n`);
                 };
                 dump("=== payload to model ===");
-                // `system` is a separate field in Anthropic, not a message —
-                // print it on its own line.
                 if (payload.system !== undefined) {
                     dump(`[system] ${render(payload.system)}`);
                 }
@@ -777,10 +746,30 @@ export async function wireHarnessHooks(
         );
     }
 
+    return disposers;
+}
+
+export async function wireHarnessHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    lane: AgentLane,
+    opts: HookWiringOptions,
+): Promise<WireHarnessResult> {
+    const adapters = createHookAdapters(harness);
+    const protocol = wireProtocolContextHooks(opts, adapters.onContext);
+    const compaction = wireCompactionHooks(harness, lane, opts, protocol.skillReinjector);
+    const disposers: Array<() => void> = [
+        ...protocol.disposers,
+        ...compaction.disposers,
+        ...wireTailContextHooks(opts, adapters.onContext, compaction.compactionReminderHook),
+        ...wireToolCallHooks(harness, opts, adapters.onToolCall),
+        ...wireToolResultHooks(harness, lane, opts, adapters.onToolResult),
+        ...wirePayloadHooks(harness, opts),
+    ];
+
     return {
         unsubscribe: () => {
             for (const off of disposers) off();
         },
-        skillReinjector,
+        skillReinjector: protocol.skillReinjector,
     };
 }

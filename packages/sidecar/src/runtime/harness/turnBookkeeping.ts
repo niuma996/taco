@@ -9,6 +9,7 @@
  * only the harness event bus, the session, and a handful of getters.
  */
 
+import type { SessionEventPayload } from "@taco-ai/protocol";
 import type { CheckpointManager } from "../../checkpoints/manager.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { TopicUsageTracker } from "../../memory/dream/usageTracker.ts";
@@ -61,11 +62,28 @@ const REPUBLISHED_EVENTS = [
     "usage",
 ] as const satisfies readonly HarnessEvent["type"][];
 
+type WireEventType = SessionEventPayload["type"];
+type RepublishedEventType = (typeof REPUBLISHED_EVENTS)[number];
+/** Split into `session.tool_call_*` before they reach `session.event`. */
+type SplitBeforeWire = "tool_start" | "tool_update" | "tool_end";
+type MissingFromRepublish = Exclude<WireEventType, RepublishedEventType>;
+type UnexpectedOnWire = Exclude<Exclude<RepublishedEventType, SplitBeforeWire>, WireEventType>;
+/** Fails the build when the republish list and the wire union drift apart. */
+const _republishMatchesWire: [MissingFromRepublish, UnexpectedOnWire] extends [never, never]
+    ? true
+    : never = true;
+
+/** The harness events that reach a client — the republish set, narrowed by the list above. */
+export type RepublishedHarnessEvent = Extract<
+    HarnessEvent,
+    { type: (typeof REPUBLISHED_EVENTS)[number] }
+>;
+
 export interface TurnBookkeepingArgs {
     readonly harness: AgentHarness<TacoToolContext>;
     readonly session: Session;
     /** Forward a harness event onto the session's "event" stream. */
-    readonly emitEvent: (event: HarnessEvent) => void;
+    readonly emitEvent: (event: RepublishedHarnessEvent) => void;
     readonly getCheckpoints: () => CheckpointManager | undefined;
     readonly getExtractor: () => MemoryExtractor | undefined;
     readonly getTitleSummarizer: () => TitleSummarizer | undefined;
@@ -157,7 +175,7 @@ export function createMemoryExtractionHandlers(args: MemoryExtractionHandlerArgs
 export function wireTurnBookkeeping(args: TurnBookkeepingArgs): Array<() => void> {
     const { harness, session, emitEvent, getCheckpoints, getExtractor, getTitleSummarizer } = args;
 
-    const republish = (event: HarnessEvent): void => {
+    const republish = (event: RepublishedHarnessEvent): void => {
         if (
             event.type === "message_end" &&
             event.message.role === "assistant" &&

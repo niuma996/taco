@@ -73,6 +73,7 @@ async function fixture(
             standard: engine,
             "claude-code": { ...engine, runtime: "claude-code" },
             codex: { ...engine, runtime: "codex" },
+            acp: { ...engine, runtime: "acp" },
         },
         sessionsRoot,
         workspaceKey: ws.workspaceKey,

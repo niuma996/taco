@@ -11,12 +11,12 @@ import type { BackgroundWorkHooks, BackgroundWorkSettlement } from "../../work/w
 import { uuidv7 } from "../pi/values.ts";
 import type { SessionRegistry } from "../session/sessionRegistry.ts";
 import type { AgentConversationRuntime } from "./agentConversationRuntime.ts";
-import { normalizeSubagentRuntime } from "./engines/runtime.ts";
 import type { AgentEngine } from "./engines/types.ts";
+import { normalizeSubagentRuntime } from "./engines/types.ts";
 import type { SubagentEvents, SubagentExecution } from "./subagentCoordination.ts";
 import { formatBackgroundNotification, SubagentNoticeDelivery } from "./subagentNoticeDelivery.ts";
 import type { PendingSubagentResult } from "./subagentPending.ts";
-import { SubagentPendingStore } from "./subagentPendingStore.ts";
+import { SubagentPendingStore } from "./subagentPending.ts";
 import { subagentResultPath } from "./subagentResultsDir.ts";
 import type { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
@@ -86,6 +86,20 @@ export interface BackgroundSubagentCoordinatorOptions {
     readonly workspaceKey: WorkspaceId;
     readonly execution: SubagentExecution;
     readonly events: SubagentEvents;
+}
+
+interface BackgroundRunContext {
+    readonly sessionArgs: SubagentSessionArgs;
+    readonly parentSessionId: SessionId;
+    readonly parentToolCallId: string;
+    readonly childSessionId: SessionId;
+    readonly runId: string;
+    readonly resultPath: string;
+    readonly description: string | undefined;
+    readonly controller: AbortController;
+    readonly workId: string | undefined;
+    workAttemptId?: string;
+    settledResult?: SubagentRunResult;
 }
 
 export class BackgroundSubagentCoordinator {
@@ -245,9 +259,19 @@ export class BackgroundSubagentCoordinator {
         // formatBackgroundNotification / deliverSubagentResult, and still
         // delivers an error envelope so the parent is not left with a receipt
         // that never settles.
-        let workAttemptId: string | undefined;
+        const ctx: BackgroundRunContext = {
+            sessionArgs,
+            parentSessionId,
+            parentToolCallId,
+            childSessionId,
+            runId,
+            resultPath,
+            description,
+            controller,
+            workId,
+        };
         const execute = async (attemptId?: string) => {
-            workAttemptId = attemptId;
+            ctx.workAttemptId = attemptId;
             if (sessionArgs.resume)
                 return this.execution.track(parentSessionId, parentToolCallId, () =>
                     this.execution.resume({
@@ -280,238 +304,12 @@ export class BackgroundSubagentCoordinator {
                 ? this.workHooks.run(workId, childSessionId, execute)
                 : execute(),
         );
-        let settledResult: SubagentRunResult | undefined;
         const run = execution
-            .then(async (result) => {
-                settledResult = { ...result, aborted: controller.signal.aborted || result.aborted };
-                this.conversation.settling(childSessionId);
-                if (result.waiting) {
-                    if (workId !== undefined)
-                        await this.workHooks?.onWaiting?.(workId, result.waiting, workAttemptId);
-                    return;
-                }
-                // The timeout and `abortSubagentRun` fire the same controller,
-                // so an aborted run reads as "aborted" here regardless of
-                // which one stopped it — a deliberate stop, not a failure.
-                let outcome =
-                    controller.signal.aborted || result.aborted
-                        ? ("aborted" as const)
-                        : result.isError
-                          ? ("error" as const)
-                          : ("completed" as const);
-                let path = await this.writeBackgroundResult(resultPath, result.resultText);
-                let settlement: BackgroundWorkSettlement | undefined;
-                if (workId !== undefined) {
-                    settlement =
-                        (await this.workHooks?.onSettle(workId, parentSessionId, {
-                            attemptId: workAttemptId,
-                            outcome,
-                            resultText: result.resultText,
-                            partial: result.partial === true,
-                            ...(path !== undefined ? { path } : {}),
-                        })) || undefined;
-                }
-                if (settlement?.kind === "committed") {
-                    outcome = settlement.outcome;
-                    path = settlement.path;
-                    workAttemptId = settlement.attemptId;
-                } else if (settlement?.kind === "retry") {
-                    workAttemptId = settlement.attemptId ?? workAttemptId;
-                }
-                this.emitSettled(sessionArgs.agentType, {
-                    parentSessionId,
-                    parentToolCallId,
-                    subSessionId: childSessionId,
-                    runId,
-                    outcome,
-                });
-                if (settlement?.kind === "superseded") return;
-                const notification = formatBackgroundNotification(sessionArgs.agentType, {
-                    ...result,
-                    outcome,
-                    path,
-                    description,
-                });
-                await this.recordPending({
-                    workId,
-                    parentSessionId,
-                    parentToolCallId,
-                    subSessionId: childSessionId,
-                    runId,
-                    attemptId: workAttemptId,
-                    agentType: sessionArgs.agentType,
-                    outcome,
-                    resultPath: path,
-                    description,
-                    ...(settlement?.kind === "retry"
-                        ? {
-                              settlementPending: true,
-                              partial: result.partial === true,
-                              settlementText: result.resultText,
-                          }
-                        : {}),
-                });
-                if (settlement?.kind === "retry") return;
-                // Only clear the pending record if the notice actually
-                // reached the parent. A parent that is not currently attached
-                // (process restarted, workspace disposed) returns `false`
-                // here, not a throw — dropping the record in that case would
-                // strand the notice forever: the record is the only thing
-                // that makes `flush` retry it on the
-                // next attach.
-                //
-                // Caught locally, not left to the outer `.catch`: the pending
-                // record above already has the *real* outcome and result
-                // path (e.g. "completed" with `path` pointing at the file
-                // that was just written). Reaching the outer `.catch` from
-                // here would have it fabricate a fallback "failed, output
-                // unavailable" notice for a run that actually succeeded —
-                // strictly worse than the record already made, which flush
-                // will retry delivery from.
-                try {
-                    const delivered = await this.notices.deliverNotice(
-                        parentSessionId,
-                        notification,
-                        workId,
-                        false,
-                        true,
-                        undefined,
-                        workAttemptId,
-                    );
-                    if (delivered)
-                        await this.dropPending(parentSessionId, {
-                            parentToolCallId,
-                            runId,
-                            settledAt: 0,
-                        });
-                } catch (e) {
-                    log.error("background subagent delivery failed, will retry on next attach", {
-                        parentSessionId,
-                        parentToolCallId,
-                        agentType: sessionArgs.agentType,
-                        error: e instanceof Error ? e.message : String(e),
-                    });
-                }
-            })
-            .catch(async (e) => {
-                log.error("background subagent settling failed", {
-                    parentSessionId,
-                    parentToolCallId,
-                    agentType: sessionArgs.agentType,
-                    error: e instanceof Error ? e.message : String(e),
-                });
-                // Reaching here means the run itself, emitSettled, or
-                // writeBackgroundResult threw before a pending record could
-                // be made — delivery failures are now caught locally above
-                // and never reach this branch. There is no result text or
-                // path to report here, only that the task did not complete
-                // normally. `emitSettled` is idempotent per parentToolCallId,
-                // so this is safe even if it already fired for this spawn.
-                let fallbackSettlement: BackgroundWorkSettlement | undefined;
-                if (workId !== undefined) {
-                    // No-op when `.then` already settled it: the first terminal
-                    // state wins, so this cannot rewrite a finished Work.
-                    fallbackSettlement =
-                        (await this.workHooks?.onSettle(workId, parentSessionId, {
-                            outcome: "error",
-                            attemptId: workAttemptId,
-                            resultText: e instanceof Error ? e.message : String(e),
-                            partial: false,
-                        })) || undefined;
-                }
-                const fallbackOutcome =
-                    fallbackSettlement?.kind === "committed" ? fallbackSettlement.outcome : "error";
-                this.emitSettled(sessionArgs.agentType, {
-                    parentSessionId,
-                    parentToolCallId,
-                    subSessionId: childSessionId,
-                    runId,
-                    outcome: fallbackOutcome,
-                });
-                if (fallbackSettlement?.kind === "superseded") return;
-                if (fallbackSettlement?.kind === "retry") {
-                    await this.recordPending(
-                        {
-                            workId,
-                            parentSessionId,
-                            parentToolCallId,
-                            subSessionId: childSessionId,
-                            runId,
-                            attemptId: fallbackSettlement.attemptId ?? workAttemptId,
-                            agentType: sessionArgs.agentType,
-                            outcome: "error",
-                            settlementPending: true,
-                            settlementText: e instanceof Error ? e.message : String(e),
-                            description,
-                        },
-                        true,
-                    );
-                    return;
-                }
-                const fallback = formatBackgroundNotification(sessionArgs.agentType, {
-                    subSessionId: childSessionId,
-                    resultText: e instanceof Error ? e.message : String(e),
-                    outcome: fallbackOutcome,
-                    path:
-                        fallbackSettlement?.kind === "committed"
-                            ? fallbackSettlement.path
-                            : undefined,
-                    description,
-                });
-                // recordPendingIfAbsent, not recordPending: guards against
-                // this racing a `.then` recordPending call for the same
-                // parentToolCallId — that record, if it exists, is always
-                // at least as good as this fallback.
-                await this.recordPending(
-                    {
-                        workId,
-                        parentSessionId,
-                        parentToolCallId,
-                        subSessionId: childSessionId,
-                        runId,
-                        attemptId:
-                            fallbackSettlement?.kind === "committed"
-                                ? fallbackSettlement.attemptId
-                                : workAttemptId,
-                        agentType: sessionArgs.agentType,
-                        outcome: fallbackOutcome,
-                        resultPath:
-                            fallbackSettlement?.kind === "committed"
-                                ? fallbackSettlement.path
-                                : undefined,
-                        description,
-                    },
-                    true,
-                );
-                try {
-                    const delivered = await this.notices.deliverNotice(
-                        parentSessionId,
-                        fallback,
-                        workId,
-                        false,
-                        true,
-                        undefined,
-                        fallbackSettlement?.kind === "committed"
-                            ? fallbackSettlement.attemptId
-                            : workAttemptId,
-                    );
-                    if (delivered)
-                        await this.dropPending(parentSessionId, {
-                            parentToolCallId,
-                            runId,
-                            settledAt: 0,
-                        });
-                } catch (e2) {
-                    log.error("background subagent fallback delivery failed", {
-                        parentSessionId,
-                        parentToolCallId,
-                        error: e2 instanceof Error ? e2.message : String(e2),
-                    });
-                }
-            })
+            .then((result) => this.settleBackgroundRun(ctx, result))
+            .catch((error) => this.handleBackgroundRunFailure(ctx, error))
             .finally(async () => {
                 try {
-                    await this.conversation.end(childSessionId, runId, settledResult);
+                    await this.conversation.end(childSessionId, runId, ctx.settledResult);
                 } catch (error) {
                     log.error("background conversation cleanup failed", { error: String(error) });
                 } finally {
@@ -520,23 +318,13 @@ export class BackgroundSubagentCoordinator {
                     this.backgroundRuns.delete(run);
                     scope.release();
                     // Safe here, not in emitSettled: by the time this whole chain
-                    // settles, both the `.then` and `.catch` branches (the only
-                    // callers) have already run to completion, so no later call
-                    // for this same parentToolCallId can still be in flight to
-                    // race a fresh entry into existence. Without this the set
-                    // holds one string per background spawn for the process's
-                    // entire lifetime.
+                    // settles, both the `.then` and `.catch` branches have run to
+                    // completion, so no later call for this spawn can race back in.
                     this.settledEmitted.delete(`${parentToolCallId}:${runId}`);
                 }
             });
-        // Deliberately not awaited or returned — see method doc. A rejection
-        // from `run` is already handled by the `.catch` above, so there is no
-        // unhandled-rejection risk in leaving it detached.
-        //
-        // Registered so the whole settle sequence — persist, record, deliver,
-        // clear — has an observable end. Nothing in production waits on it, but
-        // without a handle that sequence is only reachable by guessing how long
-        // it takes, and it has already grown once (pending bookkeeping).
+        // Deliberately not awaited or returned; registered so tests and shutdown
+        // can observe completion of the full settle/deliver/clear chain.
         this.backgroundRuns.add(run);
         void run;
 
@@ -547,6 +335,228 @@ export class BackgroundSubagentCoordinator {
             background: true,
             resultPath,
         };
+    }
+
+    private async settleBackgroundRun(
+        ctx: BackgroundRunContext,
+        result: SubagentRunResult,
+    ): Promise<void> {
+        const {
+            sessionArgs,
+            parentSessionId,
+            parentToolCallId,
+            childSessionId,
+            runId,
+            resultPath,
+            description,
+            controller,
+            workId,
+        } = ctx;
+        ctx.settledResult = { ...result, aborted: controller.signal.aborted || result.aborted };
+        this.conversation.settling(childSessionId);
+        if (result.waiting) {
+            if (workId !== undefined)
+                await this.workHooks?.onWaiting?.(workId, result.waiting, ctx.workAttemptId);
+            return;
+        }
+        // The timeout and `abortSubagentRun` fire the same controller, so an
+        // aborted run reads as "aborted" regardless of which one stopped it.
+        let outcome =
+            controller.signal.aborted || result.aborted
+                ? ("aborted" as const)
+                : result.isError
+                  ? ("error" as const)
+                  : ("completed" as const);
+        let path = await this.writeBackgroundResult(resultPath, result.resultText);
+        let settlement: BackgroundWorkSettlement | undefined;
+        if (workId !== undefined) {
+            settlement =
+                (await this.workHooks?.onSettle(workId, parentSessionId, {
+                    attemptId: ctx.workAttemptId,
+                    outcome,
+                    resultText: result.resultText,
+                    partial: result.partial === true,
+                    ...(path !== undefined ? { path } : {}),
+                })) || undefined;
+        }
+        if (settlement?.kind === "committed") {
+            outcome = settlement.outcome;
+            path = settlement.path;
+            ctx.workAttemptId = settlement.attemptId;
+        } else if (settlement?.kind === "retry") {
+            ctx.workAttemptId = settlement.attemptId ?? ctx.workAttemptId;
+        }
+        this.emitSettled(sessionArgs.agentType, {
+            parentSessionId,
+            parentToolCallId,
+            subSessionId: childSessionId,
+            runId,
+            outcome,
+        });
+        if (settlement?.kind === "superseded") return;
+        const notification = formatBackgroundNotification(sessionArgs.agentType, {
+            ...result,
+            outcome,
+            path,
+            description,
+        });
+        await this.recordPending({
+            workId,
+            parentSessionId,
+            parentToolCallId,
+            subSessionId: childSessionId,
+            runId,
+            attemptId: ctx.workAttemptId,
+            agentType: sessionArgs.agentType,
+            outcome,
+            resultPath: path,
+            description,
+            ...(settlement?.kind === "retry"
+                ? {
+                      settlementPending: true,
+                      partial: result.partial === true,
+                      settlementText: result.resultText,
+                  }
+                : {}),
+        });
+        if (settlement?.kind === "retry") return;
+        // Caught locally so a delivery error after recording the real outcome
+        // does not fall through to `.catch` and fabricate a failure notice.
+        await this.deliverAndDropPending(
+            ctx,
+            notification,
+            ctx.workAttemptId,
+            "background subagent delivery failed, will retry on next attach",
+            true,
+        );
+    }
+
+    private async handleBackgroundRunFailure(ctx: BackgroundRunContext, e: unknown): Promise<void> {
+        const {
+            sessionArgs,
+            parentSessionId,
+            parentToolCallId,
+            childSessionId,
+            runId,
+            description,
+            workId,
+        } = ctx;
+        const errorText = e instanceof Error ? e.message : String(e);
+        log.error("background subagent settling failed", {
+            parentSessionId,
+            parentToolCallId,
+            agentType: sessionArgs.agentType,
+            error: errorText,
+        });
+        let fallbackSettlement: BackgroundWorkSettlement | undefined;
+        if (workId !== undefined) {
+            // No-op when `.then` already settled it: the first terminal state wins.
+            fallbackSettlement =
+                (await this.workHooks?.onSettle(workId, parentSessionId, {
+                    outcome: "error",
+                    attemptId: ctx.workAttemptId,
+                    resultText: errorText,
+                    partial: false,
+                })) || undefined;
+        }
+        const fallbackOutcome =
+            fallbackSettlement?.kind === "committed" ? fallbackSettlement.outcome : "error";
+        this.emitSettled(sessionArgs.agentType, {
+            parentSessionId,
+            parentToolCallId,
+            subSessionId: childSessionId,
+            runId,
+            outcome: fallbackOutcome,
+        });
+        if (fallbackSettlement?.kind === "superseded") return;
+        if (fallbackSettlement?.kind === "retry") {
+            await this.recordPending(
+                {
+                    workId,
+                    parentSessionId,
+                    parentToolCallId,
+                    subSessionId: childSessionId,
+                    runId,
+                    attemptId: fallbackSettlement.attemptId ?? ctx.workAttemptId,
+                    agentType: sessionArgs.agentType,
+                    outcome: "error",
+                    settlementPending: true,
+                    settlementText: errorText,
+                    description,
+                },
+                true,
+            );
+            return;
+        }
+        const attemptId =
+            fallbackSettlement?.kind === "committed"
+                ? fallbackSettlement.attemptId
+                : ctx.workAttemptId;
+        const resultPath =
+            fallbackSettlement?.kind === "committed" ? fallbackSettlement.path : undefined;
+        const fallback = formatBackgroundNotification(sessionArgs.agentType, {
+            subSessionId: childSessionId,
+            resultText: errorText,
+            outcome: fallbackOutcome,
+            path: resultPath,
+            description,
+        });
+        // `ifAbsent = true`: never overwrite a real record already saved by `.then`.
+        await this.recordPending(
+            {
+                workId,
+                parentSessionId,
+                parentToolCallId,
+                subSessionId: childSessionId,
+                runId,
+                attemptId,
+                agentType: sessionArgs.agentType,
+                outcome: fallbackOutcome,
+                resultPath,
+                description,
+            },
+            true,
+        );
+        await this.deliverAndDropPending(
+            ctx,
+            fallback,
+            attemptId,
+            "background subagent fallback delivery failed",
+            false,
+        );
+    }
+
+    private async deliverAndDropPending(
+        ctx: BackgroundRunContext,
+        notification: string,
+        attemptId: string | undefined,
+        errorMessage: string,
+        includeAgentType: boolean,
+    ): Promise<void> {
+        try {
+            const delivered = await this.notices.deliverNotice(
+                ctx.parentSessionId,
+                notification,
+                ctx.workId,
+                false,
+                true,
+                attemptId,
+            );
+            if (delivered) {
+                await this.dropPending(ctx.parentSessionId, {
+                    parentToolCallId: ctx.parentToolCallId,
+                    runId: ctx.runId,
+                    settledAt: 0,
+                });
+            }
+        } catch (error) {
+            log.error(errorMessage, {
+                parentSessionId: ctx.parentSessionId,
+                parentToolCallId: ctx.parentToolCallId,
+                ...(includeAgentType ? { agentType: ctx.sessionArgs.agentType } : {}),
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
     }
 
     /**
@@ -660,9 +670,6 @@ export class BackgroundSubagentCoordinator {
                         workId,
                         trackedOnly,
                         entry.workId !== undefined,
-                        entry.workId === undefined
-                            ? this.workHooks?.workIdFor(parentSessionId, entry.parentToolCallId)
-                            : undefined,
                         entry.attemptId,
                         true,
                     );

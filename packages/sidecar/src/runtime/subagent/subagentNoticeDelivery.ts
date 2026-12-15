@@ -26,7 +26,6 @@ export class SubagentNoticeDelivery {
         workId: string | undefined,
         trackedOnly = false,
         tracked = true,
-        legacyWorkId?: string,
         expectedAttemptId?: string,
         late = false,
     ): Promise<boolean> {
@@ -37,7 +36,6 @@ export class SubagentNoticeDelivery {
             workId,
             tracked,
             { workspace: this.workspaceKey, sessionId: parentSessionId },
-            legacyWorkId,
             expectedAttemptId,
         );
         if (decision.mode === "skip") return !decision.retry;

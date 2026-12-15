@@ -10,12 +10,13 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import type { AssistantMessageSubEvent } from "@taco-ai/protocol";
 import { activateExtensions, SessionExtensionSet } from "../../src/extensions/activation.ts";
 import { outputRedactionManifest } from "../../src/extensions/builtinManifests.ts";
 import { loadExtensions } from "../../src/extensions/loader.ts";
 import type { ToolResultHookBuckets } from "../../src/extensions/registry.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
-import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { createPlanModeState } from "../../src/plan/planMode.ts";
 import {
     AttachedSession,
     type AttachedSessionOptions,
@@ -42,12 +43,6 @@ import type { TacoToolContextBase } from "../../src/tools/context.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 
 describe("attachedSession.streaming", () => {
-    /** Sub-event shape the desktop renderer reads off a normalized frame. */
-    interface SubEvent {
-        type?: string;
-        delta?: string;
-    }
-
     let tmp: string;
 
     before(() => {
@@ -828,8 +823,11 @@ describe("attachedSession.streaming", () => {
                 .filter((e) => e.type === "message_update")
                 .map(
                     (e) =>
-                        (normalizeMessageUpdate(e) as { assistantMessageEvent?: SubEvent })
-                            .assistantMessageEvent,
+                        (
+                            normalizeMessageUpdate(e) as {
+                                assistantMessageEvent?: AssistantMessageSubEvent;
+                            }
+                        ).assistantMessageEvent,
                 );
 
             assert.ok(

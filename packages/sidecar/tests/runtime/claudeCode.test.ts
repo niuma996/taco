@@ -55,7 +55,7 @@ function baseArgs(sdk: ClaudeAgentSdk, appended: AgentMessage[] = []) {
             appended.push(...ms);
         },
         loadSdk: async () => sdk,
-        findExecutable: () => "/usr/local/bin/claude",
+        findExecutable: () => ({ path: "/usr/local/bin/claude" }),
     };
 }
 
@@ -169,10 +169,10 @@ describe("runClaudeCodeSubagent", () => {
     it("reports a missing CLI as a readable error", async () => {
         const r = await runClaudeCodeSubagent({
             ...baseArgs(fakeSdk(() => reply("x"))),
-            findExecutable: () => undefined,
+            findExecutable: () => ({ problem: "claude is not installed" }),
         });
         assert.equal(r.isError, true);
-        assert.match(r.resultText, /Claude Code CLI .* on PATH/);
+        assert.match(r.resultText, /claude is not installed/);
     });
 
     it("treats a 'success' result with no assistant reply as an error (e.g. not logged in)", async () => {

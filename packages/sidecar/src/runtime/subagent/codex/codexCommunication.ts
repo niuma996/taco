@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { Value } from "typebox/value";
 import { tacoHome } from "../../../config/tacoHome.ts";
@@ -14,7 +15,16 @@ import {
     communicationDefinitions,
     listSchema,
 } from "../agentCommunication.ts";
-import type { BridgeRequest, BridgeResponse } from "./codexCommunicationProtocol.ts";
+
+export type BridgeRequest =
+    | { type: "hello"; token: string }
+    | { type: "call"; id: string; name: string; arguments: unknown }
+    | { type: "cancel"; id: string };
+
+export type BridgeResponse =
+    | { type: "ready"; tools: Tool[] }
+    | { type: "response"; id: string; ok: true; result: unknown }
+    | { type: "response"; id: string; ok: false; error: string; code?: number };
 
 export interface CodexCommunicationTools extends AgentCommunicationTools {
     // Cancellation releases bridge state; handlers may observe it without undoing queued actions.

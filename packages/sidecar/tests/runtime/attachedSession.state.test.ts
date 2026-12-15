@@ -16,7 +16,7 @@ import {
     type MemoryStore,
     sliceForExtraction,
 } from "../../src/memory/index.ts";
-import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { createPlanModeState } from "../../src/plan/planMode.ts";
 import { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
 import { createMemoryExtractionHandlers } from "../../src/runtime/harness/turnBookkeeping.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";

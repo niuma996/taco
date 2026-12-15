@@ -13,6 +13,7 @@
 
 import type { AgentToolDetails, SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
 import type { SubagentProgressSink } from "../../agents/types.ts";
+import { createLogger } from "../../lib/logger.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import type { AttachedSession } from "../harness/attachedSession.ts";
 import { isAbortedTurn } from "../harness/harnessErrors.ts";
@@ -262,4 +263,29 @@ export async function runAttachedSubagent(
     // partial-cap branch above.
     const { text } = neutralizeControlTags(rawText);
     return { subSessionId, resultText: text, isError: false };
+}
+
+const startupLog = createLogger("sidecar.subagent");
+
+/** Startup can fail with a persisted child but without ever submitting its prompt. */
+export function subagentStartupFailure(
+    args: { childSessionId: SessionId; parentSessionId: SessionId; parentToolCallId: string },
+    failurePhase: NonNullable<SubagentRunResult["failurePhase"]>,
+    error: unknown,
+): SubagentRunResult {
+    startupLog
+        .child({
+            subSessionId: args.childSessionId,
+            parentSessionId: args.parentSessionId,
+            parentToolCallId: args.parentToolCallId,
+            failurePhase,
+        })
+        .error("subagent startup failed", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+        subSessionId: args.childSessionId,
+        isError: true,
+        failurePhase,
+        resultText: `Subagent startup failed during ${failurePhase}, before this attempt submitted a prompt to the child: ${detail}`,
+    };
 }

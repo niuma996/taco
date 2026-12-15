@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { worktreeCapabilityFromInventory } from "../../src/worktree/capability.ts";
+import { worktreeCapabilityFromInventory } from "../../src/worktree/worktreeContext.ts";
 
 describe("worktree turn capability", () => {
     it("requires a non-bare repository with a commit", () => {

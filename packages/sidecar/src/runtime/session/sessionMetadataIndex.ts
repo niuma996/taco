@@ -27,8 +27,13 @@ import type { TitleSource } from "./sessionTitleSource.ts";
 
 const log = createLogger("sidecar.sessionMetadataIndex");
 
-/** Bump when the entry shape changes; a mismatched file is ignored, not migrated. */
-const INDEX_VERSION = 1;
+/**
+ * Bump when the entry shape changes; a mismatched file is ignored, not migrated.
+ *
+ * Version 2: the scanner no longer copies a v3 header bag into facts, so a
+ * version-1 index must not be trusted.
+ */
+const INDEX_VERSION = 2;
 
 export interface PersistedSessionMetadata {
     name: string | undefined;

@@ -9,8 +9,8 @@
  * SDK 0.3.295.
  */
 
-import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { vendorPackageRoot, vendorPrefix } from "../../../lib/vendorPackage.ts";
@@ -115,17 +115,6 @@ class ClaudeCodeSdkMissingError extends Error {
     }
 }
 
-/** No `claude` executable on PATH. */
-export class ClaudeCodeCliMissingError extends Error {
-    constructor() {
-        super(
-            "Claude Code subagents need the Claude Code CLI (`claude`) on PATH. " +
-                "Install Claude Code and sign in, then retry.",
-        );
-        this.name = "ClaudeCodeCliMissingError";
-    }
-}
-
 /**
  * Load the SDK: normal resolution first (an npm install that has it as a
  * sibling), then `$TACO_HOME/vendor/node_modules`. `--omit=optional` in the
@@ -149,19 +138,74 @@ export async function loadClaudeAgentSdk(): Promise<ClaudeAgentSdk> {
     }
 }
 
+/** What a `claude` lookup on PATH produced: a launchable path, or why there is none. */
+export type ClaudeExecutableLookup = { readonly path: string } | { readonly problem: string };
+
+const CLI_MISSING_PROBLEM =
+    "Claude Code subagents need the Claude Code CLI (`claude`) on PATH. " +
+    "Install Claude Code and sign in, then retry.";
+
+/**
+ * Resolve a Windows cmd-shim to the program it launches. Node refuses to
+ * spawn a `.cmd` without a shell (CVE-2024-27980) and the SDK spawns without
+ * one, so the shim's target is what has to be handed over. The last
+ * `"%dp0%\…"` / `"%~dp0\…"` is the target: an earlier one belongs to the
+ * node-executable probe cmd-shim writes when the target has a shebang.
+ */
+function resolveWindowsShim(shim: string): string | undefined {
+    let content: string;
+    try {
+        content = readFileSync(shim, "utf8");
+    } catch {
+        return undefined;
+    }
+    let target: string | undefined;
+    for (const match of content.matchAll(/"%(?:dp0%|~dp0)\\?([^"]+)"/gi)) target = match[1];
+    if (target === undefined) return undefined;
+    const resolved = resolve(dirname(shim), target.split("\\").join("/"));
+    // The SDK launches a JS target through node and anything else as a native
+    // binary, so a target it cannot launch is no better than the shim itself.
+    return existsSync(resolved) && /\.(exe|js|mjs|cjs|ts|tsx|jsx)$/i.test(resolved)
+        ? resolved
+        : undefined;
+}
+
 /**
  * Locate `claude` on PATH. The sidecar merges the login-shell PATH into
  * `process.env.PATH` at startup, so nvm / Homebrew installs are visible even
  * when the sidecar was launched by launchd.
  */
-export function findClaudeExecutable(env: NodeJS.ProcessEnv = process.env): string | undefined {
-    const names = process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"];
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-        if (!dir) continue;
-        for (const name of names) {
+export function findClaudeExecutable(
+    env: NodeJS.ProcessEnv = process.env,
+    platform: NodeJS.Platform = process.platform,
+): ClaudeExecutableLookup {
+    const isWin = platform === "win32";
+    const rawPath = env.PATH ?? (isWin ? env.Path : undefined) ?? "";
+    const dirs = rawPath
+        .split(isWin ? ";" : ":")
+        .map((dir) => (isWin ? dir.replace(/^"(.*)"$/, "$1") : dir))
+        .filter(Boolean);
+    const names = isWin ? ["claude.exe", "claude.cmd"] : ["claude"];
+    let unusable: string | undefined;
+    // One whole-PATH pass per name, so a `claude.exe` further down wins over a
+    // `claude.cmd` earlier — only the former can be spawned without a shell.
+    for (const name of names) {
+        for (const dir of dirs) {
             const candidate = join(dir, name);
-            if (existsSync(candidate)) return candidate;
+            if (!existsSync(candidate)) continue;
+            if (!name.endsWith(".cmd")) return { path: candidate };
+            const target = resolveWindowsShim(candidate);
+            if (target !== undefined) return { path: target };
+            unusable ??= candidate;
         }
     }
-    return undefined;
+    if (unusable !== undefined) {
+        return {
+            problem:
+                `Claude Code is on PATH only as ${unusable}, a Windows shell shim Node cannot ` +
+                "launch directly, and the program it points at could not be resolved. " +
+                "Reinstall Claude Code so a `claude.exe` is on PATH, then retry.",
+        };
+    }
+    return { problem: CLI_MISSING_PROBLEM };
 }

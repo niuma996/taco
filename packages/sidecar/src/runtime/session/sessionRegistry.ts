@@ -17,8 +17,10 @@ import { createListAgentSessionsTool } from "../../tools/listAgentSessions.ts";
  */
 
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import type {
     InstructionsConfig,
+    McpServerConfig,
     SessionId,
     SupportedLocale,
     WorkspaceId,
@@ -36,8 +38,10 @@ import type { ResolvedCompaction } from "../../config/config.ts";
 import type { SessionExtensionSet, WorkspaceExtensionSet } from "../../extensions/index.ts";
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
+import { SessionMcpToolRegistry } from "../../mcp/sessionMcpRegistry.ts";
 import type { MemoryStore } from "../../memory/index.ts";
 import type {
+    MutationGateUnattendedMode,
     PlanWriteApprovalDecision,
     PlanWriteApprovalRequest,
 } from "../../permissions/mutationGate.ts";
@@ -68,6 +72,7 @@ import type {
     Session,
     ThinkingLevel,
 } from "../pi/types.ts";
+import type { WorkspaceToolsBuilder } from "../toolAssembly.ts";
 import { findBranchEntries, findBranchTipId } from "./sessionBranch.ts";
 import { readSessionFacts, type SessionFacts, writeSessionFactsIfAbsent } from "./sessionFacts.ts";
 import { SessionNotFoundError } from "./sessionLookup.ts";
@@ -77,7 +82,7 @@ import {
     saveSessionMetadataIndex,
     sessionMetadataIndexPath,
 } from "./sessionMetadataIndex.ts";
-import { readLegacyFactsFromPath, readSessionMetadataFromDisk } from "./sessionMetadataReader.ts";
+import { readSessionMetadataFromDisk } from "./sessionMetadataReader.ts";
 import { buildSessionTaskState, type SessionTaskState } from "./sessionTaskState.ts";
 import { type TitleSource, writeTitleSource } from "./sessionTitleSource.ts";
 
@@ -115,6 +120,20 @@ export interface AttachOptions {
      * build so the model can be warned as the run nears its limit.
      */
     getSubagentBudget?: () => SubagentBudgetState | undefined;
+    /**
+     * MCP servers owned by this attach alone (the ACP bridge forwards the
+     * IDE's `mcpServers` here). Mounted as a session-scoped overlay on the
+     * workspace registry and released on detach. An already-attached session
+     * keeps its current registry — the overlay applies only when this call
+     * performs the attach.
+     */
+    ephemeralMcpServers?: readonly McpServerConfig[];
+    /**
+     * Connection holding a reference to this attach. References are counted
+     * per connection so one client's detach cannot unmount a session another
+     * client is still driving.
+     */
+    connectionId?: string;
 }
 
 export interface SessionRegistryOptions {
@@ -138,7 +157,8 @@ export interface SessionRegistryOptions {
     readonly tools: TacoTool[];
     readonly resources: AgentHarnessResources<TacoSkill, PromptTemplate>;
     readonly streamOptions: AgentHarnessStreamOptions;
-    readonly defaultThinkingLevel?: ThinkingLevel;
+    /** Fallback thinking level for new sessions when no override is supplied. */
+    defaultThinkingLevel?: ThinkingLevel;
     readonly extensionRegistry?: never;
     /**
      * Per-workspace extension contributions, produced by `activateExtensions`.
@@ -194,6 +214,25 @@ export interface SessionRegistryOptions {
      */
     readonly abortSubagentRun?: (subSessionId: string, forParentSessionId?: SessionId) => boolean;
     /**
+     * Subagent access gate consulted at every `attach()`: when it returns
+     * false, the session-level subagent tools (`agent`, `chatToAgent`,
+     * `listAgentSessions`, `agentAbort`) are not mounted and the `skill` tool
+     * refuses `runAs: subagent` skills. The workspace resolves this from the
+     * active tool policy (`toolsPolicy.subagents`) plus any delegated-run
+     * override carried in the bot governance context, so
+     * `subagents: "deny"` is enforced at the same single boundary as the
+     * workspace-level `filterToolsForPolicy`. Defaults to allowed.
+     */
+    readonly resolveSubagentAccess?: () => boolean;
+    /**
+     * Whether a socket connection is still open. Consulted when an attach
+     * finishes: a connection that dropped mid-attach must not leave a
+     * reference behind, because `releaseConnection` already ran and no
+     * later call would ever clear it. In-process callers pass no connection
+     * id, so the check never runs for them.
+     */
+    readonly isConnectionActive?: (connectionId: string) => boolean;
+    /**
      * Available agent types — which agentTypes the agent tool can invoke, plus
      * the frontmatter the model needs to choose between them. Descriptors, not
      * bare names: the tool description is the only place the model sees agent
@@ -216,6 +255,10 @@ export interface SessionRegistryOptions {
     readonly memoryContextStore?: MemoryContextSource;
     /** True for IM workspaces; disables turn title summaries there. */
     readonly isIm?: boolean;
+    /** True for `bot://` workspaces; enforces read fencing and withholds global skill/agent writes. */
+    readonly isBotScope?: boolean;
+    /** True only for the singleton Master Bot (`id === MASTER_BOT_ID`). */
+    readonly isMasterBot?: boolean;
     /**
      * Resolves the optional lightweight model for a bounded auxiliary scenario.
      * A thunk, not a value: `settings.write` may change `liteModel` while
@@ -228,7 +271,7 @@ export interface SessionRegistryOptions {
      * this to attach sessionId-scoped task/plan tools on attach. When absent,
      * SessionRegistry.attach falls back to this.tools (workspace-static set).
      */
-    readonly toolsBuilder?: (sessionId: SessionId, taskState: SessionTaskState) => TacoTool[];
+    readonly toolsBuilder?: WorkspaceToolsBuilder;
     /** Per-turn toolset re-assembly with the prompt built from it. Supplied
      *  by WorkspaceRuntime (which owns the prompt it rebuilds); the session
      *  decides whether anything changed. */
@@ -271,6 +314,8 @@ export interface SessionRegistryOptions {
         sessionId: SessionId,
         request: PlanWriteApprovalRequest,
     ) => Promise<PlanWriteApprovalDecision>;
+    /** Resolve effective unattended governance mode for the current turn. */
+    readonly resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /**
      * Per-turn tool context provider. Threaded straight through to every
      * AttachedSession's harness — the harness calls it once per turn to
@@ -302,7 +347,8 @@ export class SessionRegistry extends EventEmitter {
      *  WorkspaceRuntime exposes through `workspace.resources`. */
     resources: AgentHarnessResources<TacoSkill, PromptTemplate>;
     readonly streamOptions: AgentHarnessStreamOptions;
-    readonly defaultThinkingLevel?: ThinkingLevel;
+    /** Fallback thinking level for new sessions when no override is supplied. */
+    defaultThinkingLevel?: ThinkingLevel;
     readonly extensionRegistry?: never;
     /**
      * Per-workspace extension contributions, produced by `activateExtensions`.
@@ -328,6 +374,7 @@ export class SessionRegistry extends EventEmitter {
         sessionId: SessionId,
         request: PlanWriteApprovalRequest,
     ) => Promise<PlanWriteApprovalDecision>;
+    readonly resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /** Per-turn tool context provider (see options below). */
     readonly getToolContext: () => TacoToolContextBase;
 
@@ -388,6 +435,22 @@ export class SessionRegistry extends EventEmitter {
     private readonly attached = new Map<SessionId, AttachedSession>();
 
     /**
+     * Session-scoped MCP overlays (the ACP bridge's per-session `mcpServers`).
+     * Kept beside `attached` because their lifetime is the attach, not the
+     * workspace: the lease's transports close on detach.
+     */
+    private readonly ephemeralRegistries = new Map<SessionId, SessionMcpToolRegistry>();
+    /** The server list each live overlay was built from, for idempotent re-attach. */
+    private readonly ephemeralServers = new Map<SessionId, readonly McpServerConfig[]>();
+
+    /**
+     * Connections holding an attach reference, per session. A session stays
+     * mounted until its last holder detaches, so one client closing cannot
+     * tear down a harness another client is still driving.
+     */
+    private readonly attachRefs = new Map<SessionId, Set<string>>();
+
+    /**
      * Tail of the serialized pi-handle queue for each session id.
      *
      * pi's repo allows one open handle per id, so every path that would open
@@ -438,6 +501,8 @@ export class SessionRegistry extends EventEmitter {
         forParentSessionId?: SessionId,
     ) => boolean;
     private readonly spawnSkillSubagent: SessionRegistryOptions["spawnSkillSubagent"];
+    private readonly resolveSubagentAccess: () => boolean;
+    private readonly isConnectionActive: (connectionId: string) => boolean;
     private readonly availableAgentTypes: readonly AgentTypeDescriptor[];
     /**
      * Per-session tool factory: takes a sessionId and returns tools with that
@@ -446,9 +511,7 @@ export class SessionRegistry extends EventEmitter {
      * constructs per-sessionId copies (sharing task store / plan state).
      * Falls back to this.tools (workspace-static set) when absent.
      */
-    private readonly toolsBuilder:
-        | ((sessionId: SessionId, taskState: SessionTaskState) => TacoTool[])
-        | undefined;
+    private readonly toolsBuilder: WorkspaceToolsBuilder | undefined;
     private readonly refreshToolset: SessionRegistryOptions["refreshToolset"];
     /** NOT readonly: `updateSkills()` swaps this in on hot reload. */
     private skills: readonly TacoSkill[];
@@ -456,6 +519,8 @@ export class SessionRegistry extends EventEmitter {
     private readonly memoryStore?: MemoryStore;
     private readonly memoryContextStore?: MemoryContextSource;
     private readonly isIm?: boolean;
+    private readonly isBotScope?: boolean;
+    private readonly isMasterBot?: boolean;
     private readonly getLiteModel?: (scenario: LiteScenario) => Model<Api> | undefined;
 
     constructor(options: SessionRegistryOptions) {
@@ -482,6 +547,7 @@ export class SessionRegistry extends EventEmitter {
         this.getImChannelContext = options.getImChannelContext;
         this.getAssociatedRoots = options.getAssociatedRoots;
         this.requestPlanWriteApproval = options.requestPlanWriteApproval;
+        this.resolveUnattendedMode = options.resolveUnattendedMode;
         this.getToolContext = options.getToolContext;
         this.spawnSubagent = options.spawnSubagent;
         this.chatAgent = options.chatToAgent;
@@ -489,11 +555,15 @@ export class SessionRegistry extends EventEmitter {
         this.abortSubagentRun = options.abortSubagentRun ?? (() => false);
         this.spawnSkillSubagent = options.spawnSkillSubagent;
         this.availableAgentTypes = options.availableAgentTypes;
+        this.resolveSubagentAccess = options.resolveSubagentAccess ?? (() => true);
+        this.isConnectionActive = options.isConnectionActive ?? (() => true);
         this.skills = options.skills;
         this.skillAuthoringGuidance = options.skillAuthoringGuidance;
         this.memoryStore = options.memoryStore;
         this.memoryContextStore = options.memoryContextStore;
         this.isIm = options.isIm;
+        this.isBotScope = options.isBotScope;
+        this.isMasterBot = options.isMasterBot;
         this.getLiteModel = options.getLiteModel;
         this.toolsBuilder = options.toolsBuilder;
         this.refreshToolset = options.refreshToolset;
@@ -682,29 +752,21 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Open a session file, restoring taco facts that pi's v3→v4 importer drops.
+     * Open a session file and backfill the facts of a child session whose
+     * facts write was interrupted.
      *
-     * Must run *before* `repo.open()`: that call rewrites a v3 file in place and
-     * the free-form `metadata` bag is gone afterwards. Header `parentSessionId`
-     * (atomic with `repo.create()`) is the fallback for a 0.85 child whose facts
-     * write was interrupted.
-     *
-     * The extra first-line read is intentional and cheap relative to the full
-     * `repo.open()` that follows. There is no "already v4" skip: v4 files return
-     * undefined immediately after parsing the header. Destroy the first-line
-     * stream in `readFirstLine` so this cannot accumulate stranded FDs the way
-     * an earlier unclosed scanner once did.
+     * Header `parentSessionId` (atomic with `repo.create()`) is the only
+     * recovery source: it says the session is a child, so `kind` and
+     * `parentSessionId` are written back before anyone reads them.
      */
     private async openPersistedSession(sessionId: SessionId): Promise<Session> {
         const meta = await this.openSession(sessionId);
-        const recovered = await readLegacyFactsFromPath(meta.path);
         const session = await this.repo.open(meta, harnessContext);
         try {
             const facts =
-                recovered ??
-                (meta.parentSessionId !== undefined
+                meta.parentSessionId !== undefined
                     ? { kind: "subagent" as const, parentSessionId: meta.parentSessionId }
-                    : undefined);
+                    : undefined;
             if (facts !== undefined) {
                 const wrote = await writeSessionFactsIfAbsent(session, facts);
                 this._factsCache.set(sessionId, wrote ? facts : await readSessionFacts(session));
@@ -1011,11 +1073,35 @@ export class SessionRegistry extends EventEmitter {
     // ─────────── attach / detach (required before session use) ───────────
 
     async attach(sessionId: SessionId, opts: AttachOptions = {}): Promise<AttachedSession> {
-        // Return existing — do not overwrite a session's thinking level
-        // (stable state wins; use `setSessionThinkingLevel()` to switch).
-        const existing = this.attached.get(sessionId);
-        if (existing) return existing;
+        return this.withSlot(sessionId, async () => {
+            // Return existing — do not overwrite a session's thinking level
+            // (stable state wins; use `setSessionThinkingLevel()` to switch).
+            const existing = this.attached.get(sessionId);
+            if (existing) {
+                if (
+                    opts.connectionId !== undefined &&
+                    !this.isConnectionActive(opts.connectionId)
+                ) {
+                    throw new Error("connection closed during session attach");
+                }
+                this.warnIgnoredEphemeral(sessionId, opts);
+                this.addAttachRef(sessionId, opts.connectionId);
+                return existing;
+            }
+            const attached = await this.attachNew(sessionId, opts);
+            if (opts.connectionId !== undefined && !this.isConnectionActive(opts.connectionId)) {
+                // The connection dropped mid-attach; `releaseConnection` already
+                // ran and will not run again. Undo this attach rather than pin
+                // the session to a dead connection forever.
+                await this.detachLocked(sessionId);
+                throw new Error("connection closed during session attach");
+            }
+            return attached;
+        });
+    }
 
+    /** `attach` body for a not-yet-mounted session; the caller must hold the id's slot. */
+    private async attachNew(sessionId: SessionId, opts: AttachOptions): Promise<AttachedSession> {
         // Per-session task/plan state: built and hydrated from disk on attach
         // (each session independent). Must precede tool construction —
         // toolsBuilder closure reads taskState.taskStore/planState/tasksDir.
@@ -1053,16 +1139,27 @@ export class SessionRegistry extends EventEmitter {
         const reinjectorCell = {
             current: undefined as SkillReinjectorHandle | undefined,
         };
+        // Subagent access is decided per attach: a denied session never sees
+        // the spawn/chat/abort tools, so `subagents: "deny"` cannot be
+        // bypassed by tools appended after `filterToolsForPolicy` ran. The
+        // `skill` tool stays mounted (inline skills are not subagents) but
+        // refuses `runAs: subagent` through the same gate.
+        const subagentsAllowed = this.resolveSubagentAccess();
         const sessionTools = [
             ...baseTools,
-            createAgentTool(spawnContext, [...this.availableAgentTypes]),
-            ...this.conversationTools(sessionId),
-            createAgentAbortTool(spawnContext),
+            ...(subagentsAllowed
+                ? [
+                      createAgentTool(spawnContext, [...this.availableAgentTypes]),
+                      ...this.conversationTools(sessionId),
+                      createAgentAbortTool(spawnContext),
+                  ]
+                : []),
             createSkillTool(() => this.skills, {
                 parentSessionId: sessionId,
                 getReinjector: () => reinjectorCell.current,
                 spawnSkillSubagent: (opts) => this.spawnSkillSubagent(opts),
                 skillAuthoringGuidance: this.skillAuthoringGuidance,
+                isSubagentAllowed: () => this.resolveSubagentAccess(),
             }),
         ];
         const attached = await this.attachChild(
@@ -1072,9 +1169,41 @@ export class SessionRegistry extends EventEmitter {
             taskState,
             undefined,
             baseTools,
+            true,
         );
         reinjectorCell.current = attached.skillReinjector;
+        this.addAttachRef(sessionId, opts.connectionId);
         return attached;
+    }
+
+    /**
+     * Record a connection's reference to an already-mounted session, inside
+     * its slot. A caller that only pulls state (a read RPC) must not race a
+     * peer's teardown: the slot makes the ref land before or after the
+     * detach lock, never on a session being disposed.
+     */
+    async holdAttachRef(sessionId: SessionId, connectionId: string | undefined): Promise<boolean> {
+        if (connectionId === undefined) return this.attached.has(sessionId);
+        return this.withSlot(sessionId, () => {
+            if (!this.attached.has(sessionId)) return Promise.resolve(false);
+            if (!this.isConnectionActive(connectionId)) {
+                throw new Error("connection closed during session attach");
+            }
+            this.addAttachRef(sessionId, connectionId);
+            return Promise.resolve(true);
+        });
+    }
+
+    /**
+     * Add the reference itself. The caller must hold the id's slot:
+     * `detachLocked` clears the ref map before awaiting disposal, so an
+     * unguarded hold could re-seed a session being torn down.
+     */
+    private addAttachRef(sessionId: SessionId, connectionId: string | undefined): void {
+        if (connectionId === undefined) return;
+        const refs = this.attachRefs.get(sessionId) ?? new Set<string>();
+        refs.add(connectionId);
+        this.attachRefs.set(sessionId, refs);
     }
 
     /**
@@ -1085,7 +1214,7 @@ export class SessionRegistry extends EventEmitter {
      */
     private toolsForSession(sessionId: SessionId, taskState: SessionTaskState): TacoTool[] {
         if (this.toolsBuilder) {
-            return this.toolsBuilder(sessionId, taskState);
+            return this.toolsBuilder(sessionId, taskState).tools;
         }
         return this.tools;
     }
@@ -1105,6 +1234,47 @@ export class SessionRegistry extends EventEmitter {
             list: () => list(sessionId),
         };
         return [createChatToAgentTool(context), createListAgentSessionsTool(context)];
+    }
+
+    /**
+     * Push a bot-profile change into every session already mounted on this
+     * runtime. Each field is applied only when the mounted value differs, so
+     * an unchanged profile never pays a system-prompt KV-cache miss. Failures
+     * are logged, not thrown — a hot update must not break the update RPC.
+     */
+    async syncAttachedProfiles(patch: {
+        readonly model?: { readonly provider: string; readonly modelId: string };
+        readonly thinkingLevel?: ThinkingLevel;
+        readonly systemPrompt?: string;
+    }): Promise<void> {
+        for (const attached of this.attached.values()) {
+            try {
+                if (patch.systemPrompt !== undefined) {
+                    attached.setSystemPrompt(patch.systemPrompt);
+                }
+                if (
+                    patch.thinkingLevel !== undefined &&
+                    attached.getThinkingLevel() !== patch.thinkingLevel
+                ) {
+                    await attached.setThinkingLevel(patch.thinkingLevel);
+                }
+                if (patch.model !== undefined) {
+                    const current = await attached.getModelIdentity();
+                    if (
+                        current?.provider !== patch.model.provider ||
+                        current?.modelId !== patch.model.modelId
+                    ) {
+                        const resolved = this.models.getModel(
+                            patch.model.provider,
+                            patch.model.modelId,
+                        );
+                        if (resolved) await attached.setModel(resolved);
+                    }
+                }
+            } catch (err) {
+                log.warn(`failed to sync attached session profile: ${String(err)}`);
+            }
+        }
     }
 
     async toolsForChildSession(sessionId: SessionId): Promise<{
@@ -1136,8 +1306,14 @@ export class SessionRegistry extends EventEmitter {
         systemPrompt?: string,
         /** The workspace-owned subset of `tools` — the per-turn refresh's first baseline. */
         workspaceTools?: TacoTool[],
+        /**
+         * True when the caller already holds this id's slot (`attach()`).
+         * `withSlot` is not reentrant, so the body must not re-acquire it.
+         */
+        slotHeld = false,
     ): Promise<AttachedSession> {
         const updateExisting = async (attached: AttachedSession): Promise<void> => {
+            this.warnIgnoredEphemeral(sessionId, opts);
             await attached.syncAgentCommunicationTools?.(tools);
             // A resume re-attaches to the mounted session. The harness hooks
             // were wired at create time, so any run-scoped control the caller
@@ -1167,8 +1343,9 @@ export class SessionRegistry extends EventEmitter {
 
         // Serialized with detached reads: the spawn announces its child before
         // this runs, so the desktop's `session.history` pull queues here and
-        // reuses the attached handle instead of racing the open.
-        return await this.withSlot(sessionId, async () => {
+        // reuses the attached handle instead of racing the open. Skipped when
+        // the caller already holds the slot (`attach()`), which is not reentrant.
+        const run = async (): Promise<AttachedSession> => {
             // A queued read may have attached it, or another attach may have
             // won the slot while this one waited.
             const nowExisting = this.attached.get(sessionId);
@@ -1180,7 +1357,17 @@ export class SessionRegistry extends EventEmitter {
                 return nowExisting;
             }
 
-            const session = await this.openPersistedSession(sessionId);
+            // Warm the session's MCP overlay before opening the pi handle: a
+            // discovery failure must not leave the handle open (later attaches
+            // would fail with "Session is already open").
+            const ephemeral = await this.createEphemeralRegistry(opts.ephemeralMcpServers);
+            let session: Session;
+            try {
+                session = await this.openPersistedSession(sessionId);
+            } catch (error) {
+                await ephemeral?.registry.dispose().catch(() => undefined);
+                throw error;
+            }
             let attached: AttachedSession;
             let extensionSession: SessionExtensionSet | undefined;
             try {
@@ -1216,6 +1403,8 @@ export class SessionRegistry extends EventEmitter {
                     memoryStore: this.memoryStore,
                     memoryContextStore: this.memoryContextStore,
                     isIm: this.isIm,
+                    isBotScope: this.isBotScope,
+                    isMasterBot: this.isMasterBot,
                     setSummaryTitle: (id, name) => this.setSummaryTitle(id, name),
                     getLiteModel: this.getLiteModel,
                     taskStore: resolvedTaskState.taskStore,
@@ -1223,7 +1412,7 @@ export class SessionRegistry extends EventEmitter {
                     tasksDir: resolvedTaskState.tasksDir,
                     attachmentsDir: sessionAttachmentsDir(this.sessionsRoot, sessionId),
                     checkpointStore: this.checkpointStore,
-                    toolRegistry: this.toolRegistry,
+                    toolRegistry: ephemeral?.registry ?? this.toolRegistry,
                     // A subagent may only load the tools its profile declared.
                     ...(opts.toolLoadPolicy !== undefined
                         ? { toolLoadPolicy: opts.toolLoadPolicy }
@@ -1248,6 +1437,7 @@ export class SessionRegistry extends EventEmitter {
                     requestPlanWriteApproval: requestPlanWriteApproval
                         ? (request) => requestPlanWriteApproval(sessionId, request)
                         : undefined,
+                    resolveUnattendedMode: this.resolveUnattendedMode,
                     getToolContext: this.getToolContext,
                     sessionCwd: this.sessionCwd,
                     sessionKind,
@@ -1257,6 +1447,7 @@ export class SessionRegistry extends EventEmitter {
                 });
             } catch (error) {
                 await extensionSession?.dispose();
+                await ephemeral?.registry.dispose().catch(() => undefined);
                 // The handle owns pi's slot until it closes. A failed attach
                 // that left it open would make every later read and attach of
                 // this id fail with "Session is already open".
@@ -1265,6 +1456,10 @@ export class SessionRegistry extends EventEmitter {
             }
 
             this.attached.set(sessionId, attached);
+            if (ephemeral) {
+                this.ephemeralRegistries.set(sessionId, ephemeral.registry);
+                this.ephemeralServers.set(sessionId, ephemeral.servers);
+            }
 
             // Forward harness events to workspace-level events
             attached.on("event", (e) => this.emit("session.event", { sessionId, event: e }));
@@ -1275,20 +1470,190 @@ export class SessionRegistry extends EventEmitter {
             this.emit("session.attached", { sessionId });
 
             return attached;
+        };
+        return slotHeld ? run() : this.withSlot(sessionId, run);
+    }
+
+    /**
+     * Release one connection's attach reference and report whether the session
+     * is still mounted. Only the last holder tears the harness down; a caller
+     * holding no reference cannot unmount a session another connection drives.
+     */
+    async detach(sessionId: SessionId, connectionId?: string): Promise<boolean> {
+        return this.withSlot(sessionId, async () => {
+            const refs = this.attachRefs.get(sessionId);
+            if (refs && refs.size > 0) {
+                if (connectionId === undefined || !refs.delete(connectionId)) return true;
+                if (refs.size > 0) return true;
+                this.attachRefs.delete(sessionId);
+            }
+            // An in-process driver (IM channel, scheduler, bot) may be running a
+            // turn on this session and holds no reference. Tearing the harness
+            // down mid-turn would cut off a run this connection does not own, so
+            // defer: reap once the turn settles, if nothing re-attached.
+            if (await this.isTurnRunning(sessionId)) {
+                this.reapWhenIdle(sessionId);
+                return true;
+            }
+            await this.detachLocked(sessionId);
+            return false;
         });
     }
 
-    async detach(sessionId: SessionId): Promise<void> {
-        await this.withSlot(sessionId, () => this.detachLocked(sessionId));
+    /**
+     * Forget a closed connection's references. A session that loses its last
+     * reference is reaped when idle only if it carries an ephemeral MCP
+     * overlay — a bridge that died without detaching must not leave the
+     * editor's child processes running. Sessions without an overlay keep the
+     * pre-existing "stays mounted" behaviour, because an in-process driver may
+     * still be using them without holding a reference.
+     */
+    releaseConnection(connectionId: string): void {
+        const emptied: SessionId[] = [];
+        for (const [sessionId, refs] of this.attachRefs) {
+            refs.delete(connectionId);
+            if (refs.size === 0) {
+                this.attachRefs.delete(sessionId);
+                emptied.push(sessionId);
+            }
+        }
+        for (const sessionId of emptied) {
+            void this.reapIfIdle(sessionId).catch((err) =>
+                log.warn(`idle reap failed for ${sessionId}: ${String(err)}`),
+            );
+        }
+    }
+
+    /** True when the session's harness reports a turn in flight. */
+    private async isTurnRunning(sessionId: SessionId): Promise<boolean> {
+        const attached = this.attached.get(sessionId);
+        if (!attached) return false;
+        try {
+            return (await attached.getExecutionState?.()) === "running";
+        } catch {
+            // A failed probe must not force a teardown decision either way.
+            return false;
+        }
+    }
+
+    /** Sessions already waiting on `prompt.settled` for an idle reap. */
+    private readonly pendingReaps = new Set<SessionId>();
+
+    /** Reap `sessionId` once its current turn settles, if still unheld. */
+    private reapWhenIdle(sessionId: SessionId): void {
+        if (this.pendingReaps.has(sessionId)) return;
+        const attached = this.attached.get(sessionId);
+        if (!attached?.once) return;
+        this.pendingReaps.add(sessionId);
+        attached.once("prompt.settled", () => {
+            this.pendingReaps.delete(sessionId);
+            void this.reapIfIdle(sessionId).catch((err) =>
+                log.warn(`idle reap failed for ${sessionId}: ${String(err)}`),
+            );
+        });
+    }
+
+    /** Tear down an unheld, idle session that carries an ephemeral MCP overlay. */
+    private async reapIfIdle(sessionId: SessionId): Promise<void> {
+        if (!this.ephemeralRegistries.has(sessionId)) return;
+        await this.withSlot(sessionId, async () => {
+            if (this.attachRefs.has(sessionId)) return;
+            if (!this.attached.has(sessionId)) return;
+            if (await this.isTurnRunning(sessionId)) {
+                this.reapWhenIdle(sessionId);
+                return;
+            }
+            await this.detachLocked(sessionId);
+        });
+    }
+
+    /**
+     * Drop one connection's reference without tearing the session down. Used
+     * to roll back an attach whose caller went on to fail (a conflicting
+     * ephemeral MCP request, or a read that threw after the mount): the
+     * reference this call took must not outlive the failed request. Reports
+     * whether the session is still mounted.
+     */
+    async releaseAttachRef(sessionId: SessionId, connectionId: string | undefined): Promise<void> {
+        if (connectionId === undefined) return;
+        await this.withSlot(sessionId, () => {
+            const refs = this.attachRefs.get(sessionId);
+            if (!refs) return Promise.resolve();
+            refs.delete(connectionId);
+            if (refs.size === 0) this.attachRefs.delete(sessionId);
+            return Promise.resolve();
+        });
     }
 
     /** `detach` body; the caller must hold the id's slot. */
     private async detachLocked(sessionId: SessionId): Promise<void> {
         const attached = this.attached.get(sessionId);
+        this.attachRefs.delete(sessionId);
         if (!attached) return;
-        await attached.dispose();
-        this.attached.delete(sessionId);
-        this.emit("session.detached", { sessionId });
+        const ephemeral = this.ephemeralRegistries.get(sessionId);
+        this.ephemeralRegistries.delete(sessionId);
+        this.ephemeralServers.delete(sessionId);
+        // A failing harness dispose must not strand the MCP lease or leave the
+        // entry attached — neither would ever be retried.
+        try {
+            await attached.dispose();
+        } finally {
+            // Close the session's own MCP transports only after the harness
+            // that may still call them has been torn down.
+            await ephemeral?.dispose();
+            this.attached.delete(sessionId);
+            this.emit("session.detached", { sessionId });
+        }
+    }
+
+    /** True when the session's live overlay was built from exactly this server list. */
+    ephemeralServersMatch(sessionId: SessionId, servers: readonly McpServerConfig[]): boolean {
+        const mounted = this.ephemeralServers.get(sessionId);
+        return mounted !== undefined && sameServerList(mounted, this.withDefaultMcpCwd(servers));
+    }
+
+    /**
+     * Build and warm the session-scoped MCP overlay. Discovery runs before the
+     * harness is constructed so always-loaded ephemeral tools join the initial
+     * toolset instead of being pruned as missing.
+     */
+    private async createEphemeralRegistry(
+        servers: readonly McpServerConfig[] | undefined,
+    ): Promise<
+        { registry: SessionMcpToolRegistry; servers: readonly McpServerConfig[] } | undefined
+    > {
+        if (!servers || servers.length === 0) return undefined;
+        const normalized = this.withDefaultMcpCwd(servers);
+        const registry = new SessionMcpToolRegistry(this.toolRegistry, normalized, { log });
+        try {
+            await registry.prepare();
+        } catch (error) {
+            await registry.dispose().catch(() => undefined);
+            throw error;
+        }
+        return { registry, servers: normalized };
+    }
+
+    /** A workspace directory that no longer exists must not make every stdio
+     *  child fail with ENOENT — default to the execution cwd, matching the
+     *  workspace registry. */
+    private withDefaultMcpCwd(servers: readonly McpServerConfig[]): McpServerConfig[] {
+        const usableCwd = existsSync(this.env.cwd) ? this.env.cwd : undefined;
+        return servers.map((server) =>
+            server.cwd === undefined && usableCwd !== undefined
+                ? { ...server, cwd: usableCwd }
+                : server,
+        );
+    }
+
+    private warnIgnoredEphemeral(sessionId: SessionId, opts: AttachOptions): void {
+        if (!opts.ephemeralMcpServers || opts.ephemeralMcpServers.length === 0) return;
+        // Re-attaching the same list is the bridge's idempotent "make sure my
+        // servers are still mounted" path — not something to warn about.
+        if (this.ephemeralServersMatch(sessionId, opts.ephemeralMcpServers)) return;
+        log.warn(
+            `session ${sessionId} is already attached; ephemeral MCP servers from this request are ignored`,
+        );
     }
 
     /** Delete a session: detach first (if attached) to release the harness, then delete the underlying .jsonl. */
@@ -1370,11 +1735,30 @@ export class SessionRegistry extends EventEmitter {
 
     async dispose(): Promise<void> {
         await disposeInOrder([
-            ...[...this.attached.keys()].map((sessionId) => () => this.detach(sessionId)),
+            ...[...this.attached.keys()].map(
+                (sessionId) => () => this.withSlot(sessionId, () => this.detachLocked(sessionId)),
+            ),
             () => {
                 this.createdMetadata.clear();
                 this.removeAllListeners();
             },
         ]);
     }
+}
+
+function stableJson(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+    if (value && typeof value === "object") {
+        const entries = Object.entries(value as Record<string, unknown>)
+            .filter(([, v]) => v !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`);
+        return `{${entries.join(",")}}`;
+    }
+    return JSON.stringify(value);
+}
+
+/** Compare two ephemeral server lists regardless of object key insertion order. */
+function sameServerList(a: readonly McpServerConfig[], b: readonly McpServerConfig[]): boolean {
+    return stableJson(a) === stableJson(b);
 }

@@ -11,23 +11,14 @@
  */
 
 import type { AgentMessage } from "../../pi/types.ts";
-import { neutralizeControlTags } from "../subagentProgress.ts";
+import {
+    createNativeAssistantMessage,
+    createNativeToolResultMessage,
+    scrubControlTags,
+} from "../nativeTranscriptHelpers.ts";
 import type { SdkContentBlock, SdkMessage } from "./claudeCodeSdk.ts";
 
-const ZERO_USAGE = {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
-
 type AssistantDraft = Extract<AgentMessage, { role: "assistant" }>;
-
-function scrub(text: string): string {
-    return neutralizeControlTags(text).text;
-}
 
 function toolResultText(content: SdkContentBlock["content"]): string {
     if (typeof content === "string") return content;
@@ -69,24 +60,22 @@ export class ClaudeCodeTranscript {
         if (!this.open) {
             this.open = {
                 id: message.id,
-                message: {
-                    role: "assistant",
-                    content: [],
-                    api: "claude-code",
-                    provider: "claude-code",
-                    model: message.model ?? "claude-code",
-                    usage: { ...ZERO_USAGE },
-                    stopReason: "stop",
-                    timestamp: Date.now(),
-                },
+                message: createNativeAssistantMessage(
+                    "claude-code",
+                    [],
+                    message.model ?? "claude-code",
+                ),
             };
         }
         const draft = this.open.message;
         for (const block of message.content) {
             if (block.type === "text" && typeof block.text === "string") {
-                draft.content.push({ type: "text", text: scrub(block.text) });
+                draft.content.push({ type: "text", text: scrubControlTags(block.text) });
             } else if (block.type === "thinking" && typeof block.thinking === "string") {
-                draft.content.push({ type: "thinking", thinking: scrub(block.thinking) });
+                draft.content.push({
+                    type: "thinking",
+                    thinking: scrubControlTags(block.thinking),
+                });
             } else if (block.type === "tool_use" && block.id && block.name) {
                 this.toolNames.set(block.id, block.name);
                 draft.content.push({
@@ -109,14 +98,14 @@ export class ClaudeCodeTranscript {
         if (typeof content === "string") return done;
         for (const block of content) {
             if (block.type !== "tool_result" || !block.tool_use_id) continue;
-            done.push({
-                role: "toolResult",
-                toolCallId: block.tool_use_id,
-                toolName: this.toolNames.get(block.tool_use_id) ?? "unknown",
-                content: [{ type: "text", text: scrub(toolResultText(block.content)) }],
-                isError: block.is_error === true,
-                timestamp: Date.now(),
-            });
+            done.push(
+                createNativeToolResultMessage(
+                    block.tool_use_id,
+                    this.toolNames.get(block.tool_use_id) ?? "unknown",
+                    toolResultText(block.content),
+                    block.is_error === true,
+                ),
+            );
         }
         return done;
     }

@@ -1,6 +1,7 @@
 import type { SessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
 import type {
+    AcpAgentConfig,
     AgentFewShot,
     ClaudeCodePermissionMode,
     CodexAgentConfig,
@@ -48,6 +49,8 @@ export interface SubagentSessionArgs {
     codexConfig?: CodexAgentConfig;
     /** `codex` only: profile tool names used to grant the communication bridge. */
     codexTools?: readonly string[];
+    /** `acp` only: which command to spawn and how to reach it, from the definition's `acp:` block. */
+    acpConfig?: AcpAgentConfig;
     /**
      * Optional in-context examples to inject ahead of `rolePrompt`. The
      * examples establish the contract the profile expects (e.g. citation

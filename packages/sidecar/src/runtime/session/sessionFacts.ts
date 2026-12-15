@@ -30,7 +30,7 @@ export interface SessionFacts {
     /** Registered agent definition name, for subagent sessions. */
     agentType?: string;
     /** Engine that ran this subagent; absent = "standard". */
-    runtime?: "standard" | "claude-code" | "codex";
+    runtime?: "standard" | "claude-code" | "codex" | "acp";
     /** Spawn-chain depth. 0 for a user session, parent+1 for a subagent. */
     depth?: number;
     /**
@@ -79,10 +79,10 @@ export async function writeSessionFacts(
 /**
  * Persist facts only when the session has none yet.
  *
- * Used to backfill a v3 `metadata` bag (or a header `parentSessionId`) onto a
- * session that pi just upgraded in place. Never overwrites a later, complete
- * record — a concurrent spawn that already wrote `{kind:"subagent",…}` must
- * win over a list-time reconstruction.
+ * Used to backfill a header `parentSessionId` onto a session that pi just
+ * upgraded in place. Never overwrites a later, complete record — a concurrent
+ * spawn that already wrote `{kind:"subagent",…}` must win over a list-time
+ * reconstruction.
  */
 export async function writeSessionFactsIfAbsent(
     session: Session,
@@ -99,10 +99,10 @@ export async function writeSessionFactsIfAbsent(
  * True when this session must stay off the user-facing list.
  *
  * Hidden if facts.kind is "subagent", or — when kind is absent — if the
- * header or facts carry a parentSessionId (create→writeSessionFacts window,
- * and v3 metadata migrated onto the value store). kind "main" always stays
- * visible. A facts-less session with no parent is a user session, including
- * every pre-0.85 conversation that never wrote facts.
+ * header or facts carry a parentSessionId (the create→writeSessionFacts
+ * window). kind "main" always stays visible. A facts-less session with no
+ * parent is a user session, including every pre-0.85 conversation that never
+ * wrote facts.
  */
 export function isHiddenSubagentSession(
     facts: SessionFacts,

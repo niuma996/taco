@@ -11,7 +11,7 @@ import {
     McpError,
     type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { BridgeRequest, BridgeResponse } from "./codexCommunicationProtocol.ts";
+import type { BridgeRequest, BridgeResponse } from "./codexCommunication.ts";
 
 // The SDK does not expose a named cancellation code. Keep it distinct from disconnects.
 const REQUEST_CANCELLED = -32800;

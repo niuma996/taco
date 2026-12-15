@@ -16,20 +16,15 @@
  */
 
 import { randomUUID } from "node:crypto";
-import type { SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
+import type { SessionId } from "@taco-ai/protocol";
 import type { ClaudeCodePermissionMode, SubagentProgressSink } from "../../../agents/types.ts";
+import { harnessContext } from "../../../lib/harnessContext.ts";
 import { createLogger } from "../../../lib/logger.ts";
 import { scrubbedProcessEnv } from "../../models/providerKeyStore.ts";
-import type { AgentMessage, AgentToolResult } from "../../pi/types.ts";
-import {
-    failedResult,
-    isSubagentTimeoutReason,
-    partialResult,
-    SUBAGENT_STOPPED_TEXT,
-    subagentStartedResult,
-    subagentTimeoutText,
-    subagentTurnResult,
-} from "../subagentProgress.ts";
+import type { AgentMessage, Session } from "../../pi/types.ts";
+import { value } from "../../pi/values.ts";
+import { createNativeSubagentRunContext } from "../nativeRunContext.ts";
+import { partialResult, subagentStartedResult, subagentTurnResult } from "../subagentProgress.ts";
 import {
     type ClaudeCodeCommunicationTools,
     claudeCodeCommunicationAllowedTools,
@@ -38,7 +33,7 @@ import {
 import { ClaudeCodeInput, type ClaudeCodeInputHandle } from "./claudeCodeInput.ts";
 import {
     type ClaudeAgentSdk,
-    ClaudeCodeCliMissingError,
+    type ClaudeExecutableLookup,
     findClaudeExecutable,
     loadClaudeAgentSdk,
 } from "./claudeCodeSdk.ts";
@@ -89,25 +84,24 @@ export interface RunClaudeCodeSubagentArgs {
     /** Test seam; production loads the optional SDK package. */
     readonly loadSdk?: () => Promise<ClaudeAgentSdk>;
     /** Test seam; production searches PATH. */
-    readonly findExecutable?: () => string | undefined;
+    readonly findExecutable?: () => ClaudeExecutableLookup;
 }
 
 export async function runClaudeCodeSubagent(
     args: RunClaudeCodeSubagentArgs,
 ): Promise<{ subSessionId: SessionId; resultText: string; isError: boolean; aborted?: boolean }> {
     const { subSessionId, agentType } = args;
-    const fail = (resultText: string, aborted = false) => ({
+    const signal = args.abortController.signal;
+    const context = createNativeSubagentRunContext({
         subSessionId,
-        resultText,
-        isError: true,
-        ...(aborted ? { aborted: true } : {}),
+        agentType,
+        signal,
+        onUpdate: args.onUpdate,
+        appendMessages: args.appendMessages,
+        log,
+        persistWarnLabel: "failed to persist claude-code transcript",
     });
-    const publish = (
-        payload: AgentToolResult<SubagentProgressDetails>,
-        options?: { checkpoint: true },
-    ): void => {
-        args.onUpdate?.(payload as AgentToolResult<never>, options);
-    };
+    const { publish, fail, failAfter, abortText, markResumable } = context;
 
     publish(subagentStartedResult({ subSessionId, agentType, resumability: "not_resumable" }), {
         checkpoint: true,
@@ -120,20 +114,10 @@ export async function runClaudeCodeSubagent(
         return fail(e instanceof Error ? e.message : String(e));
     }
     const executable = (args.findExecutable ?? findClaudeExecutable)();
-    if (executable === undefined) return fail(new ClaudeCodeCliMissingError().message);
+    if ("problem" in executable) return fail(executable.problem);
 
-    const signal = args.abortController.signal;
     if (signal.aborted) {
-        const reason = signal.reason;
-        return fail(
-            isSubagentTimeoutReason(reason)
-                ? subagentTimeoutText({
-                      timeoutMinutes: reason.timeoutMinutes,
-                      turnsUsed: 0,
-                  })
-                : SUBAGENT_STOPPED_TEXT,
-            true,
-        );
+        return fail(abortText(0), true);
     }
 
     const maxTurns =
@@ -148,17 +132,8 @@ export async function runClaudeCodeSubagent(
     let hasReply = false;
     // Appends are chained so the transcript lands in order even though the
     // SDK stream does not wait for them.
-    let writes: Promise<void> = Promise.resolve();
     const persist = (messages: AgentMessage[]): void => {
-        if (messages.length === 0) return;
-        writes = writes
-            .then(() => args.appendMessages(messages))
-            .catch((e: unknown) => {
-                log.warn("failed to persist claude-code transcript", {
-                    subSessionId,
-                    error: e instanceof Error ? e.message : String(e),
-                });
-            });
+        context.persist(messages);
         for (const m of messages) {
             if (m.role !== "assistant") continue;
             turns++;
@@ -190,7 +165,7 @@ export async function runClaudeCodeSubagent(
         stream = sdk.query({
             prompt: input,
             options: {
-                pathToClaudeCodeExecutable: executable,
+                pathToClaudeCodeExecutable: executable.path,
                 cwd: args.cwd,
                 settingSources: ["user"],
                 ...(permissionMode === "inherit" ? {} : { permissionMode }),
@@ -229,12 +204,7 @@ export async function runClaudeCodeSubagent(
             ) {
                 await args.onSessionId(frame.session_id);
                 savedSessionId = frame.session_id;
-                publish(
-                    subagentStartedResult({ subSessionId, agentType, resumability: "resumable" }),
-                    {
-                        checkpoint: true,
-                    },
-                );
+                markResumable();
             }
             if (
                 frame.type === "assistant" &&
@@ -272,35 +242,21 @@ export async function runClaudeCodeSubagent(
         }
     }
     persist(transcript.flush());
-    await writes;
+    await context.flushWrites();
 
     if (signal.aborted) {
-        const reason = signal.reason;
-        return fail(
-            isSubagentTimeoutReason(reason)
-                ? subagentTimeoutText({
-                      timeoutMinutes: reason.timeoutMinutes,
-                      turnsUsed: turns,
-                  })
-                : SUBAGENT_STOPPED_TEXT,
-            true,
-        );
+        return fail(abortText(turns), true);
     }
     const lastText = transcript.lastAssistantText;
+    const resumability = savedSessionId ? "resumable" : "not_resumable";
     // A run can fail after real work (an API error mid-task), so the failure
     // carries how far it got and offers recovery only after the host saved the ID.
-    const failAfter = (error: string) =>
-        fail(
-            failedResult({
-                error,
-                subSessionId,
-                turns,
-                lastText,
-                resumability: savedSessionId ? "resumable" : "not_resumable",
-            }),
-        );
     if (thrown !== undefined)
-        return failAfter(thrown instanceof Error ? thrown.message : String(thrown));
+        return failAfter(thrown instanceof Error ? thrown.message : String(thrown), {
+            turns,
+            lastText,
+            resumability,
+        });
     if (result?.subtype === "error_max_turns") {
         return {
             subSessionId,
@@ -308,12 +264,38 @@ export async function runClaudeCodeSubagent(
             isError: false,
         };
     }
-    if (result === undefined) return failAfter("Claude Code ended without a result");
+    if (result === undefined)
+        return failAfter("Claude Code ended without a result", { turns, lastText, resumability });
     // The CLI reports some failures (e.g. "Not logged in") as a successful
     // result whose text is the error, with no assistant reply to read.
     if (result.isError || result.subtype !== "success") {
-        return failAfter(result.text || `Claude Code failed: ${result.subtype}`);
+        return failAfter(result.text || `Claude Code failed: ${result.subtype}`, {
+            turns,
+            lastText,
+            resumability,
+        });
     }
     if (result.lastText.trim() === "") return fail("subagent returned an empty response");
     return { subSessionId, resultText: result.lastText, isError: false };
+}
+
+export interface ClaudeCodeState {
+    nativeSessionId: string;
+    cwd: string;
+    configDir?: string;
+    tools?: readonly string[];
+    permissionMode?: ClaudeCodePermissionMode;
+}
+
+const CLAUDE_CODE_STATE = value<ClaudeCodeState>("taco.claudeCode.session");
+
+export async function readClaudeCodeState(session: Session): Promise<ClaudeCodeState | undefined> {
+    return (await session.getValue(CLAUDE_CODE_STATE, harnessContext))?.value;
+}
+
+export async function writeClaudeCodeState(
+    session: Session,
+    state: ClaudeCodeState,
+): Promise<void> {
+    await session.setValue(CLAUDE_CODE_STATE, state, harnessContext);
 }

@@ -13,12 +13,13 @@ import type { SessionRegistry } from "../../src/runtime/session/sessionRegistry.
 import {
     type AgentMessageRecord,
     agentMessageEnvelope,
+    readAgentMessages,
+    writeAgentMessages,
 } from "../../src/runtime/subagent/agentConversation.ts";
 import { AgentConversationRunner } from "../../src/runtime/subagent/agentConversationRunner.ts";
 import { AgentConversationRuntime } from "../../src/runtime/subagent/agentConversationRuntime.ts";
-import { readAgentMessages, writeAgentMessages } from "../../src/runtime/subagent/agentMessages.ts";
-import { writeClaudeCodeState } from "../../src/runtime/subagent/claudeCode/claudeCodeState.ts";
-import { writeCodexState } from "../../src/runtime/subagent/codex/codexState.ts";
+import { writeClaudeCodeState } from "../../src/runtime/subagent/claudeCode/claudeCodeRunner.ts";
+import { writeCodexState } from "../../src/runtime/subagent/codex/codexRunner.ts";
 import type { AgentEngine } from "../../src/runtime/subagent/engines/types.ts";
 import { SubagentRunLifecycle } from "../../src/runtime/subagent/subagentRunLifecycle.ts";
 import { createTestWorkspace } from "../_helpers/testWorkspace.ts";
@@ -143,7 +144,7 @@ describe("agent conversation resume eligibility", () => {
                 sessionRegistry: registry,
                 conversation: {} as AgentConversationRuntime,
                 findAgent: () => agent,
-                engines: { standard: engine, "claude-code": engine, codex: engine },
+                engines: { standard: engine, "claude-code": engine, codex: engine, acp: engine },
                 runLifecycle: new SubagentRunLifecycle(),
                 execution: {
                     async resume() {

@@ -6,8 +6,8 @@ import type { SessionRegistry } from "../session/sessionRegistry.ts";
 import type { AgentMessageRecord } from "./agentConversation.ts";
 import { agentMessageEnvelope } from "./agentConversation.ts";
 import { type AgentConversationRuntime, hasAgentNativeState } from "./agentConversationRuntime.ts";
-import { normalizeSubagentRuntime, sameSubagentRuntime } from "./engines/runtime.ts";
 import type { AgentEngine } from "./engines/types.ts";
+import { normalizeSubagentRuntime, sameSubagentRuntime } from "./engines/types.ts";
 import type {
     BackgroundSubagentLauncher,
     SubagentChatEvents,
@@ -44,6 +44,7 @@ export class AgentConversationRunner {
                 "The agent profile changed execution engine; the existing conversation cannot switch engines.",
             );
         }
+        const runtime = normalizeSubagentRuntime(facts.runtime);
         if (
             !(await hasAgentNativeState(
                 this.options.sessionRegistry,
@@ -52,13 +53,17 @@ export class AgentConversationRunner {
             ))
         ) {
             throw new Error(
-                normalizeSubagentRuntime(facts.runtime) === "codex"
+                runtime === "codex"
                     ? "This Codex session cannot be resumed because its native thread mapping was not saved. Create a fresh agent explicitly."
-                    : "This Claude Code session cannot be resumed because it has no saved native session. Create a fresh agent explicitly.",
+                    : runtime === "acp"
+                      ? "This ACP session cannot be resumed because its native session mapping was not saved. Create a fresh agent explicitly."
+                      : "This Claude Code session cannot be resumed because it has no saved native session. Create a fresh agent explicitly.",
             );
         }
-        if (normalizeSubagentRuntime(facts.runtime) === "codex") {
+        if (runtime === "codex") {
             await this.options.engines.codex.preflight(def);
+        } else if (runtime === "acp") {
+            await this.options.engines.acp.preflight(def);
         }
         const runId = uuidv7();
         const started = {

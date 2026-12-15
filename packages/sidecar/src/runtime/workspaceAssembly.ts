@@ -3,16 +3,19 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import type {
     InstructionsConfig,
+    RpcCall,
     RpcMethodName,
     RpcMethodParams,
     RpcMethodResult,
-    RpcRequest,
-    RpcResponse,
     WorkspaceId,
 } from "@taco-ai/protocol";
 import { asWorkspaceId } from "@taco-ai/protocol";
 import { writeCapability } from "../agents/filterTools.ts";
 import type { AgentDefinition } from "../agents/types.ts";
+import {
+    commandTouchesMasterDeniedPath,
+    resolveMasterTacoHomeAccess,
+} from "../bots/masterAccessPolicy.ts";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import { readGlobalConfig, validateCommandPermissions } from "../config/config.ts";
 import { renderInstructionBlock, resolveInstructions } from "../config/instructions.ts";
@@ -37,13 +40,14 @@ import {
     projectContextForPrompt,
     type SystemPromptContributor,
 } from "../prompts/index.ts";
+import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { TacoSkill } from "../skills/tacoSkill.ts";
 import type { SelfRpcCall, TacoToolContextBase } from "../tools/context.ts";
 import type { ResolveExtensionFileAccess, WorkspaceFileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { orderTools } from "../tools/toolOrder.ts";
-import { buildWorktreeGuidance } from "../worktree/capability.ts";
-import type { WorktreeStart } from "../worktree/handoff.ts";
+import type { WorktreeStart } from "../worktree/worktreeContext.ts";
+import { buildWorktreeGuidance } from "../worktree/worktreeContext.ts";
 import {
     CompositeDeferredToolRegistry,
     type DeferredToolRegistry,
@@ -105,10 +109,37 @@ function assembleWorkspacePromptSnapshots(
     };
 }
 
+interface BotIdentitySnapshot {
+    readonly id: string;
+    readonly name: string;
+    readonly handle: string;
+    readonly description: string;
+    readonly isMaster?: boolean;
+}
+
+function formatBotIdentityContributor(bot: BotIdentitySnapshot): string {
+    const lines = [
+        "<bot_identity>",
+        `id: ${bot.id}`,
+        `name: ${bot.name}`,
+        `handle: @${bot.handle}`,
+        ...(bot.isMaster
+            ? [
+                  "role: master (global coordinator with access to all workspaces, bots, and IM directories)",
+              ]
+            : []),
+        ...(bot.description ? [`description: ${bot.description}`] : []),
+        "self_profile: You can refine and persist your own description, avatar, name, or AGENTS.md instructions at any time using the `botUpdateSelf` tool when the user clarifies or updates your role.",
+        "</bot_identity>",
+    ];
+    return lines.join("\n");
+}
+
 interface PromptRendererOptions {
     snapshots: WorkspacePromptSnapshots;
     productName: string;
     hideWorkspacePath: boolean;
+    resolveBotIdentity?: () => BotIdentitySnapshot | undefined;
     getTools(): readonly TacoTool[];
     getWorktreeAvailable(): boolean;
     getAgentCatalog(): readonly AgentDefinition[];
@@ -142,6 +173,10 @@ function createWorkspacePromptRenderer(
     return (skills) => {
         const tools = options.getTools();
         const contributors = [...snapshots.baseContributors];
+        const botIdentity = options.resolveBotIdentity?.();
+        if (botIdentity) {
+            contributors.push({ append: formatBotIdentityContributor(botIdentity) });
+        }
         if (options.getWorktreeAvailable()) contributors.push({ append: buildWorktreeGuidance() });
         const toolNames = new Set(tools.map((tool) => tool.name));
         const skillsPrompt = formatSkillsForSystemPrompt([...skills], {
@@ -151,22 +186,24 @@ function createWorkspacePromptRenderer(
         if (skillsPrompt) contributors.push({ append: skillsPrompt, requires: ["skills"] });
         const deferredPrompt = formatDeferredToolsForSystemPrompt(options.getDeferredToolCatalog());
         if (deferredPrompt) contributors.push({ append: deferredPrompt });
-        const agentsPrompt = formatAgentsForSystemPrompt(
-            options.getAgentCatalog().map((agent) => ({
-                agentType: agent.agentType,
-                description: agent.description,
-                whenToUse: agent.whenToUse,
-                context: agent.context,
-                readOnly: isReadOnlyProfile(agent, options.resolveExtensionFileAccess),
-            })),
-        );
-        if (agentsPrompt) contributors.push({ append: agentsPrompt });
+        if (!botIdentity || toolNames.has("agent")) {
+            const agentsPrompt = formatAgentsForSystemPrompt(
+                options.getAgentCatalog().map((agent) => ({
+                    agentType: agent.agentType,
+                    description: agent.description,
+                    whenToUse: agent.whenToUse,
+                    context: agent.context,
+                    readOnly: isReadOnlyProfile(agent, options.resolveExtensionFileAccess),
+                })),
+            );
+            if (agentsPrompt) contributors.push({ append: agentsPrompt });
+        }
         return buildSystemPrompt({
             tools: orderTools(tools),
             modelIdentity: snapshots.modelIdentity,
             projectContext: snapshots.projectContext,
             environmentContext: snapshots.environmentContext,
-            productName: options.productName,
+            productName: botIdentity?.name ?? options.productName,
             contributors: contributors.length > 0 ? contributors : undefined,
             sessionKind: { role: "main", depth: 0 },
             hideWorkspacePath: options.hideWorkspacePath,
@@ -179,7 +216,7 @@ interface ToolContextOptions {
     workspaceKey: string;
     sessionCwd: string;
     imRouting?: { channelId: string; peerId: string; chatId: string };
-    dispatchRpc?: (req: RpcRequest) => Promise<RpcResponse>;
+    dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
     resolveImPolicy(): ImWorkspacePolicy | undefined;
     worktreeStart?: WorktreeStart;
 }
@@ -193,7 +230,7 @@ export function createWorkspaceToolContext(options: ToolContextOptions): () => T
               _ws: WorkspaceId,
               params: NoInfer<RpcMethodParams<M>>,
           ): Promise<RpcMethodResult<M>> => {
-              const req: RpcRequest = {
+              const req: RpcCall = {
                   id: `self-${crypto.randomUUID().toLowerCase()}`,
                   method,
                   params,
@@ -242,18 +279,36 @@ export function registerExtensionTooling(options: {
     return new CompositeDeferredToolRegistry(options.base, candidates, options.fileAccess);
 }
 
-/** User rules are re-read from disk; extension rules remain live in memory. */
+/**
+ * User rules are re-read from disk; extension rules remain live in memory.
+ * `resolveGovernance` is consulted per evaluation so Master's `auto` shell
+ * mode applies only to the owner's interactive desktop DM — an unattended or
+ * untrusted-origin turn (group, peer DM, IM bridge, scheduled job) downgrades
+ * to the configured manual mode, where every non-read-only command asks.
+ */
 export function createWorkspaceCommandPermissionResolver(
     getExtensions: () => Readonly<WorkspaceExtensionSet> | undefined,
+    isMasterBot?: () => boolean,
+    resolveGovernance?: () => { readonly origin: string },
 ) {
     return () => {
         const base = validateCommandPermissions(readGlobalConfig().commandPermissions, "taco.json");
         const extensionRules = getExtensions()?.commandPermissionRules() ?? [];
-        if (extensionRules.length === 0) return base;
-        return {
-            ...base,
-            allow: Array.from(new Set([...(base.allow ?? []), ...extensionRules])),
-        };
+        const withExtensions =
+            extensionRules.length === 0
+                ? base
+                : {
+                      ...base,
+                      allow: Array.from(new Set([...(base.allow ?? []), ...extensionRules])),
+                  };
+        // Master Bot defaults to `auto` shell mode inside its authorized roots,
+        // but only while the turn is interactive: `auto` on an unattended turn
+        // would silently approve commands no one is watching, and string-based
+        // sensitive-path guards (`shouldForceAsk`) are a hint, not a boundary.
+        const interactive = resolveGovernance?.().origin === "desktop-dm";
+        return isMasterBot?.() && interactive
+            ? { ...withExtensions, mode: "auto" as const }
+            : withExtensions;
     };
 }
 
@@ -265,30 +320,59 @@ export function createWorkspacePermissionBroker(options: {
     executionCwd: string;
     resolveAssociatedRoots(): readonly string[];
     hasApprover?: () => boolean;
-    refuseApprovals: boolean;
+    refuseApprovals: PermissionBrokerOptions["refuseApprovals"];
+    isReadOnlyTurn?: () => boolean;
+    isMasterBot?: () => boolean;
+    /** Live bot-turn governance (origin), read per command evaluation. */
+    resolveGovernance?: () => { readonly origin: string };
 }): PermissionBroker {
-    return new PermissionBroker(createWorkspaceCommandPermissionResolver(options.getExtensions), {
-        resolveDisplayContext: options.resolveDisplayContext,
-        imCommandPolicy: () => options.resolveImPolicy()?.commands,
-        commandContext: () => ({
-            cwd: options.executionCwd,
-            allowedRoots: [options.executionCwd, ...options.resolveAssociatedRoots()],
-        }),
-        hasApprover: options.hasApprover,
-        refuseApprovals: options.refuseApprovals,
-    });
+    return new PermissionBroker(
+        createWorkspaceCommandPermissionResolver(
+            options.getExtensions,
+            options.isMasterBot,
+            options.resolveGovernance,
+        ),
+        {
+            resolveDisplayContext: options.resolveDisplayContext,
+            imCommandPolicy: () => options.resolveImPolicy()?.commands,
+            commandContext: () => {
+                const masterRoots = options.isMasterBot?.()
+                    ? (() => {
+                          const access = resolveMasterTacoHomeAccess();
+                          return [...access.writableRoots, ...access.readOnlyDirs];
+                      })()
+                    : [];
+                return {
+                    cwd: options.executionCwd,
+                    allowedRoots: [
+                        options.executionCwd,
+                        ...options.resolveAssociatedRoots(),
+                        ...masterRoots,
+                    ],
+                };
+            },
+            hasApprover: options.hasApprover,
+            refuseApprovals: options.refuseApprovals,
+            isReadOnlyTurn: options.isReadOnlyTurn,
+            shouldForceAsk: (command) =>
+                options.isMasterBot?.() === true && commandTouchesMasterDeniedPath(command),
+        },
+    );
 }
 
-/** IM reads associated/global layers live; local workspaces retain the direct store. */
+/** IM and bot workspaces read associated/global layers live; local workspaces retain the direct store. */
 export function createWorkspaceMemoryContext(options: {
     store: MemoryStore;
     isIm: boolean;
+    /** Explicit opt-in for layered memory (used by bots); defaults to `isIm`. */
+    layered?: boolean;
     resolveAssociatedRoots(): readonly string[];
     inheritManagedGlobal(): boolean;
     resolveManagedGlobalMemoryRoots(): readonly string[];
 }): MemoryContextSource {
     const { store } = options;
-    if (!options.isIm || !store.enabled) return store;
+    const useLayered = options.layered ?? options.isIm;
+    if (!useLayered || !store.enabled) return store;
     return {
         buildMemoryBlock: async () =>
             buildLayeredMemoryBlock(
@@ -322,7 +406,9 @@ function isReadOnlyProfile(
     definition: AgentDefinition,
     resolveExtension?: ResolveExtensionFileAccess,
 ): boolean {
-    if (definition.runtime === "claude-code") return false;
+    // External runtimes (claude-code, acp) run unsandboxed child processes
+    // whose permission profile is cooperative, never an OS read-only fence.
+    if (definition.runtime === "claude-code" || definition.runtime === "acp") return false;
     return (
         writeCapability(definition.tools, definition.agentType, resolveExtension) === "read-only"
     );

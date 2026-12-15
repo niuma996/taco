@@ -13,8 +13,7 @@ import { asSessionId, type SessionId } from "@taco-ai/protocol";
 import type { ImWorkspacePolicy } from "../../src/channels/imWorkspacePolicy.ts";
 import type { WorkspaceExtensionSet } from "../../src/extensions/index.ts";
 import { PermissionBroker } from "../../src/permissions/permissionBroker.ts";
-import { createPlanModeState } from "../../src/plan/planModeState.ts";
-import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
+import { createPlanModeState, NoopPlanPushAdapter } from "../../src/plan/planMode.ts";
 import {
     CompositeDeferredToolRegistry,
     DefaultDeferredToolRegistry,
@@ -30,10 +29,10 @@ import {
     filterToolsForImPolicy,
     listVisibleDeferredTools,
 } from "../../src/runtime/toolAssembly.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
 import { NoopTaskPushAdapter } from "../../src/tasks/taskPushAdapter.ts";
 import type { TaskStore } from "../../src/tasks/taskTypes.ts";
+import { createTaskStore } from "../../src/tasks/taskTypes.ts";
 import { WorkspaceFileAccess } from "../../src/tools/fileAccess.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
@@ -461,7 +460,7 @@ describe("workspace tool assembly", () => {
                 planState: createPlanModeState(),
                 tasksDir,
             };
-            const tools = build(sessionId, state);
+            const { tools } = build(sessionId, state);
             assert.deepEqual(
                 toolNames(tools),
                 [
@@ -538,14 +537,14 @@ describe("workspace tool assembly", () => {
             resolveImPolicy: () => currentPolicy,
             isWorktreeAvailable: () => worktreeAvailable,
         });
-        assert.deepEqual(toolNames(build(sessionId, taskState)), ["extension_tool", "read"]);
+        assert.deepEqual(toolNames(build(sessionId, taskState).tools), ["extension_tool", "read"]);
         worktreeAvailable = true;
-        assert.ok(toolNames(build(sessionId, taskState)).includes("worktreeStart"));
+        assert.ok(toolNames(build(sessionId, taskState).tools).includes("worktreeStart"));
         currentPolicy = {
             tools: { fsTools: "deny", shell: "deny" },
             commands: { mode: "ask" },
         } as ImWorkspacePolicy;
-        assert.ok(!toolNames(build(sessionId, taskState)).includes("read"));
+        assert.ok(!toolNames(build(sessionId, taskState).tools).includes("read"));
     });
 
     it("records worktreeStart as a resident tool so deferred candidates cannot shadow its metadata", () => {
@@ -558,7 +557,7 @@ describe("workspace tool assembly", () => {
             resolveImPolicy: () => undefined,
             isWorktreeAvailable: () => true,
         });
-        assert.ok(toolNames(build(sessionId, taskState)).includes("worktreeStart"));
+        assert.ok(toolNames(build(sessionId, taskState).tools).includes("worktreeStart"));
         assert.equal(fileAccess.resolve("worktreeStart"), undefined);
     });
 

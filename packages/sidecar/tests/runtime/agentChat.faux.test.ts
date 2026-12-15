@@ -17,8 +17,9 @@ import { findBranchEntries } from "../../src/runtime/session/sessionBranch.ts";
 import {
     type AgentMessageRecord,
     agentMessageEnvelope,
+    readAgentMessages,
+    writeAgentMessages,
 } from "../../src/runtime/subagent/agentConversation.ts";
-import { readAgentMessages, writeAgentMessages } from "../../src/runtime/subagent/agentMessages.ts";
 import { createChatToAgentTool } from "../../src/tools/chatToAgent.ts";
 import type { TacoTool } from "../../src/tools/index.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";

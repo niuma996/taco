@@ -28,7 +28,7 @@ async function withBridge(
         abortController: new AbortController(),
         communicationTools,
         appendMessages: async () => {},
-        findExecutable: () => "/usr/local/bin/claude",
+        findExecutable: () => ({ path: "/usr/local/bin/claude" }),
         loadSdk: async () => ({
             query: async function* ({ options }): AsyncIterable<SdkMessage> {
                 assert.equal(options.strictMcpConfig, true);

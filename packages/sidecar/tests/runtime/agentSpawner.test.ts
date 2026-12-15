@@ -35,6 +35,7 @@ import {
 } from "../../src/runtime/session/sessionFacts.ts";
 import type {
     ClaudeAgentSdk,
+    ClaudeExecutableLookup,
     SdkMessage,
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
@@ -793,10 +794,10 @@ describe("AgentSpawner — runtime: claude-code", () => {
         };
         const spawner = ws.agentSpawner as unknown as {
             loadClaudeCodeSdk: () => Promise<ClaudeAgentSdk>;
-            findClaudeCode: () => string | undefined;
+            findClaudeCode: () => ClaudeExecutableLookup;
         };
         spawner.loadClaudeCodeSdk = async () => sdk;
-        spawner.findClaudeCode = () => "/usr/local/bin/claude";
+        spawner.findClaudeCode = () => ({ path: "/usr/local/bin/claude" });
     });
 
     after(() => cleanup());

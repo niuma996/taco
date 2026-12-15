@@ -9,7 +9,8 @@ import type { AgentDefinition } from "../../src/agents/types.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { findBranchEntries } from "../../src/runtime/session/sessionBranch.ts";
 import { readSessionFacts, writeSessionFacts } from "../../src/runtime/session/sessionFacts.ts";
-import { readAgentMessages } from "../../src/runtime/subagent/agentMessages.ts";
+import { readAgentMessages } from "../../src/runtime/subagent/agentConversation.ts";
+import { readCodexState } from "../../src/runtime/subagent/codex/codexRunner.ts";
 import type {
     CodexSdkModule,
     CodexThread,
@@ -17,7 +18,6 @@ import type {
     CodexThreadOptions,
     LoadedCodexSdk,
 } from "../../src/runtime/subagent/codex/codexSdk.ts";
-import { readCodexState } from "../../src/runtime/subagent/codex/codexState.ts";
 import type { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
 import { createTestWorkspace } from "../_helpers/testWorkspace.ts";
 

@@ -2,8 +2,7 @@ import type { SessionId } from "@taco-ai/protocol";
 import type { AttachedSession } from "../../harness/attachedSession.ts";
 import type { SessionRegistry } from "../../session/sessionRegistry.ts";
 import { type ChildAttachDeps, prepareChildAttach } from "../childAttach.ts";
-import { runAttachedSubagent } from "../subagentRunner.ts";
-import { subagentStartupFailure } from "../subagentStartupFailure.ts";
+import { runAttachedSubagent, subagentStartupFailure } from "../subagentRunner.ts";
 import type { AgentEngine, EngineRunRequest } from "./types.ts";
 
 interface StandardEngineDeps {

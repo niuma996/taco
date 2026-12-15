@@ -13,8 +13,10 @@
 
 import type { SessionId } from "@taco-ai/protocol";
 import { harnessContext } from "../../lib/harnessContext.ts";
+import { KeyedQueue } from "../../store/serial.ts";
 import type { Context, Session } from "../pi/types.ts";
 import { value } from "../pi/values.ts";
+import type { SessionRegistry } from "../session/sessionRegistry.ts";
 
 /** A background subagent result whose notice has not reached the parent yet. */
 export interface PendingSubagentResult {
@@ -96,4 +98,52 @@ export async function clearPendingSubagentResult(
     const next: PendingMap = { ...existing };
     delete next[parentToolCallId];
     await session.setValue(SUBAGENT_PENDING, next, context);
+}
+
+/** Serializes durable pending notices and removes only the run that created one. */
+export class SubagentPendingStore {
+    private readonly queue = new KeyedQueue();
+
+    constructor(private readonly registry: SessionRegistry) {}
+
+    read(parentSessionId: SessionId): Promise<PendingSubagentResult[]> {
+        return this.queue.run(String(parentSessionId), async () =>
+            this.registry.withSession(parentSessionId, async (session) =>
+                Object.values(await readPendingSubagentResults(session)),
+            ),
+        );
+    }
+
+    record(
+        parentSessionId: SessionId,
+        entry: PendingSubagentResult,
+        onlyIfAbsent = false,
+    ): Promise<void> {
+        return this.queue.run(String(parentSessionId), async () =>
+            this.registry.withSession(parentSessionId, async (session) => {
+                const existing = await readPendingSubagentResults(session);
+                if (onlyIfAbsent && entry.parentToolCallId in existing) return;
+                await addPendingSubagentResult(session, entry);
+            }),
+        );
+    }
+
+    remove(
+        parentSessionId: SessionId,
+        entry: Pick<PendingSubagentResult, "parentToolCallId" | "runId" | "settledAt">,
+    ): Promise<void> {
+        return this.queue.run(String(parentSessionId), async () =>
+            this.registry.withSession(parentSessionId, async (session) => {
+                const existing = await readPendingSubagentResults(session);
+                const current = existing[entry.parentToolCallId];
+                if (!current) return;
+                if (
+                    current.runId !== entry.runId ||
+                    (entry.runId === undefined && current.settledAt !== entry.settledAt)
+                )
+                    return;
+                await clearPendingSubagentResult(session, entry.parentToolCallId);
+            }),
+        );
+    }
 }

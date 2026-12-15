@@ -7,15 +7,17 @@ import { findBalancedTagsSkippingFences } from "../../tags/fenceAware.ts";
 import type { AgentMessage } from "../pi/types.ts";
 import { readSessionFacts } from "../session/sessionFacts.ts";
 import type { SessionRegistry } from "../session/sessionRegistry.ts";
+import { readAcpState } from "./acp/acpState.ts";
 import {
     AgentConversation,
     type AgentMessageRecord,
     agentMessageEnvelope,
+    readAgentMessages,
+    writeAgentMessages,
 } from "./agentConversation.ts";
-import { readAgentMessages, writeAgentMessages } from "./agentMessages.ts";
-import { readClaudeCodeState } from "./claudeCode/claudeCodeState.ts";
-import { readCodexState } from "./codex/codexState.ts";
-import { normalizeSubagentRuntime, sameSubagentRuntime } from "./engines/runtime.ts";
+import { readClaudeCodeState } from "./claudeCode/claudeCodeRunner.ts";
+import { readCodexState } from "./codex/codexRunner.ts";
+import { normalizeSubagentRuntime, sameSubagentRuntime } from "./engines/types.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
 
 const log = createLogger("sidecar.agentConversation");
@@ -31,6 +33,8 @@ export async function hasAgentNativeState(
             return Boolean(await registry.withSession(id, readClaudeCodeState));
         case "codex":
             return (await registry.withSession(id, readCodexState)) !== undefined;
+        case "acp":
+            return (await registry.withSession(id, readAcpState)) !== undefined;
         default:
             return true;
     }
@@ -298,7 +302,8 @@ export class AgentConversationRuntime {
                 delivery:
                     normalizeSubagentRuntime(facts.runtime) === "claude-code"
                         ? "nextTurn"
-                        : normalizeSubagentRuntime(facts.runtime) === "codex"
+                        : normalizeSubagentRuntime(facts.runtime) === "codex" ||
+                            normalizeSubagentRuntime(facts.runtime) === "acp"
                           ? "queued"
                           : ("steer" as const),
             });
@@ -311,7 +316,7 @@ export class AgentConversationRuntime {
         if (this.disposed) throw new Error("Agent communication is shutting down.");
         const state = this.executions.get(message.targetSessionId);
         if (!state) return this.options.start(message, args);
-        if (state.runtime === "codex") {
+        if (state.runtime === "codex" || state.runtime === "acp") {
             message.queuedDuringRunId = state.runId;
             return { result: this.receipt(message, "queued", undefined, "queued") };
         }

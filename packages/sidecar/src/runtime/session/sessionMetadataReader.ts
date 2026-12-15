@@ -24,52 +24,18 @@ const log = createLogger("sidecar.sessionMetadataReader");
 const SESSION_NAME_NAMESPACE = "pi.session.name";
 
 /**
- * Parse the free-form `metadata` bag taco wrote onto pi v3 session headers
- * before 0.85 fixed the shape. Only structured fields we ourselves persisted
- * are accepted — unknown keys and wrong types are dropped, never guessed.
- */
-export function parseLegacyV3TacoMetadata(metadata: unknown): SessionFacts {
-    if (metadata === null || typeof metadata !== "object" || Array.isArray(metadata)) {
-        return {};
-    }
-    const bag = metadata as Record<string, unknown>;
-    const facts: SessionFacts = {};
-    if (bag.kind === "main" || bag.kind === "subagent") facts.kind = bag.kind;
-    if (typeof bag.agentType === "string" && bag.agentType.length > 0) {
-        facts.agentType = bag.agentType;
-    }
-    if (typeof bag.depth === "number" && Number.isSafeInteger(bag.depth) && bag.depth >= 0) {
-        facts.depth = bag.depth;
-    }
-    if (typeof bag.parentSessionId === "string" && bag.parentSessionId.length > 0) {
-        facts.parentSessionId = bag.parentSessionId;
-    }
-    if (typeof bag.parentToolCallId === "string" && bag.parentToolCallId.length > 0) {
-        facts.parentToolCallId = bag.parentToolCallId;
-    }
-    if (typeof bag.forkedContext === "string" && bag.forkedContext.length > 0) {
-        facts.forkedContext = bag.forkedContext;
-    }
-    return facts;
-}
-
-/**
  * First-line header of a session file, as far as taco needs it to classify
  * the session without opening (and thereby rewriting) the file.
  */
-export type SessionFileHeader =
-    | { format: "v4"; parentSessionId?: string }
-    | { format: "v3"; facts: SessionFacts }
-    | { format: "unknown" };
+export type SessionFileHeader = { format: "v4"; parentSessionId?: string } | { format: "unknown" };
 
 /**
  * Classify a session file from its first line only.
  *
  * `repo.list()` / the JSONL scanner never `open()` the file, so a v3 session
- * stays v3 until something else upgrades it. That is the only window in which
- * taco's pre-0.85 `metadata` bag is still on disk — pi's v3→v4 importer
- * drops it. Reading it here is what keeps those sessions off the user list
- * *before* anyone opens them.
+ * stays v3 until something else upgrades it. Only the v4 header is understood:
+ * a v3 header is `unknown`, and the free-form `metadata` bag taco wrote there
+ * before 0.85 is not recovered any more.
  */
 export function parseSessionFileHeader(line: string): SessionFileHeader {
     let header: unknown;
@@ -91,46 +57,7 @@ export function parseSessionFileHeader(line: string): SessionFileHeader {
                     : undefined,
         };
     }
-    if (rec.type === "session" && rec.version === 3) {
-        return { format: "v3", facts: parseLegacyV3TacoMetadata(rec.metadata) };
-    }
     return { format: "unknown" };
-}
-
-/**
- * Read only the first line of a session file and, if it is still v3 with a
- * taco `metadata` bag, return those facts. Returns `undefined` for v4 files
- * (the bag is already gone) and for unreadable files (open must still proceed).
- *
- * Callers must invoke this *before* `repo.open()`: that call rewrites v3
- * storage in place and the bag is unrecoverable afterwards.
- */
-export async function readLegacyFactsFromPath(path: string): Promise<SessionFacts | undefined> {
-    const line = await readFirstLine(path);
-    if (line === undefined) return undefined;
-    const parsed = parseSessionFileHeader(line);
-    if (parsed.format !== "v3") return undefined;
-    if (parsed.facts.kind === undefined && parsed.facts.parentSessionId === undefined) {
-        return undefined;
-    }
-    return parsed.facts;
-}
-
-async function readFirstLine(path: string): Promise<string | undefined> {
-    const stream = createReadStream(path, { encoding: "utf8" });
-    const rl = readline.createInterface({
-        input: stream,
-        crlfDelay: Number.POSITIVE_INFINITY,
-    });
-    try {
-        for await (const line of rl) return line;
-        return undefined;
-    } catch {
-        return undefined;
-    } finally {
-        rl.close();
-        if (!stream.destroyed) stream.destroy();
-    }
 }
 
 /** One pi value record as it appears on disk, seen through the fields we read. */
@@ -178,8 +105,6 @@ export async function readSessionMetadataFromDisk(path: string): Promise<{
     // what the conversation shows.
     let messageCount = 0;
     let lineCount = 0;
-    let headerFacts: SessionFacts | undefined;
-    let sawFactsValue = false;
     // Whether ANY namespaced value record was seen. A current-format session
     // that was never named and never got facts (a plain user session, or a
     // fork/spawn session that never went through sessionPrompt's setName) is
@@ -200,7 +125,6 @@ export async function readSessionMetadataFromDisk(path: string): Promise<{
             if (lineCount === 1) {
                 const parsed = parseSessionFileHeader(line);
                 currentFormat = parsed.format === "v4";
-                if (parsed.format === "v3") headerFacts = parsed.facts;
             }
             if (line.includes('"namespace":"')) {
                 sawNamespacedValue = true;
@@ -268,7 +192,6 @@ export async function readSessionMetadataFromDisk(path: string): Promise<{
             }
             name = entry.value.trim() || undefined;
         } else if (entry.namespace === SESSION_FACTS_NAMESPACE) {
-            sawFactsValue = true;
             if (cleared || typeof entry.value !== "object" || entry.value === null) {
                 facts = {};
                 return;
@@ -308,14 +231,6 @@ export async function readSessionMetadataFromDisk(path: string): Promise<{
                 lineCount,
             },
         );
-    }
-    // A v3 file has no taco.session.facts namespace. The header bag is the
-    // only durable record of kind/parent until something opens (and
-    // upgrades) the file. Fall back only when no value-store facts record
-    // was seen — `kind === undefined` is not the same: a later write of
-    // `{parentSessionId, depth}` has no kind but must still win.
-    if (!sawFactsValue && headerFacts !== undefined) {
-        facts = headerFacts;
     }
     return { name, facts, activityAt, titleSource, messageCount };
 }

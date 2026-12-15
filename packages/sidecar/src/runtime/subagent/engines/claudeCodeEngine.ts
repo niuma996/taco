@@ -1,22 +1,30 @@
-import { realpath, stat } from "node:fs/promises";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition } from "../../../agents/types.ts";
 import { uuidv7 } from "../../pi/values.ts";
 import type { ClaudeCodeCommunicationTools } from "../claudeCode/claudeCodeCommunication.ts";
-import { runClaudeCodeSubagent } from "../claudeCode/claudeCodeRunner.ts";
+import {
+    readClaudeCodeState,
+    runClaudeCodeSubagent,
+    writeClaudeCodeState,
+} from "../claudeCode/claudeCodeRunner.ts";
 import {
     type ClaudeAgentSdk,
+    type ClaudeExecutableLookup,
     findClaudeExecutable,
     loadClaudeAgentSdk,
 } from "../claudeCode/claudeCodeSdk.ts";
-import { readClaudeCodeState, writeClaudeCodeState } from "../claudeCode/claudeCodeState.ts";
-import { isInsideAllowedRoots } from "./allowedCwd.ts";
-import type { AgentEngine, EngineRunRequest, NativeEngineDeps } from "./types.ts";
+import {
+    type AgentEngine,
+    type EngineRunRequest,
+    filterCommunicationToolNames,
+    type NativeEngineDeps,
+    resolveAllowedEngineCwd,
+} from "./types.ts";
 
 export interface ClaudeCodeEngineDeps extends NativeEngineDeps {
     readonly getAllowedCwds: () => readonly string[];
     readonly loadClaudeCodeSdk?: () => Promise<ClaudeAgentSdk>;
-    readonly findClaudeCode?: () => string | undefined;
+    readonly findClaudeCode?: () => ClaudeExecutableLookup;
 }
 
 export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): AgentEngine {
@@ -25,6 +33,8 @@ export function createClaudeCodeEngine(deps: ClaudeCodeEngineDeps): AgentEngine 
         capabilities: { forkContext: false, delivery: "nextTurn", workLane: false },
         async preflight(def: AgentDefinition): Promise<void> {
             await resolveClaudeCodeCwd(deps, def.cwd, def.agentType);
+            const executable = (deps.findClaudeCode ?? findClaudeExecutable)();
+            if ("problem" in executable) throw new Error(executable.problem);
         },
         run: (args) => runClaudeCode(deps, args),
     };
@@ -68,12 +78,7 @@ async function runClaudeCode(deps: ClaudeCodeEngineDeps, args: EngineRunRequest)
         };
     }
 
-    const communicationNames = (["chatToAgent", "listAgentSessions"] as const).filter(
-        (name) =>
-            args.claudeCodeTools === undefined ||
-            args.claudeCodeTools.includes(name) ||
-            args.claudeCodeTools.includes(`mcp__taco__${name}`),
-    );
+    const communicationNames = filterCommunicationToolNames(args.claudeCodeTools);
     const nativeTools = args.claudeCodeTools?.filter(
         (name) =>
             ![
@@ -122,30 +127,19 @@ async function runClaudeCode(deps: ClaudeCodeEngineDeps, args: EngineRunRequest)
     });
 }
 
-async function resolveClaudeCodeCwd(
+function resolveClaudeCodeCwd(
     deps: ClaudeCodeEngineDeps,
     requested: string | undefined,
     agentType: string,
 ): Promise<string> {
     const path = requested ?? deps.executionCwd();
-    const candidate = await realpath(path).catch(() => undefined);
-    const isDir =
-        candidate !== undefined &&
-        (await stat(candidate)
-            .then((entry) => entry.isDirectory())
-            .catch(() => false));
-    if (!isDir) {
-        throw new Error(
+    return resolveAllowedEngineCwd(requested, deps.executionCwd(), deps.getAllowedCwds(), {
+        notDirectory: () =>
             `agent type "${agentType}" is set to run in ${path}, which is not an ` +
-                "existing directory. Ask the user to fix the subagent's directory in its settings.",
-        );
-    }
-    if (!(await isInsideAllowedRoots(candidate, deps.getAllowedCwds()))) {
-        throw new Error(
+            "existing directory. Ask the user to fix the subagent's directory in its settings.",
+        outsideAllowedRoots: (candidate) =>
             `Claude Code cwd must be inside the workspace directory or one of its associated directories: ${candidate}`,
-        );
-    }
-    return candidate;
+    });
 }
 
 function createClaudeCommunicationTools(

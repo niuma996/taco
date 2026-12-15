@@ -2,12 +2,13 @@ import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import type {
+    BotProfile,
     CustomModelEntry,
     CustomProviderConfig,
     ImChatType,
     InstructionsConfig,
-    RpcRequest,
-    RpcResponse,
+    McpServerConfig,
+    RpcCall,
     SessionId,
     SkillDiagnosticEntry,
     SupportedLocale,
@@ -18,6 +19,8 @@ import type {
 import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import { currentBotTurnGovernance, resolveEffectiveBotGovernance } from "../bots/botTurnContext.ts";
+import { isMasterBot } from "../bots/masterAccessPolicy.ts";
 import {
     DEFAULT_IM_WORKSPACE_POLICY,
     type ImWorkspacePolicy,
@@ -42,7 +45,7 @@ import {
     NoopPlanPushAdapter,
     type PlanPushAdapter,
     type PlanSnapshotPublisher,
-} from "../plan/planPushAdapter.ts";
+} from "../plan/planMode.ts";
 import { formatSkillAuthoringGuidance } from "../prompts/skillAuthoringGuidance.ts";
 import type {
     AgentHarnessResources,
@@ -56,6 +59,7 @@ import type {
     ThinkingLevel,
 } from "../runtime/pi/types.ts";
 import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
+import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
 import type { ImChannelContext } from "../tags/index.ts";
 import {
@@ -63,6 +67,7 @@ import {
     type TaskPushAdapter,
     type TaskSnapshotPublisher,
 } from "../tasks/taskPushAdapter.ts";
+import type { BotClusterToolBridge } from "../tools/botClusterTools.ts";
 import { WorkspaceFileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { orderTools, toolNamesKey } from "../tools/toolOrder.ts";
@@ -74,9 +79,13 @@ import {
     type WorkspaceResourceOwners,
     type WorkspaceStores,
 } from "../workspace/workspaceResources.ts";
-import { createWorkspaceScope, type WorkspaceScope } from "../workspace/workspaceScope.ts";
-import { worktreeCapabilityFromInventory } from "../worktree/capability.ts";
-import type { WorktreeStart } from "../worktree/handoff.ts";
+import {
+    createWorkspaceScope,
+    isVirtualScope,
+    type WorkspaceScope,
+} from "../workspace/workspaceScope.ts";
+import type { WorktreeStart } from "../worktree/worktreeContext.ts";
+import { worktreeCapabilityFromInventory } from "../worktree/worktreeContext.ts";
 import type { AttachedSession } from "./harness/attachedSession.ts";
 import type { DeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
 import { DefaultDeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
@@ -96,7 +105,12 @@ import type { SessionTaskState } from "./session/sessionTaskState.ts";
 import { SkillHotReloader } from "./skillHotReload.ts";
 import { AgentSpawner } from "./subagent/agentSpawner.ts";
 import { settledSubagentResultIds } from "./subagent/subagentResultsDir.ts";
-import { assembleWorkspaceTools, listVisibleDeferredTools } from "./toolAssembly.ts";
+import {
+    assembleWorkspaceTools,
+    listVisibleDeferredTools,
+    type ToolAccessPolicy,
+    type WorkspaceToolsBuilder,
+} from "./toolAssembly.ts";
 import {
     createWorkspaceMemoryContext,
     createWorkspacePermissionBroker,
@@ -123,6 +137,12 @@ export type WorkspaceRuntimeOptions = WorkspaceRuntimeConfig &
 interface WorkspaceRuntimeConfig {
     /** Optional host policy checked before execution; history reads remain available. */
     validateExecution?: () => Promise<void>;
+    /**
+     * Whether a socket connection is still open, supplied by the server.
+     * Forwarded to the session registry so an attach that finishes after its
+     * connection dropped does not leave a reference nothing would release.
+     */
+    isConnectionActive?: (connectionId: string) => boolean;
     /** Session persistence root; defaults to $TACO_HOME/sessions (~/.taco/sessions). */
     sessionsRoot?: string;
     /** Default model — either a string id or a Model object. */
@@ -230,6 +250,10 @@ interface WorkspaceRuntimeConfig {
      * permission change would only reach conversations started afterwards.
      */
     resolveImPolicy?: () => ImWorkspacePolicy | undefined;
+    /** Live bot profile resolver for `bot://` workspaces. */
+    resolveBotProfile?: () => BotProfile | undefined;
+    /** Directory-scoped bot cluster communication bridge for `bot://` workspaces. */
+    botClusterBridge?: BotClusterToolBridge;
     /**
      * The directories associated with this workspace — the ones it may write
      * to and `cd` into, beyond the workspace's own root.
@@ -260,7 +284,7 @@ interface WorkspaceRuntimeConfig {
      * Omitted means those tools are wired but their `ctx.call` is undefined
      * (they throw on execute — see `tools/context.ts`).
      */
-    dispatchRpc?: (req: RpcRequest) => Promise<RpcResponse>;
+    dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
     /** Server-owned managed handoff. Its presence opts local main sessions into per-turn probing. */
     worktreeStart?: WorktreeStart;
     artifactStore?: ArtifactStore;
@@ -348,8 +372,18 @@ export class WorkspaceRuntime extends EventEmitter {
      *  the assembled set, so the baked system prompt and the toolset the model
      *  is offered never disagree. */
     tools: TacoTool[];
+    /**
+     * The built-in tools the access policy removed from `tools`. The model
+     * cannot call them; a listing shows them as blocked, so a restricted
+     * workspace does not look like it never had those tools.
+     *
+     * NOT readonly: `refreshToolset()` replaces it when a policy change alters
+     * the assembled set.
+     */
+    policyBlockedTools: TacoTool[];
     /** Re-resolves the IM policy at assembly time — see the constructor. */
     private readonly resolveImPolicy: () => ImWorkspacePolicy | undefined;
+    private readonly resolveBotProfile: () => BotProfile | undefined;
     /**
      * The workspace's associated directories, resolved per use — see
      * `WorkspaceRuntimeOptions.resolveAssociations`.
@@ -357,10 +391,7 @@ export class WorkspaceRuntime extends EventEmitter {
     private readonly resolveAssociations: () => WorkspaceAssociationResolution;
     private readonly resolveManagedGlobalMemoryRoots: () => readonly string[];
     /** Per-session tool builder, retained so refreshToolset uses the same assembly. */
-    private readonly toolsBuilder: (
-        sessionId: SessionId,
-        taskState: SessionTaskState,
-    ) => TacoTool[];
+    private readonly toolsBuilder: WorkspaceToolsBuilder;
     private readonly worktreeStart?: WorktreeStart;
     private worktreeAvailable = false;
     private worktreeProbe: Promise<void> | undefined;
@@ -395,7 +426,7 @@ export class WorkspaceRuntime extends EventEmitter {
      * recompute-on-update path to mirror.
      */
     readonly skillAuthoringGuidance: string;
-    readonly defaultThinkingLevel?: ThinkingLevel;
+    defaultThinkingLevel?: ThinkingLevel;
     /**
      * Per-workspace extension contributions, produced by `activateExtensions`.
      * `undefined` when no extensions are configured.
@@ -466,6 +497,10 @@ export class WorkspaceRuntime extends EventEmitter {
      */
     readonly planAdapter: PlanSnapshotPublisher;
 
+    private readonly rebuildWorkspaceTools: () => {
+        tools: TacoTool[];
+        policyBlocked: TacoTool[];
+    };
     /** The three delegate components behind this facade. */
     readonly sessionRegistry: SessionRegistry;
     readonly agentSpawner: AgentSpawner;
@@ -502,10 +537,29 @@ export class WorkspaceRuntime extends EventEmitter {
         return this.scope.kind === "im" ? this.scope.route : undefined;
     }
 
-    /** Channels opt in through policy; filesystem workspaces never inherit it here. */
+    /** Channels and bots opt in through policy; filesystem workspaces never inherit it here. */
     inheritsManagedGlobalMemory(): boolean {
-        if (this.scope.kind !== "im") return false;
-        return this.resolveImPolicy()?.memory?.inheritManagedGlobal ?? false;
+        if (this.scope.kind === "im") {
+            return this.resolveImPolicy()?.memory?.inheritManagedGlobal ?? false;
+        }
+        if (this.scope.kind === "bot") {
+            return this.resolveBotProfile()?.inheritGlobalMemory ?? false;
+        }
+        return false;
+    }
+
+    /** Unified tool-access policy for both IM and bot scopes. */
+    private resolveToolPolicy(): ToolAccessPolicy | undefined {
+        const im = this.resolveImPolicy();
+        if (im) return { fsTools: im.tools.fsTools, shell: im.tools.shell };
+        const bot = this.resolveBotProfile();
+        if (bot) return bot.toolsPolicy;
+        return undefined;
+    }
+
+    /** Expose the active IM/bot tool-access policy for live introspection (e.g. `tools.list`). */
+    getToolPolicy(): ToolAccessPolicy | undefined {
+        return this.resolveToolPolicy();
     }
 
     constructor(options: WorkspaceRuntimeOptions) {
@@ -574,9 +628,13 @@ export class WorkspaceRuntime extends EventEmitter {
         // constructor-time value is reused, which is what every non-IM
         // workspace and every test wants.
         this.resolveImPolicy = options.resolveImPolicy ?? (() => imPolicy);
+        this.resolveBotProfile = options.resolveBotProfile ?? (() => undefined);
         this.resolveAssociations = () => {
             const resolved = options.resolveAssociations?.() ?? { roots: [], entries: [] };
-            if (isIm || resolve(this.executionCwd) === resolve(this.scope.projectRoot)) {
+            if (
+                isVirtualScope(this.scope) ||
+                resolve(this.executionCwd) === resolve(this.scope.projectRoot)
+            ) {
                 return resolved;
             }
             const main = workspaceAccessPath(this.scope.projectRoot);
@@ -606,7 +664,21 @@ export class WorkspaceRuntime extends EventEmitter {
             executionCwd: this.executionCwd,
             resolveAssociatedRoots: () => this.associatedRoots(),
             hasApprover: options.hasApprover,
-            refuseApprovals: isIm,
+            isReadOnlyTurn: () =>
+                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode === "read-only",
+            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
+            resolveGovernance: () => resolveEffectiveBotGovernance(this.resolveBotProfile()),
+            refuseApprovals: () => {
+                if (isIm) return "im_channel";
+                const gov = resolveEffectiveBotGovernance(this.resolveBotProfile());
+                if (gov.mode === "interactive") return false;
+                // Only park for desktop approval when this turn is backed by a
+                // Work record (delegations & scheduled jobs) so WorkPane shows
+                // a waiting jump target; untracked turns (e.g. group turns)
+                // refuse immediately instead of stalling for 10 minutes.
+                if (gov.mode === "queue-approval" && gov.workTracked) return false;
+                return "unattended_bot";
+            },
         });
         const toolContext = createWorkspaceToolContext({
             env: this.env,
@@ -625,6 +697,8 @@ export class WorkspaceRuntime extends EventEmitter {
             permissionBroker: this.permissionBroker,
             extensions: this.extensions,
             resolveImPolicy: () => this.resolveImPolicy(),
+            resolveToolPolicy: () => this.resolveToolPolicy(),
+            botClusterBridge: options.botClusterBridge,
             isWorktreeAvailable: () => this.worktreeAvailable,
             artifactStore: options.artifactStore,
             isPublishArtifactEnabled: options.isPublishArtifactEnabled,
@@ -639,13 +713,19 @@ export class WorkspaceRuntime extends EventEmitter {
             fileAccess: this.fileAccess,
         });
         const getDeferredToolCatalog = () =>
-            listVisibleDeferredTools(this.toolRegistry, () => this.resolveImPolicy());
-        const { tools, toolsBuilder } = assembleWorkspaceTools({
+            listVisibleDeferredTools(this.toolRegistry, () => this.resolveToolPolicy());
+        const { tools, policyBlocked, toolsBuilder } = assembleWorkspaceTools({
             ...toolOptions,
             fileAccess: this.fileAccess,
         });
         this.tools = tools;
+        this.policyBlockedTools = policyBlocked;
         this.toolsBuilder = toolsBuilder;
+        this.rebuildWorkspaceTools = () =>
+            assembleWorkspaceTools({
+                ...toolOptions,
+                fileAccess: this.fileAccess,
+            });
 
         this.resources = options.resources ?? {};
         this.instructionsConfig = options.instructionsConfig;
@@ -660,6 +740,18 @@ export class WorkspaceRuntime extends EventEmitter {
             extensions: this.extensions,
             productName: this.productName,
             hideWorkspacePath: isIm,
+            resolveBotIdentity: () => {
+                const bot = this.resolveBotProfile();
+                return bot
+                    ? {
+                          id: bot.id,
+                          name: bot.name,
+                          handle: bot.handle,
+                          description: bot.description,
+                          isMaster: bot.isMaster,
+                      }
+                    : undefined;
+            },
             getTools: () => this.tools,
             getWorktreeAvailable: () => this.worktreeAvailable,
             getAgentCatalog: () => this.agentCatalog,
@@ -686,6 +778,7 @@ export class WorkspaceRuntime extends EventEmitter {
         this.memoryContextStore = createWorkspaceMemoryContext({
             store: this.memoryStore,
             isIm,
+            layered: isIm || this.scope.kind === "bot",
             resolveAssociatedRoots: () => this.associatedRoots(),
             inheritManagedGlobal: () => this.inheritsManagedGlobalMemory(),
             resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
@@ -741,9 +834,20 @@ export class WorkspaceRuntime extends EventEmitter {
                 context: a.context,
             })),
             skills,
+            // Subagent access is re-resolved on every attach: a delegated run
+            // may carry a stricter ceiling than the workspace's own policy,
+            // and a bot workspace answers from `toolsPolicy.subagents`.
+            resolveSubagentAccess: () => {
+                const delegated = currentBotTurnGovernance()?.subagents;
+                if (delegated !== undefined) return delegated === "allow";
+                return this.resolveToolPolicy()?.subagents !== "deny";
+            },
+            isConnectionActive: options.isConnectionActive,
             memoryStore: this.memoryStore,
             memoryContextStore: this.memoryContextStore,
             isIm,
+            isBotScope: this.scope.kind === "bot",
+            isMasterBot: isMasterBot(this.resolveBotProfile()),
             getLiteModel: (scenario) => resolveLiteModel(this.models, scenario),
             checkpointStore: this.checkpointStore,
             toolRegistry: this.toolRegistry,
@@ -793,15 +897,9 @@ export class WorkspaceRuntime extends EventEmitter {
             // where both fsTools and shell are denied, withhold filesystem paths
             // from the model while keeping associated-workspace memory intact.
             getAssociatedRoots: () => {
-                if (isIm) {
-                    const policy = this.resolveImPolicy();
-                    if (
-                        policy &&
-                        policy.tools.fsTools === "deny" &&
-                        policy.tools.shell === "deny"
-                    ) {
-                        return [];
-                    }
+                const policy = this.resolveToolPolicy();
+                if (policy && policy.fsTools === "deny" && policy.shell === "deny") {
+                    return [];
                 }
                 return this.associatedRoots();
             },
@@ -815,16 +913,52 @@ export class WorkspaceRuntime extends EventEmitter {
                     toolCallId: request.toolCallId,
                     writePath: request.writePath,
                     signal: request.signal,
+                    reason: request.reason,
+                    kind: request.kind,
                 });
                 return { approved: decision.approved, reason: decision.denialReason };
             },
+            resolveUnattendedMode: () =>
+                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode,
         });
 
         this.agentSpawner = new AgentSpawner({
             cwd: this.sessionCwd,
             workspaceKey: this.workspaceKey,
             sessionsRoot: this.sessionsRoot,
-            getAllowedCwds: () => [this.executionCwd, ...this.associatedRoots()],
+            getAllowedCwds: () => {
+                const policy = this.resolveToolPolicy();
+                if (policy && policy.fsTools === "deny" && policy.shell === "deny") {
+                    return [this.executionCwd];
+                }
+                return [this.executionCwd, ...this.associatedRoots()];
+            },
+            checkAcpAllowed: (parentSessionId) => {
+                if (this.scope.kind === "im") {
+                    return "ACP subagents are disabled in IM workspaces because external ACP processes run outside Taco's channel sandbox.";
+                }
+                if (
+                    resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive"
+                ) {
+                    return "ACP subagents are disabled during unattended bot turns.";
+                }
+                const policy = this.resolveToolPolicy();
+                if (
+                    policy &&
+                    (policy.fsTools === "deny" ||
+                        policy.fsTools === "read-only" ||
+                        policy.shell === "deny")
+                ) {
+                    return "ACP subagents require full workspace filesystem and shell access under the active tool policy.";
+                }
+                if (
+                    parentSessionId !== undefined &&
+                    this.sessionRegistry.getAttached(parentSessionId)?.planState.active === true
+                ) {
+                    return "ACP subagents are disabled while plan mode is active.";
+                }
+                return undefined;
+            },
             env: this.env,
             models: this.models,
             getTools: () => this.tools,
@@ -872,6 +1006,12 @@ export class WorkspaceRuntime extends EventEmitter {
             "session.deleted",
             "session.renamed",
         ]);
+        // Any detach path (explicit detach, idle ephemeral reap, or delete)
+        // must drop session-scoped allow_always rules so they never leak into a
+        // later re-attach.
+        this.sessionRegistry.on("session.detached", ({ sessionId }: { sessionId: SessionId }) => {
+            this.permissionBroker.cleanupSession(sessionId);
+        });
         forwardEvents(this.agentSpawner, this, [
             "subagent.spawned",
             "subagent.started",
@@ -995,7 +1135,9 @@ export class WorkspaceRuntime extends EventEmitter {
      * when the names changed, so the steady state stays byte-identical.
      */
     refreshToolset(sessionId: SessionId, taskState: SessionTaskState): TacoTool[] {
-        const next = orderTools(this.toolsBuilder(sessionId, taskState));
+        const assembled = this.toolsBuilder(sessionId, taskState);
+        const next = orderTools(assembled.tools);
+        this.policyBlockedTools = assembled.policyBlocked;
         const before = this.tools.map((t) => t.name);
         const after = next.map((t) => t.name);
         if (toolNamesKey(this.tools) === toolNamesKey(next)) return next;
@@ -1007,6 +1149,45 @@ export class WorkspaceRuntime extends EventEmitter {
             removed: before.filter((n) => !after.includes(n)),
         });
         return next;
+    }
+
+    /** Re-derive prompt and defaults after a `bots.update` mutation. */
+    refreshBotProfile(
+        fallbackModel?: string,
+        fallbackProvider?: string,
+        fallbackThinking?: ThinkingLevel,
+    ): void {
+        if (this.scope.kind !== "bot") return;
+        const bot = this.resolveBotProfile();
+        if (!bot) return;
+        const rebuilt = this.rebuildWorkspaceTools();
+        this.tools = rebuilt.tools;
+        this.policyBlockedTools = rebuilt.policyBlocked;
+        this.parentInstructionsBlock = renderParentInstructionsBlock(
+            this.executionCwd,
+            this.instructionsConfig,
+            this.configSources,
+        );
+        const nextPrompt = this.promptAssembly.render(this.resources.skills ?? []);
+        if (nextPrompt !== this.systemPrompt) this.systemPrompt = nextPrompt;
+        const targetModel = bot.model?.modelId ?? fallbackModel;
+        const targetProvider = bot.model?.provider ?? fallbackProvider;
+        this.setDefaultModel(targetModel, targetProvider);
+        const nextThinking = bot.thinkingLevel ?? fallbackThinking;
+        this.defaultThinkingLevel = nextThinking;
+        this.sessionRegistry.defaultThinkingLevel = nextThinking;
+        // Defaults alone leave every already-mounted session (DM, group,
+        // peer, IM) on the old model/thinking/prompt until a re-attach —
+        // push the change into them too, changing values only.
+        void this.sessionRegistry
+            .syncAttachedProfiles({
+                ...(targetModel !== undefined && targetProvider !== undefined
+                    ? { model: { provider: targetProvider, modelId: targetModel } }
+                    : {}),
+                ...(nextThinking !== undefined ? { thinkingLevel: nextThinking } : {}),
+                systemPrompt: this.systemPrompt,
+            })
+            .catch(() => undefined);
     }
 
     /** Re-probe on each user turn; failures fail closed without blocking ordinary chat. */
@@ -1164,9 +1345,33 @@ export class WorkspaceRuntime extends EventEmitter {
         });
     }
 
-    async detach(sessionId: SessionId): Promise<void> {
-        await this.sessionRegistry.detach(sessionId);
-        this.permissionBroker.cleanupSession(sessionId);
+    /**
+     * Release one connection's attach reference; true when another holder
+     * keeps the session mounted.
+     */
+    async detach(sessionId: SessionId, connectionId?: string): Promise<boolean> {
+        const stillAttached = await this.sessionRegistry.detach(sessionId, connectionId);
+        if (!stillAttached) this.permissionBroker.cleanupSession(sessionId);
+        return stillAttached;
+    }
+
+    /** Record a connection's reference to an already-mounted session. */
+    async holdAttachRef(sessionId: SessionId, connectionId: string | undefined): Promise<boolean> {
+        return await this.sessionRegistry.holdAttachRef(sessionId, connectionId);
+    }
+
+    /**
+     * Roll back one connection's attach reference without tearing the session
+     * down, after an attach whose caller failed (conflicting MCP request or a
+     * post-mount read that threw). No-op for in-process callers.
+     */
+    async releaseAttachRef(sessionId: SessionId, connectionId: string | undefined): Promise<void> {
+        await this.sessionRegistry.releaseAttachRef(sessionId, connectionId);
+    }
+
+    /** Forget a closed connection's attach references; its sessions stay mounted. */
+    releaseAttachRefs(connectionId: string): void {
+        this.sessionRegistry.releaseConnection(connectionId);
     }
 
     /** Delete a session: detach first (if attached) to release the harness, then remove the .jsonl. */
@@ -1177,6 +1382,11 @@ export class WorkspaceRuntime extends EventEmitter {
 
     getAttached(sessionId: SessionId): AttachedSession | undefined {
         return this.sessionRegistry.getAttached(sessionId);
+    }
+
+    /** True when the session's live overlay was built from exactly this server list. */
+    ephemeralMcpServersMatch(sessionId: SessionId, servers: readonly McpServerConfig[]): boolean {
+        return this.sessionRegistry.ephemeralServersMatch(sessionId, servers);
     }
 
     /**

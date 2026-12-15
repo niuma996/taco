@@ -4,19 +4,21 @@
  * conversation queueing and spawn/resume integration live above it.
  */
 
-import type { SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
-import type { CodexAgentConfig, SubagentProgressSink } from "../../../agents/types.ts";
+import { createHash } from "node:crypto";
+import type { SessionId } from "@taco-ai/protocol";
+import type {
+    CodexAgentConfig,
+    CodexApprovalPolicy,
+    CodexSandboxMode,
+    SubagentProgressSink,
+} from "../../../agents/types.ts";
+import { harnessContext } from "../../../lib/harnessContext.ts";
 import { createLogger } from "../../../lib/logger.ts";
 import { scrubbedProcessEnv } from "../../models/providerKeyStore.ts";
-import type { AgentMessage, AgentToolResult } from "../../pi/types.ts";
-import {
-    failedResult,
-    isSubagentTimeoutReason,
-    SUBAGENT_STOPPED_TEXT,
-    subagentStartedResult,
-    subagentTimeoutText,
-    subagentTurnResult,
-} from "../subagentProgress.ts";
+import type { AgentMessage, Session } from "../../pi/types.ts";
+import { value } from "../../pi/values.ts";
+import { createNativeSubagentRunContext } from "../nativeRunContext.ts";
+import { subagentStartedResult, subagentTurnResult } from "../subagentProgress.ts";
 import { type CodexSdkModule, type CodexThreadOptions, createCodexClient } from "./codexSdk.ts";
 import { CodexTranscript } from "./codexTranscript.ts";
 
@@ -65,25 +67,20 @@ function threadOptions(args: RunCodexSubagentArgs): CodexThreadOptions {
 /** Run one fresh/resumed Codex turn. Never throws. */
 export async function runCodexSubagent(args: RunCodexSubagentArgs): Promise<CodexRunResult> {
     const { subSessionId, agentType } = args;
-    const fail = (resultText: string, aborted = false) => ({
+    const signal = args.abortController.signal;
+    const context = createNativeSubagentRunContext({
         subSessionId,
-        resultText,
-        isError: true,
-        ...(aborted ? { aborted: true } : {}),
+        agentType,
+        signal,
+        onUpdate: args.onUpdate,
+        appendMessages: args.appendMessages,
+        log,
+        publishWarnLabel: "codex progress callback failed",
+        persistWarnLabel: "failed to persist codex transcript",
+        captureWriteError: true,
     });
-    const publish = (
-        payload: AgentToolResult<SubagentProgressDetails>,
-        options?: { checkpoint: true },
-    ): void => {
-        try {
-            args.onUpdate?.(payload as AgentToolResult<never>, options);
-        } catch (error) {
-            log.warn("codex progress callback failed", {
-                subSessionId,
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
-    };
+    const { publish, persist, flushWrites, fail, failAfter, abortText, markResumable, writeError } =
+        context;
 
     if (args.resumeThreadId !== undefined) {
         const resumeThreadId = args.resumeThreadId.trim();
@@ -102,31 +99,10 @@ export async function runCodexSubagent(args: RunCodexSubagentArgs): Promise<Code
         }),
         { checkpoint: true },
     );
-    const signal = args.abortController.signal;
     if (signal.aborted) {
-        const reason = signal.reason;
-        return fail(
-            isSubagentTimeoutReason(reason)
-                ? subagentTimeoutText({ timeoutMinutes: reason.timeoutMinutes, turnsUsed: 0 })
-                : SUBAGENT_STOPPED_TEXT,
-            true,
-        );
+        return fail(abortText(0), true);
     }
     let savedThreadId = args.resumeThreadId;
-    let writes: Promise<void> = Promise.resolve();
-    let writeError: string | undefined;
-    const persist = (messages: AgentMessage[]): void => {
-        if (messages.length === 0) return;
-        writes = writes
-            .then(() => args.appendMessages(messages))
-            .catch((error: unknown) => {
-                writeError ??= error instanceof Error ? error.message : String(error);
-                log.warn("failed to persist codex transcript", {
-                    subSessionId,
-                    error: error instanceof Error ? error.message : String(error),
-                });
-            });
-    };
 
     persist([{ role: "user", content: args.prompt, timestamp: Date.now() }]);
     const transcript = new CodexTranscript();
@@ -136,9 +112,10 @@ export async function runCodexSubagent(args: RunCodexSubagentArgs): Promise<Code
     let thrown: unknown;
 
     try {
-        await writes;
-        if (writeError !== undefined) {
-            throw new Error(`failed to persist the Codex prompt: ${writeError}`);
+        await flushWrites();
+        const promptWriteError = writeError();
+        if (promptWriteError !== undefined) {
+            throw new Error(`failed to persist the Codex prompt: ${promptWriteError}`);
         }
         const sdk = await (args.loadSdk?.() ??
             import("./codexSdk.ts").then((m) => m.loadCodexSdk()).then((m) => m.module));
@@ -166,14 +143,7 @@ export async function runCodexSubagent(args: RunCodexSubagentArgs): Promise<Code
                     if (args.onThreadId) {
                         await args.onThreadId(event.thread_id);
                         savedThreadId = event.thread_id;
-                        publish(
-                            subagentStartedResult({
-                                subSessionId,
-                                agentType,
-                                resumability: "resumable",
-                            }),
-                            { checkpoint: true },
-                        );
+                        markResumable();
                     }
                 }
                 continue;
@@ -213,35 +183,97 @@ export async function runCodexSubagent(args: RunCodexSubagentArgs): Promise<Code
     } catch (error) {
         thrown = error;
     }
-    await writes;
+    await flushWrites();
 
     if (signal.aborted) {
-        const reason = signal.reason;
-        return fail(
-            isSubagentTimeoutReason(reason)
-                ? subagentTimeoutText({ timeoutMinutes: reason.timeoutMinutes, turnsUsed: turns })
-                : SUBAGENT_STOPPED_TEXT,
-            true,
-        );
+        return fail(abortText(turns), true);
     }
 
     const lastText = transcript.lastAssistantText;
-    const failAfter = (error: string) =>
-        fail(
-            failedResult({
-                error,
-                subSessionId,
-                turns,
-                lastText,
-                resumability: savedThreadId ? "resumable" : "not_resumable",
-            }),
-        );
+    const resumability = savedThreadId ? "resumable" : "not_resumable";
     if (thrown !== undefined)
-        return failAfter(thrown instanceof Error ? thrown.message : String(thrown));
-    if (writeError !== undefined)
-        return failAfter(`failed to persist Codex transcript: ${writeError}`);
-    if (streamError !== undefined) return failAfter(streamError);
-    if (!completed) return failAfter("Codex ended without completing a turn");
+        return failAfter(thrown instanceof Error ? thrown.message : String(thrown), {
+            turns,
+            lastText,
+            resumability,
+        });
+    const writeErrorMessage = writeError();
+    if (writeErrorMessage !== undefined)
+        return failAfter(`failed to persist Codex transcript: ${writeErrorMessage}`, {
+            turns,
+            lastText,
+            resumability,
+        });
+    if (streamError !== undefined) return failAfter(streamError, { turns, lastText, resumability });
+    if (!completed)
+        return failAfter("Codex ended without completing a turn", {
+            turns,
+            lastText,
+            resumability,
+        });
     if (lastText.trim() === "") return fail("subagent returned an empty response");
     return { subSessionId, resultText: lastText, isError: false };
+}
+
+/** Durable mapping from a Taco child session to its native Codex thread. */
+export interface CodexState {
+    nativeThreadId: string;
+    cwd: string;
+    profileIdentity: string;
+    sdkVersion: string;
+    threadOptions: {
+        /** Absent = the user's own Codex configuration picks the model. */
+        model?: string;
+        sandbox?: CodexSandboxMode;
+        approvalPolicy?: CodexApprovalPolicy;
+        skipGitRepoCheck?: boolean;
+        communicationTools?: readonly string[];
+    };
+}
+
+const CODEX_STATE = value<CodexState>("taco.codex.session");
+
+export async function readCodexState(session: Session): Promise<CodexState | undefined> {
+    const raw = (await session.getValue(CODEX_STATE, harnessContext))?.value;
+    if (!raw || typeof raw !== "object") return undefined;
+    const state = raw as Partial<CodexState>;
+    if (
+        typeof state.nativeThreadId !== "string" ||
+        state.nativeThreadId.trim() === "" ||
+        typeof state.cwd !== "string" ||
+        typeof state.profileIdentity !== "string" ||
+        typeof state.sdkVersion !== "string" ||
+        !state.threadOptions ||
+        typeof state.threadOptions !== "object"
+    ) {
+        return undefined;
+    }
+    return state as CodexState;
+}
+
+export async function writeCodexState(session: Session, state: CodexState): Promise<void> {
+    await session.setValue(CODEX_STATE, state, harnessContext);
+}
+
+/** Stable identity for the profile options that a native resume must not mutate. */
+export function codexProfileIdentity(
+    agentType: string,
+    config:
+        | {
+              model?: string;
+              sandbox?: CodexSandboxMode;
+              approvalPolicy?: CodexApprovalPolicy;
+          }
+        | undefined,
+    communicationTools?: readonly string[],
+    rolePrompt?: string,
+): string {
+    return JSON.stringify({
+        agentType,
+        model: config?.model ?? null,
+        sandbox: config?.sandbox ?? null,
+        approvalPolicy: config?.approvalPolicy ?? null,
+        communicationTools: [...(communicationTools ?? [])].sort(),
+        rolePromptHash: rolePrompt ? createHash("sha256").update(rolePrompt).digest("hex") : null,
+    });
 }

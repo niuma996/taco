@@ -8,15 +8,16 @@ import { asSessionId, type SessionId } from "@taco-ai/protocol";
 import type { AgentDefinition } from "../../src/agents/types.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { AgentMessage, Session } from "../../src/runtime/pi/types.ts";
+import {
+    readClaudeCodeState,
+    writeClaudeCodeState,
+} from "../../src/runtime/subagent/claudeCode/claudeCodeRunner.ts";
 import type {
     ClaudeAgentSdk,
     SdkMessage,
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
-import {
-    readClaudeCodeState,
-    writeClaudeCodeState,
-} from "../../src/runtime/subagent/claudeCode/claudeCodeState.ts";
+import { readCodexState, writeCodexState } from "../../src/runtime/subagent/codex/codexRunner.ts";
 import {
     CODEX_SDK_VERSION,
     type CodexClientOptions,
@@ -25,16 +26,15 @@ import {
     type CodexThreadOptions,
     type LoadedCodexSdk,
 } from "../../src/runtime/subagent/codex/codexSdk.ts";
-import { readCodexState, writeCodexState } from "../../src/runtime/subagent/codex/codexState.ts";
 import { createClaudeCodeEngine } from "../../src/runtime/subagent/engines/claudeCodeEngine.ts";
 import { createCodexEngine } from "../../src/runtime/subagent/engines/codexEngine.ts";
-import {
-    normalizeSubagentRuntime,
-    sameSubagentRuntime,
-} from "../../src/runtime/subagent/engines/runtime.ts";
 import type {
     EngineRunRequest,
     NativeEngineDeps,
+} from "../../src/runtime/subagent/engines/types.ts";
+import {
+    normalizeSubagentRuntime,
+    sameSubagentRuntime,
 } from "../../src/runtime/subagent/engines/types.ts";
 
 const childId = asSessionId("native-engine-child");
@@ -167,7 +167,7 @@ async function fixture(t: TestContext) {
         ...deps,
         getAllowedCwds: () => [cwd],
         loadClaudeCodeSdk: async () => claudeSdk,
-        findClaudeCode: () => join(root, "claude"),
+        findClaudeCode: () => ({ path: join(root, "claude") }),
     };
     const codexDeps = {
         ...deps,
@@ -221,6 +221,16 @@ describe("Claude Code engine adapter", () => {
         const file = join(f.root, "file");
         await writeFile(file, "not a directory");
         await assert.rejects(engine.preflight({ ...def, cwd: file }), /not an existing directory/);
+        assert.equal(f.claudeOptions.length, 0);
+    });
+
+    it("rejects preflight when the claude executable lookup reports a problem", async (t) => {
+        const f = await fixture(t);
+        const engine = createClaudeCodeEngine({
+            ...f.claudeDeps,
+            findClaudeCode: () => ({ problem: "claude shim cannot be launched" }),
+        });
+        await assert.rejects(engine.preflight(def), /claude shim cannot be launched/);
         assert.equal(f.claudeOptions.length, 0);
     });
 

@@ -6,7 +6,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,11 +95,31 @@ describe("sessionMetadataIndex file format", () => {
 
     it("treats a missing or corrupted file as empty", async () => {
         assert.equal((await loadSessionMetadataIndex(path)).size, 0);
-        const { mkdirSync } = await import("node:fs");
         mkdirSync(join(dir, ".taco-metadata-index"), { recursive: true });
         writeFileSync(path, "not json{");
         assert.equal((await loadSessionMetadataIndex(path)).size, 0);
         writeFileSync(path, JSON.stringify({ version: 999, entries: { a: makeEntry() } }));
+        assert.equal((await loadSessionMetadataIndex(path)).size, 0);
+    });
+
+    it("ignores a version-1 index that may carry recovered v3 header facts", async () => {
+        mkdirSync(join(dir, ".taco-metadata-index"), { recursive: true });
+        writeFileSync(
+            path,
+            JSON.stringify({
+                version: 1,
+                entries: {
+                    a: makeEntry({
+                        facts: {
+                            kind: "subagent",
+                            parentSessionId: "parent-1",
+                            parentToolCallId: "call_1",
+                            depth: 1,
+                        },
+                    }),
+                },
+            }),
+        );
         assert.equal((await loadSessionMetadataIndex(path)).size, 0);
     });
 
@@ -185,6 +205,38 @@ describe("SessionRegistry metadata index trust", () => {
         assert.equal(await sr.getSessionName(id), "from-index");
         assert.deepEqual(await sr.getSessionFacts(id), { kind: "subagent" });
         assert.equal(await sr.getSessionMessageCount(id), 42);
+    });
+
+    it("rescans instead of serving a version-1 index that still carries v3 header facts", async () => {
+        const id = asSessionId(uuidv7());
+        const meta = await seedSession(id);
+        const indexPath = sessionMetadataIndexPath(sessionsRoot, cwd);
+        mkdirSync(join(sessionsRoot, ".taco-metadata-index"), { recursive: true });
+        writeFileSync(
+            indexPath,
+            JSON.stringify({
+                version: 1,
+                entries: {
+                    [id]: {
+                        name: "from-index",
+                        facts: {
+                            kind: "subagent",
+                            parentSessionId: "parent-1",
+                            parentToolCallId: "call_1",
+                            depth: 1,
+                        },
+                        activityAt: 1_700_000_000_000,
+                        titleSource: "user",
+                        messageCount: 42,
+                        modifiedAt: meta.modifiedAt,
+                    },
+                },
+            }),
+        );
+
+        const sr = makeRegistry();
+        assert.deepEqual(await sr.getSessionFacts(id), {});
+        assert.equal(await sr.getSessionName(id), undefined);
     });
 
     it("rescans when the recorded mtime is stale", async () => {

@@ -6,7 +6,12 @@ import { describe, it } from "node:test";
 import { asSessionId } from "@taco-ai/protocol";
 import type { SubagentProgressSink } from "../../src/agents/types.ts";
 import type { AgentMessage, Session } from "../../src/runtime/pi/types.ts";
-import { runCodexSubagent } from "../../src/runtime/subagent/codex/codexRunner.ts";
+import {
+    type CodexState,
+    readCodexState,
+    runCodexSubagent,
+    writeCodexState,
+} from "../../src/runtime/subagent/codex/codexRunner.ts";
 import {
     assertCodexSdkVersion,
     type CodexSdkModule,
@@ -16,11 +21,6 @@ import {
     type CodexThreadOptions,
     loadCodexSdkEntry,
 } from "../../src/runtime/subagent/codex/codexSdk.ts";
-import {
-    type CodexState,
-    readCodexState,
-    writeCodexState,
-} from "../../src/runtime/subagent/codex/codexState.ts";
 
 const subSessionId = asSessionId("codex-child");
 

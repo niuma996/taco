@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { asSessionId } from "@taco-ai/protocol";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
-import { SubagentPendingStore } from "../../src/runtime/subagent/subagentPendingStore.ts";
+import { SubagentPendingStore } from "../../src/runtime/subagent/subagentPending.ts";
 import { createTestWorkspace } from "../_helpers/testWorkspace.ts";
 
 async function fixture(t: TestContext) {

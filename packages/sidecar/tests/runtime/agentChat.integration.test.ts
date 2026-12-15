@@ -3,12 +3,12 @@ import { afterEach, describe, it } from "node:test";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition } from "../../src/agents/types.ts";
 import { readSessionFacts, type SessionFacts } from "../../src/runtime/session/sessionFacts.ts";
-import { readAgentMessages } from "../../src/runtime/subagent/agentMessages.ts";
+import { readAgentMessages } from "../../src/runtime/subagent/agentConversation.ts";
+import { readClaudeCodeState } from "../../src/runtime/subagent/claudeCode/claudeCodeRunner.ts";
 import type {
     ClaudeAgentSdk,
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
-import { readClaudeCodeState } from "../../src/runtime/subagent/claudeCode/claudeCodeState.ts";
 import type { SubagentRunResult } from "../../src/runtime/subagent/subagentRunner.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
 import { createTestWorkspace, type TestWorkspace } from "../_helpers/testWorkspace.ts";
@@ -224,7 +224,7 @@ describe("agent chat integration", () => {
         };
         Object.assign(ws.agentSpawner, {
             loadClaudeCodeSdk: async () => sdk,
-            findClaudeCode: () => "/usr/bin/claude",
+            findClaudeCode: () => ({ path: "/usr/bin/claude" }),
         });
         const initial = await ws.agentSpawner.spawnSubagent({
             parentSessionId: asSessionId("p"),

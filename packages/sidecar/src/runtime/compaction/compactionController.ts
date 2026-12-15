@@ -239,24 +239,23 @@ export class CompactionController {
 
     /**
      * Run `harness.compact()` bracketed by a paired lifecycle start/end.
-     * `finally` is the pairing guarantee — every path out of `compact()`
-     * (hook cancel, summary failure, `session_compact` never emitted, busy)
-     * still emits `end`, so a consumer's in-flight state cannot latch. Guards
-     * around each emit keep a lifecycle-sink throw from becoming a compaction
-     * failure. Returns the classified outcome rather than throwing, so the RPC
-     * reports the same classification the sink published.
+     * `finally` is the pairing guarantee — every path out of `compact()` (hook
+     * cancel, summary failure, `session_compact` never emitted, busy) still
+     * emits `end`, so a consumer's in-flight state cannot latch. Guards around
+     * each emit keep a lifecycle-sink throw from becoming a compaction failure.
+     * Returns the classified outcome rather than throwing, so the RPC reports
+     * the same classification the sink published.
      *
      * Manual compaction publishes `start` immediately — the user is waiting.
-     * Auto-compaction publishes it only once pi admits the operation, so
-     * losing the admission race to a new prompt (LaneBusy) or to Stop stays
-     * invisible instead of toasting a failure nobody asked for. `end` is
-     * emitted iff `start` was.
+     * Auto-compaction publishes it only once pi admits the operation, so losing
+     * the admission race to a new prompt (LaneBusy) or to Stop stays invisible
+     * instead of toasting a failure nobody asked for. `end` is emitted iff
+     * `start` was.
      *
      * `signal` cancels before lane admission. Manual compact temporarily
      * replaces `keepRecentTokens` (sized from compactable entries) for this
      * call only; auto compact leaves the shared threshold-derived settings
-     * alone. An empty cut (no history, no split-turn prefix) is `nothing` — do
-     * not commit an empty summary.
+     * alone. An empty cut (no history, no split-turn prefix) is `nothing`.
      */
     private async runCompact(
         request: CompactRequest,

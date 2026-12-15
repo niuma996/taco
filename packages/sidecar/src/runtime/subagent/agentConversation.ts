@@ -1,7 +1,9 @@
 import { asSessionId, type SessionId } from "@taco-ai/protocol";
 import type { AgentChatArgs, AgentChatResult } from "../../agents/agentConversationTypes.ts";
+import { harnessContext } from "../../lib/harnessContext.ts";
 import { tagWrap } from "../../tags/builder.ts";
-import { uuidv7 } from "../pi/values.ts";
+import type { Session } from "../pi/types.ts";
+import { uuidv7, value } from "../pi/values.ts";
 import type { SessionFacts } from "../session/sessionFacts.ts";
 import { neutralizeControlTags } from "./subagentProgress.ts";
 
@@ -194,4 +196,17 @@ export function agentMessageEnvelope(message: AgentMessageRecord): string {
         relation: message.relation,
         ...(message.inReplyTo ? { "in-reply-to": message.inReplyTo } : {}),
     });
+}
+
+const AGENT_MESSAGES = value<AgentMessageRecord[]>("taco.agent.messages");
+
+export async function readAgentMessages(session: Session): Promise<AgentMessageRecord[]> {
+    return (await session.getValue(AGENT_MESSAGES, harnessContext))?.value ?? [];
+}
+
+export async function writeAgentMessages(
+    session: Session,
+    records: AgentMessageRecord[],
+): Promise<void> {
+    await session.setValue(AGENT_MESSAGES, records, harnessContext);
 }

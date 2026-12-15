@@ -20,8 +20,7 @@ import type {
     ImPolicyGetResult,
     ImRoute,
     ImWorkspacePolicyPatch,
-    RpcRequest,
-    RpcResponse,
+    RpcCall,
     SessionEventsGetResult,
     SessionId,
     SidecarCapabilities,
@@ -36,8 +35,13 @@ import type {
     WorktreeRemoveResult,
 } from "@taco-ai/protocol";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import type { BotChannelsControl } from "../bots/botChannelBindingStore.ts";
+import type { BotControl } from "../bots/botCoordinator.ts";
+import type { BotGroupControl } from "../bots/botGroupCoordinator.ts";
+import type { BotTemplateControl } from "../bots/botTemplateStore.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
 import type { Actor, Job, JobHistoryEntry, JobRunResult } from "../scheduler/types.ts";
+import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { WorkControl } from "../work/workService.ts";
 import type {
     WorkspaceAssociationResolution,
@@ -89,7 +93,7 @@ export interface WorkspaceAssociationsControl {
     get(key: WorkspaceAssociationKey): WorkspaceAssociationResolution;
     set(
         key: WorkspaceAssociationKey,
-        write: WorkspaceAssociationWrite | readonly string[],
+        write: WorkspaceAssociationWrite,
     ): Promise<WorkspaceAssociationResolution>;
     resolve(workspace: WorkspaceId): WorkspaceAssociationResolution;
     /** Announce that a set changed, to every workspace it affects. */
@@ -152,8 +156,6 @@ export interface ServerRpcSurface {
             options?: Omit<WorktreeCleanupParams, "workspace">,
         ): Promise<WorktreeCleanupResult>;
     };
-    /** Whether the active client negotiated a named additive capability. */
-    supportsClientCapability?(name: string): boolean;
     workspaceIds(): WorkspaceId[];
     /**
      * Resolve (creating on first use) the runtime for `cwd`. `refreshConfig:
@@ -198,13 +200,13 @@ export interface ServerRpcSurface {
     refreshConfiguration(): Promise<void>;
     /**
      * Resolve a registered provider's endpoint for model discovery
-     * (provider.listModels "saved" branch). Undefined for unknown providers.
+     * (providers.listModels "saved" branch). Undefined for unknown providers.
      */
     getProviderEndpoint?(
         providerId: string,
     ): { baseUrl: string; api: CustomProviderApi } | undefined;
     /**
-     * Build the pi Provider for a registered id (provider.testConnection
+     * Build the pi Provider for a registered id (providers.testConnection
      * "saved" branch), with the user's model-list edits applied so a test can
      * target an added model. Undefined for unknown providers.
      */
@@ -242,6 +244,14 @@ export interface ServerRpcSurface {
      * (tests) need not implement it.
      */
     readonly imPolicy?: ImPolicyControl;
+    /** First-class bot lifecycle control surface, consumed by `bots.*` handlers. */
+    readonly bots?: BotControl;
+    /** Bot group chat control surface, consumed by `botGroups.*` handlers. */
+    readonly botGroups?: BotGroupControl;
+    /** Bot template control surface, consumed by `botTemplates.*` handlers. */
+    readonly botTemplates?: BotTemplateControl;
+    /** IM channel ↔ bot/group binding control surface, consumed by `botChannels.*` handlers. */
+    readonly botChannels?: BotChannelsControl;
     /**
      * Workspace directory-association control surface, consumed by the
      * `workspace.associations.*` handlers. Present on every server — the
@@ -249,6 +259,8 @@ export interface ServerRpcSurface {
      * sets.
      */
     readonly associations: WorkspaceAssociationsControl;
+    /** Report the client's currently opened local workspace directories (`workspace.reportOpened`). */
+    reportOpenedWorkspaces?(roots: readonly string[]): Promise<string[]>;
     /**
      * Whether the sidecar is currently compacting (during auto-compaction summary LLM call).
      * Handler entry checks this to decide whether to take the short-circuit path.
@@ -265,11 +277,11 @@ export interface ServerRpcSurface {
         timeoutMs?: number,
     ): Promise<boolean>;
     /**
-     * Dispatch a complete RpcRequest in-process (via handler registry / middleware / error translation).
+     * Dispatch a complete RpcCall in-process (via handler registry / middleware / error translation).
      * Used by self-RPC tools (e.g. memory tool in the same process) — avoids splitting IPC.
      * `SidecarServer` always provides this; other implementations may omit it.
      */
-    dispatchRpc?(req: RpcRequest): Promise<RpcResponse>;
+    dispatchRpc?(req: RpcCall): Promise<CommandResponse>;
 
     /**
      * Buffer a session's queue events before sending a prompt, so a prompt

@@ -258,7 +258,7 @@ function fromPiApi(api: Api): CustomProviderApi | undefined {
 
 /**
  * Resolve a registered provider's `{ baseUrl, api }` for model discovery
- * (provider.listModels). Custom providers carry both on their config;
+ * (providers.listModels). Custom providers carry both on their config;
  * built-ins expose baseUrl on the Provider (falling back to the first static
  * model) and the protocol family is derived from the first static model's api.
  */
@@ -283,7 +283,7 @@ export function resolveProviderEndpoint(
  * Build the pi Provider a session would stream through for `providerId`:
  * a custom provider from its config, or a built-in with the user's
  * extras/hides applied (same wrapper the catalog registers). Used by
- * provider.testConnection so a probe can target any model the picker offers.
+ * providers.testConnection so a probe can target any model the picker offers.
  */
 export function resolveProvider(
     providerId: string,

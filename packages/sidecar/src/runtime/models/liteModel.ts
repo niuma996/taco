@@ -42,11 +42,13 @@ const MIN_OUTPUT_TOKENS = 1024;
  * feeds in. A lite model whose declared window cannot hold the budget (plus
  * prompt overhead) is skipped for that scenario — the main model keeps it.
  */
-export type LiteScenario = "title" | "memory";
+export type LiteScenario = "title" | "memory" | "ambient";
 
 export const LITE_BUDGET_CHARS: Record<LiteScenario, number> = {
     title: 4000,
     memory: 8000,
+    /** Roster + recent group messages for the ambient wake-up router. */
+    ambient: 3000,
 };
 
 /**

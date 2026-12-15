@@ -11,6 +11,7 @@ import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type {
     ClaudeAgentSdk,
+    ClaudeExecutableLookup,
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
 import { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
@@ -93,10 +94,10 @@ describe("Claude Code worktree isolation", () => {
         };
         const spawner = runtime.agentSpawner as unknown as {
             loadClaudeCodeSdk: () => Promise<ClaudeAgentSdk>;
-            findClaudeCode: () => string | undefined;
+            findClaudeCode: () => ClaudeExecutableLookup;
         };
         spawner.loadClaudeCodeSdk = async () => sdk;
-        spawner.findClaudeCode = () => join(root, "claude");
+        spawner.findClaudeCode = () => ({ path: join(root, "claude") });
         const parent = asSessionId("isolation-parent");
         const session = await runtime.repo.create({ id: parent, cwd: worktree }, harnessContext);
         await session.close(harnessContext);
