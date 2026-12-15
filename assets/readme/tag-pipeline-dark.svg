@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" role="img" aria-label="Taco Prompt Tag Pipeline">
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; }
+    .mono { font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes nodePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.4s linear infinite;
+    }
+    .hub-pulse { animation: nodePulse 2.6s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .flow-line, .hub-pulse { animation: none !important; }
+    }
+  </style>
+
+  <!-- Outer Frame -->
+  <rect x="4" y="4" width="952" height="382" rx="18" fill="#181D23" stroke="#2C333B" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans" font-size="14" font-weight="700" fill="#F0F4F9">Prompt Tag System</text>
+  <text x="168" y="34" class="sans" font-size="12.5" fill="#9BA1A7">Orthogonal UI visibility &amp; anti-compaction control for built-ins and plugins</text>
+  <rect x="814" y="18" width="118" height="22" rx="11" fill="#352824"/>
+  <text x="873" y="33" text-anchor="middle" class="mono" font-size="10.5" font-weight="650" fill="#E8A485">TagSpec Registry</text>
+
+  <!-- Left Column: Injected Tags -->
+  <text x="28" y="68" class="sans" font-size="10.5" font-weight="700" fill="#787D82" letter-spacing="0.06em">INJECTED &lt;TAG&gt; PAYLOADS</text>
+
+  <rect x="28" y="80" width="242" height="46" rx="11" fill="#242A31" stroke="#2C333B" stroke-width="1"/>
+  <text x="42" y="100" class="mono" font-size="11.5" font-weight="650" fill="#F0F4F9">&lt;instructions&gt;</text>
+  <text x="42" y="116" class="sans" font-size="10.5" fill="#9BA1A7">system · CLAUDE.md / AGENTS.md</text>
+
+  <rect x="28" y="136" width="242" height="52" rx="11" fill="#352824" stroke="#DB8F6C" stroke-width="1.2"/>
+  <text x="42" y="157" class="mono" font-size="11.5" font-weight="700" fill="#E8A485">&lt;skill_body name="ship"&gt;</text>
+  <text x="42" y="175" class="sans" font-size="10.5" fill="#BABEC3">dedupAttr: name · survives compaction</text>
+
+  <rect x="28" y="198" width="242" height="46" rx="11" fill="#242A31" stroke="#2C333B" stroke-width="1"/>
+  <text x="42" y="218" class="mono" font-size="11.5" font-weight="650" fill="#F0F4F9">&lt;ask_user_context&gt;</text>
+  <text x="42" y="234" class="sans" font-size="10.5" fill="#9BA1A7">user-request · pinned answers</text>
+
+  <rect x="28" y="254" width="242" height="46" rx="11" fill="#242A31" stroke="#2C333B" stroke-width="1"/>
+  <text x="42" y="274" class="mono" font-size="11.5" font-weight="650" fill="#F0F4F9">&lt;quote&gt;</text>
+  <text x="42" y="290" class="sans" font-size="10.5" fill="#9BA1A7">user-request · cited reply block</text>
+
+  <rect x="28" y="310" width="242" height="48" rx="11" fill="#181D23" stroke="#DB8F6C" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <text x="42" y="331" class="sans" font-size="11.5" font-weight="650" fill="#E8A485">+ Plugin Custom Tags</text>
+  <text x="42" y="347" class="mono" font-size="10" fill="#9BA1A7">registerExtensionTag(spec)</text>
+
+  <!-- Animated Connector Lines: Left -> Hub -->
+  <path d="M270 103 C 304 103, 304 190, 336 190" fill="none" stroke="#3D4650" stroke-width="1.6" class="flow-line"/>
+  <path d="M270 162 C 302 162, 304 202, 336 202" fill="none" stroke="#DB8F6C" stroke-width="2" class="flow-line"/>
+  <path d="M270 221 L 336 218" fill="none" stroke="#81A9D2" stroke-width="1.6" class="flow-line"/>
+  <path d="M270 277 C 302 277, 304 234, 336 234" fill="none" stroke="#6E93C4" stroke-width="1.6" class="flow-line"/>
+  <path d="M270 334 C 304 334, 304 248, 336 248" fill="none" stroke="#DB8F6C" stroke-width="1.6" class="flow-line"/>
+
+  <!-- Center Hub: TagSpec Registry -->
+  <rect x="336" y="138" width="166" height="160" rx="16" fill="#242A31" stroke="#3D4650" stroke-width="1.3"/>
+  <circle cx="419" cy="176" r="16" fill="#352824" class="hub-pulse"/>
+  <text x="419" y="180.5" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#E8A485">&lt;/&gt;</text>
+  <text x="419" y="212" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#F0F4F9">TagSpec Engine</text>
+  <text x="419" y="231" text-anchor="middle" class="mono" font-size="10.5" fill="#9BA1A7">parser: xml-balanced</text>
+  <rect x="358" y="248" width="122" height="30" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.9"/>
+  <text x="419" y="267" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#BABEC3">Dual-Track Policy</text>
+
+  <!-- Animated Connector Lines: Hub -> Right Tracks -->
+  <path d="M502 188 C 534 188, 534 134, 566 134" fill="none" stroke="#81A9D2" stroke-width="2" class="flow-line"/>
+  <path d="M502 248 C 534 248, 534 294, 566 294" fill="none" stroke="#DB8F6C" stroke-width="2" class="flow-line"/>
+
+  <!-- Upper Right Track: tuiVisibility -->
+  <rect x="566" y="64" width="366" height="142" rx="14" fill="#242A31" stroke="#2C333B" stroke-width="1"/>
+  <text x="584" y="88" class="mono" font-size="12" font-weight="700" fill="#81A9D2">tuiVisibility</text>
+  <text x="688" y="88" class="sans" font-size="11.5" fill="#9BA1A7">Controls what clients &amp; UI render</text>
+
+  <rect x="584" y="102" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="598" cy="116" r="3.5" fill="#7AC689"/>
+  <text x="608" y="120" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">visible</text>
+  <text x="598" y="134" class="sans" font-size="10" fill="#9BA1A7">Shown in chat transcript</text>
+
+  <rect x="754" y="102" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="768" cy="116" r="3.5" fill="#81A9D2"/>
+  <text x="778" y="120" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">hidden</text>
+  <text x="768" y="134" class="sans" font-size="10" fill="#9BA1A7">Model-only, zero UI clutter</text>
+
+  <rect x="584" y="150" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="598" cy="164" r="3.5" fill="#DDB050"/>
+  <text x="608" y="168" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">ephemeral</text>
+  <text x="598" y="182" class="sans" font-size="10" fill="#9BA1A7">Transient cue during turn</text>
+
+  <rect x="754" y="150" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="768" cy="164" r="3.5" fill="#6E93C4"/>
+  <text x="778" y="168" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">quote</text>
+  <text x="768" y="182" class="sans" font-size="10" fill="#9BA1A7">Rendered as cited reply card</text>
+
+  <!-- Lower Right Track: compression -->
+  <rect x="566" y="220" width="366" height="142" rx="14" fill="#242A31" stroke="#2C333B" stroke-width="1"/>
+  <text x="584" y="244" class="mono" font-size="12" font-weight="700" fill="#E8A485">compression</text>
+  <text x="676" y="244" class="sans" font-size="11.5" fill="#9BA1A7">Anti-compaction policy in long runs</text>
+
+  <rect x="584" y="258" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="598" cy="272" r="3.5" fill="#DB8F6C"/>
+  <text x="608" y="276" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">pin</text>
+  <text x="598" y="290" class="sans" font-size="10" fill="#9BA1A7">Survives every compaction</text>
+
+  <rect x="754" y="258" width="160" height="40" rx="9" fill="#181D23" stroke="#DB8F6C" stroke-width="1"/>
+  <circle cx="768" cy="272" r="3.5" fill="#DB8F6C"/>
+  <text x="778" y="276" class="mono" font-size="11" font-weight="700" fill="#E8A485">pinOnce</text>
+  <text x="768" y="290" class="sans" font-size="10" fill="#9BA1A7">Kept 1 cycle per dedupAttr</text>
+
+  <rect x="584" y="306" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="598" cy="320" r="3.5" fill="#81A9D2"/>
+  <text x="608" y="324" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">summarize</text>
+  <text x="598" y="338" class="sans" font-size="10" fill="#9BA1A7">Folded into turn summary</text>
+
+  <rect x="754" y="306" width="160" height="40" rx="9" fill="#181D23" stroke="#2C333B" stroke-width="0.85"/>
+  <circle cx="768" cy="320" r="3.5" fill="#787D82"/>
+  <text x="778" y="324" class="mono" font-size="11" font-weight="650" fill="#F0F4F9">drop</text>
+  <text x="768" y="338" class="sans" font-size="10" fill="#9BA1A7">Stripped &amp; re-injected fresh</text>
+</svg>

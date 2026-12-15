@@ -109,9 +109,9 @@ below).
   "defaultModel": "claude-sonnet-4-5",
   "defaultProvider": "anthropic",
   "systemPrompt": "Be concise. You are a helpful assistant.",
-  "anthropicApiKey": "sk-ant-...",
-  "openaiApiKey": "sk-...",
   "apiKeys": {
+    "anthropic": "sk-ant-...",
+    "openai": "sk-...",
     "groq": "gsk-...",
     "deepseek": "sk-..."
   },
@@ -188,7 +188,7 @@ literal path behind a glob.
 `TacoGlobalConfigView` strips secret-bearing fields before the value
 crosses the IPC boundary:
 
-- `anthropicApiKey` / `openaiApiKey` / `apiKeys` → `MaskedKey` (provider prefix + last 4 chars)
+- `apiKeys` → `MaskedKey` (provider prefix + last 4 chars)
 - `mcpServers[i]` → drops `env`, `headers`, `command`, `args`, `url`, `cwd`
 - `channels[i]` → drops `config`
 
@@ -202,9 +202,9 @@ the bulk `settings.*` views stay masked. There is no plaintext surface for
 
 ### Testing a provider
 
-`provider.testConnection` (protocol 2.2+) sends one minimal chat turn through
+`providers.testConnection` (protocol 2.2+) sends one minimal chat turn through
 the same pi streaming path a session uses, so a pass means the key, endpoint,
-protocol and model id all work together — more than `provider.listModels` can
+protocol and model id all work together — more than `providers.listModels` can
 show, since many relays answer `/models` while rejecting chat, or the reverse.
 
 Two param shapes: `{ providerId, modelId, apiKey? }` for a saved provider (the
@@ -262,10 +262,9 @@ You are the Acme assistant, an AI coding assistant.
 
 To change the name, edit `$TACO_HOME/taco.json` and restart the sidecar.
 There is no desktop setting for this field. Programmatic clients can use
-`settings.write` with sidecar protocol 2.26 or later; `config.patch` cannot
-change it. The default is `Taco`. The sidecar reads the name at startup, and
-all standard-engine sessions and subagents share that name until the next
-restart.
+`settings.write`; `config.patch` cannot change it. The default is `Taco`.
+The sidecar reads the name at startup, and all standard-engine sessions and
+subagents share that name until the next restart.
 
 The name may contain letters, combining marks, numbers, ordinary spaces,
 punctuation and symbols. After trimming and Unicode NFC normalization, it
@@ -309,8 +308,7 @@ image switch would not stick.
 may sit on `customProviders[]` as the default and on one model as an override.
 All three fields are optional booleans; leaving them unset keeps the current
 request shape. A model overrides the provider field by field, and `false`
-turns off a provider-level `true`. It needs protocol 2.33; a daemon below 2.32
-drops the field on `settings.write` and still answers ok.
+turns off a provider-level `true`.
 
 | Field | Meaning of `true` |
 |---|---|
@@ -373,6 +371,7 @@ for RPC scopes and memory inheritance.
 |---|---|---|
 | Claude Code | Local `claude` CLI and optional Agent SDK installed separately; usable Claude credentials. | User Claude settings; no managed installation card in Taco. |
 | Codex | Install the pinned SDK runtime from Agents; npm is required for in-app installation. If unavailable, follow the displayed manual instructions. | User configuration under `$CODEX_HOME` (default `~/.codex`); an empty model override inherits it. |
+| ACP | Any executable that serves the Agent Client Protocol over stdio (for example command `your-agent` with args `["--acp"]`). | The definition's own `acp:` block: command, args, env, cwd, model and a permission profile. |
 
 Codex status separates installation from authentication. A third-party provider
 with its own credentials does not require OpenAI login. Runtime sandbox,
@@ -381,9 +380,25 @@ against the workspace and associated choices. Codex communication `tools`, when
 set in the definition, are preserved by the editor; `[]` disables these bridge
 tools and omission permits both `chatToAgent` and `listAgentSessions`.
 
-Both runtimes retain native session identities for resume, separately from
+An ACP agent definition names an arbitrary command, so it lives only in the
+global layer (`$TACO_HOME/agents`) — workspace and associated directories may
+not carry one. The agent owns its tools, model and credentials; Taco declares
+no tool whitelist for it. The `acp.permissions` profile
+(`read-only` / `workspace-write` / `danger-full-access`) is the cooperative
+boundary: it answers the agent's `session/request_permission` callbacks by tool
+kind, and file reads/writes the agent delegates to Taco are fenced to the
+workspace and granted associated directories. An agent that never asks is never
+gated. `acp.model` applies only when the agent advertises a model option in its
+session configuration; otherwise its own default is kept. `acp.mcpServers`
+(http/sse/stdio) are forwarded at session start.
+
+All three runtimes retain native session identities for resume, separately from
 Taco's display transcript. A native SDK session need not appear in the original
 application's session list; visibility can depend on source and working directory.
+An ACP resume re-spawns the command and calls `session/load` (or `session/resume`
+when the agent advertises it); an agent that supports neither reports the session
+as non-resumable (`canResume: false`), and continuing requires starting a fresh
+agent explicitly.
 For installation commands and retention details see the
 [Sidecar runtime guide](../packages/sidecar/README.md#optional-dependencies).
 

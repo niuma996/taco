@@ -26,6 +26,25 @@ pnpm test:components
 永久回归用例位于各模块测试旁，不需要手动登录 API。真实运行时冒烟另行执行，需
 安装 Claude/Codex SDK 并配置原生凭据，模型回合可能产生费用。
 
+## ACP 端到端流程
+
+ACP 桥接有两个方向，各自有一套位于 `packages/acp/tests/e2e/` 的端到端流程。
+两者都跑真实进程——真实 daemon、真实 `taco acp` 桥接、真实外部 ACP 代理——
+因此需要一个模型端点：
+
+```bash
+TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 pnpm --filter @taco-ai/acp e2e
+```
+
+`TACO_E2E_MODEL_BASE_URL` 指向一个兼容 Anthropic 协议的端点；端点密钥取自
+`TACO_E2E_MODEL_API_KEY`，模型 id 取自 `TACO_E2E_MODEL_ID`（默认
+`claude-sonnet-4-5`）。未设置 base URL 时两个流程都以 0 退出且不做任何事。
+
+- `acpServerFlow.mjs` —— ACP 作为服务端：`taco acp` 桥接通过 stdio 服务一个
+  ACP 客户端，覆盖握手、流式回合、历史重放、审批请求与被取消的回合。
+- `acpSubagentFlow.mjs` —— ACP 作为子代理：主会话的模型调用 `agent` 工具，
+  acp 引擎拉起外部 ACP 代理进程，其回答回到主会话与子会话记录。
+
 ## 1. 端到端测试
 
 ### 1.1 Tier 1：协议层冒烟测试（无需 API key）
@@ -39,8 +58,8 @@ npx tsx src/index.ts
 
 # Terminal 2
 cd packages/sidecar
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
-  echo '{"id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
   sleep 3
 } | npx tsx src/index.ts
 ```
@@ -48,9 +67,9 @@ cd packages/sidecar
 期望 stderr/stdout 输出（顺序）：
 
 ```
-{"id":"1","ok":true,"result":{"serverVersion":"0.2.10","protocolVersion":{"major":2,"minor":2},"pid":...,"instanceId":"..."}}
+{"jsonrpc":"2.0","id":"1","result":{"serverVersion":"0.4.9","protocolVersion":{"major":3,"minor":0},"pid":...,"instanceId":"..."}}
 [sidecar] listening on stdio. sessionsRoot=~/.taco/sessions, agentConfig=~/.taco/taco.json
-{"id":"2","ok":true,"result":{"cwd":"/tmp/x"}}
+{"jsonrpc":"2.0","id":"2","result":{"cwd":"/tmp/x"}}
 ```
 
 > `initialize` 必须是连接上的第一帧，否则服务端对任何其它 RPC 一律回
@@ -67,20 +86,20 @@ cd packages/sidecar
 ### 1.2 Tier 2：协议层完整测试（无需 API key）
 
 ```bash
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
   sleep 1
-  echo '{"id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
   sleep 1
-  echo '{"id":"3","method":"session.list","params":{"workspace":"/tmp/x"}}'
+  echo '{"jsonrpc":"2.0","id":"3","method":"session.list","params":{"workspace":"/tmp/x"}}'
   sleep 1
-  echo '{"id":"4","method":"session.listModels","params":{"workspace":"/tmp/x"}}'
+  echo '{"jsonrpc":"2.0","id":"4","method":"session.listModels","params":{"workspace":"/tmp/x"}}'
   sleep 3
 } | npx tsx src/index.ts
 ```
 
 期望：
 
-- 四条响应都 `ok: true`
+- 四条响应都包含 `"jsonrpc":"2.0"` 与 `"result"`（无 `"error"`）
 - `session.list` → `{workspace:"/tmp/x", sessions:[], total:0}`（空 array 是首次运行）
 - `session.listModels` → `{models:[...]}` 或空（视 API key 状态）
 
@@ -115,7 +134,7 @@ push 事件可能形态：
 - `message_update`：每收到 token 推送一次
 - `message_end`：消息最终结束
 - `turn_end`：一个 turn 结束
-- `agent_end`：整个 run 结束
+- `run_end`：整个 run 结束
 
 e2e.ts 已经被示例代码处理过，验证时观察 stderr 即可。
 
@@ -124,26 +143,26 @@ e2e.ts 已经被示例代码处理过，验证时观察 stderr 即可。
 ```bash
 # 1. 启动 sidecar（带 API key）
 export ANTHROPIC_API_KEY=sk-ant-...
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
-  echo '{"id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}'
   sleep 3
 } | npx tsx src/index.ts
 
 # 2. session.create + prompt (同 context)
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
-  echo '{"id":"2","method":"session.create","params":{"workspace":"/tmp/x","initialPrompt":"hi"}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"session.create","params":{"workspace":"/tmp/x","initialPrompt":"hi"}}'
   sleep 3
 } | npx tsx src/index.ts
 
 # 3. session.listModels
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
-  echo '{"id":"2","method":"session.listModels","params":{"workspace":"/tmp/x"}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"session.listModels","params":{"workspace":"/tmp/x"}}'
   sleep 3
 } | npx tsx src/index.ts
 
 # 4. setModel 切换
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}'
-  echo '{"id":"2","method":"session.setModel","params":{"workspace":"/tmp/x","sessionId":"...","provider":"anthropic","modelId":"claude-haiku-4-5"}}'
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}'
+  echo '{"jsonrpc":"2.0","id":"2","method":"session.setModel","params":{"workspace":"/tmp/x","sessionId":"...","provider":"anthropic","modelId":"claude-haiku-4-5"}}'
   sleep 3
 } | npx tsx src/index.ts
 ```
@@ -173,7 +192,7 @@ Tauri WebView 打开后，左 sidebar 列 workspace + session，右侧 chat pane
 ```bash
 # 一次性看 stdout + stderr + 保存到 log
 cd packages/sidecar
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}' ; sleep 5 ; } \
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}' ; sleep 5 ; } \
   | npx tsx src/index.ts 2>&1 | tee /tmp/taco-log.txt
 ```
 

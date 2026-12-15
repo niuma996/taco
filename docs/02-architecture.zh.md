@@ -176,7 +176,7 @@ cwd 是文件系统层面的"项目目录"标识，pi 的现有 model（`pi-codi
 后台嵌套执行共享同一 controller，直到结算完成才释放；父会话停止操作会等待最后一个
 作用域释放。
 
-coordinator 通过窄 execution/event 接口协作，runtime 别名统一在 `engines/runtime.ts`
+coordinator 通过窄 execution/event 接口协作，runtime 别名统一在 `engines/types.ts`
 解析。`SubagentNoticeDelivery` 从已提交的 Work 快照领取父会话通知；
 `SubagentPendingStore` 串行管理兼容及重试记录，并按 run 身份删除。父会话重新挂载时，
 即使 pending 尚未写入，也可从 Work 恢复未领取的结果。后台结果提交前，Work 会先将
@@ -316,11 +316,11 @@ env (TACO_*, ANTHROPIC_API_KEY, ...)
 - `defaultModel` / `defaultProvider` — 模型选择
 - `systemPrompt` — 全局系统提示前缀
 - `thinkingLevel` — 新会话默认 thinking level
-- `apiKeys` / `anthropicApiKey` / `openaiApiKey` — provider 凭证，经
+- `apiKeys` — provider 凭证，经
   `ProviderKeyStore` 镜像到 `process.env`
 - `sessionsRoot` — `.jsonl` 存储目录，默认 `$TACO_HOME/sessions/`
 - `compaction` — `{ enabled, threshold }`（默认 `true` / `0.7`）
-- `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`；黑名单命中需要审批且优先于白名单，未命中在 `ask` 模式审批、在 `auto` 模式自动通过。内置黑名单（递归强制删除、`git reset --hard`、强推、发布、上传、基础设施销毁）在两种模式下都要单次审批，白名单无法覆盖。白名单通配符按复合命令中的每条命令分别匹配，只有完全相同的规则才能放行整段文本。执行其他命令的命令（`eval`、`xargs`、`nohup` 等）除非被完全匹配放行，否则需要审批。`ask` 模式下严格只读的 Git 查看命令免审批。没有 `allow` 时旧 `rules` 按白名单读取，并在日志里给出弃用告警。`allowedDirectories` 在工作目录之外追加 `cd` 可进入的绝对路径根。
+- `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`；黑名单命中需要审批且优先于白名单，未命中在 `ask` 模式审批、在 `auto` 模式自动通过。内置黑名单（递归强制删除、`git reset --hard`、强推、发布、上传、基础设施销毁）在两种模式下都要单次审批，白名单无法覆盖。白名单通配符按复合命令中的每条命令分别匹配，只有完全相同的规则才能放行整段文本。执行其他命令的命令（`eval`、`xargs`、`nohup` 等）除非被完全匹配放行，否则需要审批。`ask` 模式下严格只读的 Git 查看命令免审批。旧 `rules` 会被忽略，绝不按白名单读取，并在日志里给出告警。`allowedDirectories` 在工作目录之外追加 `cd` 可进入的绝对路径根。
 - `customProviders` — 第三方 OpenAI / Anthropic 兼容端点（id 必须
   带 `custom:` 前缀）
 - `mcpServers` — 每服务器 stdio / Streamable HTTP MCP 配置
@@ -371,7 +371,7 @@ Git 和项目清单在每次构建上下文时重新读取，支持工作区打�
 **safe view**：`settings.get` / `settings.write` 返回的是
 `TacoGlobalConfigView`，跨 IPC 边界前剥离所有秘密字段：
 
-- `apiKeys` / `anthropicApiKey` / `openaiApiKey` → `MaskedKey`
+- `apiKeys` → `MaskedKey`
 - `mcpServers[i].{env,headers,command,args,url,cwd}` → 丢弃
 - `channels[i].config` → 丢弃
 
@@ -606,4 +606,4 @@ IM 平台 → Channel SDK → InboxIngress.prepare → 持久入站回执
 重放同一批次不会取消其自身待回答的问题。
 
 扫码、配对码等绑定请求仍由 `ChannelBindBroker.requestScan` / `requestVerifyCode`
-发布 `channel.status_changed`，桌面端据此显示实时绑定状态。
+发布 `channels.status_changed`，桌面端据此显示实时绑定状态。

@@ -1,4 +1,4 @@
-"""stdio_smoke.py — minimal NDJSON stdio smoke test for taco-sidecar.
+"""stdio_smoke.py — minimal NDJSON JSON-RPC 2.0 stdio smoke test for taco-sidecar.
 
 Drives a real sidecar through the protocol surface without touching
 LLM state. Designed for CI smoke checks where spawning an LLM turn
@@ -6,7 +6,7 @@ would be wasteful and flaky.
 
 Sequence:
   spawn sidecar (via $TACO_SIDECAR_CMD or PATH)
-  → initialize (mandatory in protocol v2+)
+  → initialize (mandatory in protocol 3.0)
   → workspace.list
   → workspace.ensure
   → session.list
@@ -36,9 +36,16 @@ import uuid
 
 def send(writer, method: str, params=None) -> str:
     rid = str(uuid.uuid4())
-    writer.write(json.dumps({"id": rid, "method": method, "params": params or {}}) + "\n")
+    frame = {"jsonrpc": "2.0", "id": rid, "method": method}
+    if params is not None:
+        frame["params"] = params
+    writer.write(json.dumps(frame) + "\n")
     writer.flush()
     return rid
+
+
+def is_ok(frame: dict) -> bool:
+    return "result" in frame and "error" not in frame
 
 
 def read_response(fd, rid: str) -> dict:
@@ -50,7 +57,7 @@ def read_response(fd, rid: str) -> dict:
         if not line:
             continue
         frame = json.loads(line)
-        if frame.get("id") == rid and "ok" in frame:
+        if frame.get("id") == rid and ("result" in frame or "error" in frame):
             return frame
 
 
@@ -81,14 +88,14 @@ def main() -> int:
     )
 
     try:
-        # `minor: 0` is the floor every 2.x server accepts: the server
+        # `minor: 0` is the floor every 3.x server accepts: the server
         # rejects a client whose major differs or whose minor is newer
         # than its own.
         init = read_response(proc.stdout, send(proc.stdin, "initialize", {
-            "protocolVersion": {"major": 2, "minor": 0},
+            "protocolVersion": {"major": 3, "minor": 0},
             "clientCapabilities": {},
         }))
-        assert init.get("ok"), f"initialize failed: {init}"
+        assert is_ok(init), f"initialize failed: {init}"
         result = init["result"]
         print(
             f"[stdio_smoke] initialize: server={result['serverVersion']} "
@@ -97,15 +104,15 @@ def main() -> int:
         )
 
         wl = read_response(proc.stdout, send(proc.stdin, "workspace.list"))
-        assert wl.get("ok"), f"workspace.list failed: {wl}"
+        assert is_ok(wl), f"workspace.list failed: {wl}"
         print(f"[stdio_smoke] workspace.list: {wl['result']}")
 
         we = read_response(proc.stdout, send(proc.stdin, "workspace.ensure", {"cwd": cwd}))
-        assert we.get("ok"), f"workspace.ensure failed: {we}"
+        assert is_ok(we), f"workspace.ensure failed: {we}"
         print(f"[stdio_smoke] workspace.ensure: cwd={we['result'].get('cwd')}")
 
         sl = read_response(proc.stdout, send(proc.stdin, "session.list", {"workspace": cwd}))
-        assert sl.get("ok"), f"session.list failed: {sl}"
+        assert is_ok(sl), f"session.list failed: {sl}"
         sessions = sl["result"].get("sessions", []) or []
         print(f"[stdio_smoke] session.list: {len(sessions)} session(s)")
 

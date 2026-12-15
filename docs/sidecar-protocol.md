@@ -1,6 +1,6 @@
 # Taco Sidecar Protocol
 
-> **版本**: 0.4.9
+> **版本**: 0.4.9 (Protocol 3.0)
 > **传输**: NDJSON over stdio 或 daemon data socket
 > **来源**: 源码为唯一权威来源——`packages/protocol/src/rpcContract/`（RPC method 名、参数、返回值与 schema）和 `packages/protocol/src/push.ts`（PushMethods）。v2 起客户端走 `initialize` 拿 server capabilities。
 
@@ -8,20 +8,28 @@
 
 ## Overview
 
-`taco-sidecar` accepts NDJSON frames over stdio or its daemon data socket.
-It may push frames at any time. Responses carry boolean `ok` and pair with
-requests by `id`; pushes carry `method` and may have an optional deduplication
-`id`. A push id does not pair it with a pending RPC.
+`taco-sidecar` accepts newline-delimited JSON-RPC 2.0 frames over stdio or its
+daemon data socket. Requests and responses pair by `id`; pushes are JSON-RPC
+notifications (no `id`) and carry routing fields as extension members.
 
 ```
-Client → Server  { "id": "uuid", "method": "session.prompt", "params": { ... } }
-Client → Server  { "id": "uuid2", "method": "workspace.ensure", "params": { "cwd": "..." } }
-Server → Client  { "id": "uuid", "ok": true, "result": { ... } }     ← response
-Server → Client  { "method": "session.event", "workspace": "...", ... }  ← push (id optional)
-Server → Client  { "id": "uuid2", "ok": true, "result": { ... } }     ← response
+Client → Server  { "jsonrpc": "2.0", "id": "uuid", "method": "session.prompt", "params": { ... } }
+Client → Server  { "jsonrpc": "2.0", "id": "uuid2", "method": "workspace.ensure", "params": { "cwd": "..." } }
+Server → Client  { "jsonrpc": "2.0", "id": "uuid", "result": { ... } }     ← response
+Server → Client  { "jsonrpc": "2.0", "method": "session.event", "workspace": "...", ... }  ← push
+Server → Client  { "jsonrpc": "2.0", "id": "uuid2", "result": { ... } }    ← response
 ```
 
-All frames are newline-delimited JSON.  A line containing only whitespace is ignored.
+Taco extensions to the base envelope: `commandId` on requests, and
+`workspace` / `session` / `seq` / `sessionKind` on push notifications. A
+notification never carries an `id`, so a client never replies to one.
+This is a JSON-RPC 2.0 superset: a parser that rejects unknown top-level
+members will not accept these frames.
+
+All frames are newline-delimited JSON. A line containing only whitespace is ignored.
+JSON-RPC 2.0 profile rules: batch arrays (`[...]`) and requests with `id: null` are
+rejected with `-32600 Invalid Request`; client-to-server notifications (frames without
+an `id`) are silently ignored; no-params methods omit `params`.
 
 ---
 
@@ -31,8 +39,9 @@ All frames are newline-delimited JSON.  A line containing only whitespace is ign
 
 ```typescript
 interface RpcRequest<TParams = unknown> {
-    id: string;       // client-generated request/response correlation id
-    commandId?: string; // stable retry identity for deduplicated mutations
+    jsonrpc: "2.0";
+    id: string | number; // client-generated request/response correlation id
+    commandId?: string;  // stable retry identity for deduplicated mutations
     method: string;
     params: TParams;
 }
@@ -42,19 +51,30 @@ interface RpcRequest<TParams = unknown> {
 
 ```typescript
 type RpcResponse<TResult = unknown> =
-    | { id: string; ok: true;  result: TResult }
-    | { id: string; ok: false; error: { code: string; message: string; data?: unknown } };
+    | { jsonrpc: "2.0"; id: string | number; result: TResult }
+    | { jsonrpc: "2.0"; id: string | number | null; error: RpcError };
+
+interface RpcError {
+    code: number;    // JSON-RPC numeric code (see Error Codes)
+    message: string;
+    data?: {
+        code: string; // stable taco code (e.g. "session_busy")
+        [key: string]: unknown; // method-specific payload
+    };
+}
 ```
+
+`id` is `null` only when the request could not be parsed.
 
 ### Push
 
 ```typescript
 interface ServerPush<TParams = unknown> {
-    id?: string;           // present when push carries a deduplication key (e.g. tool call id)
+    jsonrpc: "2.0";
     method: string;        // push method name
     workspace: string;     // cwd of the workspace this push belongs to
     session?: string;      // SessionId; absent for sessionless events
-    seq?: number;         // per-session replay cursor; absent for process-wide pushes
+    seq?: number;          // per-session replay cursor; absent for process-wide pushes
     sessionKind?: "main" | "subagent";
     params: TParams;
 }
@@ -79,20 +99,22 @@ succeeds, so clients must send it as their first call.
 The client sends a single `initialize` request:
 
 ```json
-{ "id": "<uuid>", "method": "initialize", "params": { "protocolVersion": { "major": 2, "minor": 2 }, "clientCapabilities": { "uiLocale": "en" } } }
+{ "jsonrpc": "2.0", "id": "<uuid>", "method": "initialize", "params": { "protocolVersion": { "major": 3, "minor": 0 }, "clientCapabilities": { "uiLocale": "en" } } }
 ```
 
 The server validates the client's protocol version with `isCompatibleClientProtocol`
 (major must match exactly; client minor must be `<=` server minor). The response is:
 
 ```json
-{ "id": "<uuid>", "ok": true, "result": { "serverVersion": "<server-version>", "serverCapabilities": { "methods": [...], "pushes": [...], "channels": [...] }, "protocolVersion": { "major": 2, "minor": 18 }, "instanceId": "<uuid>", "pid": <pid> } }
+{ "jsonrpc": "2.0", "id": "<uuid>", "result": { "serverVersion": "<server-version>", "serverCapabilities": { "methods": [...], "pushes": [...], "channels": [...] }, "protocolVersion": { "major": 3, "minor": 0 }, "instanceId": "<uuid>", "pid": <pid>, "sessionFormatVersion": 3 } }
 ```
 
 Clients run the mirror check, `isCompatibleSidecarProtocol`: major must match
 and the server's minor must be `>=` the client's. A client therefore refuses an
 older daemon outright instead of failing on a single RPC later — this matters
 because a registered system-service daemon can outlive a desktop upgrade.
+The same rule lets a 3.0 client connect to a later 3.x sidecar, so a client
+must ignore a `session.event` whose `type` it does not recognize.
 
 | Minor | Adds |
 |---|---|
@@ -130,6 +152,7 @@ because a registered system-service daemon can outlive a desktop upgrade.
 | 2.31 | Per-directory configuration grants on associated directories: `workspace.associations.get` / `.set` / `.resolve` carry `entries[]` with per-directory `grants` (`agents` / `skills`) beside the existing `roots`. The `associated` scope joins `CatalogScope`; `skills.write` / `skills.delete` create and remove SKILL.md files; `skills.list` gains `editable`, `associatedDirs` and per-entry `associatedDir`; `skills.list` / `skills.content` / `agents.list` / `agents.content` accept `dir` to select one granted root; `agents.write` / `agents.delete` accept `dir` / `previousDir`. A 2.30 daemon ignores the grants and lacks the two new skill methods. |
 | 2.32 | optional `anthropicCompatibility` on `customProviders[]` and their models; a 2.31 daemon drops it on `settings.write` |
 | 2.33 | `session.exitPlan` leaves plan mode on the user's behalf; `ArtifactSummary.htmlEntry` names a directly renderable HTML entry and `ArtifactInspectResult.localEntryPath` / `.previewRoute` point a local client at the snapshot. A 2.32 daemon answers `unknown_method` for `session.exitPlan`. |
+| 3.0 | Major bump, incompatible with 2.x clients. Introduces first-class bots (`bot://`), bot groups (`botGroups.*`), bot templates with `defaultJobs` / `skipDefaultJobs`, proactive onboarding (`bots.onboard`), and `bots.updated` / `botGroups.*` / `bots.status` pushes with `BotsListResult.liveStates`. Adds `workspace.reportOpened`, `PermissionRequestKind = "unattendedWrite"`, `CommandPermissionDenialReason = "unattended_bot"`, `WorkKind = "delegation"`, `botChannels.*` bindings with `BotToolsPolicy.channels`, and `botGroups.send.attachments`. Wire cleanup folded into this baseline: legacy 2.x aliases, capability projections and the `session.detached` push removed; methods use `namespace.action` camelCase names; no-params schemas accept no params; `partialResult` is always an object; workspace associations are entries-only; the skills/agents catalog carries layer refs; legacy API key fields ignored (not folded into `apiKeys`); previously optional wire fields are required; `session.event` payloads are a typed union; error codes `memory_conflict` / `channel_sdk_missing` replace their dotted and WeChat-specific spellings; the envelope is JSON-RPC 2.0 (`jsonrpc`, `result` / `error`, numeric `error.code` with the string code in `error.data.code`), pushes are notifications without `id`, and request ids may be strings or numbers. |
 
 Adding a value to an existing response enum is potentially breaking: older clients
 may index exhaustive maps with it. Such values require connection-scoped capability
@@ -145,21 +168,19 @@ reads `$TACO_HOME/skills` or `$TACO_HOME/agents`, `builtin` reads bundled
 definitions (including enabled extension skills), and `workspace` reads the
 selected execution directory's `.taco` definitions. A granted associated
 directory contributes its `.taco/skills` or `.taco/agents` to the `associated`
-scope; `skills.list`, `skills.content`, `agents.list` and `agents.content`
-accept an optional `dir` to select one granted root when another directory
-defines the same name. Skill and Agent list/detail results return the resolved
-`layer` reference alongside `editable`. An associated reference includes the
-granted `associatedDir`; a workspace reference can be read-only (for example,
-an inherited definition). Legacy list fields remain available. IM Agent layer
-reads retain the existing rule that there is no editable workspace Agent layer.
+scope. Skill and Agent list/detail results return the resolved `layer` reference
+alongside `editable`. An associated reference includes the granted
+`associatedDir`; a workspace reference can be read-only (for example, an
+inherited definition). IM Agent layer reads retain the existing rule that there
+is no editable workspace Agent layer.
 Effective catalogs still include compatible user sources such as `~/.claude`
 and `~/.pi` according to runtime precedence; these are not part of the `.taco`
 global source tab.
 
 Pass the returned `layer` to `skills.content` or `agents.content` to read the
-selected source instead of the current effective winner. Legacy `scope` and
-`dir` remain accepted. For skills, `filePath` must still match a loaded skill in
-the selected catalog. Memory follows the same connection
+selected source instead of the current effective winner. For skills, `filePath`
+must still match a loaded skill in the selected catalog. Memory follows the same
+connection
 rule: the current target remains writable; associated workspace memory is read
 only and automatically inherited; Taco system memory is read only and available
 to an IM chat only after `memory.inheritManagedGlobal`. Its sources are the local
@@ -193,12 +214,9 @@ existing storage shapes. IM topic partitions now use the complete routing key
 scratch-keyed topics remain on disk but are not imported automatically: their
 ownership cannot be safely assigned to one chat. Local workspace partitions and
 human `MEMORY.md` are unchanged. Downgrading to a daemon using scratch-keyed IM
-memory does not expose newly route-partitioned topics. New desktop clients require
-protocol 2.17, while older clients may continue making unscoped requests to newer
-daemons. Layered Memory responses
-require `initialize.clientCapabilities.memoryLayers: true`; clients without that
-capability receive current-target topics only, preventing inherited duplicate ids
-from becoming editable entries in legacy interfaces.
+memory does not expose newly route-partitioned topics. Under protocol 3.0,
+layered Memory responses are always enabled (the 2.x `memoryLayers` capability
+flag was removed).
 
 Work execution references and answer receipts are internal persistence contracts;
 the wire version and `sessionFormatVersion` do not substitute for their validation.
@@ -316,13 +334,37 @@ fields of `settings.get` or `settings.write`.
 | `agents.list` | agents.* |
 | `agents.runtimeStatus` | agents.* |
 | `agents.write` | agents.* |
+| `artifact.inspect` | artifact.* |
+| `artifact.read` | artifact.* |
 | `attachment.stage` | attachment.* |
+| `botChannels.deleteBinding` | botChannels.* |
+| `botChannels.listBindings` | botChannels.* |
+| `botChannels.setBinding` | botChannels.* |
+| `botGroups.abort` | botGroups.* |
+| `botGroups.create` | botGroups.* |
+| `botGroups.delete` | botGroups.* |
+| `botGroups.get` | botGroups.* |
+| `botGroups.history` | botGroups.* |
+| `botGroups.list` | botGroups.* |
+| `botGroups.send` | botGroups.* |
+| `botGroups.update` | botGroups.* |
+| `bots.create` | bots.* |
+| `bots.delete` | bots.* |
+| `bots.get` | bots.* |
+| `bots.list` | bots.* |
+| `bots.onboard` | bots.* |
+| `bots.update` | bots.* |
+| `botTemplates.delete` | botTemplates.* |
+| `botTemplates.importDir` | botTemplates.* |
+| `botTemplates.list` | botTemplates.* |
+| `botTemplates.saveFromBot` | botTemplates.* |
 | `channels.bind` | channels.* |
 | `channels.create` | channels.* |
 | `channels.installSdk` | channels.* |
 | `channels.list` | channels.* |
 | `channels.listConversations` | channels.* |
 | `channels.retry` | channels.* |
+| `channels.setArtifactDelivery` | channels.* |
 | `channels.submitVerifyCode` | channels.* |
 | `channels.unbind` | channels.* |
 | `checkpoints.list` | checkpoints.* |
@@ -361,10 +403,10 @@ fields of `settings.get` or `settings.write`.
 | `memory.restoreTopic` | memory.* |
 | `memory.upsert` | memory.* |
 | `memory.write` | memory.* |
-| `provider.listModels` | provider.* |
-| `provider.testConnection` | provider.* |
 | `providers.list` | providers.* |
+| `providers.listModels` | providers.* |
 | `providers.revealKey` | providers.* |
+| `providers.testConnection` | providers.* |
 | `session.abort` | session.* |
 | `session.attach` | session.* |
 | `session.cancelQueued` | session.* |
@@ -374,6 +416,7 @@ fields of `settings.get` or `settings.write`.
 | `session.delete` | session.* |
 | `session.detach` | session.* |
 | `session.events.get` | session.* |
+| `session.exitPlan` | session.* |
 | `session.followUp` | session.* |
 | `session.history` | session.* |
 | `session.interruptAndSendQueued` | session.* |
@@ -411,6 +454,7 @@ fields of `settings.get` or `settings.write`.
 | `workspace.dispose` | workspace.* |
 | `workspace.ensure` | workspace.* |
 | `workspace.list` | workspace.* |
+| `workspace.reportOpened` | workspace.* |
 | `worktree.cleanup` | worktree.* |
 | `worktree.create` | worktree.* |
 | `worktree.list` | worktree.* |
@@ -419,28 +463,41 @@ fields of `settings.get` or `settings.write`.
 
 ### Error Codes
 
-`RpcResponse.error.code` is a wire-stable string from a closed set. New codes
-may be added in minor versions; renaming or removal is a major-version bump.
-Clients should map unknown codes to a generic "internal error" rather than
-assert equality against any of the constants below. The full table is exported
-as `ErrorCodes` from `@taco-ai/protocol`.
+JSON-RPC requires `error.code` to be a number. The standard range is used
+where it fits (`-32700` parse error, `-32600` invalid request, `-32601`
+method not found, `-32602` invalid params, `-32603` internal error); taco's
+semantic codes occupy `-32001`..`-32014`, and `-32000` is the fallback for an
+ad-hoc code with no slot. The stable string form travels in `error.data.code`,
+next to the method-specific payload, so clients branch on the string and
+never on the number. `code` is reserved in `error.data`: the wire merge
+overwrites a payload field of that name. The mapping is exported as `JsonRpcErrorCodes` and
+`jsonRpcErrorCode()` from `@taco-ai/protocol`.
+
+New codes may be added in minor versions; renaming or removal is a
+major-version bump. Clients should map unknown codes to a generic "internal
+error" rather than assert equality against any of the constants below. The
+string table is exported as `ErrorCodes`.
 
 | Code | When |
 |------|------|
+| `parse_error` | The inbound line was not valid JSON. |
+| `invalid_request` | The frame was JSON but not a JSON-RPC 2.0 request (missing `jsonrpc` / `method`). |
 | `invalid_params` | Caller-supplied params failed type/schema validation. `data.issues` (when present) carries `path: string[]` and `message` per failure. |
 | `invalid_state` | Server state doesn't permit the requested operation (e.g. a `channels.*` call when channels are not bound). |
 | `incompatible_protocol` | `initialize` handshake failed — client protocol version not compatible with the running sidecar. |
 | `invalid_value` | A field was set but unusable (malformed env var, unsupported schema, etc.). |
 | `not_found` | Resource not found (session, workspace, skill, …). |
 | `id_conflict` | `memory.upsert` id conflict (target exists for `add`, missing for `replace`). |
-| `memory.conflict` | `memory.write` lost the baseHash race — client must re-read and retry. `data` carries the current content and hash. |
+| `memory_conflict` | `memory.write` lost the baseHash race — client must re-read and retry. `data` carries the current content and hash. |
 | `snapshot_unstable` | Session snapshot was concurrently mutated mid-read. |
 | `checkpoint_restore_failed` | `checkpoints.restore` failed (file changed under us, …). |
-| `wechat_sdk_missing` | Channel SDK not installed for an optional-dependency channel. |
+| `channel_sdk_missing` | A channel's optional runtime SDK is not installed on this host. `data.channel` / `data.package` name it. |
 | `not_initialized` | RPC called before `initialize` completed. |
 | `unknown_method` | Method name not in the sidecar's registry (capabilities handshake advertises the supported set). |
 | `session_busy` | Another turn is already active for the same `(workspace, session)`. |
 | `command_id_conflict` | `commandId` reuse with mismatched params. |
+| `aborted` | The turn was stopped before it finished (`session.abort`, or a stop from another client). A normal outcome, not a fault. |
+| `queue_recovery_required` | An accepted Work operation could not persist its running state. The caller must inspect that operation instead of rolling it back. |
 | `internal` | Catch-all server error. `data` may carry a redacted message — never raw stack traces. |
 
 ---
@@ -452,8 +509,7 @@ The server pushes frames asynchronously.  Clients should route by `method`.
 | Method | When |
 |--------|------|
 | `session.attached` | When a session is attached. |
-| `session.detached` | When a session is detached. |
-| `session.event` | Generic session events (message deltas, errors, tool results). |
+| `session.event` | Generic session events (message deltas, lifecycle, queue, usage). `event` is the typed harness payload union. Clients ignore an unrecognized `event.type`. |
 | `session.error` | A session-level error occurred. |
 | `session.tool_call_start` | Tool call initiated. |
 | `session.tool_call_update` | Tool call producing partial/incremental output. |
@@ -468,7 +524,6 @@ The server pushes frames asynchronously.  Clients should route by `method`.
 | Push method | Constant |
 |-------------|----------|
 | `session.attached` | Attached |
-| `session.detached` | Detached |
 | `session.event` | Event |
 | `session.tool_call_start` | ToolCallStart |
 | `session.tool_call_update` | ToolCallUpdate |
@@ -487,18 +542,24 @@ The server pushes frames asynchronously.  Clients should route by `method`.
 | `memory.changed` | MemoryChanged |
 | `session.deleted` | SessionDeleted |
 | `session.renamed` | SessionRenamed |
-| `channel.status_changed` | ChannelStatusChanged |
+| `channels.status_changed` | ChannelStatusChanged |
 | `channels.conversations_changed` | ConversationsChanged |
 | `im.tools_enabled` | ImToolsEnabled |
 | `im.policy_changed` | ImPolicyChanged |
 | `im.workspaces_invalidated` | ImWorkspacesInvalidated |
 | `workspace.associations_changed` | WorkspaceAssociationsChanged |
 | `work.changed` | WorkChanged |
+| `bots.updated` | BotsUpdated |
+| `bots.status` | BotStatus |
+| `botChannels.updated` | BotChannelBindingsUpdated |
+| `botGroups.updated` | BotGroupUpdated |
+| `botGroups.message` | BotGroupMessage |
+| `botGroups.memberStatus` | BotGroupMemberStatus |
 | `worktree.changed` | WorktreeChanged |
 | `worktree.handoff` | WorktreeHandoff |
 <!-- PUSH_TABLE_END -->
 
-**Push routing note**: `session.tool_call_*` frames carry a deduplication `id` equal to the `toolCallId`.  Clients may use this to merge incremental updates.  Session-scoped push frames should be accumulated by `workspace` + `session`.
+**Push routing note**: `session.tool_call_*` frames correlate by `toolCallId` in `params` — use it to merge incremental updates. Session-scoped push frames should be accumulated by `workspace` + `session`.
 
 A few frames have no session dimension at all. `models.changed`,
 `channels.conversations_changed`, `im.policy_changed` and `work.changed` are
@@ -669,19 +730,19 @@ configuring a server is implicit authorization for every tool it exposes.
 Each entry always carries the IM route, session id and router `lastUsedAt`.
 Sidecars that can read the routed transcript also return its optional `name`
 and ISO `updatedAt`. Clients fall back to `chatId` and `lastUsedAt` when those
-fields are absent, so older sidecars remain compatible without a version gate.
+fields are absent.
 Deleting an IM session also removes its route and emits
 `channels.conversations_changed`; writing an IM session title emits the same
 invalidation so a newly created row can replace its chatId fallback in place.
 
-### `channels.bind` may fail with `wechat_sdk_missing`
+### `channels.bind` may fail with `channel_sdk_missing`
 
 Some channels depend on an `optionalDependencies` SDK so installs
 without it still succeed. `channels.list` advertises the channel type
-regardless of whether the SDK is installed, but `channels.bind` will
-fail with the coded error `wechat_sdk_missing` until the user installs
-the corresponding package. The `mock` channel used in tests does not
-have this constraint.
+regardless of whether the SDK is installed, but `channels.bind` fails
+with the coded error `channel_sdk_missing` until the user installs
+the corresponding package. `data.channel` and `data.package` name it.
+The `mock` channel used in tests does not have this constraint.
 
 ---
 

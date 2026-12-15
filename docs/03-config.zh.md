@@ -104,9 +104,9 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
   "defaultModel": "claude-sonnet-4-5",
   "defaultProvider": "anthropic",
   "systemPrompt": "Be concise. You are a helpful assistant.",
-  "anthropicApiKey": "sk-ant-...",
-  "openaiApiKey": "sk-...",
   "apiKeys": {
+    "anthropic": "sk-ant-...",
+    "openai": "sk-...",
     "groq": "gsk-...",
     "deepseek": "sk-..."
   },
@@ -183,9 +183,7 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
 | `defaultProvider` | string | 例如 `anthropic` / `openai` / `groq`             |
 | `sessionsRoot`    | string | `.jsonl` 持久化目录，默认 `~/.taco/sessions`       |
 | `systemPrompt`    | string | 默认 system prompt                               |
-| `anthropicApiKey` | string | 注入到 `ANTHROPIC_API_KEY` env                    |
-| `openaiApiKey`    | string | 注入到 `OPENAI_API_KEY` env                       |
-| `apiKeys`         | object | 其它 provider → key，注入到 `<PROVIDER>_API_KEY` env |
+| `apiKeys`         | object | provider id → key，注入到 `<PROVIDER>_API_KEY` env |
 | `providerExtraModels`  | object | 内置 provider id → 追加模型列表，见下方「内置供应商的模型列表」 |
 | `providerHiddenModels` | object | 内置 provider id → 从静态列表移除的模型 id         |
 | `userAgent`        | string | 发往模型服务的自定义 User-Agent，见下方「自定义请求标识」  |
@@ -231,8 +229,8 @@ You are the Acme assistant, an AI coding assistant.
 ```
 
 要修改名字，请编辑 `$TACO_HOME/taco.json`，然后重启 sidecar。桌面端没有这个
-设置项。程序化客户端可通过 `settings.write` 保存，要求 sidecar 协议 2.26 或更高；
-`config.patch` 不能修改它。默认名是 `Taco`。sidecar 启动时读取名字，所有使用
+设置项。程序化客户端可通过 `settings.write` 保存；`config.patch` 不能修改它。
+默认名是 `Taco`。sidecar 启动时读取名字，所有使用
 标准引擎的会话和子代理共用该值，直到下次重启。
 
 名称可以包含字母、组合标记、数字、普通空格、标点和符号。去除首尾空白并做
@@ -252,7 +250,7 @@ Unicode NFC 规范化后，最多允许 80 个 Unicode 码点。控制字符、�
 
 `TacoGlobalConfigView` 在跨过 IPC 边界之前会剥掉所有带秘密的字段：
 
-- `anthropicApiKey` / `openaiApiKey` / `apiKeys` → `MaskedKey`（provider
+- `apiKeys` → `MaskedKey`（provider
   前缀 + 末 4 位）
 - `mcpServers[i]` → 丢弃 `env`、`headers`、`command`、`args`、`url`、`cwd`
 - `channels[i]` → 丢弃 `config`
@@ -265,9 +263,9 @@ Unicode NFC 规范化后，最多允许 80 个 Unicode 码点。控制字符、�
 
 ### 测试供应商连接
 
-`provider.testConnection`（协议 2.2+）通过与会话完全相同的 pi 流式路径发送
+`providers.testConnection`（协议 2.2+）通过与会话完全相同的 pi 流式路径发送
 一条极短的对话请求，所以「通过」意味着 key、端点、协议、模型 id 四者一起可用
-——这是 `provider.listModels` 做不到的：不少中转站能应答 `/models` 却拒绝对话，
+——这是 `providers.listModels` 做不到的：不少中转站能应答 `/models` 却拒绝对话，
 或反过来。
 
 两种参数形态：`{ providerId, modelId, apiKey? }` 用于已保存的供应商（key 默认取自
@@ -301,8 +299,7 @@ workspace 的 catalog。
 `anthropicCompatibility` 是自定义 Anthropic 网关的能力声明，可写在
 `customProviders[]` 上作为默认值，也可写在单个 model 上覆盖。三个字段都是可选
 布尔值；不写则保持当前请求形态。模型字段按字段覆盖 provider，`false` 可以关掉
-provider 上的 `true`。它需要协议 2.33；低于 2.32 的 daemon 在
-`settings.write` 时会丢掉该字段却仍然返回成功。
+provider 上的 `true`。
 
 | 字段 | `true` 的含义 |
 |---|---|
@@ -400,14 +397,24 @@ taco-sidecar [--default-model <model>] [--sessions-root <path>]
 |---|---|---|
 | Claude Code | 单独安装本地 `claude` CLI 和可选 Agent SDK，并配置可用凭据。 | 沿用用户 Claude 设置；Taco 暂无对应的应用内安装卡片。 |
 | Codex | 在 Agents 页面安装固定版本 SDK；应用内安装需要 npm，找不到时按页面说明手动安装。 | 沿用 `$CODEX_HOME`（默认 `~/.codex`）下的配置；模型覆盖留空即继承。 |
+| ACP | 任意通过 stdio 提供 Agent Client Protocol 服务的可执行程序（如命令 `your-agent` 配合参数 `["--acp"]`）。 | 定义自带的 `acp:` 块：command、args、env、cwd、model 与权限配置。 |
 
 Codex 状态区分安装与认证，自带凭据的第三方 provider 不需要 OpenAI 登录。沙箱、
 审批策略和 cwd 属于代理定义；Taco 根据工作区和关联目录检查 cwd。编辑器会保留
 Codex 定义中的通信 `tools`：`[]` 关闭 bridge 工具，省略则允许 `chatToAgent`
 和 `listAgentSessions`。
 
-两种运行时均保留原生会话身份用于续聊，和 Taco 显示历史分别管理。SDK 原生会话不
-保证出现在原应用的聊天列表中，可见性可能受来源与工作目录影响。安装命令与保留
+ACP 代理定义里写的是任意命令，因此只能放在全局层（`$TACO_HOME/agents`）——工作区
+与关联目录不允许携带。代理的工具、模型与凭据由其自行管理，Taco 不为其声明工具白名单。
+`acp.permissions`（`read-only` / `workspace-write` / `danger-full-access`）是协作边界：
+它按工具类别应答代理的 `session/request_permission` 回调，代理委托给 Taco 的文件读写
+则被围栏在工作区与已授权的关联目录内；从不发起请求的代理不受约束。`acp.model` 仅当
+代理在会话配置中暴露模型选项时生效，否则保留其默认模型。`acp.mcpServers`
+（http/sse/stdio）在会话创建时转发给代理。
+
+三种运行时均保留原生会话身份用于续聊，和 Taco 显示历史分别管理。SDK 原生会话不
+保证出现在原应用的聊天列表中，可见性可能受来源与工作目录影响。ACP 续聊会重新拉起命令并调用 `session/load`（代理声明支持时用 `session/resume`）；
+两者都不支持的代理会将该会话标记为不可续聊（`canResume: false`），需要显式新开子代理。安装命令与保留
 规则见 [Sidecar 运行时指南](../packages/sidecar/README.md#optional-dependencies)。
 
 <a id="channel-artifacts"></a>

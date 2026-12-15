@@ -4,7 +4,7 @@
  * Demonstrates `createDefaultSidecarSpawn`, typed `TacoClient`, and reading
  * push frames (`session.event`) while an awaited RPC is in flight.
  *
- * Flow (protocol v2+): start sidecar → handshake() (initialize RPC) →
+ * Flow (protocol 3.0, JSON-RPC 2.0): start sidecar → handshake() (initialize RPC) →
  * create a session in `cwd` → each line typed at the prompt is sent via
  * `sessionPrompt` and its result printed.
  */
@@ -42,9 +42,8 @@ client.onPush((frame: ServerPush) => {
 
 async function main() {
     await client.start();
-    // v2: handshake() sends initialize directly and returns the typed
-    // InitializeResult (serverVersion / pid / instanceId). The v1 hello
-    // push frame is gone.
+    // handshake() sends initialize (JSON-RPC 2.0) and returns the typed
+    // InitializeResult (serverVersion / pid / instanceId).
     const init = await client.handshake();
     term.print(
         `[init] version=${init.serverVersion} pid=${init.pid} ` + `instanceId=${init.instanceId}`,

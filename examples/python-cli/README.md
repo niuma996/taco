@@ -1,6 +1,6 @@
 # Python CLI Example
 
-Zero-dependency Python client for `taco-sidecar` over NDJSON stdio.
+Zero-dependency Python client for `taco-sidecar` over NDJSON JSON-RPC 2.0 stdio.
 The script demonstrates the wire protocol without any npm / Node
 dependency on the client side — only the sidecar itself.
 
@@ -8,7 +8,7 @@ dependency on the client side — only the sidecar itself.
 
 - Python 3.9+
 - `taco-sidecar` reachable as one of:
-  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.2.0`),
+  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`),
   - the bundled binary from a release tarball at
     `<install-prefix>/lib/node_modules/@taco-ai/sidecar/dist/runtime/<platform>/bin/taco-sidecar-node`,
   - a monorepo checkout running `pnpm dev` in `packages/sidecar`
@@ -37,10 +37,10 @@ python3 taco_client.py [cwd]
 ## What it does
 
 1. Spawns `taco-sidecar`.
-2. Sends the mandatory `initialize` handshake (protocol v2+) and
+2. Sends the mandatory `initialize` handshake (protocol 3.0) and
    reads `serverVersion` / `protocolVersion` / `pid` / `instanceId`
    from the response.
-3. Calls `workspace.list`.
+3. Calls `workspace.list` (omitting `params`, as required by 3.0 no-params RPCs).
 4. Calls `session.create` with `initialPrompt` so the session is
    attached and the first turn runs in the same RPC.
 5. Sends `session.prompt` and demonstrates push-frame interleaving:
@@ -48,18 +48,17 @@ python3 taco_client.py [cwd]
    flight are printed and the function keeps reading until the
    `id`-matched response lands.
 
-> **Why `initialize` matters.** Since protocol v1.0, every RPC except
-> `initialize` returns `not_initialized` until the handshake completes.
-> In v2 the v1 `sidecar.hello` push frame was retired; the identity
-> fields moved onto the `initialize` response, which is now the
-> readiness signal.
+> **Why `initialize` matters.** Every RPC except `initialize` returns
+> `not_initialized` until the handshake completes. The `initialize`
+> response carries `serverVersion`, `protocolVersion`, `pid`, and
+> `instanceId` as the readiness signal.
 >
 > **Which version to declare.** The script sends `protocolVersion
-> {major: 2, minor: 0}` — the floor every 2.x server accepts. The server
+> {major: 3, minor: 0}` — the floor every 3.x server accepts. The server
 > rejects a client whose major differs or whose minor is *newer* than
-> its own, so declaring the lowest 2.x minor keeps the script working
-> against every published sidecar. A server answers with its own
-> version, which is the authoritative one.
+> its own, so declaring the lowest 3.x minor keeps the script working
+> against every 3.x sidecar. A server answers with its own version,
+> which is the authoritative one.
 
 ## Minimal stdio round-trip
 

@@ -2,27 +2,24 @@
 """
 taco_client.py — Zero-dependency taco-sidecar client in Python.
 
-Demonstrates the NDJSON-over-stdio protocol with a real `taco-sidecar`
-process.  No npm/node required to read this file; the protocol is plain JSON.
+Demonstrates the NDJSON JSON-RPC 2.0 over stdio protocol with a real
+`taco-sidecar` process.  No npm/node required to read this file; the protocol
+is plain JSON.
 
 Usage:
     python3 taco_client.py [cwd]
 
 Locating the sidecar (in priority order):
   - $TACO_SIDECAR_CMD [+ $TACO_SIDECAR_ARGS] (split on whitespace)
-  - `taco-sidecar` on PATH (e.g. `npm i -g @taco-ai/sidecar@^0.2.0`)
+  - `taco-sidecar` on PATH (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`)
 For a monorepo dev run, point $TACO_SIDECAR_CMD at `tsx` and
 $TACO_SIDECAR_ARGS at `packages/sidecar/src/index.ts`.
 
-Wire flow (protocol v2+):
+Wire flow (protocol 3.0, JSON-RPC 2.0):
     spawn sidecar
-    → send initialize { protocolVersion: { major: 2, minor: 0 } }     [MANDATORY]
+    → send initialize { protocolVersion: { major: 3, minor: 0 } }     [MANDATORY]
     → await initialize response (carries serverVersion / pid / instanceId)
     → call workspace.list, session.create, session.prompt, ...
-
-v1 of the protocol used a `sidecar.hello` push frame for liveness; v2
-removed it. The hello frame's identity fields moved onto the
-initialize response, which is now the readiness signal.
 """
 
 import json
@@ -33,12 +30,19 @@ import uuid
 
 
 def send(writer, method: str, params: dict | None = None) -> str:
-    """Write an NDJSON request frame; return the request id."""
+    """Write a JSON-RPC 2.0 NDJSON request frame; return the request id."""
     req_id = str(uuid.uuid4())
-    frame = {"id": req_id, "method": method, "params": params or {}}
+    frame: dict[str, object] = {"jsonrpc": "2.0", "id": req_id, "method": method}
+    if params is not None:
+        frame["params"] = params
     writer.write(json.dumps(frame) + "\n")
     writer.flush()
     return req_id
+
+
+def is_ok(resp: dict) -> bool:
+    """Return True when a JSON-RPC 2.0 response carries `result` and no `error`."""
+    return "result" in resp and "error" not in resp
 
 
 def read_frame(fd) -> dict:
@@ -51,15 +55,16 @@ def read_frame(fd) -> dict:
 
 
 def read_response(fd, req_id: str) -> dict:
-    """Read frames until the RPC response matching `req_id` arrives.
+    """Read frames until the JSON-RPC 2.0 response matching `req_id` arrives.
 
-    A response frame carries `ok: bool` and the matching `id`. Anything else is
-    a server push (session.event, tasks.updated, ...) that may interleave with the
-    response of a long-running RPC — print it and keep reading.
+    A response frame carries matching `id` and either `result` or `error`.
+    Anything else is a server push notification (session.event, tasks.updated,
+    ...) that may interleave with a long-running RPC — print it and keep
+    reading.
     """
     while True:
         frame = read_frame(fd)
-        if isinstance(frame.get("ok"), bool) and frame.get("id") == req_id:
+        if frame.get("id") == req_id and ("result" in frame or "error" in frame):
             return frame
         # push notification (no id-matched pending request)
         print(f"[python-cli] push ← {frame.get('method')}")
@@ -81,28 +86,27 @@ def main() -> None:
         text=True,
     )
 
-    # ── 1. Initialize (the readiness signal in v2) ─────────────────────
+    # ── 1. Initialize (mandatory handshake in protocol 3.0) ────────────
     # Without this step every subsequent RPC would be rejected with
     # `not_initialized`. The response carries serverVersion / pid /
-    # instanceId — same identity fields the v1 hello frame used to push.
+    # instanceId.
     #
     # `minor: 0` is deliberate: the server accepts a client whose major
-    # matches and whose minor is <= its own, so 2.0 works against every
-    # 2.x sidecar (including the newest, which answers 2.1/2.2). A higher
-    # minor would be rejected by an older published sidecar.
+    # matches and whose minor is <= its own, so 3.0 works against every
+    # 3.x sidecar. A higher minor would be rejected by an older sidecar.
     init_req = send(
         proc.stdin,
         "initialize",
         {
-            "protocolVersion": {"major": 2, "minor": 0},
+            "protocolVersion": {"major": 3, "minor": 0},
             "clientCapabilities": {},
         },
     )
     init_resp = read_response(proc.stdout, init_req)
-    if not init_resp.get("ok"):
+    if not is_ok(init_resp):
         print(
             f"[python-cli] initialize failed: {init_resp.get('error')}; "
-            "is the sidecar on protocol v2+?"
+            "is the sidecar on protocol 3.0?"
         )
         proc.stdin.close()
         proc.wait()
@@ -117,10 +121,10 @@ def main() -> None:
         f"methods={len(server_caps.get('methods', []))}"
     )
 
-    # ── 2. List workspaces ───────────────────────────────────────────────
+    # ── 2. List workspaces (no-params RPC: omit `params` in 3.0) ───────
     req_id = send(proc.stdin, "workspace.list")
     resp = read_response(proc.stdout, req_id)
-    assert resp.get("ok"), f"workspace.list failed: {resp}"
+    assert is_ok(resp), f"workspace.list failed: {resp}"
     print(f"[python-cli] workspace.list: {resp['result']}")
 
     # ── 3. Create a session ─────────────────────────────────────────────
@@ -134,7 +138,7 @@ def main() -> None:
         {"workspace": cwd, "initialPrompt": "hello"},
     )
     resp = read_response(proc.stdout, req_id)
-    assert resp.get("ok"), f"session.create failed: {resp}"
+    assert is_ok(resp), f"session.create failed: {resp}"
     session_id = resp["result"]["sessionId"]
     print(f"[python-cli] session.create: sessionId={session_id}")
 
@@ -149,7 +153,7 @@ def main() -> None:
     )
     print("[python-cli] Waiting for session.prompt response…")
     resp = read_response(proc.stdout, req_id)
-    assert resp.get("ok"), f"session.prompt error: {resp.get('error')}"
+    assert is_ok(resp), f"session.prompt error: {resp.get('error')}"
     print(f"[python-cli] session.prompt result: {resp['result']}")
 
     proc.stdin.close()

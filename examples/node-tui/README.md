@@ -7,7 +7,7 @@ the published `@taco-ai/{protocol,shared}` typed client.
 
 - Node.js 22+
 - `taco-sidecar` reachable as one of:
-  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.2.0`),
+  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`),
   - **or** set `TACO_SIDECAR_CMD` (and optionally `TACO_SIDECAR_ARGS`)
     to point at the sidecar process (e.g. `tsx packages/sidecar/src/index.ts`
     for a monorepo dev run).
@@ -19,8 +19,8 @@ cd examples/node-tui
 pnpm install
 ```
 
-`pnpm install` resolves `@taco-ai/protocol@^0.2.10` and
-`@taco-ai/shared@^0.2.10` from npm.
+`pnpm install` resolves `@taco-ai/protocol@^0.4.9` and
+`@taco-ai/shared@^0.4.9` from npm.
 
 ### Running against a monorepo checkout
 

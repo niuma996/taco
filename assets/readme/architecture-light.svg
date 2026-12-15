@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-label="Taco Protocol-First Multi-Client Architecture">
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; }
+    .mono { font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    @keyframes wireFlow {
+      from { stroke-dashoffset: 20; }
+      to { stroke-dashoffset: 0; }
+    }
+    .wire-dash {
+      stroke-dasharray: 5 5;
+      animation: wireFlow 1.5s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .wire-dash { animation: none !important; }
+    }
+  </style>
+
+  <!-- Outer Frame -->
+  <rect x="4" y="4" width="952" height="432" rx="18" fill="#FAF9F5" stroke="#E2DFDA" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans" font-size="14" font-weight="700" fill="#141413">Protocol-First Runtime Architecture</text>
+  <text x="278" y="34" class="sans" font-size="12.5" fill="#6C6A64">One daemon serving Desktop, ACP editors, CLI, and IM bridges</text>
+  <rect x="770" y="18" width="162" height="22" rx="11" fill="#E8EFF6"/>
+  <text x="851" y="33" text-anchor="middle" class="mono" font-size="10.5" font-weight="650" fill="#4975A1">NDJSON-RPC · stdio / Socket</text>
+
+  <!-- Tier 1: Surfaces & Clients (y: 56..128) -->
+  <rect x="28" y="56" width="214" height="72" rx="12" fill="#F0EDE9" stroke="#E2DFDA" stroke-width="1"/>
+  <circle cx="44" cy="76" r="4" fill="#C27856"/>
+  <text x="56" y="80" class="sans" font-size="12.5" font-weight="700" fill="#141413">Taco Desktop</text>
+  <text x="44" y="100" class="sans" font-size="11" fill="#3D3D3A">Tauri 2 + React workbench</text>
+  <text x="44" y="116" class="mono" font-size="10" fill="#6C6A64">Workspaces · Channels · Bots</text>
+
+  <rect x="258" y="56" width="214" height="72" rx="12" fill="#F0EDE9" stroke="#E2DFDA" stroke-width="1"/>
+  <circle cx="274" cy="76" r="4" fill="#4975A1"/>
+  <text x="286" y="80" class="sans" font-size="12.5" font-weight="700" fill="#141413">Editors via ACP</text>
+  <text x="274" y="100" class="sans" font-size="11" fill="#3D3D3A">Zed · JetBrains · Neovim</text>
+  <text x="274" y="116" class="mono" font-size="10" fill="#6C6A64">taco acp (@taco-ai/acp)</text>
+
+  <rect x="488" y="56" width="214" height="72" rx="12" fill="#F0EDE9" stroke="#E2DFDA" stroke-width="1"/>
+  <circle cx="504" cy="76" r="4" fill="#6C6A64"/>
+  <text x="516" y="80" class="sans" font-size="12.5" font-weight="700" fill="#141413">CLI &amp; Custom Clients</text>
+  <text x="504" y="100" class="sans" font-size="11" fill="#3D3D3A">Any language over stdio / pipe</text>
+  <text x="504" y="116" class="mono" font-size="10" fill="#6C6A64">@taco-ai/cli · @taco-ai/shared</text>
+
+  <rect x="718" y="56" width="214" height="72" rx="12" fill="#F0EDE9" stroke="#E2DFDA" stroke-width="1"/>
+  <circle cx="734" cy="76" r="4" fill="#365C8C"/>
+  <text x="746" y="80" class="sans" font-size="12.5" font-weight="700" fill="#141413">External IM Bridges</text>
+  <text x="734" y="100" class="sans" font-size="11" fill="#3D3D3A">WeChat · WeCom · Channel SDK</text>
+  <text x="734" y="116" class="mono" font-size="10" fill="#6C6A64">@taco-ai/builtin-channels</text>
+
+  <!-- Protocol Bus Connectors -->
+  <line x1="135" y1="128" x2="135" y2="180" stroke="#C27856" stroke-width="1.8" class="wire-dash"/>
+  <line x1="365" y1="128" x2="365" y2="180" stroke="#4975A1" stroke-width="1.8" class="wire-dash"/>
+  <line x1="595" y1="128" x2="595" y2="180" stroke="#6C6A64" stroke-width="1.8" class="wire-dash"/>
+  <line x1="825" y1="128" x2="825" y2="180" stroke="#365C8C" stroke-width="1.8" class="wire-dash"/>
+
+  <!-- Bus Pill -->
+  <rect x="210" y="143" width="540" height="24" rx="12" fill="#FAF9F5" stroke="#D0CCC4" stroke-width="1"/>
+  <text x="480" y="159" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" fill="#3D3D3A">initialize handshake → Pull RPCs &amp; Push event stream (cwd-routed)</text>
+
+  <!-- Tier 2: Single Sidecar Daemon (y: 180..280) -->
+  <rect x="28" y="180" width="904" height="100" rx="16" fill="#F0EDE9" stroke="#D0CCC4" stroke-width="1.3"/>
+  <text x="48" y="206" class="sans" font-size="13" font-weight="700" fill="#141413">Single Sidecar Daemon</text>
+  <text x="206" y="206" class="mono" font-size="11.5" font-weight="600" fill="#914F2F">@taco-ai/sidecar</text>
+  <text x="912" y="206" text-anchor="end" class="sans" font-size="11" fill="#6C6A64">Built on @taco-ai/pi-harness &amp; pi-ai</text>
+
+  <rect x="48" y="222" width="204" height="42" rx="10" fill="#FAF9F5" stroke="#E2DFDA" stroke-width="0.9"/>
+  <text x="150" y="240" text-anchor="middle" class="sans" font-size="11.5" font-weight="650" fill="#141413">Workspace Router</text>
+  <text x="150" y="256" text-anchor="middle" class="mono" font-size="10" fill="#6C6A64">Multi-workspace by cwd</text>
+
+  <rect x="268" y="222" width="204" height="42" rx="10" fill="#FAF9F5" stroke="#E2DFDA" stroke-width="0.9"/>
+  <text x="370" y="240" text-anchor="middle" class="sans" font-size="11.5" font-weight="650" fill="#141413">Tag &amp; Context Engine</text>
+  <text x="370" y="256" text-anchor="middle" class="mono" font-size="10" fill="#6C6A64">pin / pinOnce / visibility</text>
+
+  <rect x="488" y="222" width="204" height="42" rx="10" fill="#FAF9F5" stroke="#E2DFDA" stroke-width="0.9"/>
+  <text x="590" y="240" text-anchor="middle" class="sans" font-size="11.5" font-weight="650" fill="#141413">PermissionBroker</text>
+  <text x="590" y="256" text-anchor="middle" class="mono" font-size="10" fill="#6C6A64">5-tier risk &amp; unattended policy</text>
+
+  <rect x="708" y="222" width="204" height="42" rx="10" fill="#FAF9F5" stroke="#E2DFDA" stroke-width="0.9"/>
+  <text x="810" y="240" text-anchor="middle" class="sans" font-size="11.5" font-weight="650" fill="#141413">Append-Only JSONL</text>
+  <text x="810" y="256" text-anchor="middle" class="mono" font-size="10" fill="#6C6A64">Replayable tree &amp; event log</text>
+
+  <!-- Vertical Connectors to Tier 3 -->
+  <line x1="173" y1="280" x2="173" y2="310" stroke="#C27856" stroke-width="1.8" class="wire-dash"/>
+  <line x1="480" y1="280" x2="480" y2="310" stroke="#365C8C" stroke-width="1.8" class="wire-dash"/>
+  <line x1="787" y1="280" x2="787" y2="310" stroke="#4975A1" stroke-width="1.8" class="wire-dash"/>
+
+  <!-- Tier 3: Three Execution & Extension Pillars (y: 310..416) -->
+  <rect x="28" y="310" width="290" height="106" rx="14" fill="#F5EAE3" stroke="#C27856" stroke-width="1.1"/>
+  <text x="46" y="336" class="sans" font-size="12.5" font-weight="700" fill="#914F2F">Workspaces &amp; Coding</text>
+  <text x="46" y="357" class="sans" font-size="11" fill="#141413">· Multi-runtime subagents (Claude / Codex)</text>
+  <text x="46" y="376" class="sans" font-size="11" fill="#141413">· Plan mode gates &amp; Git worktree isolation</text>
+  <text x="46" y="395" class="sans" font-size="11" fill="#141413">· Turn checkpoints &amp; inline HTML artifacts</text>
+
+  <rect x="335" y="310" width="290" height="106" rx="14" fill="#E5ECF4" stroke="#365C8C" stroke-width="1.1"/>
+  <text x="353" y="336" class="sans" font-size="12.5" font-weight="700" fill="#365C8C">Bots &amp; Bot Groups (bot://)</text>
+  <text x="353" y="357" class="sans" font-size="11" fill="#141413">· Named personas (AGENTS.md) &amp; templates</text>
+  <text x="353" y="376" class="sans" font-size="11" fill="#141413">· @mention group chat &amp; relay cutoffs</text>
+  <text x="353" y="395" class="sans" font-size="11" fill="#141413">· Scoped workspace delegation &amp; cron jobs</text>
+
+  <rect x="642" y="310" width="290" height="106" rx="14" fill="#E8EFF6" stroke="#4975A1" stroke-width="1.1"/>
+  <text x="660" y="336" class="sans" font-size="12.5" font-weight="700" fill="#4975A1">Extensions, MCP &amp; Memory</text>
+  <text x="660" y="357" class="sans" font-size="11" fill="#141413">· @taco-ai/extension-api tools &amp; tags</text>
+  <text x="660" y="376" class="sans" font-size="11" fill="#141413">· Deferred MCP tools (stdio / HTTP)</text>
+  <text x="660" y="395" class="sans" font-size="11" fill="#141413">· Topic memory &amp; Dream consolidation</text>
+</svg>

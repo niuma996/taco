@@ -29,6 +29,29 @@ settlement. Regressions live beside their module tests; no manual API login is
 needed. A real runtime smoke test is separate: native credentials and an
 installed Claude/Codex SDK are required, and model turns may incur charges.
 
+## ACP end-to-end flows
+
+The ACP bridge has two directions, and each has an end-to-end flow under
+`packages/acp/tests/e2e/`. Both drive real processes — a real daemon, a real
+`taco acp` bridge, and a real external ACP agent — so they need a model
+endpoint:
+
+```bash
+TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 pnpm --filter @taco-ai/acp e2e
+```
+
+`TACO_E2E_MODEL_BASE_URL` points at an Anthropic-compatible endpoint; the
+endpoint's key comes from `TACO_E2E_MODEL_API_KEY` and the model id from
+`TACO_E2E_MODEL_ID` (default `claude-sonnet-4-5`). Without the base URL both
+flows exit 0 having done nothing.
+
+- `acpServerFlow.mjs` — ACP as the server: a `taco acp` bridge serves an ACP
+  client over stdio, covering the handshake, a streaming prompt, history
+  replay, an approval request and a cancelled turn.
+- `acpSubagentFlow.mjs` — ACP as the subagent: a session's model calls the
+  `agent` tool, the acp engine spawns the external ACP agent process, and the
+  answer reaches the parent session and the child's transcript.
+
 ## 1. End-to-end testing
 
 ### Tier 1 — protocol smoke (no API key needed)
@@ -47,10 +70,10 @@ drive the same frame sequence. Expect:
 
 - `initialize` response with `serverCapabilities` (and identity:
   `serverVersion` / `pid` / `instanceId`)
-- `workspace.ensure` returns `{ ok: true, result: { cwd } }`
+- `workspace.ensure` returns `{"jsonrpc":"2.0","id":"2","result":{"cwd"}}`
 
-> Protocol v2 retired the `sidecar.hello` push frame; readiness and
-> identity now travel on the `initialize` response.
+> Protocol 3.0 uses JSON-RPC 2.0 envelopes (`"jsonrpc":"2.0"` + `"result"` /
+> `"error"`). Readiness and identity travel on the `initialize` response.
 
 ### Tier 2 — Node client smoke (no API key)
 
@@ -92,7 +115,7 @@ backend on first `workspace_ensure`.
 
 ```bash
 cd packages/sidecar
-{ echo '{"id":"1","method":"initialize","params":{"protocolVersion":{"major":2,"minor":0},"clientCapabilities":{}}}' ; sleep 5 ; } \
+{ echo '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"protocolVersion":{"major":3,"minor":0},"clientCapabilities":{}}}' ; sleep 5 ; } \
   | pnpm exec tsx src/index.ts 2>&1 | tee /tmp/taco-log.txt
 ```
 

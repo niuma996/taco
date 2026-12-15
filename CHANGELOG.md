@@ -8,6 +8,76 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+This release drops support for the disk formats that older Taco versions
+wrote: some older files are no longer read, and a few settings have to be
+renamed before they take effect.
+
+### Breaking changes
+
+- Extensions no longer set their own source: `WorkspaceContribution.source`
+  is gone, and the host assigns the source now. Stop setting the field, and
+  rebuild an extension that still sends it. — `extension-api`
+- Older work records are left alone: A work snapshot written before 2.11 is
+  not adopted and is not merged into the current id. An IM work that was
+  already stored without a workspace in its id stays as it is, and the next
+  launch creates a second record for the same source; the old record is not
+  deleted. — `sidecar`
+- Older session files report less: A session file written before Pi 0.85
+  that has not been opened no longer says whether it was a subagent or which
+  session it belonged to, and it can show up in the normal session list. An
+  install that already scanned the file gets the same result. The activity
+  time and your questions still show. — `sidecar`
+- An IM policy that is not version 2 is ignored: A policy file whose
+  `version` is missing or below 2 is not loaded, and commands fall back to
+  asking. The file stays on disk until you save the policy again; that save
+  starts from the defaults and replaces the old file. — `sidecar`
+- A working directory stored only on the old channel binding is dropped: A
+  policy file that still has `binding.executionCwd` or `perChatScratch` is
+  read without those fields, including when `version` is already 2. The
+  working directory falls back to the default and is no longer protected
+  from cleanup. Open the channel policy and save it again if you still want
+  that directory. — `sidecar`
+- A memory topic file without `topicCodec: 1` is skipped: The file is left
+  on disk, the topic is not listed, and the topic is not updated. —
+  `sidecar`
+- Memory topic ids are no longer matched without their underscores: A topic
+  whose id contains underscores is not also known by the id with the
+  underscores removed. Adding it creates a second topic with the underscores
+  removed, while an update that uses the exact id still applies. —
+  `sidecar`
+- A `workspace-associations.json` that is not version 4 is ignored: The file
+  is left on disk, and saving an association against it fails until you move
+  the file aside and add the directories again. The directories and grants
+  in the old file are not copied over. — `sidecar`
+- Provider API keys move into `apiKeys`: Move `anthropicApiKey` and
+  `openaiApiKey` under it. The old fields stay in the file but are no longer
+  applied, so those keys are not used until you move them. — `sidecar`
+- `commandPermissions.rules` is now `commandPermissions.allow`: Rename it in
+  your config. The old field stays in the file but is not applied, so a
+  config that only has `rules` ends up with an empty allow list. —
+  `sidecar`
+- Unsupported scheduled jobs no longer start: A job whose command is not
+  `agent.invoke`, and a job on an IM workspace whose session strategy is set
+  to something other than `reuse`, are not started. Built-in jobs still run.
+  The job file is kept and still listed, so you can edit or delete it. —
+  `sidecar`
+- A bot avatar cannot be an emoji or a short word: Saving a bot with one is
+  rejected. Existing bots still load, and the avatar shows the first
+  character of the name. Because the save sends the stored avatar back,
+  saving any other field of the profile fails too, until you clear the
+  avatar or pick a new one. — `desktop` + `sidecar`
+- A task list file without `schemaVersion` is not loaded: It is not deleted
+  either. A file with `schemaVersion` 1 still loads. — `sidecar`
+- A checkpoint index that is a plain JSON array is not loaded: A later edit
+  does not replace that file and does not record a new checkpoint there, but
+  the edit itself still goes through. — `sidecar`
+- A failed subagent run from an older version no longer shows in the
+  subagent list: A run that wrote its session id only as
+  `[subagent session: …]` in the result text is not picked up any more. —
+  `desktop`
+- Directory artifacts need an HTML entry: One that has a preview path but no
+  HTML entry is no longer shown as an HTML directory. — `desktop`
+
 ## [0.4.9] — 2026-12-05
 
 This release renders artifacts inline in the conversation, gives the plan

@@ -19,7 +19,7 @@
  * workspace copies of `@taco-ai/shared` and `@taco-ai/protocol` from
  * `../../packages/{shared,protocol}/dist/`. The example app
  * (`examples/node-tui`) is *not* a workspace member — the full TUI uses
- * `pnpm add @taco-ai/{protocol,shared}@^0.2.10` against npm instead.
+ * `pnpm add @taco-ai/{protocol,shared}@^0.4.9` against npm instead.
  *
  * Usage (from repo root, against a monorepo checkout):
  *   pnpm protocol:build && pnpm shared:build
