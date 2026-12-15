@@ -9,7 +9,7 @@
  * `pruneMissingCwds`.
  */
 
-import { IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX, IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { invoke } from "@tauri-apps/api/core";
 import { readDesktopConfig, writeDesktopConfig } from "./desktopConfig.ts";
 
@@ -123,7 +123,7 @@ export async function pruneMissingCwds(cwds: string[]): Promise<string[]> {
  */
 export function isValidWorkspaceCwd(cwd: string): boolean {
     if (cwd.length === 0) return false;
-    if (cwd.startsWith(IM_CWD_PREFIX)) return false;
+    if (cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX)) return false;
     return !/[*?[\]$`]/.test(cwd);
 }
 

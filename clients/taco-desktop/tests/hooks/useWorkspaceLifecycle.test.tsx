@@ -10,7 +10,7 @@ import {
 } from "../../src/lib/chat/workspaceReducer";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { SessionPushProcessor } from "../../src/lib/sessionPushProcessor";
-import { bindSessionSynchronization } from "../../src/lib/sessionSynchronization";
+import { bindSessionSynchronization } from "../../src/lib/sessionSync";
 import { persistWorkspaceRemoval } from "../../src/lib/workspaceStorage";
 
 vi.mock("../../src/hooks/useSidecarStream", () => ({ sidecarLogListenerReady: Promise.resolve() }));
@@ -213,7 +213,14 @@ describe("workspace lifecycle isolation", () => {
                         sid: "A",
                         now: 20,
                         suppressedThinking: false,
-                        ev: { type: "run_end" },
+                        ev: {
+                            type: "run_end",
+                            runId: "r1",
+                            fromTipId: null,
+                            tipId: null,
+                            endedAt: 20,
+                            status: "completed",
+                        },
                     });
             },
             reportError: (message) => {
@@ -329,16 +336,29 @@ describe("workspace lifecycle isolation", () => {
             messages: [{ text: "partial" }],
             sync: "recovering",
         });
-        expect(ws.queuedBySessionId.A).toEqual([{ id: "queued", kind: "followUp", text: "next" }]);
+        expect(ws.sessionStatesById.A?.queued).toEqual([
+            { id: "queued", kind: "followUp", text: "next" },
+        ]);
         expect(Object.keys(ws.pendingCommandPermissions).sort()).toEqual(["new", "other"]);
-        expect(ws.planStatesBySessionId.A?.currentSlug).toBe("plan");
+        expect(ws.sessionStatesById.A?.planState?.currentSlug).toBe("plan");
     });
 
     for (const [initial, event, expected] of [
-        ["idle", "run_start", "running"],
-        ["running", "run_end", "idle"],
+        ["idle", { type: "run_start", runId: "r1", startedAt: 1 }, "running"],
+        [
+            "running",
+            {
+                type: "run_end",
+                runId: "r1",
+                fromTipId: null,
+                tipId: null,
+                endedAt: 2,
+                status: "completed",
+            },
+            "idle",
+        ],
     ] as const) {
-        it(`keeps newer ${event} execution while an older history request finishes`, async () => {
+        it(`keeps newer ${event.type} execution while an older history request finishes`, async () => {
             const history = deferred<{ entries: [] }>();
             const h = setup({
                 sessionAttach: vi.fn(async () => ({ execution: initial })),
@@ -352,12 +372,12 @@ describe("workspace lifecycle isolation", () => {
                 sid: "A",
                 suppressedThinking: false,
                 now: 1,
-                ev: { type: event },
+                ev: event,
             });
             history.resolve({ entries: [] });
             await opening;
             expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.execution).toBe(expected);
-            expect(Boolean(h.workspacesRef.current["/w"]?.pendingBySessionId.A)).toBe(
+            expect(Boolean(h.workspacesRef.current["/w"]?.sessionStatesById.A?.pending)).toBe(
                 expected === "running",
             );
         });
@@ -490,11 +510,13 @@ describe("workspace lifecycle isolation", () => {
             active: null,
             history,
         });
-        const latest = h.workspacesRef.current["/w"]?.taskSnapshotsBySessionId.A;
+        const latest = h.workspacesRef.current["/w"]?.sessionStatesById.A?.taskSnapshot;
         tasks.resolve({ active: null, history: [] });
         await attaching;
-        expect(h.workspacesRef.current["/w"]?.taskSnapshotsBySessionId.A).toBe(latest);
-        expect(h.workspacesRef.current["/w"]?.taskSnapshotsBySessionId.A?.history).toEqual(history);
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.taskSnapshot).toBe(latest);
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.taskSnapshot?.history).toEqual(
+            history,
+        );
         expect(h.client.sessionPlanStateGet).toHaveBeenCalledTimes(1);
     });
 
@@ -511,10 +533,10 @@ describe("workspace lifecycle isolation", () => {
             active: true,
             currentSlug: "latest-plan",
         });
-        const latest = h.workspacesRef.current["/w"]?.planStatesBySessionId.A;
+        const latest = h.workspacesRef.current["/w"]?.sessionStatesById.A?.planState;
         plan.resolve({ active: false, currentSlug: "old-plan" });
         await attaching;
-        expect(h.workspacesRef.current["/w"]?.planStatesBySessionId.A).toBe(latest);
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.planState).toBe(latest);
     });
 
     it("still hydrates attach task and plan pulls when only another session changes", async () => {
@@ -544,15 +566,18 @@ describe("workspace lifecycle isolation", () => {
         });
         plan.resolve({ active: true, currentSlug: "A-plan" });
         await attaching;
-        expect(h.workspacesRef.current["/w"]?.taskSnapshotsBySessionId.A).toMatchObject({
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.taskSnapshot).toMatchObject({
             active: null,
             history: [],
         });
-        expect(h.workspacesRef.current["/w"]?.planStatesBySessionId.A).toEqual({
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.planState).toEqual({
             active: true,
             currentSlug: "A-plan",
         });
-        expect(h.workspacesRef.current["/w"]?.planStatesBySessionId.B?.currentSlug).toBe("B-plan");
+        // B was never known to this workspace, so the reducer guard drops its
+        // pushes; the point is that mid-hydration pushes for another session
+        // do not disturb A's own results.
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.B).toBeUndefined();
     });
 
     it("ignores old snapshot results after same-instance reconnect", async () => {
@@ -599,7 +624,7 @@ describe("workspace lifecycle isolation", () => {
         );
         expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.execution).toBe("unknown");
         expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.sync).toBe("recovering");
-        expect(h.workspacesRef.current["/w"]?.pendingBySessionId.A).toBeUndefined();
+        expect(h.workspacesRef.current["/w"]?.sessionStatesById.A?.pending).toBe(false);
     });
 
     it("drops an earlier list response after a later refresh", async () => {

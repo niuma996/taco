@@ -6,7 +6,6 @@ import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
 import { Modal } from "./ui/Modal";
 import { Switch } from "./ui/Switch";
-import "../styles/workspaceRemoval.css";
 
 export interface WorkspaceRemovalDialogProps {
     cwd: string;

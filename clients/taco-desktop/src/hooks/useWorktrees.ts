@@ -1,4 +1,4 @@
-import { asWorkspaceId, IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { asWorkspaceId, BOT_CWD_PREFIX, IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient";
@@ -16,7 +16,10 @@ export function useWorktrees(
 ) {
     const queryClient = useQueryClient();
     const queryKey = resourceQueryKey(client ?? disabledClient, "worktrees", cwd);
-    const enabled = active && Boolean(client && cwd && !cwd.startsWith(IM_CWD_PREFIX));
+    const isVirtual = Boolean(
+        cwd && (cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX)),
+    );
+    const enabled = active && Boolean(client && cwd && !isVirtual);
     const query = useQuery({
         queryKey,
         enabled,
@@ -42,7 +45,8 @@ export function useWorktrees(
 
 /** Keeps the session header on the owning checkout while its worktree changes. */
 export function useOwningWorkspaceCwd(client: WorktreesClient | undefined, cwd: string): string {
-    const localCwd = cwd && !cwd.startsWith(IM_CWD_PREFIX) ? cwd : null;
+    const localCwd =
+        cwd && !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX) ? cwd : null;
     const inventory = useWorktrees(client, localCwd);
     const [owningCwd, setOwningCwd] = useState(cwd);
     const data = inventory.data;

@@ -1,3 +1,5 @@
+/* workspaceRemoval.css — the workspace removal / cleanup dialog. */
+
 .workspace-removal-dialog {
     min-width: 0;
     width: calc(100vw - var(--space-6) * 2);
@@ -36,7 +38,7 @@
 
 .workspace-removal-content li span {
     display: block;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     overflow-wrap: anywhere;
 }
 

@@ -1,13 +1,8 @@
-/* worktreesDialog.css — repository inventory and directory navigation. */
+/* worktreesDialog.css — repository inventory and directory navigation.
+   Feature layout only: the dialog shell, width tier, surface, radius and
+   focus ring all come from ui/Modal + ui.css. */
 
 /* The dialog owns the scroll, so the list lays out as a plain block. */
-.worktrees-dialog {
-    /* Base .ui-modal sets only max-width; the explicit width gives the
-       worktree paths room without stretching across the viewport. */
-    width: 36rem;
-    max-width: calc(100vw - 4rem);
-}
-
 .worktrees-dialog-title {
     display: inline-flex;
     align-items: center;
@@ -26,7 +21,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
 }
 
 .worktree-item:last-child {
@@ -34,7 +30,7 @@
 }
 
 .worktree-item[data-current="true"] {
-    background: var(--accent-bg-hover);
+    background: var(--selection-bg);
 }
 
 .worktree-open {
@@ -45,20 +41,21 @@
     min-width: 0;
     padding: var(--space-3);
     border: 0;
-    color: var(--fg);
+    border-radius: var(--r-sm);
+    color: var(--text-primary);
     background: transparent;
     text-align: left;
     cursor: pointer;
 }
 
 .worktree-open:hover {
-    background: var(--accent-bg-hover);
+    background: var(--bg-hover);
 }
 
 .worktree-open:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: -2px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 
 .worktree-copy {
@@ -75,7 +72,7 @@
 
 .worktree-path {
     overflow: hidden;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -89,5 +86,5 @@
 }
 
 .worktree-state {
-    color: var(--warning);
+    color: var(--warn);
 }

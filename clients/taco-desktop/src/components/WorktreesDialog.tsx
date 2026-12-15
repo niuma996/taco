@@ -2,7 +2,10 @@ import { asWorkspaceId, type GitWorktreeInfo, type WorktreeBase } from "@taco-ai
 import { GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
+import { EmptyState } from "../components/ui/EmptyState";
 import { FormField } from "../components/ui/FormField";
 import { IconButton } from "../components/ui/IconButton";
 import { Modal } from "../components/ui/Modal";
@@ -257,11 +260,15 @@ function WorktreesDialogContent({
                 <span className="worktrees-dialog-title">
                     <GitFork size={16} aria-hidden="true" />
                     {t("worktrees.title")}
-                    {repository && <span className="pane-count-badge">{worktrees.length}</span>}
+                    {repository && (
+                        <Badge size="xs" tone="accent" tabular>
+                            {worktrees.length}
+                        </Badge>
+                    )}
                 </span>
             }
             description={t("worktrees.scope", { path: cwd })}
-            className="worktrees-dialog"
+            size="md"
             actions={
                 creating ? (
                     <>
@@ -331,11 +338,7 @@ function WorktreesDialogContent({
                             disabled={createBusy}
                         />
                     </FormField>
-                    {createError && (
-                        <div className="error-banner" role="alert">
-                            {createError}
-                        </div>
-                    )}
+                    {createError && <Callout tone="danger">{createError}</Callout>}
                 </>
             ) : (
                 <>
@@ -343,16 +346,16 @@ function WorktreesDialogContent({
                         <WorkspaceGitStatus client={client} cwd={cwd} />
                     )}
                     {inventory.error && (
-                        <div className="error-banner" role="alert">
+                        <Callout tone="danger">
                             {t("worktrees.loadFailed", { error: inventory.error })}
-                        </div>
+                        </Callout>
                     )}
                     {inventory.loading ? (
-                        <div className="pane-empty">{t("worktrees.loading")}</div>
+                        <EmptyState description={t("worktrees.loading")} />
                     ) : (
                         repository &&
                         (worktrees.length === 0 ? (
-                            <div className="pane-empty">{t("worktrees.empty")}</div>
+                            <EmptyState description={t("worktrees.empty")} />
                         ) : (
                             list
                         ))

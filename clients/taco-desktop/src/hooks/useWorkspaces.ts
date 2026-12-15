@@ -18,6 +18,7 @@ import {
     asSessionId,
     asToolCallId,
     asWorkspaceId,
+    BOT_CWD_PREFIX,
     ErrorCodes,
     IM_CWD_PREFIX,
 } from "@taco-ai/protocol";
@@ -42,7 +43,7 @@ import {
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { getGlobalConfig } from "../lib/globalConfig";
 import type { AppNotification, PushNotificationOptions } from "../lib/notifications";
-import { sessionSynchronization } from "../lib/sessionSynchronization";
+import { sessionSynchronization } from "../lib/sessionSync";
 import type { AskUserPayload } from "./useAskUser";
 import { useSessionSettings } from "./useSessionSettings";
 import type { SidecarAction } from "./useSidecarStream";
@@ -912,7 +913,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         // Optimistic removal; the server's queue_update is the authority and
         // re-adds the row if the entry turned out to be already consumed. Capture
         // the row first so a failed RPC can restore it.
-        const item = (ws?.queuedBySessionId[sid] ?? []).find((q) => q.id === entryId);
+        const item = (ws?.sessionStatesById[sid]?.queued ?? []).find((q) => q.id === entryId);
         dispatchWs({ type: "REMOVE_QUEUED", cwd, sid, id: entryId });
         try {
             await client.sessionCancelQueued({
@@ -1095,6 +1096,17 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             });
             return lifecycle.openImConversation(cwd, sid, isCurrent);
         },
+        openBotWorkspace: (cwd, sid, isCurrent, opts) => {
+            navigationVersion.current++;
+            if (sid) {
+                selectedTargetsRef.current.set(cwd, {
+                    kind: "session",
+                    workspace: cwd,
+                    sessionId: sid,
+                });
+            }
+            return lifecycle.openBotWorkspace(cwd, sid, isCurrent, opts);
+        },
         switchWorkspace: async (cwd) => {
             navigationVersion.current++;
             await lifecycle.switchWorkspace(cwd);
@@ -1103,7 +1115,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             const version = ++navigationVersion.current;
             const current = workspacesRef.current[cwd]
                 ? await lifecycle.switchWorkspace(cwd)
-                : await lifecycle.openWorkspace(cwd);
+                : cwd.startsWith(BOT_CWD_PREFIX)
+                  ? await lifecycle.openBotWorkspace(cwd)
+                  : await lifecycle.openWorkspace(cwd);
             if (!current || version !== navigationVersion.current) return false;
             beginPendingNewSession(cwd);
             return true;

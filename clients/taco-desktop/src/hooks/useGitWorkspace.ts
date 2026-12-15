@@ -1,4 +1,9 @@
-import { asWorkspaceId, type GitInspectResult, IM_CWD_PREFIX } from "@taco-ai/protocol";
+import {
+    asWorkspaceId,
+    BOT_CWD_PREFIX,
+    type GitInspectResult,
+    IM_CWD_PREFIX,
+} from "@taco-ai/protocol";
 import {
     type Query,
     useIsMutating,
@@ -22,7 +27,10 @@ export function useGitWorkspace(
 ) {
     const queryClient = useQueryClient();
     const queryKey = resourceQueryKey(client ?? disabledClient, "git", cwd);
-    const enabled = active && Boolean(client && cwd && !cwd.startsWith(IM_CWD_PREFIX));
+    const isVirtual = Boolean(
+        cwd && (cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX)),
+    );
+    const enabled = active && Boolean(client && cwd && !isVirtual);
     const query = useQuery({
         queryKey,
         enabled,
@@ -84,7 +92,9 @@ export function useLinkedWorktreePaths(
     client: Pick<GitWorkspaceClient, "gitInspect"> | undefined,
     workspaces: Readonly<Record<string, unknown>>,
 ): ReadonlySet<string> {
-    const cwds = Object.keys(workspaces).filter((cwd) => !cwd.startsWith(IM_CWD_PREFIX));
+    const cwds = Object.keys(workspaces).filter(
+        (cwd) => !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX),
+    );
     const queries = useQueries({
         queries: cwds.map((cwd) => ({
             queryKey: resourceQueryKey(client ?? disabledClient, "git", cwd),

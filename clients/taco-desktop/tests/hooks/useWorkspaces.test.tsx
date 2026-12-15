@@ -26,7 +26,7 @@ import { createEmptyWorkspace, type WorkspaceState } from "../../src/lib/chat/wo
 import type { TacoClient } from "../../src/lib/clients/tacoClient.ts";
 import { applyGlobalConfig, getGlobalConfig } from "../../src/lib/globalConfig";
 import { SessionPushProcessor } from "../../src/lib/sessionPushProcessor";
-import { bindSessionSynchronization } from "../../src/lib/sessionSynchronization";
+import { bindSessionSynchronization } from "../../src/lib/sessionSync";
 
 vi.mock("../../src/lib/workspaceStorage.ts", () => ({
     initDefaultCwd: vi.fn(async () => ""),
@@ -651,7 +651,7 @@ describe("useWorkspacesFirstTurn.test.tsx", () => {
                 "the session row stays in the sidebar",
             );
             assert.equal(ws?.activeSession, NEW_SID);
-            assert.equal(ws?.pendingBySessionId[NEW_SID], false, "pending is cleared");
+            assert.equal(ws?.sessionStatesById[NEW_SID]?.pending, false, "pending is cleared");
             assert.deepEqual(result.current.notifications, [], "a user stop is not an error");
         });
 
@@ -678,7 +678,7 @@ describe("useWorkspacesFirstTurn.test.tsx", () => {
                 ws?.sessions.map((s) => s.id),
                 [NEW_SID],
             );
-            assert.equal(ws?.pendingBySessionId[NEW_SID], false);
+            assert.equal(ws?.sessionStatesById[NEW_SID]?.pending, false);
             assert.match(result.current.notifications[0]?.text ?? "", /provider exploded/);
         });
 
@@ -1078,7 +1078,7 @@ describe("useWorkspacesSteer.test.tsx", () => {
                         type: "EVENT",
                         cwd: CWD,
                         sid: SID,
-                        ev: { type: "run_start" },
+                        ev: { type: "run_start", runId: "r1", startedAt: 1 },
                     });
                 });
                 await act(async () => {
@@ -1093,7 +1093,10 @@ describe("useWorkspacesSteer.test.tsx", () => {
                     result.current.workspaces[CWD]?.sessionStatesById[SID]?.sync,
                     "incomplete",
                 );
-                assert.equal(result.current.workspaces[CWD]?.pendingBySessionId[SID], undefined);
+                assert.equal(
+                    result.current.workspaces[CWD]?.sessionStatesById[SID]?.pending,
+                    false,
+                );
                 assert.equal(reconcile.mock.calls.length, 1);
                 assert.deepEqual(reconcile.mock.calls[0], [CWD, SID]);
             } finally {
@@ -1121,26 +1124,33 @@ describe("useWorkspacesSteer.test.tsx", () => {
                     type: "EVENT",
                     cwd: CWD,
                     sid: SID,
-                    ev: { type: "run_start" },
+                    ev: { type: "run_start", runId: "r1", startedAt: 1 },
                 });
                 result.current.dispatch({
                     type: "EVENT",
                     cwd: CWD,
                     sid: SID,
-                    ev: { type: "run_end" },
+                    ev: {
+                        type: "run_end",
+                        runId: "r1",
+                        fromTipId: null,
+                        tipId: null,
+                        endedAt: 2,
+                        status: "completed",
+                    },
                 });
                 result.current.dispatch({
                     type: "EVENT",
                     cwd: CWD,
                     sid: SID,
-                    ev: { type: "run_start" },
+                    ev: { type: "run_start", runId: "r1", startedAt: 1 },
                 });
             });
             await act(async () => {
                 complete({ assistantMessage: null });
                 await first;
             });
-            assert.equal(result.current.workspaces[CWD]?.pendingBySessionId[SID], true);
+            assert.equal(result.current.workspaces[CWD]?.sessionStatesById[SID]?.pending, true);
         });
 
         it("does not downgrade a newer run when the previous RPC loses its response", async () => {
@@ -1164,8 +1174,19 @@ describe("useWorkspacesSteer.test.tsx", () => {
                 );
             });
             act(() => {
-                for (const type of ["run_start", "run_end", "run_start"] as const)
-                    result.current.dispatch({ type: "EVENT", cwd: CWD, sid: SID, ev: { type } });
+                for (const ev of [
+                    { type: "run_start", runId: "r1", startedAt: 1 },
+                    {
+                        type: "run_end",
+                        runId: "r1",
+                        fromTipId: null,
+                        tipId: null,
+                        endedAt: 2,
+                        status: "completed",
+                    },
+                    { type: "run_start", runId: "r2", startedAt: 3 },
+                ] as const)
+                    result.current.dispatch({ type: "EVENT", cwd: CWD, sid: SID, ev });
             });
             await act(async () => {
                 fail(new Error("response lost"));
@@ -1175,7 +1196,7 @@ describe("useWorkspacesSteer.test.tsx", () => {
                 result.current.workspaces[CWD]?.sessionStatesById[SID]?.execution,
                 "running",
             );
-            assert.equal(result.current.workspaces[CWD]?.pendingBySessionId[SID], true);
+            assert.equal(result.current.workspaces[CWD]?.sessionStatesById[SID]?.pending, true);
         });
 
         it("session_busy degrades to steerPrompt once and reports success", async () => {
@@ -1260,7 +1281,7 @@ describe("useWorkspacesSteer.test.tsx", () => {
             });
             // No queue_update push in this harness, so after the RPC settles the
             // queue must be empty — the optimistic row may not linger.
-            assert.equal(result.current.workspaces[CWD]?.queuedBySessionId[SID], undefined);
+            assert.deepEqual(result.current.workspaces[CWD]?.sessionStatesById[SID]?.queued, []);
         });
     });
 

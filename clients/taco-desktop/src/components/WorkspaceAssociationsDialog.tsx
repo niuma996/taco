@@ -35,6 +35,7 @@ import { useT } from "../i18n/useI18n";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { lastSegment } from "../lib/workspaceStorage";
 import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { IconButton } from "./ui/IconButton";
 import { Modal } from "./ui/Modal";
@@ -171,6 +172,7 @@ export function WorkspaceAssociationsDialog({
         <Modal
             open={open}
             onClose={onClose}
+            layer="nested"
             dismissible={!saving}
             title={t("associations.title", { workspace: workspaceLabel })}
             description={t("associations.description")}
@@ -211,13 +213,11 @@ export function WorkspaceAssociationsDialog({
                 </FormField>
             )}
             {loading ? (
-                <div className="workspace-associations-empty">{t("associations.loading")}</div>
+                <EmptyState description={t("associations.loading")} />
             ) : (
                 <div className="workspace-associations-list">
                     {draft.length === 0 && !adding && (
-                        <div className="workspace-associations-empty">
-                            {t("associations.empty")}
-                        </div>
+                        <EmptyState description={t("associations.empty")} />
                     )}
                     {draft.map((entry) => (
                         <div

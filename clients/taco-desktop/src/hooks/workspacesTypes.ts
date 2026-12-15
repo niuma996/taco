@@ -3,6 +3,7 @@ import type {
     ImageInput,
     MessageQuoteInput,
     SessionTarget,
+    SupportedLocale,
     ThinkingLevel,
     WorktreeHandoffParams,
 } from "@taco-ai/protocol";
@@ -92,6 +93,17 @@ export interface UseWorkspacesApi {
      * reducer case is a no-op when no entry exists for the cwd).
      */
     openImConversation: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
+    /**
+     * Open a first-class bot DM workspace (`bot://<botId>`). Like
+     * `openImConversation`, this seeds WorkspaceState and starts the sidecar
+     * workspace without persisting `bot://` to `desktop.json`.
+     */
+    openBotWorkspace: (
+        cwd: string,
+        sid?: string,
+        isCurrent?: () => boolean,
+        opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+    ) => Promise<boolean>;
     /** Rebuild a session after the sidecar's bounded realtime replay window has expired. */
     restoreSessionSnapshot: (
         cwd: string,

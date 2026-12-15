@@ -1,7 +1,7 @@
 import type { GitInspectResult, GitWorktreeInfo, WorktreeListResult } from "@taco-ai/protocol";
 
 /** Git canonicalizes both paths; linked checkouts have per-worktree metadata. */
-export function isLinkedWorktree(data: GitInspectResult): boolean {
+export function isLinkedWorktree(data: GitInspectResult | WorktreeListResult): boolean {
     if (data.status !== "repository" || data.repository.isBare) return false;
     return data.repository.gitDir !== data.repository.commonDir;
 }

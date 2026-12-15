@@ -10,12 +10,14 @@
  * remains the single place those are declared.
  */
 
-import type { SessionListResult } from "@taco-ai/protocol";
+import type { SessionListResult, SupportedLocale } from "@taco-ai/protocol";
 import {
     asSessionId,
     asWorkspaceId,
+    BOT_CWD_PREFIX,
     ErrorCodes,
     IM_CWD_PREFIX,
+    parseBotCwd,
     SESSION_LIST_DEFAULT_LIMIT,
 } from "@taco-ai/protocol";
 import { listen } from "@tauri-apps/api/event";
@@ -30,7 +32,7 @@ import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { loadGlobalConfig } from "../lib/globalConfig";
 import type { PushNotificationOptions } from "../lib/notifications";
 import type { SnapshotRecovery } from "../lib/sessionPushProcessor";
-import { sessionSynchronization } from "../lib/sessionSynchronization";
+import { sessionSynchronization } from "../lib/sessionSync";
 import {
     initDefaultCwd,
     isValidWorkspaceCwd,
@@ -69,6 +71,12 @@ export interface UseWorkspaceLifecycleApi {
     switchWorkspace: (cwd: string) => Promise<boolean>;
     attachSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
     openImConversation: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
+    openBotWorkspace: (
+        cwd: string,
+        sid?: string,
+        isCurrent?: () => boolean,
+        opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+    ) => Promise<boolean>;
     restoreSessionSnapshot: (
         cwd: string,
         sid: string,
@@ -96,6 +104,27 @@ export interface UseWorkspaceLifecycleApi {
      *  reach the latest closure without a TDZ or stale-capture hazard. */
     attachSessionRef: MutableRefObject<(cwd: string, sid: string) => Promise<void>>;
 }
+
+/**
+ * How a virtual workspace open (`im://`, `bot://`) finishes.
+ *
+ * The two openers share every step up to the activation and then diverge:
+ * an IM conversation attaches its session *before* activating, while a bot
+ * workspace activates first and attaches afterwards (only when a session id
+ * is known). The order is load-bearing — see the openers below.
+ */
+type VirtualOpenPlan =
+    | { readonly activateBeforeAttach: false; readonly sid: string }
+    | {
+          readonly activateBeforeAttach: true;
+          /**
+           * Resolves the session to attach. `aborted` cancels the open before
+           * the workspace is activated.
+           */
+          readonly resolveSid: (
+              discardIfStale: () => boolean,
+          ) => Promise<{ readonly aborted: boolean; readonly sid?: string }>;
+      };
 
 export interface UseWorkspaceLifecycleOptions {
     client: TacoClient;
@@ -387,14 +416,14 @@ export function useWorkspaceLifecycle({
             // Hydrate the captured target only if no newer push replaced its entry.
             try {
                 const previousTasks =
-                    workspacesRef.current[cwd]?.taskSnapshotsBySessionId[sessionId];
+                    workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.taskSnapshot;
                 const tasks = await client.sessionTasksGet({
                     workspace: asWorkspaceId(cwd),
                     sessionId: asSessionId(sessionId),
                 });
                 if (!connectionIsCurrent()) return;
                 if (
-                    workspacesRef.current[cwd]?.taskSnapshotsBySessionId[sessionId] ===
+                    workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.taskSnapshot ===
                     previousTasks
                 ) {
                     dispatchWs({
@@ -410,13 +439,17 @@ export function useWorkspaceLifecycle({
             }
             if (!connectionIsCurrent()) return;
             try {
-                const previousPlan = workspacesRef.current[cwd]?.planStatesBySessionId[sessionId];
+                const previousPlan =
+                    workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.planState;
                 const plan = await client.sessionPlanStateGet({
                     workspace: asWorkspaceId(cwd),
                     sessionId: asSessionId(sessionId),
                 });
                 if (!connectionIsCurrent()) return;
-                if (workspacesRef.current[cwd]?.planStatesBySessionId[sessionId] === previousPlan) {
+                if (
+                    workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.planState ===
+                    previousPlan
+                ) {
                     dispatchWs({
                         type: "PLAN_STATE_UPDATED",
                         cwd,
@@ -825,14 +858,33 @@ export function useWorkspaceLifecycle({
         }
     }, [openWorkspace, pushNotification]);
 
-    const imOpenOwners = useRef(new Map<string, symbol>());
-    const openImConversation = useCallback(
-        async (cwd: string, sid: string, isCurrent: () => boolean = () => true): Promise<void> => {
+    /**
+     * Owner of the open currently in flight for a virtual workspace. `im://`
+     * and `bot://` keys never overlap, so one map covers both openers: a later
+     * open of the same cwd takes over, and the earlier one must not roll back
+     * a workspace it no longer owns.
+     */
+    const virtualOpenOwners = useRef(new Map<string, symbol>());
+
+    /**
+     * Shared orchestration for opening a virtual workspace (`im://`, `bot://`).
+     * Seeds the workspace entry, loads its sessions, activates and attaches.
+     * The two openers differ only in the activation/attach order, which the
+     * plan carries — the steps themselves are not duplicated.
+     */
+    const openVirtualWorkspace = useCallback(
+        async (
+            cwd: string,
+            isCurrent: () => boolean,
+            plan: VirtualOpenPlan,
+            failureLabel: string,
+            failureLog: string,
+        ): Promise<boolean> => {
             removedWorkspaces.current.delete(cwd);
             let navigationIsCurrent = beginNavigation();
             const addedNew = !workspacesRef.current[cwd];
-            const owner = Symbol("im-open");
-            imOpenOwners.current.set(cwd, owner);
+            const owner = Symbol("virtual-open");
+            virtualOpenOwners.current.set(cwd, owner);
             const discardIfStale = (): boolean => {
                 if (isCurrent() && navigationIsCurrent() && !removedWorkspaces.current.has(cwd))
                     return false;
@@ -841,32 +893,35 @@ export function useWorkspaceLifecycle({
                 // direct navigation may already own the same workspace.
                 if (
                     addedNew &&
-                    imOpenOwners.current.get(cwd) === owner &&
+                    virtualOpenOwners.current.get(cwd) === owner &&
                     !ws?.active &&
                     !ws?.activeSession &&
                     !ws?.loadingSessionId
                 ) {
                     dispatchWs({ type: "REMOVE_WORKSPACE", cwd });
-                    imOpenOwners.current.delete(cwd);
+                    virtualOpenOwners.current.delete(cwd);
                 }
                 return true;
             };
-            if (discardIfStale()) return;
+            if (discardIfStale()) return false;
             // Seed WorkspaceState FIRST — the ATTACH reducer is a no-op without
             // an existing entry, so the order is load-bearing.
             if (addedNew) {
                 dispatchWs({ type: "UPSERT_WORKSPACE", cwd });
             }
             const prevActive = activeCwd;
-            try {
-                // Same path openWorkspace uses: awaits sidecarLogListenerReady,
-                // passes debugMode to client.start (read from desktop.json by the Rust host),
-                // and loads the workspace sessions for the sidebar.
-                // session list. A bare client.start() would leave ws.sessions
-                // empty, so the Sidebar would render no sessions for an IM
-                // conversation even though the chat itself attached fine.
-                await loadWorkspaceSessions(cwd);
-                if (discardIfStale()) return;
+            // Activate inline rather than via switchWorkspace: that helper
+            // auto-attaches sessions[0] when the workspace has no active
+            // session, which would attach the wrong conversation (or flash
+            // it) before our own attach lands. It also persists activeCwd,
+            // and a virtual key (im:// / bot://) must not reach the desktop.json
+            // `workspaces.active` field — the next launch would resolve an
+            // activeCwd with no WorkspaceState.
+            const activate = (): void => {
+                setActiveCwd(cwd);
+                dispatchWs({ type: "SET_ACTIVE", cwd });
+            };
+            const attach = async (sid: string): Promise<void> => {
                 const externalVersion = getExternalNavigationVersion?.();
                 const attaching = attachSession(cwd, sid, isCurrent);
                 const version = getNavigationVersion();
@@ -874,22 +929,37 @@ export function useWorkspaceLifecycle({
                     version === getNavigationVersion() &&
                     externalVersion === getExternalNavigationVersion?.();
                 await attaching;
-                if (discardIfStale()) return;
-                // Activate inline rather than via switchWorkspace: that helper
-                // auto-attaches sessions[0] when the workspace has no active
-                // session, which would attach the wrong conversation (or flash
-                // it) before our own attach lands. It also persists activeCwd,
-                // and an im:// key must not reach the desktop.json
-                // `workspaces.active` field — the next launch would resolve an
-                // activeCwd with no WorkspaceState. Activation stays after the
-                // awaited work so an obsolete request can never take the UI
-                // back to IM while a newer mode switch is in progress.
-                setActiveCwd(cwd);
-                dispatchWs({ type: "SET_ACTIVE", cwd });
+            };
+            try {
+                // Same path openWorkspace uses: awaits sidecarLogListenerReady,
+                // passes debugMode to client.start (read from desktop.json by the Rust host),
+                // and loads the workspace sessions for the sidebar. A bare
+                // client.start() would leave ws.sessions empty, so the Sidebar
+                // would render no sessions for the conversation even though the
+                // chat itself attached fine.
+                await loadWorkspaceSessions(cwd);
+                if (discardIfStale()) return false;
+                if (plan.activateBeforeAttach) {
+                    const resolved = await plan.resolveSid(discardIfStale);
+                    if (resolved.aborted) return false;
+                    activate();
+                    if (resolved.sid) {
+                        await attach(resolved.sid);
+                        if (discardIfStale()) return false;
+                    }
+                    return true;
+                }
+                await attach(plan.sid);
+                if (discardIfStale()) return false;
+                // Activation stays after the awaited work so an obsolete request
+                // can never take the UI back while a newer mode switch is in
+                // progress.
+                activate();
+                return true;
             } catch (err) {
-                if (discardIfStale()) return;
-                const msg = `Failed to open IM conversation: ${(err as Error).message}`;
-                console.error("[taco] openImConversation failed", cwd, err);
+                if (discardIfStale()) return false;
+                const msg = `${failureLabel}${(err as Error).message}`;
+                console.error(failureLog, cwd, err);
                 pushNotification(msg);
                 // Roll back the half-opened workspace so a later retry starts
                 // from a clean state instead of a dangling empty entry.
@@ -900,6 +970,7 @@ export function useWorkspaceLifecycle({
                     setActiveCwd(prevActive);
                     dispatchWs({ type: "SET_ACTIVE", cwd: prevActive });
                 }
+                return false;
             }
         },
         [
@@ -914,6 +985,67 @@ export function useWorkspaceLifecycle({
             getNavigationVersion,
             getExternalNavigationVersion,
         ],
+    );
+
+    const openImConversation = useCallback(
+        async (cwd: string, sid: string, isCurrent: () => boolean = () => true): Promise<void> => {
+            await openVirtualWorkspace(
+                cwd,
+                isCurrent,
+                { activateBeforeAttach: false, sid },
+                "Failed to open IM conversation: ",
+                "[taco] openImConversation failed",
+            );
+        },
+        [openVirtualWorkspace],
+    );
+
+    const openBotWorkspace = useCallback(
+        async (
+            cwd: string,
+            sid?: string,
+            isCurrent: () => boolean = () => true,
+            opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+        ): Promise<boolean> =>
+            openVirtualWorkspace(
+                cwd,
+                isCurrent,
+                {
+                    activateBeforeAttach: true,
+                    resolveSid: async (discardIfStale) => {
+                        let targetSid = sid;
+                        if (!targetSid && opts?.onboard) {
+                            const parsed = parseBotCwd(cwd);
+                            if (parsed) {
+                                try {
+                                    const onboarded = await client.botsOnboard({
+                                        botId: parsed.botId,
+                                        ...(opts.uiLocale ? { uiLocale: opts.uiLocale } : {}),
+                                    });
+                                    if (discardIfStale()) return { aborted: true };
+                                    targetSid = onboarded.sessionId;
+                                    if (onboarded.started) {
+                                        void refreshSessionList(cwd);
+                                    }
+                                } catch (onboardErr) {
+                                    console.warn("[taco] botsOnboard failed", cwd, onboardErr);
+                                    pushNotification(
+                                        `Failed to start bot greeting: ${
+                                            onboardErr instanceof Error
+                                                ? onboardErr.message
+                                                : String(onboardErr)
+                                        }`,
+                                    );
+                                }
+                            }
+                        }
+                        return { aborted: false, sid: targetSid };
+                    },
+                },
+                "Failed to open bot: ",
+                "[taco] openBotWorkspace failed",
+            ),
+        [openVirtualWorkspace, client, refreshSessionList, pushNotification],
     );
 
     const restoreSessionSnapshot = useCallback(
@@ -993,9 +1125,12 @@ export function useWorkspaceLifecycle({
             const version = getNavigationVersion();
             const next =
                 Object.keys(workspacesRef.current).find(
-                    (path) => path !== cwd && !path.startsWith(IM_CWD_PREFIX),
+                    (path) =>
+                        path !== cwd &&
+                        !path.startsWith(IM_CWD_PREFIX) &&
+                        !path.startsWith(BOT_CWD_PREFIX),
                 ) ?? "";
-            if (!cwd.startsWith(IM_CWD_PREFIX)) {
+            if (!cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX)) {
                 await persistWorkspaceRemoval(
                     cwd,
                     activeCwdRef.current === cwd ? next : activeCwdRef.current,
@@ -1111,6 +1246,7 @@ export function useWorkspaceLifecycle({
         switchWorkspace,
         attachSession,
         openImConversation,
+        openBotWorkspace,
         restoreSessionSnapshot,
         deleteSession,
         renameSession,

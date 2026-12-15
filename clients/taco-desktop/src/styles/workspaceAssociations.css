@@ -47,12 +47,12 @@
     gap: var(--space-1-5);
     padding: var(--space-1-5) var(--space-2);
     border: 1px solid var(--border-soft);
-    border-radius: var(--radius-sm);
-    background: var(--surface-tint);
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
 }
 
 .workspace-associations-entry:hover {
-    background: var(--hover-overlay);
+    background: var(--bg-hover);
 }
 
 /* The path line: the identity of the row, with the remove button on the
@@ -77,7 +77,7 @@
     align-items: center;
     gap: var(--space-1-5);
     font-size: var(--text-sm);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     cursor: pointer;
 }
 
@@ -91,9 +91,9 @@
     white-space: nowrap;
     direction: rtl;
     text-align: left;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .workspace-associations-row .ui-input {
@@ -115,26 +115,19 @@
     height: var(--control-height-md);
 }
 
-.workspace-associations-empty {
-    padding: var(--space-3) 0;
-    text-align: center;
-    color: var(--fg-dim);
-    font-size: var(--text-sm);
-}
-
 /* Dashed full-width add row — an affordance, not another entry card. */
 .workspace-associations-add {
     width: 100%;
     justify-content: center;
     gap: var(--space-1-5);
     padding: var(--space-2) 0;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--fg-dim);
+    border: 1px dashed var(--border-soft);
+    border-radius: var(--r-sm);
+    color: var(--text-muted);
     font-size: var(--text-sm);
 }
 
 .workspace-associations-add:hover {
-    border-color: var(--border-strong);
-    color: var(--fg);
+    border-color: var(--text-faint);
+    color: var(--text-primary);
 }
