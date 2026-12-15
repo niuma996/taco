@@ -9,6 +9,39 @@ export function executableName(value: string): string {
     );
 }
 
+const CMD_SWITCHES = /^\/(?:d|s|q|a|u|e:(?:on|off)|f:(?:on|off)|v:(?:on|off))$/i;
+const TRUSTED_CMD_EXECUTABLES =
+    /^(?:cmd(?:\.exe)?|[A-Za-z]:[\\/]Windows[\\/](?:System32|SysWOW64)[\\/]cmd\.exe)$/i;
+
+/**
+ * Extract the inner command string of a Windows `cmd /c` wrapper. Returns
+ * `undefined` when `argv` is not a bare or standard system `cmd` executable;
+ * `complete: false` when its switches or argument shape cannot be mapped to
+ * one analyzable command line.
+ */
+export function cmdExecution(
+    argv: readonly string[],
+): { command?: string; complete: boolean } | undefined {
+    if (!TRUSTED_CMD_EXECUTABLES.test(argv[0] ?? "")) return undefined;
+    let index = 1;
+    for (; index < argv.length; index++) {
+        const arg = argv[index] ?? "";
+        if (arg.toLowerCase() === "/c") break;
+        if (!CMD_SWITCHES.test(arg)) return { complete: false };
+    }
+    if (index >= argv.length) return { complete: false };
+    const rest = argv.slice(index + 1);
+    if (rest.length === 0) return { complete: false };
+    if (rest.length === 1) {
+        const command = rest[0] ?? "";
+        return command.trim() ? { command, complete: true } : { complete: false };
+    }
+    // Unquoted argv after /c: cmd joins the tokens into one command line.
+    // Reconstruct only when the join cannot change token boundaries.
+    if (rest.some((arg) => /[\s"']/.test(arg))) return { complete: false };
+    return { command: rest.join(" "), complete: true };
+}
+
 function quoteArg(arg: string): string {
     return /^[A-Za-z0-9_./=:@%+,{}-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 }

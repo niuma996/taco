@@ -123,6 +123,32 @@ export function matchWildcardPattern(pattern: string, command: string): boolean 
     return re.test(command);
 }
 
+/**
+ * Executable extensions Windows appends when resolving a bare command name
+ * (PATHEXT, plus PowerShell's `.ps1`). `mycli` and `mycli.cmd` launch the
+ * same tool, so the extension carries no trust signal there.
+ */
+const WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".ps1"] as const;
+
+/**
+ * The command with its first token's Windows executable extension stripped,
+ * or `undefined` when the first token has none or has an empty stem.
+ * `mycli.cmd list` → `mycli list`. Used to give Windows rule matching PATHEXT semantics.
+ */
+export function stripWindowsExecutableExtension(command: string): string | undefined {
+    const trimmed = command.trim();
+    const firstSpace = trimmed.search(/\s/);
+    const token = firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace);
+    const extension = WINDOWS_EXECUTABLE_EXTENSIONS.find((ext) =>
+        token.toLowerCase().endsWith(ext),
+    );
+    if (!extension) return undefined;
+    const stem = token.slice(0, -extension.length);
+    if (!stem || stem.endsWith("/") || stem.endsWith("\\")) return undefined;
+    const rest = firstSpace === -1 ? "" : trimmed.slice(firstSpace);
+    return stem + rest;
+}
+
 /** Validate a single permission rule string. Returns the canonical form on success. */
 export function validatePermissionRule(
     rule: string,
@@ -133,7 +159,8 @@ export function validatePermissionRule(
         return { valid: false, reason: "rule must not be empty" };
     }
     const first = trimmed.split(/\s+/)[0]?.toLowerCase() ?? "";
-    if (!options.allowShellWrapper && isShellWrapperCommand(first)) {
+    const baseFirst = stripWindowsExecutableExtension(first) ?? first;
+    if (!options.allowShellWrapper && isShellWrapperCommand(baseFirst)) {
         return { valid: false, reason: `shell wrapper "${first}" is not allowed in rules` };
     }
     return { valid: true, canonical: trimmed };

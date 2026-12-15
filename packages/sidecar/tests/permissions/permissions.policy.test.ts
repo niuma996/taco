@@ -4,6 +4,7 @@ import type { CommandPermissionConfig } from "@taco-ai/protocol";
 import {
     evaluateCommand,
     evaluateCommandForImWorkspace,
+    evaluateReadOnlyCommand,
 } from "../../src/permissions/commandPolicy.ts";
 import { parseShellCommand } from "../../src/permissions/shellParser.ts";
 
@@ -66,6 +67,231 @@ describe("commandPolicy", () => {
 
             assert.equal(result.behavior, "ask");
             assert.equal(result.risk, "destructive");
+        });
+
+        it("unwraps cmd /c so allow rules match the inner command", () => {
+            for (const command of [
+                'cmd /d /c "mycli.cmd user-keys someone"',
+                'cmd.exe /d /s /c "mycli.cmd user-keys someone"',
+            ]) {
+                const result = evaluateCommand(command, {
+                    mode: "ask",
+                    allow: ["mycli.cmd *"],
+                });
+
+                assert.equal(result.behavior, "allow", command);
+                assert.equal(result.source, "rule", command);
+                assert.equal(result.matchedRule, "mycli.cmd *", command);
+            }
+            const withEnv = evaluateCommand(
+                'cmd /d /c "set ZHT_UPDATE_CHECK=off&& set ZHT_LOG_STDERR=off&& mycli.cmd user-keys someone"',
+                { mode: "ask", allow: ["mycli.cmd *"] },
+            );
+            assert.equal(withEnv.behavior, "allow");
+            assert.equal(withEnv.risk, "workspaceWrite");
+        });
+
+        it("unwraps cmd.exe paths under PowerShell parsing", () => {
+            const result = evaluateCommand(
+                'C:\\Windows\\System32\\cmd.exe /d /s /c "mycli.cmd user-keys someone"',
+                { mode: "ask", allow: ["mycli.cmd *"] },
+                { language: "powershell" },
+            );
+
+            assert.equal(result.behavior, "allow");
+            assert.equal(result.matchedRule, "mycli.cmd *");
+        });
+
+        it("still requires every cmd /c segment to be allowed", () => {
+            const result = evaluateCommand('cmd /d /c "set ZHT_UPDATE_CHECK=off&& other.cmd run"', {
+                mode: "ask",
+                allow: ["mycli.cmd *"],
+            });
+
+            assert.equal(result.behavior, "ask");
+            assert.equal(result.persistentAllowed, false);
+        });
+
+        it("keeps cmd wrapper safety boundaries", () => {
+            const allowAll = { ...askConfig, allow: ["*"] };
+            for (const command of [
+                'cmd /d /c "git reset --hard HEAD"',
+                'cmd /c "echo %PATH%"',
+                'cmd /c "echo a | findstr a"',
+                'cmd /c "echo a > out.txt"',
+                'cmd /c "echo a&&"',
+                'cmd /k "mycli.cmd user-keys someone"',
+            ]) {
+                const result = evaluateCommand(command, allowAll);
+                assert.equal(result.behavior, "ask", command);
+            }
+            const destructive = evaluateCommand('cmd /d /c "git reset --hard HEAD"', allowAll);
+            assert.equal(destructive.matchedList, "deny");
+        });
+
+        it("does not let single quotes hide cmd operators from analysis", () => {
+            const result = evaluateCommand(`cmd /c "echo 'a&&other.cmd run'"`, {
+                mode: "ask",
+                allow: ["echo *"],
+            });
+
+            assert.equal(result.behavior, "ask");
+        });
+
+        it("matches Windows executable extensions against the bare rule name", () => {
+            const ps = { language: "powershell" as const };
+            for (const rule of ["mycli *", "mycli*"]) {
+                for (const command of [
+                    "mycli.cmd user-keys someone",
+                    "mycli.ps1 user-keys someone",
+                    "mycli.exe user-keys someone",
+                ]) {
+                    const result = evaluateCommand(command, { mode: "ask", allow: [rule] }, ps);
+                    assert.equal(result.behavior, "allow", `${command} / ${rule}`);
+                    assert.equal(result.matchedRule, rule, `${command} / ${rule}`);
+                }
+            }
+        });
+
+        it("matches an extension-qualified rule against the bare invocation", () => {
+            const result = evaluateCommand(
+                "mycli user-keys someone",
+                { mode: "ask", allow: ["mycli.cmd *"] },
+                { language: "powershell" },
+            );
+
+            assert.equal(result.behavior, "allow");
+            assert.equal(result.matchedRule, "mycli.cmd *");
+        });
+
+        it("applies extension aliases inside cmd /c wrappers", () => {
+            const result = evaluateCommand(
+                'cmd /d /c "set ZHT_UPDATE_CHECK=off&& set ZHT_LOG_STDERR=off&& mycli.cmd user-keys someone"',
+                { mode: "ask", allow: ["mycli *"] },
+                { language: "powershell" },
+            );
+
+            assert.equal(result.behavior, "allow");
+        });
+
+        it("widens Windows deny rules symmetrically", () => {
+            const result = evaluateCommand(
+                "mycli.cmd user-keys someone",
+                { mode: "ask", allow: ["mycli.cmd *"], deny: ["mycli *"] },
+                { language: "powershell" },
+            );
+
+            assert.equal(result.behavior, "ask");
+            assert.equal(result.matchedList, "deny");
+        });
+
+        it("keeps extensions distinct outside Windows semantics", () => {
+            const result = evaluateCommand(
+                "mycli.cmd user-keys someone",
+                { mode: "ask", allow: ["mycli *"] },
+                { language: "bash" },
+            );
+
+            assert.equal(result.behavior, "ask");
+            assert.notEqual(result.matchedList, "allow");
+        });
+
+        it("only unwraps trusted cmd paths", () => {
+            const cases: Array<[string, { language: "bash" | "powershell" } | undefined]> = [
+                ['./cmd /c "git status"', undefined],
+                ['/tmp/cmd /c "git status"', undefined],
+                ['C:\\evil\\cmd.exe /c "git status"', { language: "powershell" }],
+            ];
+            for (const [command, context] of cases) {
+                const auto = evaluateCommand(command, { mode: "auto", allow: [] }, context);
+                assert.equal(auto.behavior, "ask", command);
+                assert.equal(auto.persistentAllowed, false, command);
+                assert.equal(evaluateReadOnlyCommand(command, context).behavior, "deny", command);
+            }
+        });
+
+        it("blocks sensitive env assignments and readOnly set inside cmd /c", () => {
+            for (const command of [
+                'cmd /c "set PATH=C:\\evil&& git status"',
+                'cmd /c "set NODE_OPTIONS=--require=./pwn.js&& mycli.cmd run"',
+                'cmd /c "set GIT_EXTERNAL_DIFF=calc.exe&& git diff"',
+            ]) {
+                const result = evaluateCommand(command, {
+                    mode: "ask",
+                    allow: ["mycli *"],
+                });
+                assert.equal(result.behavior, "ask", command);
+            }
+            const ro = evaluateReadOnlyCommand('cmd /c "set ZHT_UPDATE_CHECK=off&& git status"');
+            assert.equal(ro.behavior, "deny");
+        });
+
+        it("rejects cmd parser differentials and unsafe cmd builtins", () => {
+            for (const command of [
+                'cmd /c "git,reset,--hard,HEAD"',
+                'cmd /c "powershell;-c;evil"',
+                'cmd /c "@powershell -c evil"',
+                'cmd /s /c \'"echo" "a&&evil"\'',
+                'cmd /c "cd /etc && ls"',
+                'cmd /c "call powershell -c evil"',
+                'cmd /c "if exist C:\\\\ powershell -c evil"',
+                'cmd /c "rmdir /s /q C:\\\\foo"',
+            ]) {
+                const result = evaluateCommand(command, {
+                    mode: "auto",
+                    allow: ["*"],
+                });
+                assert.equal(result.behavior, "ask", command);
+            }
+            const rmdir = evaluateCommand('cmd /c "rmdir /s /q C:\\\\foo"', {
+                mode: "auto",
+                allow: ["*"],
+            });
+            assert.equal(rmdir.risk, "destructive");
+            assert.equal(rmdir.matchedList, "deny");
+        });
+
+        it("does not let outer cmd deny mask inner privilegeEscape", () => {
+            const result = evaluateCommand('cmd /c "echo hi && sudo rm -rf /"', {
+                mode: "ask",
+                deny: ["cmd *"],
+            });
+
+            assert.equal(result.behavior, "deny");
+            assert.equal(result.risk, "privilegeEscape");
+        });
+
+        it("applies extension aliases inside cmd /c even under bash parsing", () => {
+            const allowed = evaluateCommand(
+                'cmd /d /c "mycli.cmd user-keys someone"',
+                { mode: "ask", allow: ["mycli *"] },
+                { language: "bash" },
+            );
+            assert.equal(allowed.behavior, "allow");
+
+            const denied = evaluateCommand(
+                'cmd /d /c "mycli.cmd user-keys someone"',
+                { mode: "ask", allow: ["mycli.cmd *"], deny: ["mycli *"] },
+                { language: "bash" },
+            );
+            assert.equal(denied.behavior, "ask");
+            assert.equal(denied.matchedList, "deny");
+        });
+
+        it("handles stripWindowsExecutableExtension rule edge cases", () => {
+            const bareExt = evaluateCommand(
+                "anything foo",
+                { mode: "ask", allow: [".exe *"] },
+                { language: "powershell" },
+            );
+            assert.equal(bareExt.behavior, "ask");
+
+            const leadingSpace = evaluateCommand(
+                "mycli user-keys",
+                { mode: "ask", allow: [" mycli.cmd *"] },
+                { language: "powershell" },
+            );
+            assert.equal(leadingSpace.behavior, "allow");
         });
 
         it("upgrades a compound command to its highest risk", () => {

@@ -17,6 +17,15 @@ const SHELL_WRAPPERS = new Set([
     "cmd",
 ]);
 
+const WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".ps1"] as const;
+
+function stripWindowsExecutableExtension(token: string): string {
+    const ext = WINDOWS_EXECUTABLE_EXTENSIONS.find((candidate) => token.endsWith(candidate));
+    if (!ext) return token;
+    const stem = token.slice(0, -ext.length);
+    return stem && !stem.endsWith("/") && !stem.endsWith("\\") ? stem : token;
+}
+
 export type ClientRuleValidation =
     | { valid: true; canonical: string }
     | { valid: false; reason: ClientRuleValidationError };
@@ -32,7 +41,8 @@ export function validatePermissionRuleClient(
         return { valid: false, reason: { kind: "empty" } };
     }
     const first = trimmed.split(/\s+/)[0]?.toLowerCase() ?? "";
-    if (!options.allowShellWrapper && SHELL_WRAPPERS.has(first)) {
+    const baseFirst = stripWindowsExecutableExtension(first);
+    if (!options.allowShellWrapper && SHELL_WRAPPERS.has(baseFirst)) {
         return { valid: false, reason: { kind: "shellWrapper", shell: first } };
     }
     return { valid: true, canonical: trimmed };

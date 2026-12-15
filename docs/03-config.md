@@ -183,6 +183,13 @@ Manual, IM, plan, and read-only execution retain their existing restrictions.
 Any configured deny rule disables this allowance to avoid hiding a denied
 literal path behind a glob.
 
+On Windows, rule matching follows command resolution: a rule for a bare name
+(`mycli *`) also matches the same tool invoked with its executable
+extension (`mycli.cmd`, `.ps1`, `.exe`, `.bat`), and an
+extension-qualified rule matches the bare invocation. This applies inside
+`cmd /c "…"` wrappers as well, whose inner command line is evaluated with the
+same rules; deny rules widen symmetrically.
+
 ### Safe view (returned by `settings.get` / `settings.write`)
 
 `TacoGlobalConfigView` strips secret-bearing fields before the value

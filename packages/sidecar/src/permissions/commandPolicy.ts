@@ -10,14 +10,16 @@ import type {
 } from "@taco-ai/protocol";
 import { BUILTIN_READ_ONLY_COMMANDS } from "@taco-ai/protocol";
 import type { ImCommandPolicy } from "../channels/imWorkspacePolicy.ts";
-import { executableName, nestedExecution } from "./commandExecution.ts";
+import { parseCmdCommand } from "./cmdParser.ts";
+import { cmdExecution, executableName, nestedExecution } from "./commandExecution.ts";
 import { isReadOnlyLsPathGlob } from "./lsPathGlobs.ts";
-import type { ParsedShellNode, ShellLanguage } from "./shellParser.ts";
+import type { ParsedShellCommand, ParsedShellNode, ShellLanguage } from "./shellParser.ts";
 import { parseShellCommand } from "./shellParser.ts";
 import {
     isShellWrapperCommand,
     matchWildcardPattern,
     parsePermissionRule,
+    stripWindowsExecutableExtension,
 } from "./shellRuleMatching.ts";
 import { isReadOnlyWcPathGlob } from "./wcPathGlobs.ts";
 
@@ -249,18 +251,34 @@ function exactCommandRule(
     return rules.find((rule) => rule.trim() === trimmed);
 }
 
+function withWindowsAlias(value: string, enabled: boolean): string[] {
+    if (!enabled) return [value];
+    const alias = stripWindowsExecutableExtension(value);
+    return alias ? [value, alias] : [value];
+}
+
 function matchingRule(
     command: string,
     rules: readonly CommandPermissionRule[],
     allowWrapper = false,
+    windowsAliases = false,
 ): CommandPermissionRule | undefined {
     const normalized = normalize(command);
     if (!allowWrapper && isShellWrapperCommand(normalized.split(" ")[0] ?? "")) return undefined;
+    const commandVariants = withWindowsAlias(normalized, windowsAliases);
     return rules.find((rule) => {
-        const parsed = parsePermissionRule(rule);
-        return parsed.type === "exact"
-            ? normalized === normalize(parsed.command)
-            : matchWildcardPattern(parsed.pattern, normalized);
+        const ruleVariants = withWindowsAlias(rule, windowsAliases);
+        for (const ruleVariant of ruleVariants) {
+            const parsed = parsePermissionRule(ruleVariant);
+            for (const candidate of commandVariants) {
+                const matched =
+                    parsed.type === "exact"
+                        ? candidate === normalize(parsed.command)
+                        : matchWildcardPattern(parsed.pattern, candidate);
+                if (matched) return true;
+            }
+        }
+        return false;
     });
 }
 
@@ -546,6 +564,58 @@ function isCommandRunner(argv: readonly string[]): boolean {
     return COMMAND_RUNNERS.has(first);
 }
 
+const SENSITIVE_CMD_ENV_VARS: ReadonlySet<string> = new Set([
+    "PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "RUBYOPT",
+    "PERL5OPT",
+    "JAVA_TOOL_OPTIONS",
+    "CLASSPATH",
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+    "BASH_ENV",
+    "ENV",
+    "PSMODULEPATH",
+    "PROMPT",
+    "SHELL",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+]);
+
+function isSensitiveCmdEnvVar(name: string): boolean {
+    const upper = name.toUpperCase();
+    return (
+        SENSITIVE_CMD_ENV_VARS.has(upper) ||
+        upper.startsWith("GIT_") ||
+        upper.startsWith("PYTHON") ||
+        upper.startsWith("LD_") ||
+        upper.startsWith("DYLD_") ||
+        upper.endsWith("_PROXY")
+    );
+}
+
+/** A literal cmd `set NAME=VALUE` segment parsed inside a cmd wrapper. */
+function isCmdEnvAssignment(node: ParsedShellNode): boolean {
+    if ((node.argv[0]?.toLowerCase() ?? "") !== "set" || node.argv.length < 2) return false;
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(node.argv.slice(1).join(" "));
+    return match !== null && !isSensitiveCmdEnvVar(match[1] ?? "");
+}
+
 // Git globals whose value is a separate token; the subcommand follows them.
 const GIT_GLOBALS_WITH_VALUE: ReadonlySet<string> = new Set([
     "-C",
@@ -615,6 +685,7 @@ function curlSendsData(args: readonly string[]): string | undefined {
 }
 
 const POWERSHELL_REMOVE = new Set(["remove-item", "ri", "rm", "rmdir", "rd", "del", "erase"]);
+const CMD_RECURSIVE_REMOVE = new Set(["rmdir", "rd", "del", "erase"]);
 const POWERSHELL_WEB = new Set(["invoke-webrequest", "iwr", "invoke-restmethod", "irm"]);
 
 /** Argument-order-insensitive checks the regex tables cannot express. */
@@ -637,6 +708,9 @@ function argvRisk(
     if (first === "curl") {
         const sends = curlSendsData(args);
         if (sends) return { risk: "externalSideEffect", reason: sends };
+    }
+    if (CMD_RECURSIVE_REMOVE.has(first) && args.some((arg) => /^\/s$/i.test(arg))) {
+        return { risk: "destructive", reason: "may recursively remove files" };
     }
     if (language === "powershell") {
         const params = args.map((arg) => arg.toLowerCase());
@@ -733,6 +807,84 @@ function aggregate(values: CommandEvaluation[]): CommandEvaluation {
     };
 }
 
+function evaluateCmdWrapper(
+    node: ParsedShellNode,
+    cmdWrapper: { command?: string; complete: boolean },
+    language: ShellLanguage,
+    config: CommandPermissionConfig,
+    context: CommandEvaluationContext,
+    readOnly: boolean,
+    depth: number,
+    denied: CommandPermissionRule | undefined,
+    risk: Pick<CommandEvaluation, "risk" | "reason">,
+): CommandEvaluation | undefined {
+    const fail = (behavior: CommandEvaluation["behavior"], reason: string): CommandEvaluation => ({
+        behavior,
+        ...risk,
+        reason,
+        triggeringCommand: node.text,
+        persistentAllowed: false,
+    });
+    const denyOutcome = (): CommandEvaluation | undefined =>
+        readOnly
+            ? {
+                  behavior: "deny",
+                  ...risk,
+                  reason: "command matched deny list",
+                  triggeringCommand: node.text,
+                  source: "rule",
+                  matchedList: "deny",
+                  matchedRule: denied,
+              }
+            : undefined;
+    if (!cmdWrapper.complete || !cmdWrapper.command) {
+        return denied
+            ? denyOutcome()
+            : fail(readOnly ? "deny" : "ask", "cmd wrapper options cannot be analyzed");
+    }
+    if (depth >= 8) {
+        return denied
+            ? denyOutcome()
+            : fail(readOnly ? "deny" : "ask", "nested execution exceeds analysis limit");
+    }
+    const innerParsed = parseCmdCommand(cmdWrapper.command, language);
+    if (!innerParsed.complete || !innerParsed.nodes.length) {
+        return denied
+            ? denyOutcome()
+            : fail(
+                  readOnly ? "deny" : "ask",
+                  innerParsed.reason ?? "cmd command could not be parsed",
+              );
+    }
+    const innerResult = evaluateParsed(cmdWrapper.command, config, context, readOnly, depth + 1, {
+        cmdShell: true,
+        parsed: innerParsed,
+    });
+    if (denied) {
+        // Never let an outer deny `ask` mask an inner hard refusal (`privilegeEscape`).
+        if (innerResult.behavior === "deny") {
+            return { ...innerResult, triggeringCommand: node.text, persistentAllowed: false };
+        }
+        return denyOutcome();
+    }
+    if (innerResult.behavior === "allow") {
+        return {
+            behavior: "allow",
+            risk: innerResult.risk,
+            reason: innerResult.reason,
+            triggeringCommand: node.text,
+            ...(innerResult.source ? { source: innerResult.source } : {}),
+            ...(innerResult.matchedList ? { matchedList: innerResult.matchedList } : {}),
+            ...(innerResult.matchedRule ? { matchedRule: innerResult.matchedRule } : {}),
+        };
+    }
+    return {
+        ...innerResult,
+        triggeringCommand: node.text,
+        persistentAllowed: false,
+    };
+}
+
 /** All callers share AST traversal; readonly callers never consult mode or rules. */
 function evaluateParsed(
     command: string,
@@ -740,10 +892,12 @@ function evaluateParsed(
     context: CommandEvaluationContext = {},
     readOnly = false,
     depth = 0,
+    options: { cmdShell?: boolean; parsed?: ParsedShellCommand } = {},
 ): CommandEvaluation {
     const allowPathGlobs =
         depth === 0 && !readOnly && config.mode === "auto" && context.allowPathGlobs !== false;
-    const parsed = parseShellCommand(command, context.language, { allowPathGlobs });
+    const parsed =
+        options.parsed ?? parseShellCommand(command, context.language, { allowPathGlobs });
     const values: CommandEvaluation[] = [];
     const roots = [
         ...(context.cwd ? [context.cwd] : []),
@@ -753,7 +907,10 @@ function evaluateParsed(
     let cwds = [context.cwd ?? process.cwd()];
     let successfulCd: string[] | undefined;
     const allowRules = config.allow ?? [];
-    const wholeDeny = matchingRule(command, config.deny ?? [], true);
+    // PowerShell and cmd wrapper evaluations follow Windows resolution: a bare
+    // rule name also matches the tool invoked with .exe/.cmd/.bat/.ps1.
+    const windowsAliases = parsed.language === "powershell" || options.cmdShell === true;
+    const wholeDeny = matchingRule(command, config.deny ?? [], true, windowsAliases);
     // Wildcard allow rules match per command only: `*` would otherwise span
     // `&&`, `;` and newlines and approve unrelated trailing commands.
     const wholeAllow = exactCommandRule(command, allowRules);
@@ -786,9 +943,9 @@ function evaluateParsed(
         }
         const denied =
             wholeDeny ??
-            matchingRule(text, config.deny ?? [], true) ??
-            matchingRule(executableText, config.deny ?? [], true) ??
-            matchingRule(gitStripped, config.deny ?? [], true);
+            matchingRule(text, config.deny ?? [], true, windowsAliases) ??
+            matchingRule(executableText, config.deny ?? [], true, windowsAliases) ??
+            matchingRule(gitStripped, config.deny ?? [], true, windowsAliases);
         if (!readOnly && denied)
             values.push(
                 result("ask", "command matched deny list", {
@@ -847,6 +1004,25 @@ function evaluateParsed(
                       })
                     : result(readOnly ? "deny" : "ask", "command runs another command"),
             );
+            continue;
+        }
+        const cmdWrapper =
+            node.kind === "command" && !node.dynamic && !node.redirects
+                ? cmdExecution(node.argv)
+                : undefined;
+        if (cmdWrapper) {
+            const evaluated = evaluateCmdWrapper(
+                node,
+                cmdWrapper,
+                parsed.language,
+                config,
+                context,
+                readOnly,
+                depth,
+                denied,
+                risk,
+            );
+            if (evaluated) values.push(evaluated);
             continue;
         }
         if (
@@ -918,6 +1094,15 @@ function evaluateParsed(
             );
             continue;
         }
+        if (!readOnly && !denied && options.cmdShell && isCmdEnvAssignment(node)) {
+            values.push(
+                result("allow", "cmd environment assignment", {
+                    risk: "readOnly",
+                    source: "mode",
+                }),
+            );
+            continue;
+        }
         const strict = !node.redirects && isStrictReadOnly(text);
         if (readOnly) {
             if (!strict) {
@@ -951,7 +1136,7 @@ function evaluateParsed(
             values.push(result("ask", risk.reason, { source: "mode", matchedList: "deny" }));
             continue;
         }
-        const allowed = matchingRule(text, allowRules) ?? wholeAllow;
+        const allowed = matchingRule(text, allowRules, false, windowsAliases) ?? wholeAllow;
         if (allowed) {
             values.push(
                 result("allow", "command matched allow list", {

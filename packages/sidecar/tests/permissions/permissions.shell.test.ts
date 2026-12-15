@@ -9,6 +9,7 @@ import { parseShellCommand } from "../../src/permissions/shellParser.ts";
 import {
     matchWildcardPattern,
     parsePermissionRule,
+    stripWindowsExecutableExtension,
     validatePermissionRule,
 } from "../../src/permissions/shellRuleMatching.ts";
 import { createPlanModeState, enterPlanMode, exitPlanMode } from "../../src/plan/planMode.ts";
@@ -232,6 +233,22 @@ describe("shellRuleMatching", () => {
                 false,
             );
             assert.equal(validatePermissionRule("cmd /c del /f /q C:\\foo").valid, false);
+        });
+
+        it("rejects extension-qualified shell wrappers unless allowShellWrapper is set", () => {
+            for (const rule of ["cmd.exe *", "powershell.exe *", "bash.exe *"]) {
+                assert.equal(validatePermissionRule(rule).valid, false, rule);
+                assert.equal(
+                    validatePermissionRule(rule, { allowShellWrapper: true }).valid,
+                    true,
+                    rule,
+                );
+            }
+        });
+
+        it("strips Windows executable extensions safely", () => {
+            assert.equal(stripWindowsExecutableExtension(".exe *"), undefined);
+            assert.equal(stripWindowsExecutableExtension("  mycli.cmd list"), "mycli list");
         });
     });
 
