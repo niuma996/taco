@@ -12,17 +12,48 @@
 import type { ToolEntry, ToolsListResult } from "@taco-ai/protocol";
 import { isToolVisibleForAnySubagent } from "../../agents/filterTools.ts";
 import { createLogger } from "../../lib/logger.ts";
+import { type ToolAccessPolicy, toolBlockedReason } from "../../runtime/toolAssembly.ts";
 import { addToolsSchema } from "../../tools/addTools.ts";
+import type { ResolveExtensionFileAccess } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import { registerMethod } from "../methodRegistry.ts";
 
 const log = createLogger("tools.list");
 
+const BOT_ONLY_TOOL_NAMES = new Set([
+    "botListPeers",
+    "botSendMessage",
+    "botSendToGroup",
+    "groupReadHistory",
+    "groupNoReply",
+    "botUpdateSelf",
+    "botDelegateToWorkspace",
+    "botListChannelTargets",
+    "botSendToChannel",
+]);
+
+function dimensionNoteForTool(
+    name: string,
+    scopeKind: string | undefined,
+): ToolEntry["dimensionNote"] {
+    if (name === "worktreeStart") return "workspace-only";
+    if (BOT_ONLY_TOOL_NAMES.has(name)) return "bot-only";
+    if (scopeKind === "im" && (name === "agent" || name === "askUser")) {
+        return "im-unregistered";
+    }
+    return undefined;
+}
+
 function toEntry(
     tool: Pick<TacoTool, "name" | "label" | "description" | "parameters">,
     category: ToolEntry["category"],
     availableInSubagent: boolean | undefined,
+    policy: ToolAccessPolicy | undefined,
+    resolveExt: ResolveExtensionFileAccess | undefined,
+    scopeKind: string | undefined,
 ): ToolEntry {
+    const blockedReason = toolBlockedReason(tool.name, policy, resolveExt);
+    const dimensionNote = dimensionNoteForTool(tool.name, scopeKind);
     return {
         name: tool.name,
         label: tool.label,
@@ -30,6 +61,8 @@ function toEntry(
         category,
         inputSchema: tool.parameters,
         availableInSubagent,
+        ...(blockedReason ? { blocked: true, blockedReason } : {}),
+        ...(dimensionNote ? { dimensionNote } : {}),
     };
 }
 
@@ -40,6 +73,14 @@ export function registerToolsHandlers(): void {
         // builtin). Used for `tools.list` and other sessionId-independent
         // surfaces.
         const baseTools = workspace.tools;
+        // The built-in tools the access policy removed. They are not in
+        // `baseTools` — the model never receives them — but a listing that
+        // dropped them would make a restricted workspace look like it never
+        // had those tools.
+        const policyBlocked = workspace.policyBlockedTools ?? [];
+        const policy = workspace.getToolPolicy?.();
+        const resolveExt = workspace.fileAccess?.resolver;
+        const scopeKind = workspace.scope?.kind;
 
         const extContribs = workspace.extensions?.toolsWithSource() ?? [];
         const extNames = new Set(extContribs.map((e) => e.tool.name));
@@ -53,22 +94,26 @@ export function registerToolsHandlers(): void {
             return isToolVisibleForAnySubagent(name, whitelists);
         };
 
-        // builtin: non-extension tools in workspace.tools
-        const builtin: ToolEntry[] = baseTools
-            .filter((t) => !extNames.has(t.name))
-            .map((t) => toEntry(t, "builtin", computeVisible(t.name)));
+        // builtin: non-extension tools the workspace offers — the ones the
+        // model may call, plus the ones the policy took away.
+        const builtin: ToolEntry[] = [
+            ...baseTools.filter((t) => !extNames.has(t.name)),
+            ...policyBlocked.filter((t) => !extNames.has(t.name)),
+        ].map((t) => toEntry(t, "builtin", computeVisible(t.name), policy, resolveExt, scopeKind));
 
         // external: tools registered by an extension (may override
         // a same-named builtin)
         const external: ToolEntry[] = extContribs.map((e) =>
-            toEntry(e.tool, "external", computeVisible(e.tool.name)),
+            toEntry(e.tool, "external", computeVisible(e.tool.name), policy, resolveExt, scopeKind),
         );
 
         // session: meta-tools injected only in the main session
         // (agent / skill / addTools)
         const session: ToolEntry[] = workspace.sessionRegistry
             .getListingTools()
-            .map((t) => toEntry(t, "session", computeVisible(t.name)));
+            .map((t) =>
+                toEntry(t, "session", computeVisible(t.name), policy, resolveExt, scopeKind),
+            );
 
         // addTools is also session-scoped, but it is constructed per-session
         // in attachedSession (not in sessionRegistry), so the listing must add
@@ -111,6 +156,9 @@ export function registerToolsHandlers(): void {
                                                 ? "mcp"
                                                 : "external",
                                           computeVisible(candidate.name),
+                                          policy,
+                                          resolveExt,
+                                          scopeKind,
                                       ),
                                       source: candidate.source,
                                       loading: candidate.loading,

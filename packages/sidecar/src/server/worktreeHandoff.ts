@@ -10,7 +10,7 @@ import { composeForSession } from "../attachments/composePrompt.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import { tagWrap } from "../tags/builder.ts";
-import type { WorktreeStartRequest } from "../worktree/handoff.ts";
+import type { WorktreeStartRequest } from "../worktree/worktreeContext.ts";
 
 interface HandoffOptions {
     ensureWorkspace(cwd: ReturnType<typeof asWorkspaceId>): Promise<WorkspaceRuntime>;

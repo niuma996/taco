@@ -23,7 +23,7 @@ import {
 } from "../../artifacts/artifactOrigin.ts";
 import { composeForSession } from "../../attachments/composePrompt.ts";
 import { createLogger } from "../../lib/logger.ts";
-import { exitPlanMode } from "../../plan/planModeState.ts";
+import { exitPlanMode } from "../../plan/planMode.ts";
 import { isBusyError } from "../../runtime/harness/harnessErrors.ts";
 import {
     quotesFromAgentMessages,
@@ -43,10 +43,9 @@ import {
     PLAN_APPROVAL_QUESTION,
     PLAN_CANCEL_LABEL,
 } from "../../tools/planExit.ts";
-import { withWorktreeTurn } from "../../worktree/turnContext.ts";
+import { withWorktreeTurn } from "../../worktree/worktreeContext.ts";
 import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { ensureAttached, requireAttached } from "./attachGuard.ts";
-import { rethrowAttachmentError } from "./attachment.ts";
 
 const log = createLogger("session:turn");
 
@@ -117,15 +116,11 @@ function rethrowBusyAsSessionBusy(e: unknown): never {
     throw e;
 }
 
-/** `composeForSession`, with attachment refusals surfaced as wire errors. */
-const composeTurn: typeof composeForSession = (...args) =>
-    composeForSession(...args).catch(rethrowAttachmentError);
-
 export function registerSessionTurnHandlers(): void {
     registerMethod(
         "sessionPrompt",
         true,
-        async ({ workspace, server, params }) => {
+        async ({ workspace, server, params, connectionId }) => {
             // A `model` param applies to a not-yet-attached session (the first
             // turn of a brand-new session). An already-attached session ignores
             // it — switch those with session.setModel. Resolves through the
@@ -136,14 +131,19 @@ export function registerSessionTurnHandlers(): void {
                 const model = workspace.models.getModel(params.model.provider, params.model.id);
                 if (model) attachOpts.model = model;
             }
-            const attached = await ensureAttached(workspace, params.sessionId, attachOpts);
+            const attached = await ensureAttached(
+                workspace,
+                params.sessionId,
+                attachOpts,
+                connectionId,
+            );
             await requireCompactionSettled(server, params.workspace, params.sessionId);
             // Placeholder title from the latest message, truncated. No-ops once
             // something better exists — a user rename (session.rename) or an
             // LLM summary (TitleSummarizer, run_end-triggered) — otherwise every
             // follow-up message would clobber a name the user chose, or a real
             // summary, with a raw truncation of whatever was just typed.
-            const turn = await composeTurn(
+            const turn = await composeForSession(
                 workspace,
                 attached,
                 params.sessionId,
@@ -247,7 +247,7 @@ export function registerSessionTurnHandlers(): void {
             // unconsumed behind a compaction.
             await requireCompactionSettled(server, params.workspace, params.sessionId);
             await attached.prepareQueuedMessage();
-            const turn = await composeTurn(
+            const turn = await composeForSession(
                 workspace,
                 attached,
                 params.sessionId,
@@ -275,7 +275,7 @@ export function registerSessionTurnHandlers(): void {
             const attached = requireAttached(workspace, params.sessionId);
             await requireCompactionSettled(server, params.workspace, params.sessionId);
             await attached.prepareQueuedMessage();
-            const turn = await composeTurn(
+            const turn = await composeForSession(
                 workspace,
                 attached,
                 params.sessionId,
@@ -312,8 +312,13 @@ export function registerSessionTurnHandlers(): void {
     registerMethod(
         "sessionSubmitAnswers",
         true,
-        async ({ workspace, server, params }) => {
-            const attached = await ensureAttached(workspace, params.sessionId);
+        async ({ workspace, server, params, connectionId }) => {
+            const attached = await ensureAttached(
+                workspace,
+                params.sessionId,
+                undefined,
+                connectionId,
+            );
             await requireCompactionSettled(server, params.workspace, params.sessionId);
 
             const toolName = params.toolName ?? "askUser";
@@ -433,8 +438,13 @@ export function registerSessionTurnHandlers(): void {
     registerMethod(
         "sessionExitPlan",
         true,
-        async ({ workspace, params }) => {
-            const attached = await ensureAttached(workspace, params.sessionId);
+        async ({ workspace, params, connectionId }) => {
+            const attached = await ensureAttached(
+                workspace,
+                params.sessionId,
+                undefined,
+                connectionId,
+            );
             if (attached.planState.active) {
                 exitPlanMode(attached.planState);
                 workspace.publishCurrentPlanSnapshot(params.sessionId);

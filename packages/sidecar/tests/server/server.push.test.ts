@@ -13,7 +13,11 @@ import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
 import { CompactionPushAdapter } from "../../src/server/compactionPushAdapter.ts";
 import { DurablePushLog } from "../../src/server/durablePushLog.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
-import { normalizeMessageUpdate, redactCommandPermissionRequest } from "../../src/server/push.ts";
+import {
+    normalizeMessageUpdate,
+    redactCommandPermissionRequest,
+    toToolCallPush,
+} from "../../src/server/push.ts";
 import type { EmitPushFn } from "../../src/server/pushTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { SessionEventLog } from "../../src/server/sessionEventLog.ts";
@@ -109,22 +113,36 @@ describe("push.messageUpdate", () => {
      */
 
     describe("normalizeMessageUpdate", () => {
-        it("copies the runtime `event` field onto the declared `assistantMessageEvent`", () => {
+        it("copies the runtime `event` field onto `assistantMessageEvent` and drops pi fields", () => {
             const sub = { type: "text_delta", contentIndex: 0, delta: "hi" };
             const normalized = normalizeMessageUpdate({
                 type: "message_update",
                 message: { role: "assistant", timestamp: 1 },
                 event: sub,
-            }) as { assistantMessageEvent?: unknown; event?: unknown };
+                frame: { kind: "delta" },
+            }) as { assistantMessageEvent?: unknown; event?: unknown; frame?: unknown };
 
             assert.deepEqual(
                 normalized.assistantMessageEvent,
                 sub,
                 "clients read assistantMessageEvent; without it every delta is dropped",
             );
-            // Both names ship so the frame keeps working whichever one a client
-            // reads, and a pi release that honours its own declaration is a no-op.
-            assert.deepEqual(normalized.event, sub, "the runtime field is preserved");
+            assert.equal(normalized.event, undefined);
+            assert.equal(normalized.frame, undefined);
+        });
+
+        it("strips pi fields without overwriting an existing assistantMessageEvent", () => {
+            const declared = { type: "text_delta", delta: "declared" };
+            const normalized = normalizeMessageUpdate({
+                type: "message_update",
+                assistantMessageEvent: declared,
+                event: { type: "text_delta", delta: "runtime" },
+                frame: { kind: "delta" },
+            }) as { assistantMessageEvent?: unknown; event?: unknown; frame?: unknown };
+
+            assert.equal(normalized.assistantMessageEvent, declared);
+            assert.equal("event" in normalized, false);
+            assert.equal("frame" in normalized, false);
         });
 
         it("leaves an already-conforming event untouched", () => {
@@ -161,6 +179,29 @@ describe("push.messageUpdate", () => {
                 undefined,
             );
         });
+    });
+});
+
+describe("toToolCallPush", () => {
+    it("omits toolName when the harness event does not name the tool", () => {
+        const start = toToolCallPush({ type: "tool_start", toolCallId: "tc-1", args: {} });
+        const end = toToolCallPush({ type: "tool_end", toolCallId: "tc-1", isError: false });
+        assert.ok(start);
+        assert.ok(end);
+        assert.equal("toolName" in start.params, false);
+        assert.equal("toolName" in end.params, false);
+    });
+
+    it("keeps a harness-supplied tool name", () => {
+        const start = toToolCallPush({
+            type: "tool_start",
+            toolCallId: "tc-1",
+            toolName: "bash",
+        });
+        assert.equal(
+            start && "toolName" in start.params ? start.params.toolName : undefined,
+            "bash",
+        );
     });
 });
 
@@ -215,6 +256,7 @@ describe("associationsFanout", () => {
         for (const cwd of cwds)
             registry.publish(asWorkspaceId(cwd), {
                 dispose: async () => {},
+                releaseAttachRefs: () => {},
                 // The association refresh re-scans the catalogs of every
                 // affected workspace; the stub records the calls instead of
                 // rescanning.
@@ -253,10 +295,8 @@ describe("associationsFanout", () => {
             await writeFile(
                 associationFile,
                 JSON.stringify({
-                    workspaces: { [project]: [shared] },
-                    grants: {
-                        workspaces: { [project]: { [shared]: { skills: true } } },
-                    },
+                    version: 4,
+                    workspaces: { [project]: [{ path: shared, grants: { skills: true } }] },
                 }),
             );
             const reloads = { skills: 0, agents: 0 };
@@ -272,6 +312,7 @@ describe("associationsFanout", () => {
                         configSources: { agentDirs: [], skillDirs: [], workspaceAgentDirs: [] },
                         executionCwd: project,
                         associatedRoots: () => [shared],
+                        releaseAttachRefs: () => {},
                         dispose: async () => {},
                     }) as never,
             );
@@ -296,7 +337,7 @@ describe("associationsFanout", () => {
                 await rm(shared, { recursive: true, force: true });
             });
             const replacement = `${associationFile}.tmp`;
-            await writeFile(replacement, JSON.stringify({ workspaces: {} }));
+            await writeFile(replacement, JSON.stringify({ version: 4, workspaces: {} }));
             await (await import("node:fs/promises")).rename(replacement, associationFile);
             await server.ensureWorkspace(asWorkspaceId(project));
             const deadline = Date.now() + 2_000;
@@ -316,7 +357,10 @@ describe("associationsFanout", () => {
 
             t.after(() => server.stop());
             t.after(() => rm(root, { recursive: true, force: true }));
-            await server.associations.set({ scope: "workspace", id: "/tmp/proj" }, [root]);
+            await server.associations.set(
+                { scope: "workspace", id: "/tmp/proj" },
+                { entries: [{ path: root }] },
+            );
 
             assert.equal(pushes.length, 1);
             assert.equal(pushes[0].method, "workspace.associations_changed");
@@ -334,7 +378,10 @@ describe("associationsFanout", () => {
 
             t.after(() => server.stop());
             t.after(() => rm(root, { recursive: true, force: true }));
-            await server.associations.set({ scope: "channel", id: "chan-1" }, [root]);
+            await server.associations.set(
+                { scope: "channel", id: "chan-1" },
+                { entries: [{ path: root }] },
+            );
 
             assert.equal(pushes.length, 1);
             assert.equal(pushes[0].workspace, "im://chan-1/peer-1/chat-1");
@@ -352,7 +399,7 @@ describe("associationsFanout", () => {
             t.after(() => rm(root, { recursive: true, force: true }));
             await server.associations.set(
                 { scope: "peer", id: makeImPeerAssociationId("chan-1", "peer-1") },
-                [root],
+                { entries: [{ path: root }] },
             );
 
             assert.equal(pushes.length, 1);
@@ -366,6 +413,7 @@ describe("sessionEventLog", () => {
         it("replays all frames after the supplied cursor in sequence order", () => {
             const log = new SessionEventLog(3);
             log.append(asWorkspaceId("/workspace"), asSessionId("session"), (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.event",
                 workspace: asWorkspaceId("/workspace"),
                 session: asSessionId("session"),
@@ -373,6 +421,7 @@ describe("sessionEventLog", () => {
                 params: { seq },
             }));
             log.append(asWorkspaceId("/workspace"), asSessionId("session"), (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.event",
                 workspace: asWorkspaceId("/workspace"),
                 session: asSessionId("session"),
@@ -394,6 +443,7 @@ describe("sessionEventLog", () => {
             const log = new SessionEventLog(2);
             for (let index = 0; index < 3; index++) {
                 log.append(asWorkspaceId("/workspace"), asSessionId("session"), (seq) => ({
+                    jsonrpc: "2.0",
                     method: "session.event",
                     workspace: asWorkspaceId("/workspace"),
                     session: asSessionId("session"),
@@ -414,6 +464,7 @@ describe("sessionEventLog", () => {
         it("releases one session without disturbing other streams", () => {
             const log = new SessionEventLog();
             log.append(asWorkspaceId("/workspace"), asSessionId("drop"), (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.event",
                 workspace: asWorkspaceId("/workspace"),
                 session: asSessionId("drop"),
@@ -421,6 +472,7 @@ describe("sessionEventLog", () => {
                 params: {},
             }));
             log.append(asWorkspaceId("/workspace"), asSessionId("keep"), (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.event",
                 workspace: asWorkspaceId("/workspace"),
                 session: asSessionId("keep"),
@@ -448,6 +500,7 @@ describe("sessionEventLog", () => {
             const log = new SessionEventLog();
             for (const workspace of [asWorkspaceId("/dispose"), asWorkspaceId("/keep")]) {
                 log.append(asWorkspaceId(workspace), asSessionId("session"), (seq) => ({
+                    jsonrpc: "2.0",
                     method: "session.event",
                     workspace,
                     session: asSessionId("session"),
@@ -473,6 +526,7 @@ describe("sessionEventLog", () => {
             const sid = asSessionId("session");
             for (let i = 0; i < 5; i++) {
                 log.append(ws, sid, (seq) => ({
+                    jsonrpc: "2.0",
                     method: "session.event",
                     workspace: ws,
                     session: sid,
@@ -481,6 +535,7 @@ describe("sessionEventLog", () => {
                 }));
             }
             const tombstone = log.append(ws, sid, (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.deleted",
                 workspace: ws,
                 session: sid,
@@ -504,6 +559,7 @@ describe("sessionEventLog", () => {
             const sid = asSessionId("session");
             for (let i = 0; i < 5; i++) {
                 log.append(ws, sid, (seq) => ({
+                    jsonrpc: "2.0",
                     method: "session.event",
                     workspace: ws,
                     session: sid,
@@ -513,6 +569,7 @@ describe("sessionEventLog", () => {
             }
             log.clearSession(ws, sid);
             const after = log.append(ws, sid, (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.deleted",
                 workspace: ws,
                 session: sid,
@@ -538,6 +595,7 @@ describe("sessionEventLog", () => {
             sid: ReturnType<typeof asSessionId>,
         ) {
             return log.append(ws, sid, (seq) => ({
+                jsonrpc: "2.0",
                 method: "session.event" as const,
                 workspace: ws,
                 session: sid,
@@ -662,6 +720,7 @@ describe("durablePushLog", () => {
 
     function frame(session: string, seq: number, params: Record<string, unknown> = {}): ServerPush {
         return {
+            jsonrpc: "2.0",
             method: "session.event",
             workspace: WS,
             session: asSessionId(session),

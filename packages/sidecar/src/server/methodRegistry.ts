@@ -9,8 +9,9 @@
  * byte-exact JSON.stringify(params) fingerprints and bounded settled records.
  */
 
-import type { WorkspaceId } from "@taco-ai/protocol";
+import type { RpcId, WorkspaceId } from "@taco-ai/protocol";
 import {
+    ErrorCodes,
     RPC,
     type RpcContractKey,
     type RpcParams,
@@ -18,15 +19,18 @@ import {
     rpcContract,
     rpcSchemas,
 } from "@taco-ai/protocol";
+import { DomainError } from "../lib/domainError.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 
 export interface MethodCtx<P, EnsureWorkspace extends boolean = true> {
-    readonly id: string;
+    readonly id: RpcId;
     readonly workspace: EnsureWorkspace extends true ? WorkspaceRuntime : undefined;
     readonly cwd: WorkspaceId;
     readonly server: ServerRpcSurface;
     readonly params: P;
+    /** Absent for in-process callers, which hold no attach reference. */
+    readonly connectionId?: string;
 }
 
 /**
@@ -86,10 +90,66 @@ export function registerMethod<K extends RpcContractKey, EnsureWorkspace extends
     });
 }
 
+/** Server surfaces that may be absent; only these accept a service guard. */
+type OptionalServiceKey = {
+    [K in keyof ServerRpcSurface]: undefined extends ServerRpcSurface[K] ? K : never;
+}[keyof ServerRpcSurface];
+
+export interface RegisterServiceMethodOptions<EnsureWorkspace extends boolean>
+    extends RegisterMethodOptions {
+    ensureWorkspace?: EnsureWorkspace;
+    /** Complete message used when the service is absent. Defaults to `${service} service unavailable`. */
+    serviceLabel?: string;
+    /** Wire code used when the service is absent. Defaults to `internal`. */
+    serviceErrorCode?: string;
+}
+
+/**
+ * Registers a method whose body is "resolve an optional service, then call it".
+ *
+ * The guard and its wire error are written once instead of at every call site,
+ * and the handler receives the narrowed service so it never re-checks.
+ */
+export function registerServiceMethod<
+    K extends RpcContractKey,
+    S extends OptionalServiceKey & keyof ServerRpcSurface,
+    EnsureWorkspace extends boolean = false,
+>(
+    key: K,
+    service: S,
+    handler: (
+        ctx: MethodCtx<RpcParams<K>, EnsureWorkspace> & {
+            readonly service: NonNullable<ServerRpcSurface[S]>;
+        },
+    ) => RpcResult<K> | Promise<RpcResult<K>>,
+    options: RegisterServiceMethodOptions<EnsureWorkspace> = {},
+): void {
+    const {
+        ensureWorkspace = false as EnsureWorkspace,
+        serviceLabel = `${service} service unavailable`,
+        serviceErrorCode = ErrorCodes.Internal,
+        ...methodOptions
+    } = options;
+    registerMethod(
+        key,
+        ensureWorkspace,
+        async (ctx) => {
+            const serviceValue = ctx.server[service];
+            if (!serviceValue) {
+                throw new RpcHandlerError(serviceErrorCode, serviceLabel);
+            }
+            return handler({
+                ...ctx,
+                service: serviceValue as NonNullable<ServerRpcSurface[S]>,
+            });
+        },
+        methodOptions,
+    );
+}
+
 /**
  * Registers a method that is not part of the wire contract.
  *
- * Only process-level probes without a runtime are supported.
  * Tests use this to stand up a probe method without adding it to the
  * published contract. Production methods belong in the contract table and
  * should use {@link registerMethod} so their types stay checked.
@@ -119,13 +179,8 @@ export function listRegisteredMethods(): string[] {
 }
 
 /** Handlers throw RpcHandlerError to carry code/message; dispatch turns it into RpcResponse.error */
-export class RpcHandlerError extends Error {
-    constructor(
-        public readonly code: string,
-        message: string,
-        public readonly data?: unknown,
-    ) {
-        super(message);
-        this.name = "RpcHandlerError";
+export class RpcHandlerError extends DomainError {
+    get code(): string {
+        return this.rpcCode;
     }
 }

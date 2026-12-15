@@ -13,7 +13,7 @@
  */
 
 import type { ConfigPatchResult, GlobalConfigPatch } from "@taco-ai/protocol";
-import { asSessionId, ErrorCodes, IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { asSessionId, BOT_CWD_PREFIX, ErrorCodes, IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { updateGlobalConfigAsync, validateCommandPermissions } from "../../config/config.ts";
 import { PRODUCT_NAME_EDIT_GUIDANCE } from "../../config/productIdentity.ts";
 import { createLogger } from "../../lib/logger.ts";
@@ -47,6 +47,7 @@ export function registerConfigHandlers(): void {
             }
             if (
                 cwd.startsWith(IM_CWD_PREFIX) ||
+                cwd.startsWith(BOT_CWD_PREFIX) ||
                 workspace.getSessionKind(asSessionId(sessionId)) !== "main"
             ) {
                 throw new RpcHandlerError(

@@ -7,9 +7,18 @@
  */
 
 import {
+    BOT_CWD_PREFIX,
+    type BotChannelBindingsUpdatedParams,
+    type BotGroupMemberStatusParams,
+    type BotGroupMessagePushParams,
+    type BotGroupUpdatedParams,
+    type BotStatusParams,
+    type BotsUpdatedParams,
     type ChannelStatusEntry,
     IM_CWD_PREFIX,
+    type PushMethodName,
     PushMethods,
+    type PushParams,
     WORKSPACE_ANY,
 } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
@@ -41,9 +50,9 @@ export class ServerBroadcasts {
         );
     }
 
-    /** Fans a channel binding transition out to every non-IM workspace. */
+    /** Fans a channel binding transition out to every local workspace. */
     channelStatus(channel: ChannelStatusEntry): void {
-        this.emitNonImWorkspaces(PushMethods.ChannelStatusChanged, { channel });
+        this.emitLocalWorkspaces(PushMethods.ChannelStatusChanged, { channel });
     }
 
     /** One process-wide refresh reaches clients even with no local runtime. */
@@ -75,8 +84,49 @@ export class ServerBroadcasts {
     }
 
     imPolicyChanged(channelId: string): void {
-        // Non-IM workspaces host the Channels pane where the policy editor lives.
-        this.emitNonImWorkspaces(PushMethods.ImPolicyChanged, { channelId });
+        // Local workspaces host the Channels pane where the policy editor lives.
+        this.emitLocalWorkspaces(PushMethods.ImPolicyChanged, { channelId });
+    }
+
+    /** Process-wide notification emitted whenever a bot is created, updated, or deleted. */
+    botsUpdated(params: BotsUpdatedParams): void {
+        this.emitProcessPush(PushMethods.BotsUpdated, params, "bots.updated");
+    }
+
+    /** Process-wide notification emitted when a bot's aggregate live state changes. */
+    botStatus(params: BotStatusParams): void {
+        this.emitProcessPush(PushMethods.BotStatus, params, "bots.status");
+    }
+
+    botChannelBindingsUpdated(params: BotChannelBindingsUpdatedParams): void {
+        this.emitProcessPush(PushMethods.BotChannelBindingsUpdated, params, "botChannels.updated");
+    }
+
+    botGroupUpdated(params: BotGroupUpdatedParams): void {
+        this.emitProcessPush(PushMethods.BotGroupUpdated, params, "botGroups.updated");
+    }
+
+    botGroupMessage(params: BotGroupMessagePushParams): void {
+        this.emitProcessPush(PushMethods.BotGroupMessage, params, "botGroups.message");
+    }
+
+    botGroupMemberStatus(params: BotGroupMemberStatusParams): void {
+        this.emitProcessPush(PushMethods.BotGroupMemberStatus, params, "botGroups.memberStatus");
+    }
+
+    private emitProcessPush(
+        method: (typeof PushMethods)[keyof typeof PushMethods],
+        params: unknown,
+        label: string,
+    ): void {
+        const frame = makePushFrame({
+            method,
+            workspace: WORKSPACE_ANY,
+            params,
+        });
+        void this.deps.workspacePush
+            .sendToClients(frame)
+            .catch((error) => log.warn(`${label} broadcast failed`, error));
     }
 
     /** Cancel any pending debounced activity timer during server shutdown. */
@@ -91,10 +141,14 @@ export class ServerBroadcasts {
         }
     }
 
-    private emitNonImWorkspaces(
-        method: Parameters<WorkspacePush["emit"]>[0],
-        params: Record<string, unknown>,
-    ): void {
+    private emitLocalWorkspaces<M extends PushMethodName>(method: M, params: PushParams<M>): void {
+        for (const cwd of this.deps.workspaces.keys()) {
+            if (cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX)) continue;
+            this.deps.workspacePush.emit(method, cwd, undefined, params);
+        }
+    }
+
+    private emitNonImWorkspaces<M extends PushMethodName>(method: M, params: PushParams<M>): void {
         for (const cwd of this.deps.workspaces.keys()) {
             if (cwd.startsWith(IM_CWD_PREFIX)) continue;
             this.deps.workspacePush.emit(method, cwd, undefined, params);
@@ -108,7 +162,7 @@ export class ServerBroadcasts {
                     dirKey !== undefined &&
                     workspaceKey(workspace.resourceOwners.memory) !== dirKey
                 ) {
-                    if (workspace.scope.kind !== "im") return;
+                    if (workspace.scope.kind !== "im" && workspace.scope.kind !== "bot") return;
                     const roots = () => [
                         ...workspace.associatedRoots(),
                         ...(workspace.inheritsManagedGlobalMemory()

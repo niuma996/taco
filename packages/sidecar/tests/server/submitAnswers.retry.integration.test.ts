@@ -7,7 +7,7 @@ import { createModels } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
-import { createPlanModeState, enterPlanMode } from "../../src/plan/planModeState.ts";
+import { createPlanModeState, enterPlanMode } from "../../src/plan/planMode.ts";
 import { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";

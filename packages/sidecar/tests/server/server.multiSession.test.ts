@@ -14,16 +14,17 @@ import {
     ErrorCodes,
     type PromptResult,
     PushMethods,
-    type RpcRequest,
-    type RpcResponse,
+    type RpcCall,
     type ServerPush,
     SIDECAR_PROTOCOL_VERSION,
 } from "@taco-ai/protocol";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import type { ServerFrame } from "../../src/server/transport.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+import { asCommandResponse, wireLine } from "../_helpers/wireReply.ts";
 
 useTempTacoHome("multi-session-rpc");
 
@@ -57,7 +58,7 @@ function eventsFor(
 ): SessionEventPush[] {
     return transport.sent.filter(
         (frame): frame is SessionEventPush =>
-            !("ok" in frame) &&
+            "method" in frame &&
             frame.method === PushMethods.Event &&
             frame.workspace === target.workspace &&
             frame.session === target.sessionId,
@@ -65,21 +66,23 @@ function eventsFor(
 }
 
 class RpcTransport extends InMemoryTransport {
-    private readonly responses = new Map<string, ReturnType<typeof deferred<RpcResponse>>>();
+    private readonly responses = new Map<string, ReturnType<typeof deferred<CommandResponse>>>();
 
     override async send(frame: ServerFrame): Promise<void> {
         await super.send(frame);
-        if ("ok" in frame) {
-            this.responses.get(frame.id)?.resolve(frame);
-            this.responses.delete(frame.id);
+        if (!("method" in frame) && "id" in frame) {
+            const key = String(frame.id);
+            this.responses.get(key)?.resolve(asCommandResponse(frame));
+            this.responses.delete(key);
         }
     }
 
-    request(request: RpcRequest): Promise<RpcResponse> {
-        assert.ok(!this.responses.has(request.id), "request ids must be unique");
-        const response = deferred<RpcResponse>();
-        this.responses.set(request.id, response);
-        this.simulateRequest(JSON.stringify(request));
+    request(request: RpcCall): Promise<CommandResponse> {
+        const key = String(request.id);
+        assert.ok(!this.responses.has(key), "request ids must be unique");
+        const response = deferred<CommandResponse>();
+        this.responses.set(key, response);
+        this.simulateRequest(wireLine(request));
         return response.promise;
     }
 }
@@ -141,7 +144,7 @@ it("runs A1/A2/B1 through ConnectionServer concurrently and aborts only A1", {
         systemPrompt: "Return the requested test label.",
     });
     const transport = new RpcTransport();
-    const pending: Promise<RpcResponse>[] = [];
+    const pending: Promise<CommandResponse>[] = [];
     t.after(async () => {
         for (const gate of gates.values()) gate.release.resolve();
         await Promise.allSettled(pending);
@@ -198,7 +201,7 @@ it("runs A1/A2/B1 through ConnectionServer concurrently and aborts only A1", {
     for (const target of targets) {
         const starts = transport.sent.filter(
             (frame) =>
-                !("ok" in frame) &&
+                "method" in frame &&
                 frame.method === PushMethods.Event &&
                 frame.workspace === target.workspace &&
                 frame.session === target.sessionId &&
@@ -206,7 +209,10 @@ it("runs A1/A2/B1 through ConnectionServer concurrently and aborts only A1", {
         );
         assert.equal(starts.length, 1, `${target.label} must enter its own run before release`);
         assert.equal(
-            transport.sent.some((frame) => "ok" in frame && frame.id === `prompt-${target.label}`),
+            transport.sent.some(
+                (frame) =>
+                    !("method" in frame) && "id" in frame && frame.id === `prompt-${target.label}`,
+            ),
             false,
         );
     }
@@ -238,7 +244,9 @@ it("runs A1/A2/B1 through ConnectionServer concurrently and aborts only A1", {
     for (const label of ["A2", "B1"] as const) {
         assert.equal(gates.get(label)?.signal?.aborted, false, `${label} must survive stopping A1`);
         assert.equal(
-            transport.sent.some((frame) => "ok" in frame && frame.id === `prompt-${label}`),
+            transport.sent.some(
+                (frame) => !("method" in frame) && "id" in frame && frame.id === `prompt-${label}`,
+            ),
             false,
         );
         gates.get(label)?.release.resolve();

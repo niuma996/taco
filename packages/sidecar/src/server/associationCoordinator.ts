@@ -8,6 +8,7 @@
 import { join } from "node:path";
 import type { WorkspaceAssociationKey, WorkspaceId } from "@taco-ai/protocol";
 import { loadAgents } from "../agents/loadAgents.ts";
+import { tacoHome } from "../config/tacoHome.ts";
 import { resolveAgentDirs } from "../config/workspaceConfigSources.ts";
 import { createLogger } from "../lib/logger.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
@@ -175,6 +176,10 @@ export class AssociationCoordinator {
                 await loadAgents({
                     builtinDir,
                     userDirs: resolveAgentDirs(ws.configSources),
+                    // Only the user's own global scope may carry an acp
+                    // definition; the rescan enforces the same rule as the
+                    // initial load.
+                    acpDirs: [join(tacoHome(), "agents")],
                 }),
             );
         }

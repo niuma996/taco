@@ -19,7 +19,7 @@ import type {
     SkillsWriteResult,
 } from "@taco-ai/protocol";
 import { resolveSkillDirs } from "../../config/workspaceConfigSources.ts";
-import { loadSkillCatalog, skillScopeOf } from "../../skills/skillCatalog.ts";
+import { loadSkillCatalog } from "../../skills/skillCatalog.ts";
 import { parseSkillDocument } from "../../skills/skillFrontmatter.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
@@ -46,7 +46,6 @@ function scopeContext(workspace: MethodCtx<unknown>["workspace"]): SkillScopeCon
 }
 
 function skillProvenance(
-    workspace: MethodCtx<unknown>["workspace"],
     sources: ReturnType<typeof sourcesForRequest>,
     scope: CatalogScope | undefined,
     ctx: SkillScopeContext,
@@ -75,15 +74,12 @@ function skillProvenance(
             ];
         },
     );
-    return (skill: Pick<TacoSkill, "source" | "filePath">) => {
-        const provenance = resolveConfigurationLayer(skill, roots, scope, (filePath, root) =>
+    return (skill: Pick<TacoSkill, "source" | "filePath">) =>
+        // A compatibility import matches no layer root, so it carries no
+        // layer: claiming one would put it in a layer it does not live in.
+        resolveConfigurationLayer(skill, roots, scope, (filePath, root) =>
             containsWorkspacePath(workspaceAccessPath(root), workspaceAccessPath(filePath)),
         );
-        if (provenance.layer) return provenance;
-        // Compatibility-only imports are not addressable through a scoped scan.
-        const legacyScope = skillScopeOf(skill, workspace.executionCwd, sources);
-        return { ...provenance, ...(legacyScope ? { scope: legacyScope } : {}) };
-    };
 }
 
 /**
@@ -124,27 +120,78 @@ export function registerSkillsHandlers(): void {
         "skillsList",
         true,
         async ({ server, workspace, params }): Promise<SkillsListResult> => {
-            const sources = sourcesForRequest(workspace, params.scope, params.dir);
-            const scan = params.scope
+            const { scope, dir } = catalogSelection(params);
+            const sources = sourcesForRequest(workspace, scope, dir);
+            const scan = scope
                 ? await loadSkillCatalog(
                       workspace.executionCwd,
                       server.extensionRegistry?.extensionSkillDirs() ?? [],
-                      params.scope,
+                      scope,
                       sources,
                   )
                 : undefined;
-            const skills = scan?.skills ?? workspace.resources.skills ?? [];
+            const skills = scan?.skills ?? [...(workspace.resources.skills ?? [])];
+            if (scope === undefined) {
+                // Runtime winners keep unlayered compatibility sources visible; scoped scans restore losers.
+                const paths = new Set(skills.map((skill) => nodePath.resolve(skill.filePath)));
+                const layers = await Promise.all(
+                    (["workspace", "associated", "global", "builtin"] as const).map((scope) =>
+                        loadSkillCatalog(
+                            workspace.executionCwd,
+                            server.extensionRegistry?.extensionSkillDirs() ?? [],
+                            scope,
+                            sources,
+                        ),
+                    ),
+                );
+                for (const skill of layers.flatMap((layer) => layer.skills)) {
+                    const path = nodePath.resolve(skill.filePath);
+                    if (paths.has(path)) continue;
+                    paths.add(path);
+                    skills.push(skill);
+                }
+            }
             const ctx = scopeContext(workspace);
-            const provenance = skillProvenance(workspace, sources, params.scope, ctx);
-            const entries: SkillEntry[] = skills.map((s) => ({
-                name: s.name,
-                description: s.description,
-                filePath: s.filePath,
-                source: s.source,
-                disableModelInvocation: s.disableModelInvocation,
-                inlineOnly: s.inlineOnly,
-                ...provenance(s),
-            }));
+            const provenance = skillProvenance(sources, scope, ctx);
+            const effectiveProvenance = skillProvenance(workspace.configSources, undefined, ctx);
+            const winners = new Map(
+                (workspace.resources.skills ?? []).map((w) => [
+                    w.name,
+                    {
+                        filePath: w.filePath,
+                        resolvedFilePath: nodePath.resolve(w.filePath),
+                        layer: effectiveProvenance(w).layer,
+                    },
+                ]),
+            );
+            const entries: SkillEntry[] = skills.map((s) => {
+                const layerMeta = provenance(s);
+                const winner = winners.get(s.name);
+                const isShadowed =
+                    winner !== undefined &&
+                    winner.layer !== undefined &&
+                    nodePath.resolve(s.filePath) !== winner.resolvedFilePath;
+                return {
+                    name: s.name,
+                    description: s.description,
+                    filePath: s.filePath,
+                    disableModelInvocation: s.disableModelInvocation,
+                    inlineOnly: s.inlineOnly,
+                    ...layerMeta,
+                    ...(isShadowed
+                        ? {
+                              shadowed: true,
+                              // The source of the shadow is the same in every
+                              // view: name the file that won, not only the
+                              // layer that holds it.
+                              shadowedBy:
+                                  winner.layer !== undefined
+                                      ? { ...winner.layer, filePath: winner.filePath }
+                                      : winner.layer,
+                          }
+                        : {}),
+                };
+            });
             // Omit the key entirely when there is nothing wrong, rather than
             // sending `diagnostics: []`. Clients written before this field
             // existed then see a byte-identical result in the common case.
@@ -183,7 +230,6 @@ export function registerSkillsHandlers(): void {
             // frontmatter and body so block scalars and block lists survive.
             const { frontmatter, body } = parseSkillDocument(content);
             const { layer, editable } = skillProvenance(
-                workspace,
                 sources,
                 requestedScope,
                 scopeContext(workspace),

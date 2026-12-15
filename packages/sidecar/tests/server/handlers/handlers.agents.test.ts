@@ -425,14 +425,14 @@ describe("agents.write", () => {
         });
 
         it("writes a workspace-scoped agent under <workspace>/.taco/agents", async () => {
-            await writeUserAgent(params({ scope: "workspace" }), [], ctx());
+            await writeUserAgent(params({ layer: { layer: "workspace" } }), [], ctx());
             assert.deepEqual(readdirSync(projectAgentsDir()), ["my-cc.md"]);
             assert.equal(existsSync(userAgentsDir()), false);
         });
 
         it("refuses a workspace scope when the conversation has no project directory", async () => {
             await assert.rejects(
-                writeUserAgent(params({ scope: "workspace" }), [], {}),
+                writeUserAgent(params({ layer: { layer: "workspace" } }), [], {}),
                 /project directory/,
             );
             assert.equal(existsSync(projectAgentsDir()), false);
@@ -444,7 +444,7 @@ describe("agents.write", () => {
                 filePath: join(userAgentsDir(), "shared.md"),
             });
             await writeUserAgent(
-                params({ agentType: "shared", scope: "workspace" }),
+                params({ agentType: "shared", layer: { layer: "workspace" } }),
                 [global],
                 ctx(),
             );
@@ -452,7 +452,7 @@ describe("agents.write", () => {
 
             await assert.rejects(
                 writeUserAgent(
-                    params({ agentType: "shared", scope: "global" }),
+                    params({ agentType: "shared", layer: { layer: "global" } }),
                     [inProject("shared")],
                     ctx(),
                 ),
@@ -473,7 +473,7 @@ describe("agents.write", () => {
                     filePath: join(associatedDir, "shared-associated.md"),
                 });
                 await writeUserAgent(
-                    params({ agentType: "shared-associated", scope: "workspace" }),
+                    params({ agentType: "shared-associated", layer: { layer: "workspace" } }),
                     [associated],
                     associatedCtx(),
                 );
@@ -483,8 +483,7 @@ describe("agents.write", () => {
                 await writeUserAgent(
                     params({
                         agentType: "shared-global",
-                        scope: "associated",
-                        dir: associatedRoot,
+                        layer: { layer: "associated", associatedDir: associatedRoot },
                     }),
                     [global],
                     associatedCtx(),
@@ -502,7 +501,7 @@ describe("agents.write", () => {
             ]) {
                 await assert.rejects(
                     writeUserAgent(
-                        params({ agentType: "explorer", scope: "workspace" }),
+                        params({ agentType: "explorer", layer: { layer: "workspace" } }),
                         [def({ agentType: "explorer", filePath })],
                         ctx(),
                     ),
@@ -513,15 +512,19 @@ describe("agents.write", () => {
 
         it("rejects a create that would overwrite a file the catalog does not show", async () => {
             // The global copy is hidden behind a workspace one of the same name.
-            await writeUserAgent(params({ agentType: "hidden", scope: "global" }), [], ctx());
             await writeUserAgent(
-                params({ agentType: "hidden", scope: "workspace" }),
+                params({ agentType: "hidden", layer: { layer: "global" } }),
+                [],
+                ctx(),
+            );
+            await writeUserAgent(
+                params({ agentType: "hidden", layer: { layer: "workspace" } }),
                 [def({ agentType: "hidden" })],
                 ctx(),
             );
             await assert.rejects(
                 writeUserAgent(
-                    params({ agentType: "hidden", scope: "global" }),
+                    params({ agentType: "hidden", layer: { layer: "global" } }),
                     [inProject("hidden")],
                     ctx(),
                 ),
@@ -532,7 +535,11 @@ describe("agents.write", () => {
         it("moves a definition between scopes: writes the new file, removes the old", async () => {
             await writeUserAgent(params({ agentType: "mover" }), [], ctx());
             await writeUserAgent(
-                params({ agentType: "mover", scope: "workspace", previousAgentType: "mover" }),
+                params({
+                    agentType: "mover",
+                    layer: { layer: "workspace" },
+                    previousAgentType: "mover",
+                }),
                 [def({ agentType: "mover" })],
                 ctx(),
             );
@@ -541,7 +548,11 @@ describe("agents.write", () => {
         });
 
         it("edits in place when scope is omitted", async () => {
-            await writeUserAgent(params({ agentType: "stay", scope: "workspace" }), [], ctx());
+            await writeUserAgent(
+                params({ agentType: "stay", layer: { layer: "workspace" } }),
+                [],
+                ctx(),
+            );
             await writeUserAgent(
                 params({ agentType: "stay", previousAgentType: "stay", description: "v2" }),
                 [inProject("stay")],
@@ -552,10 +563,16 @@ describe("agents.write", () => {
         });
 
         it("deletes from the scope the definition lives in", async () => {
-            await writeUserAgent(params({ agentType: "gone", scope: "workspace" }), [], ctx());
-            await writeUserAgent(params({ agentType: "gone", scope: "global" }), [], ctx()).catch(
-                () => undefined,
+            await writeUserAgent(
+                params({ agentType: "gone", layer: { layer: "workspace" } }),
+                [],
+                ctx(),
             );
+            await writeUserAgent(
+                params({ agentType: "gone", layer: { layer: "global" } }),
+                [],
+                ctx(),
+            ).catch(() => undefined);
             await deleteUserAgent("gone", [inProject("gone")], ctx());
             assert.equal(existsSync(join(projectAgentsDir(), "gone.md")), false);
         });

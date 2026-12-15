@@ -147,8 +147,13 @@ export class DurablePushLog {
             for (const line of complete.split("\n")) {
                 if (line === "") continue;
                 try {
-                    const parsed = JSON.parse(line) as ServerPush;
-                    if (typeof parsed.seq === "number") frames.push(parsed);
+                    const parsed = JSON.parse(line) as ServerPush & { id?: unknown };
+                    if (typeof parsed.seq !== "number") continue;
+                    // Tails written before the JSON-RPC envelope lack `jsonrpc`
+                    // and may carry a push `id`. A notification with an id makes
+                    // a strict client answer it, so normalize on read.
+                    const { id: _id, ...rest } = parsed;
+                    frames.push({ ...rest, jsonrpc: "2.0" });
                 } catch {
                     // Unparseable interior line: skip, keep the rest.
                 }

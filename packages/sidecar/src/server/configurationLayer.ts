@@ -1,5 +1,11 @@
 import { resolve } from "node:path";
-import type { AgentScope, ConfigurationLayer, LayerRef } from "@taco-ai/protocol";
+import type {
+    AgentScope,
+    ConfigurationLayer,
+    EditableLayerRef,
+    LayerFilter,
+    LayerRef,
+} from "@taco-ai/protocol";
 import { containsWorkspacePath } from "../workspace/pathIdentity.ts";
 
 export interface ConfigurationLayerRoot {
@@ -11,8 +17,6 @@ export interface ConfigurationLayerRoot {
 interface LayerProvenance {
     layer?: LayerRef;
     editable: boolean;
-    scope?: AgentScope;
-    associatedDir?: string;
 }
 
 /** Attribute a loaded definition using roots in the loader's winner-first order. */
@@ -33,20 +37,32 @@ export function resolveConfigurationLayer(
     return {
         layer,
         editable: root.editable && (editablePath?.(definition.filePath, root.path) ?? true),
-        ...(layer.layer !== "builtin" ? { scope: layer.layer } : {}),
-        ...(layer.layer === "associated" ? { associatedDir: layer.associatedDir } : {}),
     };
 }
 
-/** Prefer an exact layer reference; legacy scope/dir can still select a whole layer. */
-export function catalogSelection(params: {
-    layer?: LayerRef;
-    scope?: ConfigurationLayer;
-    dir?: string;
-}) {
-    if (!params.layer) return { scope: params.scope, dir: params.dir };
+/**
+ * Invert a layer reference into the scope/dir pair the catalog plumbing
+ * uses internally. An exact ref pins one associated directory; a list
+ * filter may name the associated layer without one.
+ */
+export function catalogSelection(params: { layer?: LayerFilter }): {
+    scope: ConfigurationLayer | undefined;
+    dir: string | undefined;
+} {
+    const layer = params.layer;
     return {
-        scope: params.layer.layer,
-        dir: params.layer.layer === "associated" ? params.layer.associatedDir : undefined,
+        scope: layer?.layer,
+        dir: layer?.layer === "associated" ? layer.associatedDir : undefined,
+    };
+}
+
+/** Invert a write's layer into the scope/dir pair the writers use internally. */
+export function editableSelection(layer: EditableLayerRef | undefined): {
+    scope: AgentScope | undefined;
+    dir: string | undefined;
+} {
+    return {
+        scope: layer?.layer,
+        dir: layer?.layer === "associated" ? layer.associatedDir : undefined,
     };
 }

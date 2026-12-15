@@ -26,11 +26,11 @@ describe("channels.bind", () => {
     /**
      * channels.bind SDK-missing error regression test.
      *
-     * Verifies that when ChannelFactory.create throws WechatSdkMissingError or
-     * WecomSdkMissingError (SDK missing for the corresponding channel),
-     * channels.bind surfaces the error as the coded error code
-     * ("wechat_sdk_missing" / "wecom_sdk_missing") — not "invalid_params" —
-     * through the real dispatchRpc path where normalizeError operates.
+     * Verifies that when ChannelFactory.create throws a ChannelSdkMissingError
+     * subclass (SDK missing for the corresponding channel), channels.bind
+     * surfaces the error as the coded error code "channel_sdk_missing" — with
+     * `{ channel, package }` in `error.data`, not "invalid_params" — through
+     * the real dispatchRpc path where normalizeError operates.
      *
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/channels.bind.test.ts
      */
@@ -43,12 +43,15 @@ describe("channels.bind", () => {
         server: SidecarServer,
         method: string,
         params: unknown,
-    ): Promise<{ ok: boolean; error?: { code: string; message?: string } }> {
+    ): Promise<{
+        ok: boolean;
+        error?: { code: string; message?: string; data?: unknown };
+    }> {
         return server.dispatchRpc({ id: "reg-test", method, params });
     }
 
     describe("channels.bind error codes through dispatchRpc", () => {
-        it("WechatSdkMissingError → code wechat_sdk_missing", async () => {
+        it("WechatSdkMissingError → code channel_sdk_missing with data", async () => {
             // Arrange: inject a channel hook whose bind throws WechatSdkMissingError,
             // simulating what ChannelFactory.create produces when the SDK is absent.
             const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
@@ -65,14 +68,18 @@ describe("channels.bind", () => {
 
             // Assert
             assert.equal(resp.ok, false);
-            assert.equal(resp.error?.code, "wechat_sdk_missing");
+            assert.equal(resp.error?.code, "channel_sdk_missing");
+            assert.deepEqual(resp.error?.data, {
+                channel: "wechat",
+                package: "@wechatbot/wechatbot",
+            });
             assert.ok(
                 resp.error?.message?.includes("@wechatbot/wechatbot"),
                 "message should include the SDK install hint",
             );
         });
 
-        it("WecomSdkMissingError → code wecom_sdk_missing", async () => {
+        it("WecomSdkMissingError → code channel_sdk_missing with data", async () => {
             const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
             // @ts-expect-error — see above
             server.channels = {
@@ -84,7 +91,11 @@ describe("channels.bind", () => {
             const resp = await dispatch(server, "channels.bind", { channelId: "wecom" });
 
             assert.equal(resp.ok, false);
-            assert.equal(resp.error?.code, "wecom_sdk_missing");
+            assert.equal(resp.error?.code, "channel_sdk_missing");
+            assert.deepEqual(resp.error?.data, {
+                channel: "wecom",
+                package: "@wecom/aibot-node-sdk",
+            });
             assert.ok(
                 resp.error?.message?.includes("@wecom/aibot-node-sdk"),
                 "message should include the SDK install hint",
@@ -194,7 +205,11 @@ describe("channels", () => {
     describe("channels.list", () => {
         it("returns available types and configured instances", async () => {
             const { control } = fakeChannels();
-            const result = (await call("channels.list", hook(control), {})) as ChannelsListResult;
+            const result = (await call(
+                "channels.list",
+                hook(control),
+                undefined,
+            )) as ChannelsListResult;
 
             assert.equal(result.available[0].name, "wechat");
             assert.equal(result.configured[0].channelId, "wechat");
@@ -202,7 +217,10 @@ describe("channels", () => {
         });
 
         it("fails with invalid_state when channels are unavailable", async () => {
-            await assert.rejects(call("channels.list", hook(undefined), {}), /not available/);
+            await assert.rejects(
+                call("channels.list", hook(undefined), undefined),
+                /not available/,
+            );
         });
     });
 

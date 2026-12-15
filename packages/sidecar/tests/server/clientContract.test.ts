@@ -150,6 +150,31 @@ test("every facade method serializes a payload accepted by its registered schema
     const id = asSessionId("s");
     await client.initialize({ protocolVersion: SIDECAR_PROTOCOL_VERSION, clientCapabilities: {} });
     await client.workspaceList();
+    await client.botsList({});
+    await client.botsGet({ botId: "alpha" });
+    await client.botsCreate({ name: "Alpha", templateId: "engineer" });
+    await client.botsUpdate({ botId: "alpha", name: "Alpha 2" });
+    await client.botsDelete({ botId: "alpha", purge: false });
+    await client.botsOnboard({ botId: "alpha", uiLocale: "en" });
+    await client.botChannelsListBindings({ channelId: "wecom" });
+    await client.botChannelsSetBinding({
+        channelId: "wecom",
+        target: { kind: "bot", botId: "alpha" },
+        enabled: true,
+    });
+    await client.botChannelsDeleteBinding({ bindingId: "bcb-1" });
+    await client.botGroupsList();
+    await client.botGroupsGet({ groupId: "squad" });
+    await client.botGroupsCreate({ name: "Squad", memberBotIds: ["alpha"] });
+    await client.botGroupsUpdate({ groupId: "squad", relayLimit: 4 });
+    await client.botGroupsDelete({ groupId: "squad" });
+    await client.botGroupsHistory({ groupId: "squad", limit: 20 });
+    await client.botGroupsSend({ groupId: "squad", text: "hi @alpha" });
+    await client.botGroupsAbort({ groupId: "squad" });
+    await client.botTemplatesList();
+    await client.botTemplatesSaveFromBot({ botId: "alpha" });
+    await client.botTemplatesImportDir({ dirPath: "/tmp/tpl" });
+    await client.botTemplatesDelete({ templateId: "custom-tpl" });
     await client.gitInspect({ workspace });
     await client.gitInit({ workspace });
     await client.worktreeList({ workspace });
@@ -232,9 +257,10 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.workspaceAssociationsGet({ key: { scope: "workspace", id: workspace } });
     await client.workspaceAssociationsSet({
         key: { scope: "workspace", id: workspace },
-        roots: ["/other"],
+        entries: [{ path: "/other" }],
     });
     await client.workspaceAssociationsResolve({ workspace });
+    await client.workspaceReportOpened({ roots: [workspace] });
     await client.settingsGet();
     await client.settingsWrite({ global: { defaultModel: "m" } });
     await client.extensionsStatus();
@@ -253,8 +279,8 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.imPolicySetChannelDefault({ channelId: "c", patch: { tools: { shell: null } } });
     await client.imPolicySetChatOverride({ channelId: "c", peerId: "p", chatId: "t", patch: {} });
     await client.imPolicyClearChatOverride({ channelId: "c", peerId: "p", chatId: "t" });
-    await client.providerListModels({ providerId: "p" });
-    await client.providerTestConnection({
+    await client.providersListModels({ providerId: "p" });
+    await client.providersTestConnection({
         baseUrl: "https://example.com",
         api: "anthropic",
         apiKey: "",

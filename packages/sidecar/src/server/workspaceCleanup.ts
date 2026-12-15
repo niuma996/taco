@@ -3,11 +3,13 @@ import { lstat, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import {
     asSessionId,
+    BOT_CWD_PREFIX,
     IM_CWD_PREFIX,
     parseImCwd,
     type WorkspaceCleanupResult,
     type WorkspaceId,
 } from "@taco-ai/protocol";
+import { BOT_GROUP_CWD_PREFIX } from "../bots/botGroupPaths.ts";
 import type { ConversationRouter } from "../channels/conversationRouter.ts";
 import { chatPolicyKey } from "../channels/imWorkspacePolicy.ts";
 import {
@@ -89,6 +91,12 @@ export class WorkspaceCleanupService {
 
     async run(cwd: WorkspaceId, preview: boolean): Promise<WorkspaceCleanupResult> {
         const { home, policy, associations, router } = this.options;
+        if (cwd.startsWith(BOT_CWD_PREFIX) || cwd.startsWith(BOT_GROUP_CWD_PREFIX)) {
+            throw new RpcHandlerError(
+                "invalid_params",
+                "请使用 bots.delete / botGroups.delete 清理机器人工作区。",
+            );
+        }
         const route = parseImCwd(cwd);
         if (cwd.startsWith(IM_CWD_PREFIX) && !route)
             throw new RpcHandlerError("invalid_params", "无效的 IM 工作区。");
@@ -387,4 +395,23 @@ export class WorkspaceCleanupService {
             "工作区仍有活动会话或排队任务，请等待结束后再清理。",
         );
     }
+}
+
+/** Collect all filesystem roots currently accessed by a workspace key for cleanup locking. */
+export function collectWorkspaceCleanupRoots(
+    key: string,
+    runtime: { executionCwd: string; associatedRoots(): readonly string[] } | undefined,
+    imPolicyStore: Pick<ImWorkspacePolicyStore, "resolve">,
+    associationStore: Pick<WorkspaceAssociationStore, "resolve">,
+): string[] {
+    const route = parseImCwd(key);
+    const policy = route ? imPolicyStore.resolve(route) : undefined;
+    return [
+        ...(runtime
+            ? [runtime.executionCwd, ...runtime.associatedRoots()]
+            : associationStore.resolve(key as WorkspaceId).roots),
+        ...(policy?.executionDir.mode === "custom" && policy.executionDir.path
+            ? [policy.executionDir.path]
+            : []),
+    ];
 }

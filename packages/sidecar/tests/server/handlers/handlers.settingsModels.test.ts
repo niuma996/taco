@@ -251,9 +251,9 @@ describe("settings.providerExtraModels", () => {
     });
 });
 
-describe("provider.listModels", () => {
+describe("providers.listModels", () => {
     /**
-     * provider.listModels handler — invokes the registered top-level RPC and
+     * providers.listModels handler — invokes the registered top-level RPC and
      * asserts the schema-tolerance / protocol-branch / error-reason logic.
      *
      * Network is stubbed by re-registering the handler with a fake
@@ -264,7 +264,7 @@ describe("provider.listModels", () => {
      * on globalThis.fetch — that one cannot go through deps without altering
      * the production signature just to make it observable.
      *
-     * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/provider.listModels.test.ts
+     * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/handlers.settingsModels.test.ts
      */
 
     type Stub = (
@@ -310,10 +310,10 @@ describe("provider.listModels", () => {
     });
 
     async function invoke(params: unknown, server: unknown = {}): Promise<unknown> {
-        return callMethod("provider.listModels", { server, params });
+        return callMethod("providers.listModels", { server, params });
     }
 
-    describe("provider.listModels handler", () => {
+    describe("providers.listModels handler", () => {
         it("fetches the same catalog for api=response as for chatcomplete", async () => {
             // The Responses API differs only in its inference endpoint; the model
             // catalog is still {baseUrl}/models with Bearer auth.
@@ -530,7 +530,7 @@ describe("provider.listModels", () => {
         });
     });
 
-    describe("provider.listModels saved branch ({providerId})", () => {
+    describe("providers.listModels saved branch ({providerId})", () => {
         function fakeServer(endpoint?: { baseUrl: string; api: string }, key?: string) {
             return {
                 getProviderEndpoint: () => endpoint,
@@ -652,14 +652,14 @@ describe("provider.listModels", () => {
     });
 });
 
-describe("provider.testConnection", () => {
+describe("providers.testConnection", () => {
     /**
-     * provider.testConnection handler — param resolution, result shaping, and the
+     * providers.testConnection handler — param resolution, result shaping, and the
      * error-reason classifier. The network probe is injected through deps, so
      * no request leaves the process; `performProbe` itself is exercised against a
      * local HTTP stub at the bottom.
      *
-     * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/provider.testConnection.test.ts
+     * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/handlers.settingsModels.test.ts
      */
 
     interface ProbeCall {
@@ -711,7 +711,7 @@ describe("provider.testConnection", () => {
     }
 
     async function invoke(params: unknown, server: unknown = makeServer()) {
-        return callMethod("provider.testConnection", { server, params });
+        return callMethod("providers.testConnection", { server, params });
     }
 
     before(() => {
@@ -734,7 +734,7 @@ describe("provider.testConnection", () => {
         registerProviderTestHandlers({ probe });
     });
 
-    describe("provider.testConnection — saved provider", () => {
+    describe("providers.testConnection — saved provider", () => {
         it("probes with the stored key and reports latency, model and reply", async () => {
             const result = (await invoke({ providerId: "custom:relay", modelId: "gpt-x" })) as {
                 ok: true;
@@ -793,7 +793,7 @@ describe("provider.testConnection", () => {
         });
     });
 
-    describe("provider.testConnection — create-custom form", () => {
+    describe("providers.testConnection — create-custom form", () => {
         it("builds a throwaway provider from the form values", async () => {
             const result = (await invoke({
                 baseUrl: " https://new.example/v1 ",
@@ -826,7 +826,7 @@ describe("provider.testConnection", () => {
         });
     });
 
-    describe("provider.testConnection — failures", () => {
+    describe("providers.testConnection — failures", () => {
         it("maps an error message to a reason and keeps the text", async () => {
             nextReply = (model) =>
                 message(model, {

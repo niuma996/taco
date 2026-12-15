@@ -7,8 +7,7 @@ import {
     asWorkspaceId,
     ErrorCodes,
     RPC,
-    type RpcRequest,
-    type RpcResponse,
+    type RpcCall,
     type RpcValidationErrorData,
     type RpcValidationIssue,
     WORKSPACE_ANY,
@@ -27,6 +26,7 @@ import {
     toCommandOutcome,
     withRequestId,
 } from "./rpcResponse.ts";
+import type { CommandResponse } from "./rpcTypes.ts";
 import { parseJsonPointer } from "./validation.ts";
 import type { WorkspaceCleanupGate } from "./workspaceCleanupGate.ts";
 
@@ -48,11 +48,11 @@ export class RpcDispatcher {
     constructor(private readonly host: RpcDispatchHost) {}
 
     /**
-     * Route an `RpcRequest` through the method registry, TypeBox schema
+     * Route an `RpcCall` through the method registry, TypeBox schema
      * validation, command-idempotency gate, workspace cleanup admission gate,
      * and error normalization.
      */
-    async handle(req: RpcRequest): Promise<RpcResponse> {
+    async handle(req: RpcCall, connectionId?: string): Promise<CommandResponse> {
         const reg = getRegisteredMethod(req.method);
         if (!reg) {
             return err(req.id, ErrorCodes.UnknownMethod, `unknown method: ${req.method}`);
@@ -77,21 +77,21 @@ export class RpcDispatcher {
         }
 
         if (!reg.options.command || req.commandId === undefined) {
-            return await this.execute(req, reg);
+            return await this.execute(req, reg, connectionId);
         }
         if (typeof req.commandId !== "string" || req.commandId.length === 0) {
             return err(req.id, ErrorCodes.InvalidParams, "commandId must be a non-empty string");
         }
 
         // Key/fingerprint extraction stays here (the gate knows nothing
-        // about RpcRequest); error frames are minted here too — their
+        // about RpcCall); error frames are minted here too — their
         // message strings are wire contract asserted verbatim by
         // commandIdempotency.test.ts.
         const key = `${req.method}\u0000${req.commandId}`;
         const fingerprint = JSON.stringify(req.params ?? null);
         const turnKey = reg.options.turnStart ? getTurnKey(req.params) : undefined;
         const result = this.host.idempotency.run(key, fingerprint, turnKey, () =>
-            this.execute(req, reg).then(toCommandOutcome),
+            this.execute(req, reg, connectionId).then(toCommandOutcome),
         );
         if (result === "conflict") {
             return err(
@@ -111,25 +111,29 @@ export class RpcDispatcher {
     }
 
     private async execute(
-        req: RpcRequest,
+        req: RpcCall,
         reg: NonNullable<ReturnType<typeof getRegisteredMethod>>,
-    ): Promise<RpcResponse> {
+        connectionId?: string,
+    ): Promise<CommandResponse> {
         const params = (req.params ?? {}) as Record<string, unknown>;
         const cwd = params[reg.routeParam ?? "workspace"];
         if (typeof cwd !== "string" || CLEANUP_GATE_BYPASS_METHODS.has(req.method)) {
-            return this.executeAdmitted(req, reg);
+            return this.executeAdmitted(req, reg, connectionId);
         }
         try {
-            return await this.host.cleanupGate.run(cwd, () => this.executeAdmitted(req, reg));
+            return await this.host.cleanupGate.run(cwd, () =>
+                this.executeAdmitted(req, reg, connectionId),
+            );
         } catch (error) {
             return normalizeError(req.id, error);
         }
     }
 
     private async executeAdmitted(
-        req: RpcRequest,
+        req: RpcCall,
         reg: NonNullable<ReturnType<typeof getRegisteredMethod>>,
-    ): Promise<RpcResponse> {
+        connectionId?: string,
+    ): Promise<CommandResponse> {
         try {
             let workspace: WorkspaceRuntime | undefined;
             let cwd: WorkspaceId = WORKSPACE_ANY;
@@ -143,10 +147,14 @@ export class RpcDispatcher {
                         `missing required field: ${reg.routeParam}`,
                     );
                 }
+                // "*" is the process-level broadcast sentinel, not a workspace path.
+                if (route === WORKSPACE_ANY) {
+                    return err(req.id, ErrorCodes.InvalidParams, `invalid ${reg.routeParam}`);
+                }
                 cwd = asWorkspaceId(route);
             }
             if (reg.ensureWorkspace) {
-                if (!reg.routeParam || cwd === WORKSPACE_ANY) {
+                if (!reg.routeParam) {
                     return err(
                         req.id,
                         ErrorCodes.InvalidParams,
@@ -162,6 +170,7 @@ export class RpcDispatcher {
                 cwd,
                 server: this.host.server,
                 params: req.params,
+                connectionId,
             };
             const result = await reg.handler(ctx);
             return ok(req.id, result);

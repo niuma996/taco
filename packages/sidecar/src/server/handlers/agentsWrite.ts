@@ -18,17 +18,22 @@ import {
     AGENT_TYPE_PATTERN,
     type AgentScope,
     type AgentsWriteParams,
+    ErrorCodes,
 } from "@taco-ai/protocol";
 import { loadAgentDir, parseAgentMarkdown } from "../../agents/loadAgents.ts";
 import { type AgentDefinition, DEFAULT_SUBAGENT_RUNTIME } from "../../agents/types.ts";
 import { tacoHome } from "../../config/tacoHome.ts";
+import { DomainError } from "../../lib/domainError.ts";
 import { writeTextAtomic } from "../../store/atomicFile.ts";
-import { type ConfigurationLayerRoot, resolveConfigurationLayer } from "../configurationLayer.ts";
+import {
+    type ConfigurationLayerRoot,
+    editableSelection,
+    resolveConfigurationLayer,
+} from "../configurationLayer.ts";
 
-export class AgentWriteError extends Error {
+export class AgentWriteError extends DomainError {
     constructor(message: string) {
-        super(message);
-        this.name = "AgentWriteError";
+        super(ErrorCodes.InvalidParams, message);
     }
 }
 
@@ -169,7 +174,16 @@ export function agentScopeOf(
     ctx: AgentScopeContext = {},
 ): AgentScope | undefined {
     const provenance = resolveConfigurationLayer(def, agentLayerRoots(ctx));
-    return provenance.editable ? provenance.scope : undefined;
+    const layer = provenance.layer;
+    return provenance.editable && layer !== undefined && layer.layer !== "builtin"
+        ? layer.layer
+        : undefined;
+}
+
+/** The granted associated root a definition lives in, when it lives in one. */
+function associatedDirOf(def: AgentDefinition, ctx: AgentScopeContext): string | undefined {
+    const layer = resolveConfigurationLayer(def, agentLayerRoots(ctx)).layer;
+    return layer?.layer === "associated" ? layer.associatedDir : undefined;
 }
 
 /** True when the definition lives in a directory the editor owns. */
@@ -238,6 +252,31 @@ function renderAgentMarkdown(p: AgentsWriteParams): string {
         if (codexLines.length > 0) {
             lines.push("codex:", ...codexLines);
         }
+    }
+    // ACP engine settings live in their own `acp:` block. The command is
+    // always written — it is the whole definition. env/mcpServers serialize
+    // as JSON flow values, which are valid YAML 1.2 and parse losslessly.
+    if (p.runtime === "acp" && p.acp !== undefined) {
+        const acpLines = [`  command: ${JSON.stringify(p.acp.command)}`];
+        if (p.acp.args !== undefined && p.acp.args.length > 0) {
+            acpLines.push(`  args: ${JSON.stringify(p.acp.args)}`);
+        }
+        if (p.acp.env !== undefined && Object.keys(p.acp.env).length > 0) {
+            acpLines.push(`  env: ${JSON.stringify(p.acp.env)}`);
+        }
+        if (p.acp.cwd !== undefined) {
+            acpLines.push(`  cwd: ${JSON.stringify(p.acp.cwd)}`);
+        }
+        if (p.acp.model !== undefined && p.acp.model.trim() !== "") {
+            acpLines.push(`  model: ${JSON.stringify(p.acp.model.trim())}`);
+        }
+        if (p.acp.permissions !== undefined && p.acp.permissions !== "read-only") {
+            acpLines.push(`  permissions: ${JSON.stringify(p.acp.permissions)}`);
+        }
+        if (p.acp.mcpServers !== undefined && p.acp.mcpServers.length > 0) {
+            acpLines.push(`  mcpServers: ${JSON.stringify(p.acp.mcpServers)}`);
+        }
+        lines.push("acp:", ...acpLines);
     }
     lines.push(`maxTurns: ${p.maxTurns}`);
     // Only written when set: the derived default follows the turn budget, so
@@ -335,25 +374,51 @@ export async function writeUserAgent(
         // No model requirement: an agent that pins none inherits the user's
         // own Codex configuration, the same way a Claude Code agent inherits
         // the user's Claude settings.
+    } else if (params.runtime === "acp") {
+        if (
+            params.permissionMode !== undefined ||
+            params.cwd !== undefined ||
+            params.codex !== undefined
+        ) {
+            throw new AgentWriteError(
+                "permissionMode, cwd and codex settings do not apply to the acp runtime — use acp.cwd instead",
+            );
+        }
+        // The ACP agent owns its toolset; taco has no whitelist to enforce,
+        // only the acp.permissions gate over its permission requests.
+        if (params.tools !== undefined) {
+            throw new AgentWriteError(
+                "tools does not apply to the acp runtime — the external agent owns its toolset; gate it through acp.permissions",
+            );
+        }
+        if (params.acp === undefined || params.acp.command.trim() === "") {
+            throw new AgentWriteError("acp settings require a command to spawn (acp.command)");
+        }
     } else if (params.codex !== undefined) {
         throw new AgentWriteError('codex settings require runtime: "codex"');
+    } else if (params.acp !== undefined) {
+        throw new AgentWriteError('acp settings require runtime: "acp"');
     }
     const target = params.agentType;
     const previousType = params.previousAgentType;
     const previous = currentAgents.find((a) => a.agentType === previousType);
+    const { scope: requestedScope, dir: requestedDir } = editableSelection(params.layer);
+    const { scope: requestedPreviousScope, dir: requestedPreviousDir } = editableSelection(
+        params.previousLayer,
+    );
     const previousScope =
         previousType === undefined
             ? undefined
-            : (params.previousScope ?? requireEditable(previous, previousType, ctx));
+            : (requestedPreviousScope ?? requireEditable(previous, previousType, ctx));
     // The directory the replaced definition lives in. It defaults to the
     // target's directory — the common case is an in-place edit — but a move
     // between associated directories names the old one explicitly.
     const previousDir =
-        params.previousDir ??
-        (params.previousScope === undefined && previous
-            ? resolveConfigurationLayer(previous, agentLayerRoots(ctx)).associatedDir
+        requestedPreviousDir ??
+        (requestedPreviousScope === undefined && previous
+            ? associatedDirOf(previous, ctx)
             : undefined) ??
-        params.dir;
+        requestedDir;
     const previousDef =
         previousType !== undefined && previousScope !== undefined
             ? await readUserAgent(previousType, previousScope, ctx, previousDir)
@@ -369,12 +434,25 @@ export async function writeUserAgent(
         const keptCwd = previousDef !== undefined && previousDef.codex?.cwd === params.codex.cwd;
         if (!keptCwd) await requireAllowedCwd(params.codex.cwd, ctx);
     }
-    const scope = params.scope ?? previousScope ?? "global";
+    if (params.runtime === "acp" && params.acp?.cwd !== undefined) {
+        const keptCwd = previousDef !== undefined && previousDef.acp?.cwd === params.acp.cwd;
+        if (!keptCwd) await requireAllowedCwd(params.acp.cwd, ctx);
+    }
+    const scope = requestedScope ?? previousScope ?? "global";
+    // An acp definition names an arbitrary command to spawn, so it lives only
+    // in the user's own global scope — never a workspace or associated file a
+    // clone could ship. The loader enforces the same rule for hand-written
+    // files; this is the editor/RPC side.
+    if (params.runtime === "acp" && scope !== "global") {
+        throw new AgentWriteError(
+            "acp agents live only in the global scope — the definition names an arbitrary command, so a workspace or associated directory must not carry one",
+        );
+    }
     const previousPath = previousDef?.filePath;
     const targetDir = agentsDirFor(
         scope,
         ctx,
-        params.dir ?? (scope === "associated" ? previousDir : undefined),
+        requestedDir ?? (scope === "associated" ? previousDir : undefined),
     );
     // In-place edits keep hand-written filenames; moves and renames use the new name.
     const targetPath =
@@ -389,13 +467,15 @@ export async function writeUserAgent(
     const existing = currentAgents.find((a) => a.agentType === target);
     if (existing !== undefined && target !== previousType) {
         const provenance = resolveConfigurationLayer(existing, agentLayerRoots(ctx));
+        const existingScope =
+            provenance.layer !== undefined && provenance.layer.layer !== "builtin"
+                ? provenance.layer.layer
+                : undefined;
         const layerRank = { global: 0, associated: 1, workspace: 2 } as const;
         const shadowsFallback =
-            provenance.scope !== undefined &&
-            (layerRank[scope] > layerRank[provenance.scope] ||
-                (scope === "workspace" &&
-                    provenance.scope === "workspace" &&
-                    !provenance.editable));
+            existingScope !== undefined &&
+            (layerRank[scope] > layerRank[existingScope] ||
+                (scope === "workspace" && existingScope === "workspace" && !provenance.editable));
         if (!shadowsFallback) {
             throw new AgentWriteError(
                 `agent type "${target}" already exists (${existing.source}) — pick another name`,
@@ -403,10 +483,11 @@ export async function writeUserAgent(
         }
     }
     // The "already exists" check scans the *target* directory: a definition of
-    // the same name in a different layer is a shadow, not a collision.
-    const targetDefinition = (await loadAgentDir(targetDir, "user")).find(
-        (agent) => agent.agentType === target && agent.filePath !== previousPath,
-    );
+    // the same name in a different layer is a shadow, not a collision. The
+    // global scope may hold an acp definition, so it must be visible here.
+    const targetDefinition = (
+        await loadAgentDir(targetDir, "user", scope === "global" ? { allowAcp: true } : undefined)
+    ).find((agent) => agent.agentType === target && agent.filePath !== previousPath);
     if (targetDefinition || (targetPath !== previousPath && existsSync(targetPath))) {
         throw new AgentWriteError(
             `agent type "${target}" already exists in the ${scope} directory — pick another name`,
@@ -453,7 +534,15 @@ export async function readUserAgent(
               // one, and the user's first-listed directory must win.
               (ctx.associatedAgentDirs ?? []).map((entry) => entry.dir).reverse()
             : [agentsDirFor(scope, ctx, dir)];
-    const definition = (await Promise.all(dirs.map((d) => loadAgentDir(d, "user"))))
+    const definition = (
+        await Promise.all(
+            dirs.map((d) =>
+                // The global scope is the only layer allowed to hold an acp
+                // definition, so reading it must not filter that runtime out.
+                loadAgentDir(d, "user", scope === "global" ? { allowAcp: true } : undefined),
+            ),
+        )
+    )
         .flat()
         .filter((agent) => agent.agentType === agentType)
         .at(-1);
@@ -479,8 +568,7 @@ export async function deleteUserAgent(
     }
     const previous = currentAgents.find((a) => a.agentType === agentType);
     const scope = requireEditable(previous, agentType, ctx);
-    const previousDir =
-        previous && resolveConfigurationLayer(previous, agentLayerRoots(ctx)).associatedDir;
+    const previousDir = previous ? associatedDirOf(previous, ctx) : undefined;
     const definition = await readUserAgent(agentType, scope, ctx, dir ?? previousDir);
     await rm(definition.filePath, { force: true });
 }

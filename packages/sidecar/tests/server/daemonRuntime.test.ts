@@ -9,22 +9,25 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { type RpcResponse, SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
+import { asCommandResponse } from "../_helpers/wireReply.ts";
 
 function client(socket: Socket) {
-    const pending = new Map<string, (response: RpcResponse) => void>();
+    const pending = new Map<string, (response: CommandResponse) => void>();
     const reader = createInterface({ input: socket });
     reader.on("line", (line) => {
-        const response = JSON.parse(line) as RpcResponse;
-        if ("ok" in response) {
-            pending.get(response.id)?.(response);
-            pending.delete(response.id);
+        const response = JSON.parse(line) as RpcResponse & { method?: unknown };
+        if (!("method" in response) && "id" in response) {
+            const key = String(response.id);
+            pending.get(key)?.(asCommandResponse(response));
+            pending.delete(key);
         }
     });
     return {
-        request(id: string, method: string, params: unknown): Promise<RpcResponse> {
+        request(id: string, method: string, params: unknown): Promise<CommandResponse> {
             return new Promise((done) => {
                 pending.set(id, done);
-                socket.write(`${JSON.stringify({ id, method, params })}\n`);
+                socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
             });
         },
         close() {
@@ -106,16 +109,16 @@ test("daemon retains one workspace across connections and shuts down with a clie
         const { mkdir } = await import("node:fs/promises");
         await mkdir(cwd);
         assert.equal((await a.request("ensure", "workspace.ensure", { cwd })).ok, true);
-        const listed = await b.request("list", "workspace.list", {});
+        const listed = await b.request("list", "workspace.list", undefined);
         assert.ok(listed.ok);
         assert.deepEqual(listed.result, [cwd]);
         a.close();
-        const retained = await b.request("retained", "workspace.list", {});
+        const retained = await b.request("retained", "workspace.list", undefined);
         assert.ok(retained.ok);
         assert.deepEqual(retained.result, [cwd]);
         control = connect(controlPath);
         await once(control, "connect");
-        control.write(`${JSON.stringify({ id: 1, method: "control.shutdown" })}\n`);
+        control.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "control.shutdown" })}\n`);
         const [code] = await exited;
         assert.equal(code, 0, stderr);
         await assert.rejects(readFile(join(home, "sidecar.pid")), { code: "ENOENT" });

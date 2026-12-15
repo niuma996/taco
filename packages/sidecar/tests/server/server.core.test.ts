@@ -67,12 +67,14 @@ import {
 } from "../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import { normalizeError, redactUpstreamMessage } from "../../src/server/rpcResponse.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { parseJsonPointer } from "../../src/server/validation.ts";
 import { WorkspaceRegistry } from "../../src/server/workspaceRegistry.ts";
 import { createWorkspaceScope } from "../../src/workspace/workspaceScope.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+import { asCommandResponse } from "../_helpers/wireReply.ts";
 
 describe("initialize", () => {
     let probeCalls = 0;
@@ -91,7 +93,7 @@ describe("initialize", () => {
             id,
             method: "initialize",
             params: {
-                protocolVersion: { major: 2, minor },
+                protocolVersion: { major: SIDECAR_PROTOCOL_VERSION.major, minor },
                 clientCapabilities: { uiLocale: "en" },
             },
         });
@@ -115,11 +117,21 @@ describe("initialize", () => {
     }
 
     /** Drives one request through the stdio boundary and returns its response. */
-    async function sendLine(transport: InMemoryTransport, raw: string): Promise<RpcResponse> {
+    async function sendLine(transport: InMemoryTransport, raw: string): Promise<CommandResponse> {
         const before = transport.sent.length;
-        transport.simulateRequest(raw);
+        // Callers write the bare request; the wire requires the JSON-RPC member.
+        let line = raw;
+        try {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            if (parsed && typeof parsed === "object" && !("jsonrpc" in parsed)) {
+                line = JSON.stringify({ jsonrpc: "2.0", ...parsed });
+            }
+        } catch {
+            // Malformed lines pass through unchanged.
+        }
+        transport.simulateRequest(line);
         const frames = await transport.waitForPushCount(before + 1);
-        return frames[frames.length - 1] as RpcResponse;
+        return asCommandResponse(frames[frames.length - 1] as RpcResponse);
     }
 
     describe("initialize handshake (stdio boundary)", () => {
@@ -153,8 +165,6 @@ describe("initialize", () => {
             // identity fields now travel on the initialize response.
             assert.equal(result.serverCapabilities.pushes.includes("sidecar.hello"), false);
             assert.deepEqual(result.protocolVersion, SIDECAR_PROTOCOL_VERSION);
-            // Pinned separately: a bump must be a deliberate edit here too.
-            assert.deepEqual(SIDECAR_PROTOCOL_VERSION, { major: 2, minor: 33 });
             assert.equal(typeof result.instanceId, "string");
             assert.equal(typeof result.pid, "number");
         });
@@ -203,51 +213,42 @@ describe("initialize", () => {
             if (!resp.ok) assert.equal(resp.error.code, "incompatible_protocol");
         });
 
-        it("refuses sidecars that do not support artifact retention settings", () => {
-            // The gate is "sidecar.minor >= client.minor", so everything below
-            // the current version is refused. The lower bound is pinned to the
-            // minor that introduced the artifact-retention setting.
-            const retentionMinor = 30;
-            for (let minor = 0; minor < retentionMinor; minor++) {
-                assert.equal(isCompatibleSidecarProtocol({ major: 2, minor }), false);
-            }
-            assert.equal(
-                isCompatibleSidecarProtocol({ major: 2, minor: retentionMinor }),
-                false,
-                "a sidecar older than the current protocol cannot serve this client",
-            );
+        it("refuses older major sidecars and accepts current or newer major-3 minors", () => {
+            assert.equal(isCompatibleSidecarProtocol({ major: 2, minor: 33 }), false);
             assert.equal(
                 isCompatibleSidecarProtocol({
-                    major: 2,
+                    major: SIDECAR_PROTOCOL_VERSION.major,
                     minor: SIDECAR_PROTOCOL_VERSION.minor,
                 }),
                 true,
             );
             assert.equal(
                 isCompatibleSidecarProtocol({
-                    major: 2,
+                    major: SIDECAR_PROTOCOL_VERSION.major,
                     minor: SIDECAR_PROTOCOL_VERSION.minor + 1,
                 }),
                 true,
             );
         });
 
-        it("still accepts a 2.25 client", async () => {
+        it("rejects a legacy 2.x client on protocol 3.0", async () => {
             const { transport } = await bootServer();
-            const response = await sendLine(transport, initializeFrame("init-2-25", 25));
-            assert.equal(response.ok, true);
+            const response = await sendLine(
+                transport,
+                JSON.stringify({
+                    id: "init-2-33",
+                    method: "initialize",
+                    params: { protocolVersion: { major: 2, minor: 33 }, clientCapabilities: {} },
+                }),
+            );
+            assert.equal(response.ok, false);
+            if (!response.ok) assert.equal(response.error.code, "incompatible_protocol");
         });
 
-        it("accepts a 2.17 client after adding scoped memory reads", async () => {
-            const { transport } = await bootServer();
-            const response = await sendLine(transport, initializeFrame("init-2-17", 17));
-            assert.equal(response.ok, true);
-        });
-
-        it("accepts an older compatible client minor", async () => {
+        it("accepts a matching 3.0 client", async () => {
             probeCalls = 0;
             const { transport } = await bootServer();
-            const init = await sendLine(transport, initializeFrame("init-old", 0));
+            const init = await sendLine(transport, initializeFrame("init-3-0", 0));
             assert.equal(init.ok, true);
             const probe = await sendLine(
                 transport,
@@ -655,13 +656,13 @@ describe("schemaValidation", () => {
                 valid: { workspace: "/w", provider: "anthropic" },
             },
             {
-                method: "provider.listModels",
+                method: "providers.listModels",
                 schema: providerListModelsSchema,
                 invalid: { providerId: "" },
                 valid: { providerId: "custom:x" },
             },
             {
-                method: "provider.testConnection",
+                method: "providers.testConnection",
                 schema: providerTestConnectionSchema,
                 invalid: { providerId: "custom:x" },
                 valid: { providerId: "custom:x", modelId: "m" },
@@ -829,11 +830,10 @@ describe("schemaValidation", () => {
         });
 
         // The no-argument methods travel without a `params` field.
-        it("accepts a call with no params for every no-argument method", () => {
+        it("accepts only an absent params for every no-argument method", () => {
             const noParamMethods = [
                 ["workspace.list", workspaceListSchema],
                 ["settings.get", settingsGetSchema],
-                ["extensions.status", extensionsStatusSchema],
                 ["channels.list", channelsListSchema],
             ] as const;
             const problems: string[] = [];
@@ -841,14 +841,20 @@ describe("schemaValidation", () => {
                 if ([...Value.Errors(schema, undefined)].length > 0) {
                     problems.push(`${method} rejected an absent params`);
                 }
-                if ([...Value.Errors(schema, {})].length > 0) {
-                    problems.push(`${method} rejected {}`);
+                if ([...Value.Errors(schema, {})].length === 0) {
+                    problems.push(`${method} accepted {}`);
                 }
                 if ([...Value.Errors(schema, { bogus: 1 })].length === 0) {
                     problems.push(`${method} accepted an unknown field`);
                 }
             }
             assert.deepEqual(problems, [], problems.join("; "));
+        });
+
+        it("extensions.status accepts an absent or empty params", () => {
+            assert.equal([...Value.Errors(extensionsStatusSchema, undefined)].length, 0);
+            assert.equal([...Value.Errors(extensionsStatusSchema, {})].length, 0);
+            assert.ok([...Value.Errors(extensionsStatusSchema, { bogus: 1 })].length > 0);
         });
     });
 

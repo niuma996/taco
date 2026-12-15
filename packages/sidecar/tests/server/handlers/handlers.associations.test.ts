@@ -11,7 +11,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, before, describe, it } from "node:test";
-import { makeImPeerAssociationId, type WorkspaceAssociationKey } from "@taco-ai/protocol";
+import {
+    makeImPeerAssociationId,
+    rpcSchemas,
+    type WorkspaceAssociationKey,
+} from "@taco-ai/protocol";
+import { Value } from "typebox/value";
 import { getRegisteredMethod, RpcHandlerError } from "../../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../../src/server/methods.ts";
 import { WorkspaceAssociationStore } from "../../../src/workspace/associationStore.ts";
@@ -60,13 +65,18 @@ describe("workspace.associations handlers", () => {
         store = new WorkspaceAssociationStore({ home });
         const key = { scope: "peer", id: makeImPeerAssociationId("ch1", "peer1") } as const;
 
-        const result = (await call("workspace.associations.set", { key, roots: [root] })) as {
-            roots: string[];
+        const result = (await call("workspace.associations.set", {
+            key,
+            entries: [{ path: root }],
+        })) as {
+            entries: { path: string }[];
         };
-        assert.deepEqual(result.roots, [root]);
+        assert.deepEqual(result.entries, [{ path: root }]);
 
-        const read = (await call("workspace.associations.get", { key })) as { roots: string[] };
-        assert.deepEqual(read.roots, [root]);
+        const read = (await call("workspace.associations.get", { key })) as {
+            entries: { path: string }[];
+        };
+        assert.deepEqual(read.entries, [{ path: root }]);
     });
 
     it("rejects an unknown key scope", async () => {
@@ -88,17 +98,19 @@ describe("workspace.associations handlers", () => {
         });
 
         const read = (await call("workspace.associations.get", { key })) as {
-            roots: string[];
             entries: { path: string; grants?: { agents?: boolean; skills?: boolean } }[];
         };
-        assert.deepEqual(read.roots, [root]);
         assert.deepEqual(read.entries, [{ path: root, grants: { agents: true, skills: true } }]);
     });
 
-    it("refuses a set with neither roots nor entries", async () => {
-        await assert.rejects(
-            () => call("workspace.associations.set", { key: { scope: "workspace", id: "/w" } }),
-            (e: unknown) => e instanceof RpcHandlerError && e.code === "invalid_params",
-        );
+    it("refuses a set without entries", async () => {
+        // The wire shape is entries-only, so a set that carries the legacy
+        // roots list (or nothing at all) never reaches the handler: the
+        // contract schema rejects it at the dispatch gate.
+        const schema = rpcSchemas.workspaceAssociationsSet;
+        const key = { scope: "workspace", id: "/w" };
+        assert.ok(Value.Errors(schema, { key }).length > 0);
+        assert.ok(Value.Errors(schema, { key, roots: ["/w"] }).length > 0);
+        assert.deepEqual(Value.Errors(schema, { key, entries: [{ path: "/w" }] }), []);
     });
 });

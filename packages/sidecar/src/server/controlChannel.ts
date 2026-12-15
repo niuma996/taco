@@ -8,6 +8,7 @@
 
 import type { Socket } from "node:net";
 import * as readline from "node:readline";
+import { ErrorCodes, JsonRpcErrorCodes, type RpcId } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { sidecarVersion } from "../runtime/runtimeResources.ts";
 
@@ -27,30 +28,42 @@ interface PingResult {
 }
 
 interface ControlRequest {
-    method: string;
-    params?: unknown;
-    id?: number;
+    jsonrpc?: unknown;
+    method?: unknown;
+    id?: unknown;
 }
 
 const SIDECAR_PROTOCOL = 1;
 const startEpoch = Date.now();
 
 interface ControlReplyOk {
+    jsonrpc: "2.0";
     result: unknown;
-    id: number;
+    id: RpcId;
 }
 interface ControlReplyErr {
-    error: { code: string; message: string };
-    id: number;
+    jsonrpc: "2.0";
+    error: { code: number; message: string; data: { code: string } };
+    id: RpcId | null;
 }
 
-function replyOk(socket: Socket, id: number, result: unknown): void {
-    const reply: ControlReplyOk = { result, id };
+function replyOk(socket: Socket, id: RpcId, result: unknown): void {
+    const reply: ControlReplyOk = { jsonrpc: "2.0", result, id };
     socket.write(`${JSON.stringify(reply)}\n`);
 }
 
-function replyErr(socket: Socket, id: number, code: string, message: string): void {
-    const reply: ControlReplyErr = { error: { code, message }, id };
+function replyErr(
+    socket: Socket,
+    id: RpcId | null,
+    code: number,
+    semantic: string,
+    message: string,
+): void {
+    const reply: ControlReplyErr = {
+        jsonrpc: "2.0",
+        error: { code, message, data: { code: semantic } },
+        id,
+    };
     socket.write(`${JSON.stringify(reply)}\n`);
 }
 
@@ -58,12 +71,11 @@ function replyErr(socket: Socket, id: number, code: string, message: string): vo
  *  closed after replying (e.g. control.shutdown), false otherwise. */
 async function dispatch(
     socket: Socket,
-    req: ControlRequest,
+    method: string,
+    id: RpcId,
     onShutdown: () => void | Promise<void>,
 ): Promise<boolean> {
-    const id = typeof req.id === "number" ? req.id : 0;
-
-    switch (req.method) {
+    switch (method) {
         case "control.ping": {
             const result: PingResult = {
                 version: sidecarVersion(),
@@ -87,7 +99,13 @@ async function dispatch(
         }
 
         default: {
-            replyErr(socket, id, "method_not_found", `unknown control method: ${req.method}`);
+            replyErr(
+                socket,
+                id,
+                JsonRpcErrorCodes.MethodNotFound,
+                ErrorCodes.UnknownMethod,
+                `unknown control method: ${method}`,
+            );
             return false;
         }
     }
@@ -101,18 +119,58 @@ export function handleControlChannel(
 ): readline.Interface {
     const rl = readline.createInterface({ input: socket, crlfDelay: Infinity });
     rl.on("line", (line) => {
-        let req: ControlRequest;
+        if (line.trim().length === 0) return;
+        let parsed: unknown;
         try {
-            req = JSON.parse(line) as ControlRequest;
+            parsed = JSON.parse(line);
         } catch (err) {
             log.warn(`malformed control request: ${String(err)}`);
+            replyErr(
+                socket,
+                null,
+                JsonRpcErrorCodes.ParseError,
+                ErrorCodes.ParseError,
+                "invalid JSON",
+            );
             return;
         }
-        if (typeof req.method !== "string") {
-            log.warn("control request missing method field");
+        // `JSON.parse("null")` succeeds. Reading `.id` on it throws, and a
+        // throw in the readline callback is an uncaught exception.
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            replyErr(
+                socket,
+                null,
+                JsonRpcErrorCodes.InvalidRequest,
+                ErrorCodes.InvalidRequest,
+                "request must be an object",
+            );
             return;
         }
-        dispatch(socket, req, onShutdown).catch((err) => {
+        const req = parsed as ControlRequest;
+        const id = typeof req.id === "string" || typeof req.id === "number" ? req.id : null;
+        if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
+            log.warn("control request missing jsonrpc or method field");
+            replyErr(
+                socket,
+                id,
+                JsonRpcErrorCodes.InvalidRequest,
+                ErrorCodes.InvalidRequest,
+                "control request must be JSON-RPC 2.0 with a method",
+            );
+            return;
+        }
+        if (!("id" in req)) return;
+        if (id === null) {
+            replyErr(
+                socket,
+                null,
+                JsonRpcErrorCodes.InvalidRequest,
+                ErrorCodes.InvalidRequest,
+                '"id" must be a string or number',
+            );
+            return;
+        }
+        dispatch(socket, req.method, id, onShutdown).catch((err) => {
             log.error(`control dispatch failed: ${err?.stack ?? err}`);
         });
     });

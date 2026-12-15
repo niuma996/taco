@@ -9,6 +9,8 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { type RpcResponse, SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
+import { asCommandResponse } from "../_helpers/wireReply.ts";
 
 test("concurrent daemon contenders reuse the socket owner without fatal bind errors", {
     skip: process.platform === "win32",
@@ -104,7 +106,7 @@ test("concurrent daemon contenders reuse the socket owner without fatal bind err
         await until(() => owner[0].log().includes("daemon listening"));
         const control = connect(controlPath);
         await once(control, "connect");
-        control.write(`${JSON.stringify({ id: 1, method: "control.shutdown" })}\n`);
+        control.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "control.shutdown" })}\n`);
         await owner[0].exited;
         control.destroy();
     } finally {
@@ -199,20 +201,21 @@ test("daemon serves filesystem workspaces after router startup rejects", {
         assert.match(stderr, /runtime failed to start: Error: injected router startup failure/);
         socket = connect(socketPath);
         await once(socket, "connect");
-        const pending = new Map<string, (response: RpcResponse) => void>();
+        const pending = new Map<string, (response: CommandResponse) => void>();
         reader = createInterface({ input: socket });
         reader.on("line", (line) => {
-            const response = JSON.parse(line) as RpcResponse;
-            if ("ok" in response) {
-                pending.get(response.id)?.(response);
-                pending.delete(response.id);
+            const response = JSON.parse(line) as RpcResponse & { method?: unknown };
+            if (!("method" in response) && "id" in response) {
+                const key = String(response.id);
+                pending.get(key)?.(asCommandResponse(response));
+                pending.delete(key);
             }
         });
         const connected = socket;
         const request = (id: string, method: string, params: unknown) =>
-            new Promise<RpcResponse>((done) => {
+            new Promise<CommandResponse>((done) => {
                 pending.set(id, done);
-                connected.write(`${JSON.stringify({ id, method, params })}\n`);
+                connected.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
             });
         assert.equal(
             (
@@ -226,12 +229,12 @@ test("daemon serves filesystem workspaces after router startup rejects", {
         const cwd = join(home, "workspace");
         await mkdir(cwd);
         assert.equal((await request("ensure", "workspace.ensure", { cwd })).ok, true);
-        const listed = await request("list", "workspace.list", {});
+        const listed = await request("list", "workspace.list", undefined);
         assert.ok(listed.ok);
         assert.deepEqual(listed.result, [cwd]);
         control = connect(controlPath);
         await once(control, "connect");
-        control.write(`${JSON.stringify({ id: 1, method: "control.shutdown" })}\n`);
+        control.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "control.shutdown" })}\n`);
         const [code] = await exited;
         assert.equal(code, 0, stderr);
         await assert.rejects(readFile(join(home, "sidecar.pid")), { code: "ENOENT" });
@@ -320,20 +323,22 @@ test("daemon binds NDJSON socket even when background watcher hangs", {
         });
         socket = connect(socketPath);
         await once(socket, "connect");
-        const pending = new Map<string, (response: RpcResponse) => void>();
+        const pending = new Map<string, (response: CommandResponse) => void>();
         reader = createInterface({ input: socket });
         reader.on("line", (line) => {
-            const response = JSON.parse(line) as RpcResponse;
-            if ("ok" in response) {
-                pending.get(response.id)?.(response);
-                pending.delete(response.id);
+            const response = JSON.parse(line) as RpcResponse & { method?: unknown };
+            if (!("method" in response) && "id" in response) {
+                const key = String(response.id);
+                pending.get(key)?.(asCommandResponse(response));
+                pending.delete(key);
             }
         });
         const connected = socket;
-        const initResponse = await new Promise<RpcResponse>((done) => {
+        const initResponse = await new Promise<CommandResponse>((done) => {
             pending.set("init", done);
             connected.write(
                 `${JSON.stringify({
+                    jsonrpc: "2.0",
                     id: "init",
                     method: "initialize",
                     params: { protocolVersion: SIDECAR_PROTOCOL_VERSION, clientCapabilities: {} },
@@ -343,7 +348,7 @@ test("daemon binds NDJSON socket even when background watcher hangs", {
         assert.equal(initResponse.ok, true);
         control = connect(controlPath);
         await once(control, "connect");
-        control.write(`${JSON.stringify({ id: 1, method: "control.shutdown" })}\n`);
+        control.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "control.shutdown" })}\n`);
         const [code] = await exited;
         assert.equal(code, 0, stderr);
     } finally {

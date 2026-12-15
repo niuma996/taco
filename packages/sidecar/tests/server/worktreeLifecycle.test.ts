@@ -335,7 +335,10 @@ test("memory mutation reaches IM consumers inheriting a worktree source and stop
         const created = await create(server, root, "inherited");
         const local = await server.ensureWorkspace(asWorkspaceId(created.path));
         const im = asWorkspaceId("im://inherit-tree/peer/chat");
-        await server.associations.set({ scope: "workspace", id: im }, [created.path]);
+        await server.associations.set(
+            { scope: "workspace", id: im },
+            { entries: [{ path: created.path }] },
+        );
         await server.ensureWorkspace(im);
         transport.sent.length = 0;
         await local.memoryStore.appendEntry({
@@ -362,7 +365,7 @@ test("memory mutation reaches IM consumers inheriting a worktree source and stop
         });
         assert.ok(listing.ok, JSON.stringify(listing));
         assert.match(JSON.stringify(listing.result), /inherit-note/);
-        await server.associations.set({ scope: "workspace", id: im }, []);
+        await server.associations.set({ scope: "workspace", id: im }, { entries: [] });
         transport.sent.length = 0;
         await local.memoryStore.updateTopic("inherit-note", "Updated source");
         assert.ok(

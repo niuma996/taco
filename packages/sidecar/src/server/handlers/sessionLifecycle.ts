@@ -9,6 +9,8 @@ import { dirname, resolve } from "node:path";
 import type {
     AgentMessage,
     CreateSessionResult,
+    EphemeralMcpState,
+    McpServerConfig,
     SessionAttachResult,
     SessionDeleteResult,
     SessionDetachResult,
@@ -26,15 +28,15 @@ import {
     SESSION_LIST_MAX_LIMIT,
 } from "@taco-ai/protocol";
 import { composeForSession } from "../../attachments/composePrompt.ts";
+import { validateMcpServers } from "../../config/config.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { JsonlSessionMetadata } from "../../runtime/pi/types.ts";
 import { uuidv7 } from "../../runtime/pi/values.ts";
 import { isHiddenSubagentSession, type SessionFacts } from "../../runtime/session/sessionFacts.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { promptTitle } from "../../tags/policy/visibility.ts";
-import { withWorktreeTurn } from "../../worktree/turnContext.ts";
+import { withWorktreeTurn } from "../../worktree/worktreeContext.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
-import { rethrowAttachmentError } from "./attachment.ts";
 
 const log = createLogger("session:lifecycle");
 
@@ -102,7 +104,7 @@ export function registerSessionLifecycleHandlers(): void {
     registerMethod(
         "sessionCreate",
         true,
-        async ({ workspace, params }) => {
+        async ({ workspace, params, connectionId }) => {
             if (!workspace.defaultModel) {
                 throw new RpcHandlerError(
                     ErrorCodes.InvalidState,
@@ -110,6 +112,7 @@ export function registerSessionLifecycleHandlers(): void {
                 );
             }
             const sessionId = params.sessionId ?? uuidv7();
+            const ephemeralMcpServers = validateEphemeralMcpServers(params.ephemeralMcpServers);
             // `imRouting` used to be stashed in the session's metadata bag, which
             // pi 0.85 removed. Nothing ever read it back — IM routing is derived
             // from the workspace (`workspace.imRouting`) on every use — so it is
@@ -117,43 +120,58 @@ export function registerSessionLifecycleHandlers(): void {
             const meta = await workspace.createSession(asSessionId(sessionId));
 
             let assistantMessage: AgentMessage | null = null;
+            const hasInitialPrompt =
+                params.initialPrompt !== undefined && params.initialPrompt !== "";
             const hasInitialImages =
                 params.initialImages !== undefined && params.initialImages.length > 0;
             const hasInitialAttachments =
                 params.initialAttachments !== undefined && params.initialAttachments.length > 0;
-            if (params.initialPrompt || hasInitialImages || hasInitialAttachments) {
+            const hasEphemeral =
+                ephemeralMcpServers !== undefined && ephemeralMcpServers.length > 0;
+            // A session with session-scoped MCP servers attaches eagerly even
+            // without a first prompt: the harness that owns those transports
+            // exists only while attached, and the ACP bridge prompts directly
+            // afterwards.
+            // Sampled before the attach: it is the only way to tell this call's
+            // mount from an overlay that was already live.
+            const wasAttached = workspace.getAttached(asSessionId(meta.id)) !== undefined;
+            if (hasInitialPrompt || hasInitialImages || hasInitialAttachments || hasEphemeral) {
                 try {
                     const attached = await workspace.attach(asSessionId(meta.id), {
                         thinkingLevel: params.thinkingLevel,
+                        ...(hasEphemeral ? { ephemeralMcpServers } : {}),
+                        connectionId,
                     });
-                    const title = promptTitle(params.initialPrompt ?? "");
-                    if (title) {
-                        try {
-                            await workspace.setPlaceholderTitle(asSessionId(meta.id), title);
-                        } catch (e) {
-                            log.error("setPlaceholderTitle failed:", e);
+                    if (hasInitialPrompt || hasInitialImages || hasInitialAttachments) {
+                        const title = promptTitle(params.initialPrompt ?? "");
+                        if (title) {
+                            try {
+                                await workspace.setPlaceholderTitle(asSessionId(meta.id), title);
+                            } catch (e) {
+                                log.error("setPlaceholderTitle failed:", e);
+                            }
                         }
+                        const turn = await composeForSession(
+                            workspace,
+                            attached,
+                            meta.id,
+                            params.initialPrompt ?? "",
+                            params.initialImages,
+                            params.initialAttachments,
+                        );
+                        assistantMessage = await withWorktreeTurn(
+                            {
+                                sourceSessionId: asSessionId(meta.id),
+                                text: params.initialPrompt ?? "",
+                                images: params.initialImages,
+                                attachments: turn.attachments,
+                            },
+                            () => attached.prompt(turn.text, turn.images, params.uiLocale),
+                        );
+                        workspace.invalidateListCache();
                     }
-                    const turn = await composeForSession(
-                        workspace,
-                        attached,
-                        meta.id,
-                        params.initialPrompt ?? "",
-                        params.initialImages,
-                        params.initialAttachments,
-                    ).catch(rethrowAttachmentError);
-                    assistantMessage = await withWorktreeTurn(
-                        {
-                            sourceSessionId: asSessionId(meta.id),
-                            text: params.initialPrompt ?? "",
-                            images: params.initialImages,
-                            attachments: turn.attachments,
-                        },
-                        () => attached.prompt(turn.text, turn.images, params.uiLocale),
-                    );
-                    workspace.invalidateListCache();
                 } catch (e) {
-                    if ((e as { code?: unknown }).code !== "queue_recovery_required")
+                    if ((e as { code?: unknown }).code !== ErrorCodes.QueueRecoveryRequired)
                         await rollbackCreatedSession(workspace, meta);
                     throw e;
                 }
@@ -162,6 +180,16 @@ export function registerSessionLifecycleHandlers(): void {
                 sessionId: asSessionId(meta.id),
                 filePath: meta.path,
                 assistantMessage,
+                ...(hasEphemeral && ephemeralMcpServers
+                    ? {
+                          ephemeralMcpState: ephemeralMcpStateOf(
+                              workspace,
+                              asSessionId(meta.id),
+                              ephemeralMcpServers,
+                              wasAttached,
+                          ),
+                      }
+                    : {}),
             };
             return result;
         },
@@ -171,39 +199,76 @@ export function registerSessionLifecycleHandlers(): void {
     registerMethod(
         "sessionAttach",
         true,
-        async ({ server, cwd, workspace, params }) => {
+        async ({ server, cwd, workspace, params, connectionId }) => {
             // Before attach: the `attached` frame itself is the first
             // sequenced push a reconnecting client sees, so the ring must be
             // seeded from disk tail before this handler emits anything.
             await server.hydrateSessionEvents(cwd, params.sessionId);
+            const ephemeralMcpServers = validateEphemeralMcpServers(params.ephemeralMcpServers);
+            const requested =
+                ephemeralMcpServers !== undefined && ephemeralMcpServers.length > 0
+                    ? ephemeralMcpServers
+                    : undefined;
+            // Sampled before the attach: it is the only way to tell this call's
+            // mount from an overlay that was already live.
+            const wasAttached =
+                requested !== undefined && workspace.getAttached(params.sessionId) !== undefined;
             const attached = await workspace.attach(params.sessionId, {
                 thinkingLevel: params.thinkingLevel,
+                ...(requested ? { ephemeralMcpServers: requested } : {}),
+                connectionId,
             });
-            // Read after attach so the client can tell a live agent tool call from
-            // one orphaned by a previous process exit. A history read alone cannot:
-            // both look like a toolCall with no toolResult on disk.
-            const result: SessionAttachResult = {
-                attached: true,
-                sessionId: params.sessionId,
-                execution: await attached.getExecutionState(),
-                inFlightAgentToolCallIds: workspace.inFlightAgentToolCallIds(params.sessionId),
-                // Background spawns need a second signal: their tool call says
-                // `ok` from launch, so "not in flight" alone cannot separate a
-                // child that finished from one this process never saw. The
-                // result files can, and they outlive the process.
-                settledBackgroundSubSessionIds: await workspace.settledBackgroundSubSessionIds(
-                    params.sessionId,
-                ),
-                ...(() => {
-                    const activeSubagentChatRuns = (
-                        workspace as {
-                            activeSubagentChatRuns?: (sid: SessionId) => SubagentStartedPayload[];
-                        }
-                    ).activeSubagentChatRuns?.(params.sessionId);
-                    return activeSubagentChatRuns === undefined ? {} : { activeSubagentChatRuns };
-                })(),
-            };
-            return result;
+            // A conflicting ephemeral request must not keep this caller's
+            // reference: the bridge reports the conflict and abandons the
+            // session, so the reference would pin it forever. Read the state
+            // and roll the reference back before surfacing the conflict.
+            const ephemeralMcpState = requested
+                ? ephemeralMcpStateOf(workspace, params.sessionId, requested, wasAttached)
+                : undefined;
+            if (ephemeralMcpState === "conflict") {
+                await workspace.releaseAttachRef(params.sessionId, connectionId);
+                throw new RpcHandlerError(
+                    ErrorCodes.InvalidParams,
+                    "the session is already attached without the requested MCP servers; detach it elsewhere and retry",
+                );
+            }
+            try {
+                // Read after attach so the client can tell a live agent tool call from
+                // one orphaned by a previous process exit. A history read alone cannot:
+                // both look like a toolCall with no toolResult on disk.
+                const result: SessionAttachResult = {
+                    attached: true,
+                    sessionId: params.sessionId,
+                    execution: await attached.getExecutionState(),
+                    inFlightAgentToolCallIds: workspace.inFlightAgentToolCallIds(params.sessionId),
+                    // Background spawns need a second signal: their tool call says
+                    // `ok` from launch, so "not in flight" alone cannot separate a
+                    // child that finished from one this process never saw. The
+                    // result files can, and they outlive the process.
+                    settledBackgroundSubSessionIds: await workspace.settledBackgroundSubSessionIds(
+                        params.sessionId,
+                    ),
+                    ...(() => {
+                        const activeSubagentChatRuns = (
+                            workspace as {
+                                activeSubagentChatRuns?: (
+                                    sid: SessionId,
+                                ) => SubagentStartedPayload[];
+                            }
+                        ).activeSubagentChatRuns?.(params.sessionId);
+                        return activeSubagentChatRuns === undefined
+                            ? {}
+                            : { activeSubagentChatRuns };
+                    })(),
+                    ...(ephemeralMcpState ? { ephemeralMcpState } : {}),
+                };
+                return result;
+            } catch (err) {
+                // A read that fails after the mount would otherwise strand this
+                // caller's reference on a session it never received.
+                await workspace.releaseAttachRef(params.sessionId, connectionId);
+                throw err;
+            }
         },
         { command: true },
     );
@@ -211,10 +276,12 @@ export function registerSessionLifecycleHandlers(): void {
     registerMethod(
         "sessionDetach",
         true,
-        async ({ workspace, params }) => {
-            const attached = workspace.getAttached(params.sessionId);
-            if (attached) await workspace.detach(params.sessionId);
-            const result: SessionDetachResult = { detached: true };
+        async ({ workspace, params, connectionId }) => {
+            const stillAttached = await workspace.detach(params.sessionId, connectionId);
+            const result: SessionDetachResult = {
+                detached: true,
+                ...(stillAttached ? { stillAttached: true } : {}),
+            };
             return result;
         },
         { command: true },
@@ -273,6 +340,41 @@ export function registerSessionLifecycleHandlers(): void {
 }
 
 // ───────── helpers (module-local; not exported) ─────────
+
+/**
+ * How this call left the session's MCP overlay. `wasAttached` is sampled before
+ * the attach: the requested list is `mounted` when the call brought it up and
+ * `unchanged` when an identical overlay was already live — anything else means
+ * the session runs without it.
+ */
+function ephemeralMcpStateOf(
+    workspace: WorkspaceRuntime,
+    sessionId: SessionId,
+    requested: McpServerConfig[],
+    wasAttached: boolean,
+): EphemeralMcpState {
+    if (!workspace.ephemeralMcpServersMatch(sessionId, requested)) return "conflict";
+    return wasAttached ? "unchanged" : "mounted";
+}
+
+/**
+ * Validate the session-scoped MCP list the wire schema only shape-checks.
+ * Reuses the config validator so an ephemeral server follows the same id /
+ * transport / duplicate rules as a persisted one.
+ */
+function validateEphemeralMcpServers(
+    value: McpServerConfig[] | undefined,
+): McpServerConfig[] | undefined {
+    if (value === undefined) return undefined;
+    try {
+        return validateMcpServers(value, "session.ephemeralMcpServers");
+    } catch (e) {
+        throw new RpcHandlerError(
+            ErrorCodes.InvalidParams,
+            e instanceof Error ? e.message : String(e),
+        );
+    }
+}
 
 /**
  * Undo `session.create` after its `initialPrompt` turn failed — but only while

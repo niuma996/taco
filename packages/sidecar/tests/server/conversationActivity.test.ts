@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PushMethods, RPC, type RpcRequest, type RpcResponse } from "@taco-ai/protocol";
+import { PushMethods, RPC, type RpcRequest } from "@taco-ai/protocol";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
@@ -13,7 +14,7 @@ test("coalesces inbound activity within a bounded window and keeps validation re
     const transport = new InMemoryTransport();
     await host.start(transport);
     t.after(() => host.stop());
-    t.mock.method(host, "dispatchRpc", async (request: RpcRequest): Promise<RpcResponse> => {
+    t.mock.method(host, "dispatchRpc", async (request: RpcRequest): Promise<CommandResponse> => {
         assert.ok(request.method === RPC.sessionCreate || request.method === RPC.sessionHistory);
         return { id: request.id, ok: true, result: {} };
     });
@@ -35,8 +36,8 @@ test("coalesces inbound activity within a bounded window and keeps validation re
     await router.route(host, "activity", "peer", "chat");
     t.mock.timers.tick(20);
     assert.equal(refreshes().length, 1, "new traffic must not postpone the original deadline");
-    assert.ok("id" in refreshes()[0] && refreshes()[0].id);
     const refresh = refreshes()[0];
+    assert.ok(refresh && "jsonrpc" in refresh && refresh.jsonrpc === "2.0");
     assert.ok("workspace" in refresh && refresh.workspace === "*");
     await router.route(host, "activity", "peer", "chat");
     t.mock.timers.tick(100);
@@ -60,7 +61,7 @@ test("records inbound activity when it joins an in-flight validation-only lookup
         entered = resolve;
     });
     let block = false;
-    t.mock.method(host, "dispatchRpc", async (request: RpcRequest): Promise<RpcResponse> => {
+    t.mock.method(host, "dispatchRpc", async (request: RpcRequest): Promise<CommandResponse> => {
         if (block && request.method === RPC.sessionHistory) {
             entered();
             await blocked;

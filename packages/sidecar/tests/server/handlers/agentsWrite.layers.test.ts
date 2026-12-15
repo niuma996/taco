@@ -74,8 +74,8 @@ describe("agent layer CRUD", () => {
                 params({
                     agentType: "custom-agent",
                     previousAgentType: "custom-agent",
-                    previousScope: scope,
-                    scope,
+                    previousLayer: { layer: scope },
+                    layer: { layer: scope },
                     description: "updated",
                 }),
                 [],
@@ -100,8 +100,8 @@ describe("agent layer CRUD", () => {
                 params({
                     agentType: "renamed-agent",
                     previousAgentType: "custom-agent",
-                    previousScope: scope,
-                    scope,
+                    previousLayer: { layer: scope },
+                    layer: { layer: scope },
                 }),
                 [],
                 ctx(),
@@ -155,8 +155,8 @@ describe("agent layer CRUD", () => {
         await writeUserAgent(
             params({
                 previousAgentType: "custom-agent",
-                previousScope: "global",
-                scope: "workspace",
+                previousLayer: { layer: "global" },
+                layer: { layer: "workspace" },
             }),
             await loadAgentDir(userAgentsDir(), "user"),
             ctx(),
@@ -177,8 +177,8 @@ describe("agent layer CRUD", () => {
             writeUserAgent(
                 params({
                     previousAgentType: "custom-agent",
-                    previousScope: "global",
-                    scope: "workspace",
+                    previousLayer: { layer: "global" },
+                    layer: { layer: "workspace" },
                 }),
                 await loadAgentDir(projectAgentsDir(), "user"),
                 ctx(),
@@ -202,7 +202,7 @@ describe("agent layer CRUD", () => {
             await writeUserAgent(
                 params({
                     agentType: "shared",
-                    scope: "workspace",
+                    layer: { layer: "workspace" },
                     runtime,
                     ...(runtime === "codex" ? { codex: { cwd: project } } : { cwd: project }),
                 }),
@@ -213,8 +213,8 @@ describe("agent layer CRUD", () => {
                 params({
                     agentType: "shared",
                     previousAgentType: "shared",
-                    previousScope: "global",
-                    scope: "global",
+                    previousLayer: { layer: "global" },
+                    layer: { layer: "global" },
                     runtime,
                     ...settings,
                     description: "updated",
@@ -239,7 +239,12 @@ describe("agent layer CRUD", () => {
                 allowedCwds: [project],
             });
             await writeUserAgent(
-                params({ agentType: "shared", scope: "workspace", runtime, ...localSettings }),
+                params({
+                    agentType: "shared",
+                    layer: { layer: "workspace" },
+                    runtime,
+                    ...localSettings,
+                }),
                 [def({ agentType: "shared" })],
                 { ...ctx(), allowedCwds: [outside] },
             );
@@ -248,8 +253,8 @@ describe("agent layer CRUD", () => {
                     params({
                         agentType: "shared",
                         previousAgentType: "shared",
-                        previousScope: "global",
-                        scope: "global",
+                        previousLayer: { layer: "global" },
+                        layer: { layer: "global" },
                         runtime,
                         ...localSettings,
                     }),
@@ -284,6 +289,109 @@ describe("agent layer CRUD", () => {
         });
     }
 
+    describe("acp validation", () => {
+        const acpParams = (over: Partial<AgentsWriteParams> = {}): AgentsWriteParams =>
+            params({
+                agentType: "acp-agent",
+                runtime: "acp",
+                acp: { command: "gemini" },
+                ...over,
+            });
+
+        it("writes and reads back an acp definition in the global scope", async () => {
+            await writeUserAgent(
+                acpParams({
+                    acp: {
+                        command: "gemini",
+                        args: ["--acp"],
+                        model: "gemini-3",
+                        permissions: "workspace-write",
+                    },
+                }),
+                [],
+                ctx(),
+            );
+            const saved = await readUserAgent("acp-agent", "global", ctx());
+            assert.equal(saved.runtime, "acp");
+            assert.deepEqual(saved.acp, {
+                command: "gemini",
+                args: ["--acp"],
+                model: "gemini-3",
+                permissions: "workspace-write",
+            });
+        });
+
+        it("requires acp.command", async () => {
+            await assert.rejects(
+                writeUserAgent(acpParams({ acp: { command: "" } }), [], ctx()),
+                /acp\.command/,
+            );
+            await assert.rejects(
+                writeUserAgent(
+                    params({ agentType: "acp-agent", runtime: "acp", acp: undefined }),
+                    [],
+                    ctx(),
+                ),
+                /acp\.command/,
+            );
+        });
+
+        it("rejects Claude Code and Codex settings on an acp definition", async () => {
+            await assert.rejects(
+                writeUserAgent(acpParams({ permissionMode: "auto" }), [], ctx()),
+                /do not apply to the acp runtime/,
+            );
+            await assert.rejects(
+                writeUserAgent(acpParams({ cwd: project }), [], ctx()),
+                /do not apply to the acp runtime/,
+            );
+            await assert.rejects(
+                writeUserAgent(acpParams({ codex: { model: "gpt-6" } }), [], ctx()),
+                /do not apply to the acp runtime/,
+            );
+            await assert.rejects(
+                writeUserAgent(acpParams({ tools: ["read"] }), [], ctx()),
+                /tools does not apply to the acp runtime/,
+            );
+        });
+
+        it("requires runtime acp when an acp block is present", async () => {
+            await assert.rejects(
+                writeUserAgent(
+                    params({ runtime: "standard", acp: { command: "gemini" } }),
+                    [],
+                    ctx(),
+                ),
+                /acp settings require runtime: "acp"/,
+            );
+        });
+
+        it("refuses an acp definition outside the global scope", async () => {
+            await assert.rejects(
+                writeUserAgent(acpParams({ layer: { layer: "workspace" } }), [], ctx()),
+                /acp agents live only in the global scope/,
+            );
+        });
+
+        it("fences acp.cwd to the workspace and its allowed directories", async () => {
+            const outside = join(home, "other-workspace");
+            mkdirSync(outside);
+            await assert.rejects(
+                writeUserAgent(acpParams({ acp: { command: "gemini", cwd: outside } }), [], {
+                    ...ctx(),
+                    allowedCwds: [project],
+                }),
+                /workspace directory or one of its associated directories/,
+            );
+            await writeUserAgent(acpParams({ acp: { command: "gemini", cwd: outside } }), [], {
+                ...ctx(),
+                allowedCwds: [outside],
+            });
+            const saved = await readUserAgent("acp-agent", "global", ctx());
+            assert.equal(saved.acp?.cwd, outside);
+        });
+    });
+
     for (const tools of [undefined, [], ["chatToAgent"]]) {
         it(`preserves Codex tools ${JSON.stringify(tools)} through a description edit`, async () => {
             const filePath = join(userAgentsDir(), "codex-tools.md");
@@ -297,7 +405,7 @@ describe("agent layer CRUD", () => {
                 params({
                     agentType: "codex-tools",
                     previousAgentType: "codex-tools",
-                    previousScope: "global",
+                    previousLayer: { layer: "global" },
                     runtime: "codex",
                     tools: original.tools,
                     description: "updated",

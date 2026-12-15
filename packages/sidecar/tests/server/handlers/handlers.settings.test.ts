@@ -75,7 +75,7 @@ describe("settings.write on a real server", () => {
         assert.ok(await inspect());
         const saved = await callMethod<{ global: { artifactRetentionDays?: number } }>(
             "settings.get",
-            { server, params: {} },
+            { server },
         );
         assert.equal(saved.global.artifactRetentionDays, 90);
         await write({ artifactRetentionDays: null });
@@ -333,13 +333,13 @@ describe("settings.corrupt", () => {
 describe("settings.mask", () => {
     /**
      * settings.get / settings.write handler — verifies the returned global
-     * view never carries raw key material; `anthropicApiKey` / `openaiApiKey`
-     * / `apiKeys.*` are mapped to `MaskedKey` via `toView`.
+     * view never carries raw key material; `apiKeys.*` entries are mapped
+     * to `MaskedKey` via `toView`.
      *
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/settings.mask.test.ts
      */
 
-    useTempTacoHome("settings-mask");
+    const home = useTempTacoHome("settings-mask");
 
     before(() => {
         // Register all builtin methods so settings.get is in the registry map.
@@ -377,9 +377,9 @@ describe("settings.mask", () => {
                 defaultModel: "claude-sonnet",
                 defaultProvider: "anthropic",
                 thinkingLevel: "high" as const,
-                anthropicApiKey: "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv",
-                openaiApiKey: "sk-OPENAI-abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
                 apiKeys: {
+                    anthropic: "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv",
+                    openai: "sk-OPENAI-abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
                     "minimax-cn":
                         "sk-cp-GYH8_QwteRydXXWvLHlJIknHxWqlNiU1o_mXJ0GZwGvR_FHfYX5UqDTC3r",
                 },
@@ -393,24 +393,22 @@ describe("settings.mask", () => {
             assert.deepEqual(v.extensions, ["@taco/ext-a"]);
             assert.deepEqual(v.disabledExtensions, ["@taco/ext-b"]);
             assert.deepEqual(v.compaction, { enabled: false, threshold: 0.55 });
-            assert.equal(v.anthropicApiKey?.configured, true);
-            assert.equal(v.openaiApiKey?.configured, true);
+            assert.equal(v.apiKeys?.anthropic?.configured, true);
+            assert.equal(v.apiKeys?.openai?.configured, true);
             assert.equal(v.apiKeys?.["minimax-cn"]?.configured, true);
             // Concrete mask strings — see maskKey: head=7 + tail=4 + "…".
-            assert.equal(v.anthropicApiKey?.mask, "sk-ant-…stuv");
-            assert.equal(v.openaiApiKey?.mask, "sk-OPEN…DEFG");
+            assert.equal(v.apiKeys?.anthropic?.mask, "sk-ant-…stuv");
+            assert.equal(v.apiKeys?.openai?.mask, "sk-OPEN…DEFG");
             assert.equal(v.apiKeys?.["minimax-cn"]?.mask, "sk-cp-G…TC3r");
             // None of the raw key strings may appear anywhere in the view.
             const flat = JSON.stringify(v);
-            assert.ok(!flat.includes(raw.anthropicApiKey));
-            assert.ok(!flat.includes(raw.openaiApiKey));
-            assert.ok(!flat.includes(raw.apiKeys["minimax-cn"]));
+            for (const key of Object.values(raw.apiKeys)) {
+                assert.ok(!flat.includes(key));
+            }
         });
 
         it("toView drops raw key fields when not present in raw shape", () => {
             const v = toView({ defaultModel: "x" });
-            assert.equal(v.anthropicApiKey, undefined);
-            assert.equal(v.openaiApiKey, undefined);
             assert.equal(v.apiKeys, undefined);
         });
 
@@ -481,33 +479,45 @@ describe("settings.mask", () => {
         });
 
         it("settings.get returns masked view via registered handler", async () => {
-            // Save a raw shape with a key into the (temp) global config.
+            // Save a raw shape with keys into the (temp) global config.
             saveGlobalConfig({
-                anthropicApiKey: "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst",
-                openaiApiKey: "sk-OPENAI-abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+                apiKeys: {
+                    anthropic: "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst",
+                    openai: "sk-OPENAI-abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG",
+                },
             });
             const result = await callMethod<{
-                global: { anthropicApiKey?: unknown; openaiApiKey?: unknown };
+                global: { apiKeys?: Record<string, { configured: boolean; mask?: string }> };
             }>("settings.get");
             assert.ok(result, "expected settings.get to return a value");
-            const anthropic = result.global.anthropicApiKey as {
-                configured: boolean;
-                mask?: string;
-            };
-            const openai = result.global.openaiApiKey as {
-                configured: boolean;
-                mask?: string;
-            };
+            const anthropic = result.global.apiKeys?.anthropic;
+            const openai = result.global.apiKeys?.openai;
             // Concrete mask assertions — protect against a regression where
             // the handler still returns an object but stops masking (e.g.
             // `configured: false` everywhere).
-            assert.equal(anthropic.configured, true);
-            assert.equal(anthropic.mask, "sk-ant-…qrst");
-            assert.equal(openai.configured, true);
-            assert.equal(openai.mask, "sk-OPEN…DEFG");
+            assert.equal(anthropic?.configured, true);
+            assert.equal(anthropic?.mask, "sk-ant-…qrst");
+            assert.equal(openai?.configured, true);
+            assert.equal(openai?.mask, "sk-OPEN…DEFG");
             const flat = JSON.stringify(result);
             assert.ok(!flat.includes("sk-ant-api03-ABCDEFGHIJ"));
             assert.ok(!flat.includes("sk-OPENAI-abcdefghij"));
+        });
+
+        it("settings.get ignores legacy top-level key fields", async () => {
+            // A pre-3.0 taco.json carries top-level anthropicApiKey /
+            // openaiApiKey; 3.0 reads only the apiKeys map.
+            writeFileSync(
+                join(home, "taco.json"),
+                JSON.stringify({
+                    anthropicApiKey: "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst",
+                }),
+            );
+            const result = await callMethod<{
+                global: { apiKeys?: Record<string, { configured: boolean; mask?: string }> };
+            }>("settings.get");
+            assert.equal(result.global.apiKeys?.anthropic, undefined);
+            assert.ok(!("anthropicApiKey" in result.global));
         });
     });
 });

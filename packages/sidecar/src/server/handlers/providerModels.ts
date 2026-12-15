@@ -1,5 +1,5 @@
 /**
- * provider.listModels — top-level RPC that fetches the remote model catalog
+ * providers.listModels — top-level RPC that fetches the remote model catalog
  * so the settings UI can suggest ids.
  *
  * Two param shapes:
@@ -34,7 +34,7 @@ export function registerProviderModelsHandlers(
 ): void {
     const performRequest = deps.performModelsRequest ?? performModelsRequest;
     registerMethod(
-        "providerListModels",
+        "providersListModels",
         false,
         async ({ server, params }): Promise<ProviderListModelsResult> => {
             const resolved = resolveEndpoint(server, params);

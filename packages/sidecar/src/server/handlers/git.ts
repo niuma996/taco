@@ -1,76 +1,61 @@
 /** Local Git metadata and inventory are available independently of agent plugins. */
 import { isAbsolute } from "node:path";
-import {
-    GitServiceError,
-    initializeGit,
-    inspectGit,
-    listGitWorktrees,
-} from "../../git/gitService.ts";
-import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
+import { ErrorCodes } from "@taco-ai/protocol";
+import { initializeGit, inspectGit, listGitWorktrees } from "../../git/gitService.ts";
+import { RpcHandlerError, registerMethod, registerServiceMethod } from "../methodRegistry.ts";
 
-function localWorkspace(workspace: string): void {
-    if (!isAbsolute(workspace))
+const worktreesGuard = {
+    command: true,
+    serviceErrorCode: ErrorCodes.InvalidState,
+    serviceLabel: "此服务不支持工作树管理。",
+} as const;
+
+function assertLocalWorkspace(workspace: string): string {
+    if (!isAbsolute(workspace)) {
         throw new RpcHandlerError(
-            "invalid_params",
+            ErrorCodes.InvalidParams,
             "Git requires an absolute local workspace directory",
         );
-}
-async function gitResult<T>(workspace: string, operation: (cwd: string) => Promise<T>): Promise<T> {
-    localWorkspace(workspace);
-    try {
-        return await operation(workspace);
-    } catch (error) {
-        if (error instanceof GitServiceError)
-            throw new RpcHandlerError(
-                error.reason === "invalid_path" ? "invalid_params" : "invalid_state",
-                error.message,
-                { reason: error.reason },
-            );
-        throw error;
     }
+    return workspace;
 }
 
 export function registerGitHandlers(): void {
-    registerMethod("gitInspect", false, ({ params }) => gitResult(params.workspace, inspectGit));
-    registerMethod("gitInit", false, ({ params }) => gitResult(params.workspace, initializeGit), {
-        command: true,
+    registerMethod("gitInspect", false, ({ params }) =>
+        inspectGit(assertLocalWorkspace(params.workspace)),
+    );
+    registerMethod(
+        "gitInit",
+        false,
+        ({ params }) => initializeGit(assertLocalWorkspace(params.workspace)),
+        { command: true },
+    );
+    registerMethod("worktreeList", false, ({ params, server }) => {
+        const cwd = assertLocalWorkspace(params.workspace);
+        return server.worktrees ? server.worktrees.list(cwd) : listGitWorktrees(cwd);
     });
-    registerMethod("worktreeList", false, ({ params, server }) =>
-        gitResult(params.workspace, (cwd) =>
-            server.worktrees ? server.worktrees.list(cwd) : listGitWorktrees(cwd),
-        ),
-    );
-    registerMethod(
+    registerServiceMethod(
         "worktreeCreate",
-        false,
-        ({ params, server }) =>
-            gitResult(params.workspace, (cwd) => {
-                if (!server.worktrees)
-                    throw new RpcHandlerError("invalid_state", "此服务不支持工作树管理。");
-                return server.worktrees.create(cwd, params.name, params.base);
-            }),
-        { command: true },
+        "worktrees",
+        ({ params, service }) =>
+            service.create(assertLocalWorkspace(params.workspace), params.name, params.base),
+        worktreesGuard,
     );
-    registerMethod(
+    registerServiceMethod(
         "worktreeRemove",
-        false,
-        ({ params, server }) =>
-            gitResult(params.workspace, (cwd) => {
-                if (!server.worktrees)
-                    throw new RpcHandlerError("invalid_state", "此服务不支持工作树管理。");
-                return server.worktrees.remove(cwd, params.path, params.forgetMissing);
-            }),
-        { command: true },
+        "worktrees",
+        ({ params, service }) =>
+            service.remove(
+                assertLocalWorkspace(params.workspace),
+                params.path,
+                params.forgetMissing,
+            ),
+        worktreesGuard,
     );
-    registerMethod(
+    registerServiceMethod(
         "worktreeCleanup",
-        false,
-        ({ params, server }) =>
-            gitResult(params.workspace, (cwd) => {
-                if (!server.worktrees)
-                    throw new RpcHandlerError("invalid_state", "此服务不支持工作树管理。");
-                return server.worktrees.cleanup(cwd, params);
-            }),
-        { command: true },
+        "worktrees",
+        ({ params, service }) => service.cleanup(assertLocalWorkspace(params.workspace), params),
+        worktreesGuard,
     );
 }

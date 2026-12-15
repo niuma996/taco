@@ -39,11 +39,10 @@ it("preserves explicit skill layer identities when global and workspace roots ov
             const listed = await callMethod<SkillsListResult>("skills.list", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, scope },
+                params: { workspace: workspaceId, layer: { layer: scope } },
             });
             const skill = listed.skills.find((entry) => entry.name === "overlap-example");
             assert.ok(skill);
-            assert.equal(skill.scope, scope);
             assert.deepEqual(skill.layer, { layer: scope });
             const content = await callMethod<SkillContentResult>("skills.content", {
                 server,
@@ -61,7 +60,7 @@ it("preserves explicit skill layer identities when global and workspace roots ov
             params: { workspace: workspaceId },
         });
         assert.equal(
-            effective.skills.find((entry) => entry.name === "overlap-example")?.scope,
+            effective.skills.find((entry) => entry.name === "overlap-example")?.layer?.layer,
             "workspace",
         );
     } finally {
@@ -87,11 +86,11 @@ it("reads shadowed skill definitions from their source layer while retaining con
         const globalFile = writeSkill(home, "global body");
         writeSkill(join(project, ".taco"), "local body");
         const workspace = await server.ensureWorkspace(workspaceId);
-        const list = (scope?: string) =>
+        const list = (layer?: "global" | "workspace") =>
             callMethod<SkillsListResult>("skills.list", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, ...(scope ? { scope } : {}) },
+                params: { workspace: workspaceId, ...(layer ? { layer: { layer } } : {}) },
             });
         assert.equal(
             (await list()).skills.find((skill) => skill.name === "layer-example")?.description,
@@ -104,11 +103,13 @@ it("reads shadowed skill definitions from their source layer while retaining con
             "---\nname: layer-example\ndescription: local body\nrunAs: subagent\n---\nlocal body\n",
         );
         const global = await list("global");
-        assert.equal(
-            global.skills.find((skill) => skill.name === "layer-example")?.description,
-            "global body",
-        );
-        assert.ok(global.skills.every((skill) => skill.scope === "global"));
+        const globalShadowed = global.skills.find((skill) => skill.name === "layer-example");
+        assert.equal(globalShadowed?.description, "global body");
+        assert.equal(globalShadowed?.shadowed, true);
+        assert.deepEqual(globalShadowed?.shadowedBy, {
+            layer: "workspace",
+            filePath: runtimeFile,
+        });
         assert.ok(global.skills.every((skill) => skill.layer?.layer === "global"));
         const local = await list("workspace");
         assert.equal(
@@ -116,16 +117,14 @@ it("reads shadowed skill definitions from their source layer while retaining con
             undefined,
             "browsing source layers must not update runtime frontmatter",
         );
-        assert.ok(local.skills.every((skill) => skill.scope === "workspace"));
         assert.ok(local.skills.every((skill) => skill.layer?.layer === "workspace"));
-        assert.equal(
-            local.skills.find((skill) => skill.name === "layer-example")?.description,
-            "local body",
-        );
+        const localWinner = local.skills.find((skill) => skill.name === "layer-example");
+        assert.equal(localWinner?.description, "local body");
+        assert.equal(localWinner?.shadowed, undefined);
         const content = await callMethod<SkillContentResult>("skills.content", {
             server,
             workspace,
-            params: { workspace: workspaceId, scope: "global", filePath: globalFile },
+            params: { workspace: workspaceId, layer: { layer: "global" }, filePath: globalFile },
         });
         assert.match(content.content, /global body/);
         await assert.rejects(
@@ -134,7 +133,7 @@ it("reads shadowed skill definitions from their source layer while retaining con
                 workspace,
                 params: {
                     workspace: workspaceId,
-                    scope: "global",
+                    layer: { layer: "global" },
                     filePath: join(project, "private.txt"),
                 },
             }),
@@ -156,18 +155,30 @@ it("lists and reads original builtin agents even when an on-disk user definition
         assert.ok(builtin);
         const dir = join(project, ".taco", "agents");
         mkdirSync(dir, { recursive: true });
+        const workspaceAgentFile = join(dir, `${builtin.agentType}.md`);
         writeFileSync(
-            join(dir, `${builtin.agentType}.md`),
+            workspaceAgentFile,
             `---\nname: ${builtin.agentType}\ndescription: local override\n---\nlocal prompt\n`,
         );
         await server.reloadAgents();
-        const args = { server, workspace, params: { workspace: workspaceId, scope: "builtin" } };
+        const args = {
+            server,
+            workspace,
+            params: { workspace: workspaceId, layer: { layer: "builtin" } },
+        };
         const listed = await callMethod<AgentsListResult>("agents.list", args);
-        assert.ok(listed.agents.every((agent) => agent.source === "builtin" && !agent.editable));
-        assert.equal(
-            listed.agents.find((agent) => agent.agentType === builtin.agentType)?.description,
-            builtin.description,
+        assert.ok(
+            listed.agents.every((agent) => agent.layer?.layer === "builtin" && !agent.editable),
         );
+        const shadowedBuiltin = listed.agents.find(
+            (agent) => agent.agentType === builtin.agentType,
+        );
+        assert.equal(shadowedBuiltin?.description, builtin.description);
+        assert.equal(shadowedBuiltin?.shadowed, true);
+        assert.deepEqual(shadowedBuiltin?.shadowedBy, {
+            layer: "workspace",
+            filePath: workspaceAgentFile,
+        });
         const content = await callMethod<AgentsContentResult>("agents.content", {
             ...args,
             params: { ...args.params, agentType: builtin.agentType },
@@ -207,14 +218,18 @@ it("reads a shadowed bundled skill's original content and keeps builtin sources 
         );
         const listed = await callMethod<SkillsListResult>("skills.list", {
             ...base,
-            params: { workspace: workspaceId, scope: "builtin" },
+            params: { workspace: workspaceId, layer: { layer: "builtin" } },
         });
-        assert.ok(listed.skills.every((skill) => skill.source === "builtin"));
+        assert.ok(listed.skills.every((skill) => skill.layer?.layer === "builtin"));
         const original = listed.skills.find((skill) => skill.name === builtin.name);
         assert.equal(original?.filePath, builtin.filePath);
         const content = await callMethod<SkillContentResult>("skills.content", {
             ...base,
-            params: { workspace: workspaceId, scope: "builtin", filePath: builtin.filePath },
+            params: {
+                workspace: workspaceId,
+                layer: { layer: "builtin" },
+                filePath: builtin.filePath,
+            },
         });
         assert.ok(content.content.length > 0);
         assert.doesNotMatch(content.content, /local body/);
@@ -226,7 +241,7 @@ it("reads a shadowed bundled skill's original content and keeps builtin sources 
                 params: {
                     workspace: workspaceId,
                     agentType: "explorer",
-                    scope: "builtin",
+                    layer: { layer: "builtin" },
                 },
             }),
             /parameter validation failed/,
@@ -280,17 +295,23 @@ it("scoped skill RPCs read injected configuration roots instead of execution roo
             const result = await callMethod<SkillsListResult>("skills.list", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, ...(scope ? { scope } : {}) },
+                params: {
+                    workspace: workspaceId,
+                    ...(scope ? { layer: { layer: scope } } : {}),
+                },
             });
             const skill = result.skills.find((entry) => entry.name === "injected-example");
             assert.ok(skill, `injected skill visible for ${scope ?? "effective"} catalog`);
-            assert.equal(skill.scope, "workspace");
             assert.deepEqual(skill.layer, { layer: "workspace" });
             assert.equal(skill.editable, false);
             const content = await callMethod<SkillContentResult>("skills.content", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, filePath, ...(scope ? { scope } : {}) },
+                params: {
+                    workspace: workspaceId,
+                    filePath,
+                    ...(scope ? { layer: { layer: scope } } : {}),
+                },
             });
             assert.match(content.content, /injected body/);
             assert.deepEqual(content.layer, skill.layer);
@@ -299,13 +320,13 @@ it("scoped skill RPCs read injected configuration roots instead of execution roo
         const global = await callMethod<SkillsListResult>("skills.list", {
             server,
             workspace,
-            params: { workspace: workspaceId, scope: "global" },
+            params: { workspace: workspaceId, layer: { layer: "global" } },
         });
         assert.ok(global.skills.some((entry) => entry.name === "global-example"));
         const globalContent = await callMethod<SkillContentResult>("skills.content", {
             server,
             workspace,
-            params: { workspace: workspaceId, filePath: globalPath, scope: "global" },
+            params: { workspace: workspaceId, filePath: globalPath, layer: { layer: "global" } },
         });
         assert.match(globalContent.content, /global body/);
         assert.deepEqual(globalContent.layer, { layer: "global" });
@@ -314,7 +335,7 @@ it("scoped skill RPCs read injected configuration roots instead of execution roo
             callMethod("skills.content", {
                 server,
                 workspace,
-                params: { workspace: workspaceId, filePath, scope: "global" },
+                params: { workspace: workspaceId, filePath, layer: { layer: "global" } },
             }),
             /not available/,
         );

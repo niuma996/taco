@@ -24,7 +24,7 @@ test("sequenced deletion reaches each client once and expires after the replay w
         work: { ownsInboundReply: () => false, controller: { isHoldingReplies: () => false } },
         pushChannel: () => assert.fail("local deletion must not be sent to IM"),
     });
-    push.emit(PushMethods.Detached, workspace, session, {});
+    push.emit(PushMethods.Attached, workspace, session, {});
     push.sessionDeleted(workspace, session);
     const replay = events.replay(workspace, session, 1).events;
     assert.deepEqual(transport.sent, otherClient.sent);

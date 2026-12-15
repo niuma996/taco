@@ -2,11 +2,11 @@
  * settings.* handler — process-level config read/write (not workspace-scoped).
  *
  * The returned `global` never carries raw key material —
- * `anthropicApiKey` / `openaiApiKey` / `apiKeys.*` are converted via
- * `toView` to `MaskedKey`, so the client cache and inter-process RPC
- * frames never expose plaintext keys. (taco.json on disk still stores
- * plaintext — that is what the in-process toView masks.) Sync point
- * for this contract: `TacoGlobalConfigView` in `@taco-ai/protocol`.
+ * `apiKeys.*` entries are converted via `toView` to `MaskedKey`,
+ * so the client cache and inter-process RPC frames never expose plaintext
+ * keys. (taco.json on disk still stores plaintext — that is what the
+ * in-process toView masks.) Sync point for this contract:
+ * `TacoGlobalConfigView` in `@taco-ai/protocol`.
  */
 
 import type {
@@ -88,8 +88,6 @@ export function toView(raw: TacoGlobalConfigShape): TacoGlobalConfigView {
         // the runtime would actually use.
         productName: readStoredProductName(raw.productName),
     };
-    if (raw.anthropicApiKey !== undefined) v.anthropicApiKey = maskKey(raw.anthropicApiKey);
-    if (raw.openaiApiKey !== undefined) v.openaiApiKey = maskKey(raw.openaiApiKey);
     if (raw.apiKeys) {
         v.apiKeys = Object.fromEntries(
             Object.entries(raw.apiKeys).map(([k, val]) => [k, maskKey(val)]),

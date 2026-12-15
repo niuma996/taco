@@ -106,7 +106,7 @@ describe("work.* handlers", () => {
     });
 
     describe("work.list", () => {
-        it("only exposes inbound Work to clients that negotiated its kind", async () => {
+        it("lists inbound Work unconditionally", async () => {
             const { controller, server } = rig();
             await controller.startInbound({
                 sourceEventId: "inbound:batch",
@@ -123,28 +123,17 @@ describe("work.* handlers", () => {
                     operationId: "op",
                 },
             });
-            const old = await callMethod<WorkListResult>("work.list", {
-                server: { ...server, supportsClientCapability: () => false },
-                params: {},
-            });
-            const current = await callMethod<WorkListResult>("work.list", {
-                server: {
-                    ...server,
-                    supportsClientCapability: (name: string) => name === "workInbound",
-                },
-                params: {},
-            });
-            assert.equal(old.active.length, 0);
-            assert.equal(current.active[0]?.kind, "inbound");
+            const result = await callMethod<WorkListResult>("work.list", { server, params: {} });
+            assert.equal(result.active[0]?.kind, "inbound");
         });
 
-        it("projects waiting Work as running for a pre-2.12 client", async () => {
+        it("exposes waiting Work status as-is", async () => {
             const { controller, service } = rig();
             const started = await controller.start({
-                sourceEventId: "subagent:p:legacy-wait",
+                sourceEventId: "subagent:p:wait",
                 workspace: "/w",
                 parentSessionId: "p",
-                childSessionId: "c-legacy",
+                childSessionId: "c-wait",
                 agentType: "explorer",
                 title: "waiting",
             });
@@ -154,11 +143,11 @@ describe("work.* handlers", () => {
                 sessionId: "p",
             });
             const result = await callMethod<WorkListResult>("work.list", {
-                server: { work: service, supportsClientCapability: () => false },
+                server: { work: service },
                 params: {},
             });
-            assert.equal(result.active[0]?.status, "running");
-            assert.equal(result.active[0]?.waiting, undefined);
+            assert.equal(result.active[0]?.status, "waiting");
+            assert.notEqual(result.active[0]?.waiting, undefined);
         });
 
         it("lists Works that no session has attached", async () => {

@@ -77,7 +77,10 @@ test("local preview is read-only; cleanup removes owned trees and preserves proj
     const child = await f.session("child", "parent");
     const source = put(join(f.cwd, "src", "main.ts"), "source");
     const associated = put(join(projects, "associated", "keep.txt"));
-    await f.associations.set({ scope: "workspace", id: f.cwd }, [dirname(associated)]);
+    await f.associations.set(
+        { scope: "workspace", id: f.cwd },
+        { entries: [{ path: dirname(associated) }] },
+    );
     const owned = [
         transcript,
         child,

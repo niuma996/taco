@@ -27,7 +27,11 @@ import {
 } from "../../runtime/subagent/codex/codexRuntimeInstall.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { associatedRootsWithGrant } from "../../workspace/associatedConfigSources.ts";
-import { catalogSelection, resolveConfigurationLayer } from "../configurationLayer.ts";
+import {
+    catalogSelection,
+    editableSelection,
+    resolveConfigurationLayer,
+} from "../configurationLayer.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import {
     type AgentScopeContext,
@@ -79,7 +83,26 @@ async function readAgentCatalog(
     scope: CatalogScope | undefined,
     dir: string | undefined,
 ) {
-    if (scope === undefined) return workspace.agents;
+    if (scope === undefined) {
+        // Runtime winners keep unlayered compatibility sources visible; scoped scans restore losers.
+        const agents = [...workspace.agents];
+        const paths = new Set(agents.map((agent) => resolve(agent.filePath)));
+        const layers = await Promise.all([
+            readWorkspaceAgents({ ...ctx, associatedAgentDirs: [] }),
+            readAssociatedAgents(ctx),
+            // The global scope is where an acp definition lives, so the
+            // catalog must show it there.
+            loadAgentDir(userAgentsDir(), "user", { allowAcp: true }),
+            loadAgentDir(join(resourceRoot(), "agents", "builtin"), "builtin"),
+        ]);
+        for (const definition of layers.flat()) {
+            const path = resolve(definition.filePath);
+            if (paths.has(path)) continue;
+            paths.add(path);
+            agents.push(definition);
+        }
+        return agents;
+    }
     if (scope === "workspace") return readWorkspaceAgents(ctx);
     if (scope === "associated" && dir === undefined) return readAssociatedAgents(ctx);
     let path: string;
@@ -96,29 +119,65 @@ async function readAgentCatalog(
     } else {
         path = scope === "global" ? userAgentsDir() : join(resourceRoot(), "agents", "builtin");
     }
-    const definitions = await loadAgentDir(path, scope === "builtin" ? "builtin" : "user");
+    // The global scope carries the acp definitions; the workspace and
+    // associated scopes must not.
+    const definitions = await loadAgentDir(
+        path,
+        scope === "builtin" ? "builtin" : "user",
+        scope === "global" ? { allowAcp: true } : undefined,
+    );
     return [...new Map(definitions.map((def) => [def.agentType, def])).values()];
 }
 
 export function registerAgentsHandlers(): void {
     registerMethod("agentsList", true, async ({ workspace, params }): Promise<AgentsListResult> => {
         const ctx = scopeContext(workspace);
-        const scopedAgents = await readAgentCatalog(workspace, ctx, params.scope, params.dir);
+        const { scope, dir } = catalogSelection(params);
+        const scopedAgents = await readAgentCatalog(workspace, ctx, scope, dir);
         const roots = agentLayerRoots(ctx);
-        const agents = scopedAgents.map((a) => ({
-            agentType: a.agentType,
-            description: a.description,
-            whenToUse: a.whenToUse,
-            context: a.context,
-            runtime: a.runtime,
-            source: a.source,
-            filePath: a.filePath,
-            ...resolveConfigurationLayer(
+        const winners = new Map(
+            workspace.agents.map((w) => [
+                w.agentType,
+                {
+                    filePath: w.filePath,
+                    resolvedFilePath: resolve(w.filePath),
+                    layer: resolveConfigurationLayer(w, roots).layer,
+                },
+            ]),
+        );
+        const agents = scopedAgents.map((a) => {
+            const provenance = resolveConfigurationLayer(
                 a,
                 roots,
-                params.scope === "workspace" ? undefined : params.scope,
-            ),
-        }));
+                scope === "workspace" ? undefined : scope,
+            );
+            const winner = winners.get(a.agentType);
+            const isShadowed =
+                winner !== undefined &&
+                winner.layer !== undefined &&
+                resolve(a.filePath) !== winner.resolvedFilePath;
+            return {
+                agentType: a.agentType,
+                description: a.description,
+                whenToUse: a.whenToUse,
+                context: a.context,
+                runtime: a.runtime,
+                filePath: a.filePath,
+                ...provenance,
+                ...(isShadowed
+                    ? {
+                          shadowed: true,
+                          // The source of the shadow is the same in every
+                          // view: name the file that won, not only the
+                          // layer that holds it.
+                          shadowedBy:
+                              winner.layer !== undefined
+                                  ? { ...winner.layer, filePath: winner.filePath }
+                                  : winner.layer,
+                      }
+                    : {}),
+            };
+        });
         return {
             agents,
             cwdChoices: [...(ctx.allowedCwds ?? [])],
@@ -132,15 +191,16 @@ export function registerAgentsHandlers(): void {
         async ({ workspace, params }): Promise<AgentsContentResult> => {
             const { scope, dir } = catalogSelection(params);
             const ctx = scopeContext(workspace);
-            // The legacy workspace view includes associated fallbacks; an exact ref does not.
-            const exactWorkspace = params.layer?.layer === "workspace";
             const def =
                 scope === undefined
                     ? workspace.findAgent(params.agentType)
                     : (
                           await readAgentCatalog(
                               workspace,
-                              exactWorkspace ? { ...ctx, associatedAgentDirs: [] } : ctx,
+                              // An exact workspace ref reads the workspace's own
+                              // directories only — the effective view's associated
+                              // fallbacks belong to a different layer.
+                              scope === "workspace" ? { ...ctx, associatedAgentDirs: [] } : ctx,
                               scope,
                               dir,
                           )
@@ -161,12 +221,8 @@ export function registerAgentsHandlers(): void {
                 ...(def.permissionMode !== undefined ? { permissionMode: def.permissionMode } : {}),
                 ...(def.runtime === "claude-code" && def.cwd !== undefined ? { cwd: def.cwd } : {}),
                 ...(def.runtime === "codex" && def.codex !== undefined ? { codex: def.codex } : {}),
-                source: def.source,
-                ...resolveConfigurationLayer(
-                    def,
-                    agentLayerRoots(ctx),
-                    scope === "workspace" && !exactWorkspace ? undefined : scope,
-                ),
+                ...(def.runtime === "acp" && def.acp !== undefined ? { acp: def.acp } : {}),
+                ...resolveConfigurationLayer(def, agentLayerRoots(ctx), scope),
             };
         },
     );
@@ -179,11 +235,13 @@ export function registerAgentsHandlers(): void {
             const previous = workspace.agents.find(
                 (agent) => agent.agentType === params.previousAgentType,
             );
-            const previousScope = params.previousScope ?? (previous && agentScopeOf(previous, ctx));
+            const previousScope =
+                editableSelection(params.previousLayer).scope ??
+                (previous && agentScopeOf(previous, ctx));
             // A write into a project directory — the workspace's own or a
             // granted associated one — is a filesystem write, so an IM
             // conversation whose filesystem is denied must not make one.
-            const targetScope = params.scope ?? previousScope;
+            const targetScope = editableSelection(params.layer).scope ?? previousScope;
             if (targetScope === "workspace" || targetScope === "associated") {
                 await workspace.assertExecutionAvailable();
             }
@@ -199,7 +257,8 @@ export function registerAgentsHandlers(): void {
         async ({ server, workspace, params }): Promise<AgentsDeleteResult> => {
             const ctx = scopeContext(workspace);
             const existing = workspace.agents.find((agent) => agent.agentType === params.agentType);
-            const targetScope = params.scope ?? (existing && agentScopeOf(existing, ctx));
+            const { scope: requestedScope, dir: requestedDir } = editableSelection(params.layer);
+            const targetScope = requestedScope ?? (existing && agentScopeOf(existing, ctx));
             if (targetScope === "workspace" || targetScope === "associated") {
                 await workspace.assertExecutionAvailable();
             }
@@ -207,8 +266,8 @@ export function registerAgentsHandlers(): void {
                 params.agentType,
                 workspace.agents,
                 scopeContext(workspace),
-                params.scope,
-                params.dir,
+                requestedScope,
+                requestedDir,
             );
             await reloadAgents(server);
             return { ok: true };

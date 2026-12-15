@@ -42,7 +42,10 @@ describe("worktree agent scopes", () => {
             }),
         });
         const server = { reloadAgents: async () => {} };
-        const params = { workspace: asWorkspaceId(worktree), scope: "workspace" as const };
+        const params = {
+            workspace: asWorkspaceId(worktree),
+            layer: { layer: "workspace" } as const,
+        };
         try {
             const listed = await callMethod<AgentsListResult>("agents.list", {
                 server,
@@ -53,7 +56,7 @@ describe("worktree agent scopes", () => {
             for (const agent of listed.agents)
                 assert.equal(agent.description, runtime.findAgent(agent.agentType)?.description);
             assert.equal(
-                listed.agents.find((agent) => agent.agentType === "inherited")?.scope,
+                listed.agents.find((agent) => agent.agentType === "inherited")?.layer?.layer,
                 "workspace",
             );
             assert.equal(
@@ -79,14 +82,13 @@ describe("worktree agent scopes", () => {
                 workspace: runtime,
                 params: { workspace: params.workspace, agentType: "inherited" },
             });
-            assert.equal(effective.scope, "workspace");
             assert.equal(effective.editable, false);
             assert.deepEqual(effective.layer, { layer: "workspace" });
             assert.deepEqual((await content()).layer, effective.layer);
             const global = await callMethod<AgentsContentResult>("agents.content", {
                 server,
                 workspace: runtime,
-                params: { ...params, scope: "global", agentType: "inherited" },
+                params: { ...params, layer: { layer: "global" }, agentType: "inherited" },
             });
             assert.equal(global.systemPrompt, "global");
             assert.equal(global.editable, true);
@@ -103,7 +105,7 @@ describe("worktree agent scopes", () => {
                 ...params,
                 agentType: "inherited",
                 previousAgentType: "inherited",
-                previousScope: "workspace",
+                previousLayer: { layer: "workspace" },
                 description: "edited",
                 maxTurns: 10,
                 systemPrompt: "edited",
@@ -116,14 +118,14 @@ describe("worktree agent scopes", () => {
                 callMethod("agents.write", {
                     server,
                     workspace: runtime,
-                    params: { ...edit, previousScope: undefined },
+                    params: { ...edit, previousLayer: undefined },
                 }),
                 /not editable/,
             );
             await callMethod("agents.write", {
                 server,
                 workspace: runtime,
-                params: { ...edit, previousAgentType: undefined, previousScope: undefined },
+                params: { ...edit, previousAgentType: undefined, previousLayer: undefined },
             });
             assert.ok(readFileSync(join(mainDir, "inherited.md"), "utf8").includes("updated body"));
             assert.ok(readFileSync(join(localDir, "inherited.md"), "utf8").includes("edited"));

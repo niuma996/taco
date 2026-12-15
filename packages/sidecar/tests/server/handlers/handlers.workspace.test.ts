@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "node:test";
-import type { RpcResponse } from "@taco-ai/protocol";
 import { asWorkspaceId, MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
 import { hashOf, LocalMemoryStore, NoOpMemoryStore } from "../../../src/memory/index.ts";
 import type { MemoryEntry } from "../../../src/memory/types.ts";
@@ -14,6 +13,7 @@ import type { WorkspaceRuntime } from "../../../src/runtime/workspace.ts";
 import type { MethodCtx } from "../../../src/server/methodRegistry.ts";
 import { getRegisteredMethod, RpcHandlerError } from "../../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../../src/server/methods.ts";
+import type { CommandResponse } from "../../../src/server/rpcTypes.ts";
 import { callMethod } from "../../_helpers/handlerCall.ts";
 
 describe("jobs", () => {
@@ -289,7 +289,7 @@ describe("jobs", () => {
         method: string,
         params: unknown,
         controllerCalls: string[],
-    ): Promise<RpcResponse> {
+    ): Promise<CommandResponse> {
         const { SidecarServer } = await import("../../../src/server/server.ts");
         const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
         const stubServer = makeStubServer(controllerCalls);
@@ -527,7 +527,7 @@ describe("jobs", () => {
 describe("memory", () => {
     /**
      * memory.* handlers — happy path and enabled=false path for list/write/deleteTopic;
-     * writeMemory conflicts surface as RpcHandlerError("memory.conflict").
+     * writeMemory conflicts surface as RpcHandlerError("memory_conflict").
      *
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/memory.test.ts
      */
@@ -610,7 +610,7 @@ describe("memory", () => {
             assert.deepEqual(result.topics, []);
         });
 
-        it("keeps legacy clients on writable current topics when inherited ids collide", async () => {
+        it("lists inherited layers with duplicate topic ids side by side", async () => {
             const current = new LocalMemoryStore();
             current.initialize(join(tmpRoot, "im", "channel-a", "scratch"));
             await current.appendEntry(sampleTopic);
@@ -625,13 +625,16 @@ describe("memory", () => {
                 imRouting: { channelId: "wechat", peerId: "peer", chatId: "chat" },
                 associatedRoots: () => [root],
             });
-            const result = (await handler.handler({
-                ...ctx,
-                server: { ...ctx.server, supportsClientCapability: () => false },
-            })) as { topics: Array<{ id: string; name: string }>; memorySources?: unknown };
-            assert.equal(result.topics.length, 1);
-            assert.equal(result.topics[0]?.name, sampleTopic.name);
-            assert.equal(result.memorySources, undefined);
+            const result = (await handler.handler(ctx)) as {
+                topics: Array<{ id: string; name: string; memoryLayer?: string }>;
+                memorySources?: unknown;
+            };
+            assert.equal(result.topics.length, 2);
+            assert.deepEqual(result.topics.map((t) => t.memoryLayer).sort(), [
+                "current",
+                "workspace",
+            ]);
+            assert.notEqual(result.memorySources, undefined);
         });
 
         it("lists system memory only from registered workspace sources", async () => {
@@ -720,6 +723,86 @@ describe("memory", () => {
                 ],
             );
         });
+
+        it("exposes associated and managed-global read-only layers for bot workspaces", async () => {
+            const botStore = new LocalMemoryStore();
+            botStore.initialize("bot://reviewer");
+            await botStore.appendEntry(sampleTopic);
+
+            const associatedRoot = join(tmpRoot, "bot-associated");
+            const associated = new LocalMemoryStore();
+            associated.initialize(associatedRoot);
+            await associated.appendEntry({
+                ...sampleTopic,
+                id: "associated-note",
+                name: "Associated note",
+            });
+
+            const managedRoot = join(tmpRoot, "bot-managed");
+            const managed = new LocalMemoryStore();
+            managed.initialize(managedRoot);
+            await managed.appendEntry({
+                ...sampleTopic,
+                id: "managed-note",
+                name: "Managed note",
+            });
+
+            const listHandler = getRegisteredMethod("memory.list");
+            const readHandler = getRegisteredMethod("memory.read");
+            assert.ok(listHandler && readHandler);
+
+            const botCtx = makeCtx({
+                memoryStore: botStore,
+                workspaceKey: asWorkspaceId("bot://reviewer"),
+                scope: { kind: "bot" } as never,
+                associatedRoots: () => [associatedRoot],
+                inheritsManagedGlobalMemory: () => true,
+                managedGlobalMemoryRoots: () => [managedRoot],
+            });
+
+            const listResult = (await listHandler.handler(botCtx)) as {
+                memorySources: {
+                    target: string;
+                    associatedWorkspaces: string[];
+                    managedGlobal: { enabled: boolean };
+                };
+                topics: Array<{
+                    id: string;
+                    memoryLayer: string;
+                    sourceId: string;
+                    readOnly?: boolean;
+                }>;
+            };
+
+            assert.equal(listResult.memorySources.target, "channel");
+            assert.deepEqual(listResult.memorySources.associatedWorkspaces, [associatedRoot]);
+            assert.equal(listResult.memorySources.managedGlobal.enabled, true);
+            assert.deepEqual(
+                listResult.topics.map((topic) => [
+                    topic.id,
+                    topic.memoryLayer,
+                    topic.readOnly ?? false,
+                ]),
+                [
+                    ["user-role", "current", false],
+                    ["associated-note", "workspace", true],
+                    ["managed-note", "managed-global", true],
+                ],
+            );
+
+            const associatedRef = listResult.topics.find((t) => t.id === "associated-note");
+            assert.ok(associatedRef);
+            const readResult = (await readHandler.handler({
+                ...botCtx,
+                params: {
+                    memoryLayer: "workspace",
+                    sourceId: associatedRef.sourceId,
+                    id: associatedRef.id,
+                },
+            })) as { topic: { id: string; readOnly?: boolean } };
+            assert.equal(readResult.topic.id, "associated-note");
+            assert.equal(readResult.topic.readOnly, true);
+        });
     });
 
     describe("memory.write", () => {
@@ -742,7 +825,7 @@ describe("memory", () => {
             assert.equal(store.readMemory(), newContent);
         });
 
-        it("translates MemoryConflictError to RpcHandlerError memory.conflict with current data", async () => {
+        it("translates MemoryConflictError to RpcHandlerError memory_conflict with current data", async () => {
             const store = new LocalMemoryStore();
             store.initialize("ws-test");
             const baseline = store.readMemory();
@@ -769,7 +852,7 @@ describe("memory", () => {
                 () => handler.handler(ctx),
                 (err: unknown) => {
                     assert.ok(err instanceof Error);
-                    assert.equal((err as { code?: string }).code, "memory.conflict");
+                    assert.equal((err as { code?: string }).code, "memory_conflict");
                     const data = (err as { data?: unknown }).data as {
                         currentContent: string;
                         currentHash: string;
@@ -1356,5 +1439,20 @@ describe("memory", () => {
             const list = (await call("memory.list", disabled)) as { dream?: unknown };
             assert.equal(list.dream, undefined);
         });
+    });
+});
+
+describe("workspace route sentinel", () => {
+    it("rejects the broadcast sentinel on a routed method that does not ensure a runtime", async () => {
+        registerBuiltinMethods();
+        const { SidecarServer } = await import("../../../src/server/server.ts");
+        const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
+        const resp = await server.handleRpcRequest({
+            id: "star",
+            method: "workspace.ensure",
+            params: { cwd: "*" },
+        } as never);
+        assert.equal(resp.ok, false);
+        assert.equal(resp.error?.code, "invalid_params");
     });
 });

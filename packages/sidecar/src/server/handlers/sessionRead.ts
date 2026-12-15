@@ -17,7 +17,7 @@ import { viewUserContent } from "../../attachments/userMessageView.ts";
 import type { AttachedSession } from "../../runtime/harness/attachedSession.ts";
 import { toSessionRuntimeSnapshot } from "../../runtime/harness/sessionRuntimeSnapshot.ts";
 import type { ImageContent, TextContent } from "../../runtime/pi/types.ts";
-import { readAgentMessages } from "../../runtime/subagent/agentMessages.ts";
+import { readAgentMessages } from "../../runtime/subagent/agentConversation.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { rehydrateAskUserDetails } from "../../tags/index.ts";
 import { rehydrateAgentChatReceipts } from "../agentChatHistory.ts";
@@ -200,6 +200,9 @@ export function registerSessionReadHandlers(): void {
         );
     });
 
+    // Pull-side reads must not pin a session: they mount a harness only to read
+    // its task/plan state, so they hold no attach reference. A peer that owns
+    // the session still tears it down normally.
     registerMethod("sessionTasksGet", true, async ({ workspace, params }) => {
         const attached = await ensureAttached(workspace, params.sessionId);
         return buildTasksGetResult(attached.taskStore);

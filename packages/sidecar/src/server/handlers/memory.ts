@@ -48,7 +48,7 @@ import { hashOf, LocalMemoryStore, workspaceKey } from "../../memory/local/store
 import { readScopedMemoryTopic } from "../../memory/scopedRead.ts";
 import { prepareMemorySources, resolveMemorySources } from "../../memory/sources.ts";
 import type { MemoryStore } from "../../memory/types.ts";
-import { MemoryConflictError, normalizeMemoryTopicId } from "../../memory/types.ts";
+import { normalizeMemoryTopicId } from "../../memory/types.ts";
 import { currentMemoryWriteOrigin } from "../../memory/writeOrigin.ts";
 import type { Api, Model, Models } from "../../runtime/pi/types.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
@@ -71,7 +71,7 @@ function toWireTopic(entry: {
     archivedAt?: string;
     explicitlyRequested?: boolean;
     sources?: MemoryTopicEntry["sources"];
-    memoryLayer?: MemoryTopicEntry["memoryLayer"];
+    memoryLayer: MemoryTopicEntry["memoryLayer"];
     memoryLayerKey?: string;
     sourceId?: string;
     readOnly?: boolean;
@@ -84,12 +84,12 @@ function toWireTopic(entry: {
         content: entry.content,
         createdAt: entry.createdAt,
         updatedAt: entry.updatedAt,
+        memoryLayer: entry.memoryLayer,
         ...(entry.archivedAt ? { archivedAt: entry.archivedAt } : {}),
         ...(entry.explicitlyRequested === undefined
             ? {}
             : { explicitlyRequested: entry.explicitlyRequested }),
         ...(entry.sources ? { sources: entry.sources } : {}),
-        ...(entry.memoryLayer ? { memoryLayer: entry.memoryLayer } : {}),
         ...(entry.memoryLayerKey ? { memoryLayerKey: entry.memoryLayerKey } : {}),
         ...(entry.sourceId ? { sourceId: entry.sourceId } : {}),
         ...(entry.readOnly === undefined ? {} : { readOnly: entry.readOnly }),
@@ -177,13 +177,21 @@ function asConflict(error: unknown): RpcHandlerError {
     );
 }
 
+/** Both IM channels and bots inherit read-only associated + optional managed-global memory layers. */
+function memorySourcesTarget(workspace: {
+    imRouting?: unknown;
+    scope?: { kind?: string };
+}): "channel" | "workspace" {
+    return workspace.imRouting || workspace.scope?.kind === "bot" ? "channel" : "workspace";
+}
+
 export function registerMemoryHandlers(): void {
     registerMethod("memoryRead", true, async ({ workspace, params }): Promise<MemoryReadResult> => {
         try {
             const topic = readScopedMemoryTopic(
                 await prepareMemorySources(() => ({
                     store: workspace.memoryStore,
-                    target: workspace.imRouting ? "channel" : "workspace",
+                    target: memorySourcesTarget(workspace),
                     associatedRoots: workspace.associatedRoots(),
                     inheritManagedGlobal: workspace.inheritsManagedGlobalMemory(),
                     managedGlobalRoots: workspace.inheritsManagedGlobalMemory()
@@ -208,17 +216,15 @@ export function registerMemoryHandlers(): void {
 
     registerMethod("memoryList", true, async ({ workspace, server }): Promise<MemoryListResult> => {
         const store = workspace.memoryStore;
-        const target = workspace.imRouting ? "channel" : "workspace";
-        const layered = server.supportsClientCapability?.("memoryLayers") ?? true;
+        const target = memorySourcesTarget(workspace);
         const dreamJob = server.jobs ? await server.jobs.get(MEMORY_DREAM_JOB_ID) : null;
         const sources = resolveMemorySources(
             await prepareMemorySources(() => {
-                const inheritManagedGlobal =
-                    layered && (workspace.inheritsManagedGlobalMemory?.() ?? false);
+                const inheritManagedGlobal = workspace.inheritsManagedGlobalMemory?.() ?? false;
                 return {
                     store,
                     target,
-                    associatedRoots: layered ? (workspace.associatedRoots?.() ?? []) : [],
+                    associatedRoots: workspace.associatedRoots?.() ?? [],
                     inheritManagedGlobal,
                     managedGlobalRoots: inheritManagedGlobal
                         ? workspace.managedGlobalMemoryRoots()
@@ -269,19 +275,13 @@ export function registerMemoryHandlers(): void {
             ...(dreamJob && !dreamJob.enabled && dreamJob.disabled_reason
                 ? { dreamPausedReason: dreamJob.disabled_reason }
                 : {}),
-            ...(layered
-                ? {
-                      memorySources: {
-                          target,
-                          associatedWorkspaces: sources.associatedWorkspaces.map(
-                              (layer) => layer.key,
-                          ),
-                          managedGlobal: {
-                              enabled: workspace.inheritsManagedGlobalMemory?.() ?? false,
-                          },
-                      },
-                  }
-                : {}),
+            memorySources: {
+                target,
+                associatedWorkspaces: sources.associatedWorkspaces.map((layer) => layer.key),
+                managedGlobal: {
+                    enabled: workspace.inheritsManagedGlobalMemory?.() ?? false,
+                },
+            },
         };
     });
 
@@ -367,22 +367,8 @@ export function registerMemoryHandlers(): void {
         "memoryWrite",
         true,
         async ({ workspace, params }): Promise<MemoryWriteResult> => {
-            try {
-                await workspace.memoryStore.writeMemory(params.content, params.baseHash);
-                return { ok: true };
-            } catch (e) {
-                if (e instanceof MemoryConflictError) {
-                    throw new RpcHandlerError(
-                        ErrorCodes.MemoryConflict,
-                        "MEMORY.md changed on disk",
-                        {
-                            currentContent: e.currentContent,
-                            currentHash: e.currentHash,
-                        },
-                    );
-                }
-                throw e;
-            }
+            await workspace.memoryStore.writeMemory(params.content, params.baseHash);
+            return { ok: true };
         },
     );
 

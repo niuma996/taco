@@ -29,9 +29,20 @@ export async function ensureAttached(
     workspace: WorkspaceRuntime,
     sessionId: AttachParams["sessionId"],
     opts?: AttachOptions,
+    connectionId?: string,
 ): Promise<AttachedSession> {
-    let attached = workspace.getAttached(sessionId);
-    if (!attached) attached = await workspace.attach(sessionId, opts);
-    else await workspace.assertExecutionAvailable();
+    if (!workspace.getAttached(sessionId)) {
+        return workspace.attach(sessionId, { ...opts, connectionId });
+    }
+    await workspace.assertExecutionAvailable();
+    // An already-mounted session still owes this caller a reference, or a peer
+    // connection's detach could unmount it mid-turn. Recorded inside the
+    // session slot so it cannot land on a session a peer is tearing down.
+    if (connectionId !== undefined) {
+        const held = await workspace.holdAttachRef(sessionId, connectionId);
+        if (!held) return workspace.attach(sessionId, { ...opts, connectionId });
+    }
+    const attached = workspace.getAttached(sessionId);
+    if (!attached) return workspace.attach(sessionId, { ...opts, connectionId });
     return attached;
 }

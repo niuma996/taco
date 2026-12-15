@@ -9,9 +9,11 @@ import { asSessionId, asWorkspaceId, type RpcResponse } from "@taco-ai/protocol"
 import { removeGitWorktree } from "../../src/git/gitService.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
 import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+import { asCommandResponse } from "../_helpers/wireReply.ts";
 
 const home = useTempTacoHome("worktree-availability");
 const git = (cwd: string, ...args: string[]) =>
@@ -25,7 +27,7 @@ async function fixture(
         checkpointId: string;
         target: string;
         server: SidecarServer;
-        rpc: (method: string, params: Record<string, unknown>) => Promise<RpcResponse>;
+        rpc: (method: string, params: Record<string, unknown>) => Promise<CommandResponse>;
     }) => Promise<void>,
 ) {
     const root = await realpath(await mkdtemp(join(tmpdir(), "taco-availability-")));
@@ -35,14 +37,24 @@ async function fixture(
         sessionsRoot: join(home, "sessions"),
     });
     let sequence = 0;
-    const rpc = async (method: string, params: Record<string, unknown>): Promise<RpcResponse> => {
+    const rpc = async (
+        method: string,
+        params: Record<string, unknown>,
+    ): Promise<CommandResponse> => {
         const id = `availability-${++sequence}`;
-        transport.simulateRequest(JSON.stringify({ id, method, commandId: id, params }));
-        for (;;) {
-            const response = transport.sent.find((frame) => "id" in frame && frame.id === id);
-            if (response) return response as RpcResponse;
-            await transport.waitForPushCount(transport.sent.length + 1, 10_000);
-        }
+        transport.simulateRequest(
+            JSON.stringify({ jsonrpc: "2.0", id, method, commandId: id, params }),
+        );
+        // Match the response by id, not by push count: the server may emit the
+        // response together with unrelated broadcasts, and a count-based wait
+        // computed after the request can miss its target forever. The budget
+        // is generous because the integration lane runs real Git while five
+        // other workers compete for CPU.
+        const response = await transport.waitForFrame(
+            (frame) => "id" in frame && frame.id === id,
+            60_000,
+        );
+        return asCommandResponse(response as RpcResponse);
     };
     try {
         git(root, "init", "-b", "main");
@@ -60,7 +72,7 @@ async function fixture(
         await server.start(transport, []);
         succeeded(
             await rpc("initialize", {
-                protocolVersion: { major: 2, minor: 22 },
+                protocolVersion: { major: 3, minor: 0 },
                 clientCapabilities: { uiLocale: "en" },
             }),
         );
@@ -85,19 +97,19 @@ async function fixture(
         await run({ root, path, sessionId, checkpointId: checkpoint.id, target, server, rpc });
     } finally {
         await server.stop();
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
 }
-function succeeded(response: RpcResponse): unknown {
+function succeeded(response: CommandResponse): unknown {
     assert.ok(response.ok, JSON.stringify(response));
     return response.result;
 }
-function unavailable(response: RpcResponse): void {
+function unavailable(response: CommandResponse): void {
     assert.equal(response.ok, false, JSON.stringify(response));
     if (!response.ok) assert.equal(response.error.code, "invalid_state", JSON.stringify(response));
 }
 const agent = {
-    scope: "workspace",
+    layer: { layer: "workspace" },
     agentType: "availability-helper",
     description: "Test agent",
     systemPrompt: "Test agent",
@@ -112,12 +124,14 @@ test("removed checkout rejects local agent writes but retains history and global
         }
         unavailable(await rpc("agents.write", { workspace: path, ...agent }));
         assert.equal(existsSync(path), false);
-        succeeded(await rpc("agents.write", { workspace: path, ...agent, scope: "global" }));
+        succeeded(
+            await rpc("agents.write", { workspace: path, ...agent, layer: { layer: "global" } }),
+        );
         succeeded(
             await rpc("agents.delete", {
                 workspace: path,
                 agentType: agent.agentType,
-                scope: "global",
+                layer: { layer: "global" },
             }),
         );
         assert.equal(existsSync(path), false);
@@ -159,7 +173,7 @@ for (const cold of [false, true]) {
                 ["session.attach", { sessionId }],
                 ["checkpoints.restore", { sessionId, checkpointId }],
                 ["agents.write", { ...agent, agentType: "another-helper" }],
-                ["agents.delete", { agentType: agent.agentType, scope: "workspace" }],
+                ["agents.delete", { agentType: agent.agentType, layer: { layer: "workspace" } }],
                 ["agents.delete", { agentType: agent.agentType }],
             ] as const)
                 unavailable(await rpc(method, { workspace: path, ...params }));

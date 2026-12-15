@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
-import { type RpcRequest, type RpcResponse, SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
+import { type RpcResponse, SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
 import { ClientSinkRegistry } from "../../src/server/clientSinkRegistry.ts";
 import { ConnectionServer } from "../../src/server/connectionServer.ts";
 import { registerAdhocMethod } from "../../src/server/methodRegistry.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { InMemoryTransport } from "../_helpers/inMemoryTransport.ts";
+import { asCommandResponse, wireLine } from "../_helpers/wireReply.ts";
 
-async function request(transport: InMemoryTransport, req: RpcRequest): Promise<RpcResponse> {
-    transport.simulateRequest(JSON.stringify(req));
-    for (;;) {
-        const response = transport.sent.find((frame) => "ok" in frame && frame.id === req.id);
-        if (response && "ok" in response) return response;
-        await transport.waitForPushCount(transport.sent.length + 1);
-    }
+type Call = { id: string; method: string; commandId?: string; params?: unknown };
+
+async function request(transport: InMemoryTransport, req: Call): Promise<CommandResponse> {
+    transport.simulateRequest(wireLine(req));
+    const frame = await transport.waitForFrame(
+        (f) => !("method" in f) && "id" in f && f.id === req.id,
+    );
+    return asCommandResponse(frame as RpcResponse);
 }
-const initialize = (id: string): RpcRequest => ({
+const initialize = (id: string): Call => ({
     id,
     method: "initialize",
     params: { protocolVersion: SIDECAR_PROTOCOL_VERSION, clientCapabilities: { uiLocale: "zh" } },
@@ -46,7 +49,7 @@ test("connections initialize independently, share commands, and survive peer dis
         const denied = await request(b, {
             id: "before-init",
             method: "workspace.list",
-            params: {},
+            params: undefined,
         });
         assert.ok(!denied.ok && denied.error.code === "not_initialized");
         assert.equal((await request(b, initialize("init-b"))).ok, true);
@@ -55,12 +58,13 @@ test("connections initialize independently, share commands, and survive peer dis
         assert.equal((await request(b, { id: "b", ...cmd })).ok, true);
         assert.equal(calls, 1);
         assert.equal(
-            a.sent.some((frame) => frame.id === "b"),
+            a.sent.some((frame) => "id" in frame && frame.id === "b"),
             false,
         );
         await first.stop();
         assert.equal(
-            (await request(b, { id: "after-close", method: "workspace.list", params: {} })).ok,
+            (await request(b, { id: "after-close", method: "workspace.list", params: undefined }))
+                .ok,
             true,
         );
         assert.equal(sinks.hasClient(), true);
@@ -85,7 +89,7 @@ test("incompatible initialization never opens a connection", async () => {
         const denied = await request(transport, {
             id: "no-init",
             method: "workspace.list",
-            params: {},
+            params: undefined,
         });
         assert.ok(!denied.ok && denied.error.code === "not_initialized");
     } finally {
@@ -264,6 +268,7 @@ for (const patch of [
         const workspace = {
             executionCwd: "/running",
             associatedRoots: () => [],
+            releaseAttachRefs: () => undefined,
             dispose: async () => {
                 disposals++;
                 await turn;
@@ -368,7 +373,7 @@ for (const mode of ["stdio", "socket"] as const) {
         try {
             await request(transport, initialize(`init-${mode}`));
             transport.simulateRequest(
-                JSON.stringify({ id: "pending", method: `test.closing${mode}`, params: {} }),
+                wireLine({ id: "pending", method: `test.closing${mode}`, params: {} }),
             );
             await entered;
             if (connection) await connection.stop();
@@ -376,16 +381,16 @@ for (const mode of ["stdio", "socket"] as const) {
             finish();
             await new Promise((done) => setImmediate(done));
             assert.equal(
-                transport.sent.some((frame) => frame.id === "pending"),
+                transport.sent.some((frame) => "id" in frame && frame.id === "pending"),
                 false,
             );
             // A closed connection also ignores new inbound frames.
             transport.simulateRequest(
-                JSON.stringify({ id: "after-close", method: "workspace.list", params: {} }),
+                JSON.stringify({ jsonrpc: "2.0", id: "after-close", method: "workspace.list" }),
             );
             await new Promise((done) => setImmediate(done));
             assert.equal(
-                transport.sent.some((frame) => frame.id === "after-close"),
+                transport.sent.some((frame) => "id" in frame && frame.id === "after-close"),
                 false,
             );
         } finally {
@@ -520,9 +525,10 @@ test("cleanup RPCs route by cwd across ConnectionServer and preserve deletion se
             }
         ).sessionEvents;
         log.append(cwd, sid, (seq) => ({
+            jsonrpc: "2.0",
             workspace: cwd,
             session: sid,
-            method: PushMethods.Detached,
+            method: PushMethods.Attached,
             params: {},
             seq,
         }));
@@ -551,5 +557,38 @@ test("cleanup RPCs route by cwd across ConnectionServer and preserve deletion se
         if (previousHome === undefined) Reflect.deleteProperty(process.env, "TACO_HOME");
         else process.env.TACO_HOME = previousHome;
         rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test("malformed JSON-RPC frames get Invalid Request; notifications get nothing", async () => {
+    const host = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
+    const transport = new InMemoryTransport();
+    const connection = new ConnectionServer(host, transport, new ClientSinkRegistry());
+    await connection.start();
+    try {
+        const replyTo = async (raw: string): Promise<CommandResponse> => {
+            const before = transport.sent.length;
+            transport.simulateRequest(raw);
+            const frames = await transport.waitForPushCount(before + 1);
+            return asCommandResponse(frames[before] as RpcResponse);
+        };
+        const invalid = async (raw: string, id: string | number | null) => {
+            const response = await replyTo(raw);
+            assert.equal(response.ok, false);
+            if (response.ok) return;
+            assert.equal(response.id, id);
+            assert.equal(response.error.code, "invalid_request");
+        };
+        for (const raw of ["{}", "[]", "null", '{"jsonrpc":"2.0","id":true,"method":"x"}']) {
+            await invalid(raw, null);
+        }
+        await invalid('{"jsonrpc":"1.0","id":"bad-ver","method":"x"}', "bad-ver");
+        const before = transport.sent.length;
+        transport.simulateRequest('{"jsonrpc":"2.0","method":"workspace.list"}');
+        await new Promise((done) => setImmediate(done));
+        assert.equal(transport.sent.length, before);
+    } finally {
+        await connection.stop();
+        await host.stop();
     }
 });

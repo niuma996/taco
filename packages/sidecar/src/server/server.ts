@@ -13,8 +13,7 @@ import {
     makeImCwd,
     PushMethods,
     parseImCwd,
-    type RpcRequest,
-    type RpcResponse,
+    type RpcCall,
     type SessionEventsGetResult,
     type SessionId,
     type SidecarCapabilities,
@@ -73,6 +72,7 @@ import type { QueueScheduledWork } from "../work/workService.ts";
 import { WorkService } from "../work/workService.ts";
 import { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
 import { AssociationCoordinator } from "./associationCoordinator.ts";
+import { type BotSubsystems, createBotSubsystems } from "./botSubsystems.ts";
 import { type ChannelControlSurface, createChannelControl } from "./channelControl.ts";
 import { ClientSinkRegistry } from "./clientSinkRegistry.ts";
 import { CommandIdempotencyGate } from "./commandIdempotency.ts";
@@ -83,6 +83,7 @@ import { listRegisteredMethods } from "./methodRegistry.ts";
 import { registerBuiltinMethods } from "./methods.ts";
 import { SIDECAR_INSTANCE_ID } from "./push.ts";
 import { RpcDispatcher } from "./rpcDispatch.ts";
+import type { CommandResponse } from "./rpcTypes.ts";
 import { RuntimeConfiguration, type RuntimeConfigurationOptions } from "./runtimeConfiguration.ts";
 import { ServerBroadcasts } from "./serverBroadcasts.ts";
 import { SessionEventLog } from "./sessionEventLog.ts";
@@ -90,7 +91,7 @@ import { StdioTransport } from "./stdioTransport.ts";
 import type { Transport } from "./transport.ts";
 import { WorkPushAdapter } from "./workPushAdapter.ts";
 import { WorkQueueExecutor } from "./workQueueExecutor.ts";
-import { WorkspaceCleanupService } from "./workspaceCleanup.ts";
+import { collectWorkspaceCleanupRoots, WorkspaceCleanupService } from "./workspaceCleanup.ts";
 import { WorkspaceCleanupGate } from "./workspaceCleanupGate.ts";
 import { WorkspaceFactory } from "./workspaceFactory.ts";
 import { WorkspacePush } from "./workspacePush.ts";
@@ -145,8 +146,15 @@ export class SidecarServer implements ServerRpcSurface {
     private readonly workspaces: WorkspaceRegistry;
     private readonly workspaceFactory: WorkspaceFactory;
     private readonly associationCoordinator: AssociationCoordinator;
+    private readonly botSubsystems: BotSubsystems;
     private readonly imPolicyCoordinator: ImPolicyCoordinator;
     private readonly rpcDispatcher: RpcDispatcher;
+    /**
+     * Socket connections seen by `dispatchClientRpc` and not yet closed. An
+     * attach that finishes after its connection dropped consults this set and
+     * undoes its own mount, so a dead connection never pins a session.
+     */
+    private readonly activeConnections = new Set<string>();
     private readonly workQueueExecutor: WorkQueueExecutor;
     private readonly broadcasts: ServerBroadcasts;
     readonly artifacts: ArtifactStore;
@@ -160,19 +168,14 @@ export class SidecarServer implements ServerRpcSurface {
         );
     }
 
-    private readonly cleanupGate = new WorkspaceCleanupGate((key) => {
-        const runtime = this.workspaces?.get(asWorkspaceId(key));
-        const route = parseImCwd(key);
-        const policy = route ? this.imPolicyStore.resolve(route) : undefined;
-        return [
-            ...(runtime
-                ? [runtime.executionCwd, ...runtime.associatedRoots()]
-                : this.associationStore.resolve(asWorkspaceId(key)).roots),
-            ...(policy?.executionDir.mode === "custom" && policy.executionDir.path
-                ? [policy.executionDir.path]
-                : []),
-        ];
-    });
+    private readonly cleanupGate = new WorkspaceCleanupGate((key) =>
+        collectWorkspaceCleanupRoots(
+            key,
+            this.workspaces?.get(asWorkspaceId(key)),
+            this.imPolicyStore,
+            this.associationStore,
+        ),
+    );
     readonly worktrees = createWorktreeControl({
         gate: this.cleanupGate,
         runtimes: () => this.workspaces.list(),
@@ -197,12 +200,7 @@ export class SidecarServer implements ServerRpcSurface {
     private readonly idempotency: CommandIdempotencyGate;
     /** IM workspace policy store — admin-granted, survives channel unbind. */
     readonly imPolicyStore: ImWorkspacePolicyStore;
-    /**
-     * Workspace directory associations — the directories a workspace may
-     * reach beyond its own root. Read on every use (the store is uncached),
-     * so a change made by one client reaches every other workspace in the
-     * process without a rebuild.
-     */
+    /** Workspace directory associations — uncached file-backed store shared across clients. */
     readonly associationStore: WorkspaceAssociationStore;
     private readonly clientContext = new AsyncLocalStorage<ClientCapabilities>();
 
@@ -210,11 +208,7 @@ export class SidecarServer implements ServerRpcSurface {
         return this.clientContext.getStore()?.uiLocale;
     }
 
-    /**
-     * Snapshot of the channel ids that actually started during the most
-     * recent `start()`. The `initialize` response surfaces this set so the
-     * client can gate channel-aware UI on it. Empty until `start()` runs.
-     */
+    /** Channel ids started during the most recent `start()`, surfaced by `initialize`. */
     private startedChannelIds: readonly string[] = [];
     readonly extensionRegistry?: ExtensionRegistry;
     private readonly mcpScope: McpScope;
@@ -269,6 +263,11 @@ export class SidecarServer implements ServerRpcSurface {
     readonly imPolicy: ImPolicyControl;
     /** Workspace directory-association control surface consumed by `workspace.associations.*`. */
     readonly associations: WorkspaceAssociationsControl;
+    readonly bots: BotSubsystems["bots"];
+    readonly botGroups: BotSubsystems["botGroups"];
+    readonly botTemplates: BotSubsystems["botTemplates"];
+    readonly botChannels: BotSubsystems["botChannels"];
+    readonly reportOpenedWorkspaces: BotSubsystems["reportOpenedWorkspaces"];
     private transport?: Transport;
     private connection?: ConnectionServer;
     /**
@@ -300,20 +299,26 @@ export class SidecarServer implements ServerRpcSurface {
      * handler registry, skipping NDJSON parse/write. See
      * `ServerRpcSurface.dispatchRpc` JSDoc.
      */
-    dispatchRpc(req: RpcRequest): Promise<RpcResponse> {
+    dispatchRpc(req: RpcCall): Promise<CommandResponse> {
         return this.handleRpcRequest(req);
     }
 
-    dispatchClientRpc(req: RpcRequest, capabilities: ClientCapabilities): Promise<RpcResponse> {
-        return this.clientContext.run(capabilities, () => this.handleRpcRequest(req));
+    dispatchClientRpc(
+        req: RpcCall,
+        capabilities: ClientCapabilities,
+        connectionId: string,
+    ): Promise<CommandResponse> {
+        this.activeConnections.add(connectionId);
+        return this.clientContext.run(capabilities, () => this.handleRpcRequest(req, connectionId));
     }
 
-    supportsClientCapability(name: string): boolean {
-        // In-process callers are current sidecar code and can consume the full shape.
-        return (
-            this.clientContext.getStore()?.[name] === true ||
-            this.clientContext.getStore() === undefined
-        );
+    /** A closed connection's attach references go away; its sessions stay mounted. */
+    releaseConnectionRefs(connectionId: string): void {
+        // Mark dead first: an attach that is still in flight re-checks this set
+        // when it finishes, and undoes its own mount rather than pin a session
+        // to a connection that can never release it.
+        this.activeConnections.delete(connectionId);
+        for (const workspace of this.workspaces.list()) workspace.releaseAttachRefs(connectionId);
     }
 
     lookupRoute(workspace: string): { sessionId: string } | undefined {
@@ -381,9 +386,32 @@ export class SidecarServer implements ServerRpcSurface {
                 ),
         });
         this.associations = this.associationCoordinator.control;
+        this.channelRegistry = new ChannelRegistry();
+        this.botSubsystems = createBotSubsystems({
+            workspaces: this.workspaces,
+            associations: this.associationStore,
+            ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
+            disposeWorkspace: (cwd) => this.disposeWorkspace(cwd),
+            createWorktree: (cwd, name, base) => this.worktrees.create(cwd, name, base),
+            removeWorktree: (cwd, path) =>
+                this.worktrees.remove(cwd, path, true).then(() => undefined),
+            getWork: () => this.work,
+            getJobs: () => this.jobs,
+            enqueueInboundWork: (req) => this.work.enqueueInbound(req),
+            channels: this.channelRegistry,
+            listKnownConversations: () => this.conversationRouter?.listAll() ?? [],
+            getFallbackDefaults: () => this.configuration.workspaceDefaults,
+            getBroadcasts: () => this.broadcasts,
+        });
+        ({
+            bots: this.bots,
+            botGroups: this.botGroups,
+            botTemplates: this.botTemplates,
+            botChannels: this.botChannels,
+            reportOpenedWorkspaces: this.reportOpenedWorkspaces,
+        } = this.botSubsystems);
         this.sessionEvents = new SessionEventLog(512, options.pushLog);
         this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
-        this.channelRegistry = new ChannelRegistry();
         this.channelTypes = createBuiltinChannelTypeRegistry();
         if (this.extensionRegistry) {
             registerExtensionChannelTypes(
@@ -543,9 +571,11 @@ export class SidecarServer implements ServerRpcSurface {
                     this.conversationRouter?.lookupChatType(workspace),
                 workHooks: this.work,
                 dispatchRpc: (req) => this.handleRpcRequest(req),
+                isConnectionActive: (connectionId) => this.activeConnections.has(connectionId),
                 worktreeStart: this.worktreeHandoff,
                 artifactStore: this.artifacts,
             },
+            botSubsystems: this.botSubsystems,
             resolveAssociations: (key) => this.associationStore.resolve(key),
             isImArtifactDeliveryEnabled: (channelId) => this.canQueueArtifactDelivery(channelId),
             trackImWorkspace: (channelId, key) =>
@@ -562,6 +592,12 @@ export class SidecarServer implements ServerRpcSurface {
                     work: this.work,
                     uiLocale: () => this.requestUiLocale,
                     onImSessionRenamed: () => this.broadcastConversationsChanged(),
+                    onBotSessionEvent: (botId, sessionId, event) =>
+                        this.botSubsystems.reportSessionEvent(botId, sessionId, event),
+                    onBotSessionError: (botId, sessionId, message) =>
+                        this.botSubsystems.reportSessionError(botId, sessionId, message),
+                    onBotSessionEnded: (botId, sessionId) =>
+                        this.botSubsystems.reportSessionEnded(botId, sessionId),
                 }),
         });
         // Explicitly register all builtin method handlers instead of relying on module-level side-effect imports.
@@ -706,6 +742,7 @@ export class SidecarServer implements ServerRpcSurface {
         this.conversationRouter?.off("conversation", this.onRouterConversation);
         this.conversationRouter?.off("activity", this.onRouterActivity);
         this.broadcasts.stop();
+        this.botSubsystems.stop();
         this.idempotency.stop();
         const resources = disposeInOrder([
             () => this.connection?.stop(),
@@ -760,6 +797,11 @@ export class SidecarServer implements ServerRpcSurface {
             () => this.channelRegistry.getDeliveryBinding(channelId),
             async (message, target, batch) => {
                 if (!message.bindingId) throw new Error("inbound binding is missing");
+                const bridged = await this.botSubsystems.handleInboundChannelMessage(
+                    message,
+                    batch,
+                );
+                if (bridged) return bridged;
                 const workspace = makeImCwd(message.channelId, message.peerId, message.chatId);
                 let currentTarget = target;
                 await this.cleanupGate.run(workspace, async () => {
@@ -790,6 +832,7 @@ export class SidecarServer implements ServerRpcSurface {
                 });
                 return { sessionId: currentTarget.sessionId };
             },
+            (message) => this.botSubsystems.resolveInboundChannelRoute(message),
         );
     }
 
@@ -803,15 +846,15 @@ export class SidecarServer implements ServerRpcSurface {
     }
 
     /**
-     * Handles an RpcRequest via the same path as NDJSON dispatch — handler
-     * registry + middleware + RpcHandlerError -> RpcResponse.error translation
+     * Handles an RpcCall via the same path as NDJSON dispatch — handler
+     * registry + middleware + RpcHandlerError -> CommandResponse.error translation
      * are all preserved. Used by in-process tools that self-RPC (see
      * `RpcDispatch.call` on the sidecar side) to avoid splitting RPC across
      * processes. No `not_initialized` gate here: in-process callers have no
      * handshake to perform. ConnectionServer gates both stdio and socket clients.
      */
-    handleRpcRequest(req: RpcRequest): Promise<RpcResponse> {
-        return this.rpcDispatcher.handle(req);
+    handleRpcRequest(req: RpcCall, connectionId?: string): Promise<CommandResponse> {
+        return this.rpcDispatcher.handle(req, connectionId);
     }
 
     /**
@@ -927,14 +970,14 @@ export class SidecarServer implements ServerRpcSurface {
         return this.imPolicyCoordinator.clearChatOverride(input, channelId);
     }
 
-    /** Resolve a registered provider's endpoint for model discovery (provider.listModels "saved" branch). */
+    /** Resolve a registered provider's endpoint for model discovery (providers.listModels "saved" branch). */
     getProviderEndpoint(
         providerId: string,
     ): { baseUrl: string; api: CustomProviderApi } | undefined {
         return this.configuration.getProviderEndpoint(providerId);
     }
 
-    /** Build the pi Provider for a registered id (provider.testConnection "saved" branch). */
+    /** Build the pi Provider for a registered id (providers.testConnection "saved" branch). */
     buildProvider(providerId: string): Provider | undefined {
         return this.configuration.buildProvider(providerId);
     }
@@ -949,11 +992,15 @@ export class SidecarServer implements ServerRpcSurface {
      */
     async reloadAgents(): Promise<void> {
         const builtinDir = join(resourceRoot(), "agents", "builtin");
+        // Only the user's own global scope may carry an acp definition; the
+        // rescan must enforce the same rule as the initial load.
+        const acpDirs = [join(tacoHome(), "agents")];
         for (const ws of this.workspaces.list()) {
             ws.reloadAgentsNow(
                 await loadAgents({
                     builtinDir,
                     userDirs: resolveAgentDirs(ws.configSources),
+                    acpDirs,
                 }),
             );
         }

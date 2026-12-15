@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
-import { asSessionId, asWorkspaceId, type RpcRequest } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId, type RpcCall } from "@taco-ai/protocol";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
@@ -60,7 +60,7 @@ it("runs a scheduled question through RPC and retries the same answer without an
     });
     const host = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });
     host.ensureWorkspace = async () => ws;
-    const dispatchRpc = async (request: RpcRequest) => {
+    const dispatchRpc = async (request: RpcCall) => {
         if (request.method === "session.create") {
             const params = request.params as { sessionId: string };
             const session = await ws.repo.create(

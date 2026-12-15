@@ -1,6 +1,7 @@
 import type {
     CommandPermissionDecision,
     CommandPermissionRequest,
+    PushParams,
     SessionId,
     WorkspaceId,
 } from "@taco-ai/protocol";
@@ -19,7 +20,11 @@ export function wirePermissionPush(args: {
     broker: PermissionBroker;
     workspace: WorkspaceId;
     work: Pick<WorkService, "permissionRequested" | "permissionResolved">;
-    push: (method: PermissionMethod, sessionId: SessionId, params: Record<string, unknown>) => void;
+    push: (
+        method: PermissionMethod,
+        sessionId: SessionId,
+        params: PushParams<PermissionMethod>,
+    ) => void;
     notice: (kind: PermissionNotice, sessionId: SessionId) => string;
 }): () => void {
     const requested = (request: CommandPermissionRequest): void => {

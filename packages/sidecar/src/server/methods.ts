@@ -9,6 +9,8 @@
 import { registerAgentsHandlers } from "./handlers/agents.ts";
 import { registerArtifactHandlers } from "./handlers/artifact.ts";
 import { registerAttachmentHandlers } from "./handlers/attachment.ts";
+import { registerBotGroupHandlers } from "./handlers/botGroups.ts";
+import { registerBotsHandlers } from "./handlers/bots.ts";
 import { registerCatalogHandlers } from "./handlers/catalog.ts";
 import { registerChannelsHandlers } from "./handlers/channels.ts";
 import { registerCheckpointsHandlers } from "./handlers/checkpoints.ts";
@@ -57,6 +59,8 @@ export function registerBuiltinMethods(): void {
     registerConfigHandlers();
     registerExtensionsHandlers();
     registerChannelsHandlers();
+    registerBotsHandlers();
+    registerBotGroupHandlers();
     registerImPolicyHandlers();
     registerAgentsHandlers();
     registerToolsHandlers();

@@ -17,9 +17,9 @@ import {
 } from "../../../src/server/handlers/sessionLifecycle.ts";
 import { getRegisteredMethod, RpcHandlerError } from "../../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../../src/server/methods.ts";
-import { createTaskStore } from "../../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../../src/tasks/taskMutations.ts";
 import type { TaskStore } from "../../../src/tasks/taskTypes.ts";
+import { createTaskStore } from "../../../src/tasks/taskTypes.ts";
 
 describe("session.compactionHandlers", () => {
     /**
@@ -332,7 +332,7 @@ describe("session.list", () => {
             assert.equal(result.sessions[0]?.id, "main-1");
         });
 
-        it("hides a v3-restored session whose facts carry parentSessionId but no kind", async () => {
+        it("hides a session whose facts carry parentSessionId but no kind", async () => {
             const fakeList = [
                 {
                     id: "main-1",

@@ -44,8 +44,6 @@ export interface PushEventOptions {
     /** Session type — the client routes main vs subagent session based on this (see ServerPush.sessionKind) */
     sessionKind?: "main" | "subagent";
     params?: unknown;
-    /** Explicit push id (for dedupe; defaults to randomUUID) */
-    id?: string;
 }
 
 /**
@@ -60,10 +58,10 @@ export function redactCommandPermissionRequest(
     return redactUnknown(request) as [CommandPermissionRequestedParams, boolean];
 }
 
-/** Build a server-side push frame (auto-assigns id) */
+/** Build a server-side push notification. */
 export function makePushFrame<TParams = unknown>(opts: PushEventOptions): ServerPush<TParams> {
     return {
-        id: opts.id ?? randomUUID(),
+        jsonrpc: "2.0",
         method: opts.method,
         workspace: opts.workspace,
         session: opts.session === undefined ? undefined : asSessionId(opts.session),
@@ -82,17 +80,24 @@ export function makePushFrame<TParams = unknown>(opts: PushEventOptions): Server
 export const SIDECAR_INSTANCE_ID = randomUUID();
 
 /**
- * Mirror pi 0.85 message_update `event` into the desktop's legacy
- * `assistantMessageEvent` field. Use render-ready event deltas: replay frames
- * deduplicate deltas covered by opening snapshots and can leave frame-only
- * rendering empty when text_start already contains the provider's text.
+ * Mirror pi's `message_update.event` into `assistantMessageEvent`, then drop
+ * `event` and `frame`. Replay frames deduplicate deltas covered by opening
+ * snapshots and can leave frame-only rendering empty when text_start already
+ * contains the provider's text, so clients read the mirrored field only.
  */
 export function normalizeMessageUpdate(event: unknown): unknown {
     if (!event || typeof event !== "object") return event;
-    const e = event as { type?: unknown; event?: unknown; assistantMessageEvent?: unknown };
-    if (e.type !== "message_update") return event;
-    if (e.assistantMessageEvent !== undefined || e.event === undefined) return event;
-    return { ...e, assistantMessageEvent: e.event };
+    const record = event as {
+        type?: unknown;
+        event?: unknown;
+        frame?: unknown;
+        assistantMessageEvent?: unknown;
+    };
+    if (record.type !== "message_update") return event;
+    if (!("event" in record) && !("frame" in record)) return event;
+    const { event: piEvent, frame: _frame, ...rest } = record;
+    if (rest.assistantMessageEvent !== undefined || piEvent === undefined) return rest;
+    return { ...rest, assistantMessageEvent: piEvent };
 }
 
 /**
@@ -103,14 +108,11 @@ export function normalizeMessageUpdate(event: unknown): unknown {
  * Event names are pi 0.85's `tool_start` / `tool_update` / `tool_end` (renamed
  * from the pre-0.85 `tool_execution_*`). Those events carry no timestamp, so
  * the frame is stamped on arrival.
- *
- * Returned id is the toolCallId so the client-side dispatcher can dedupe.
  */
 export function toToolCallPush(event: unknown):
     | {
           method: PushMethodName;
           params: ToolCallStartParams | ToolCallUpdateParams | ToolCallEndParams;
-          id: string;
       }
     | undefined {
     if (!event || typeof event !== "object") return undefined;
@@ -126,9 +128,7 @@ export function toToolCallPush(event: unknown):
         args?: unknown;
         // pi hands the tool's own AgentToolResult through, so a partial has the
         // same `{ content, details }` shape as a final `result`.
-        partialResult?:
-            | string
-            | { content?: Array<{ type?: string; text?: string }>; details?: unknown };
+        partialResult?: { content?: Array<{ type?: string; text?: string }>; details?: unknown };
         result?: { content?: Array<{ type?: string; text?: string }>; details?: unknown };
         isError?: boolean;
     };
@@ -141,10 +141,11 @@ export function toToolCallPush(event: unknown):
             params: {
                 ts,
                 toolCallId: asToolCallId(ee.toolCallId),
-                toolName: ee.toolName ?? "tool",
+                ...(typeof ee.toolName === "string" && ee.toolName.length > 0
+                    ? { toolName: ee.toolName }
+                    : {}),
                 args: redactedArgs,
             },
-            id: ee.toolCallId,
         };
     }
     if (ee.type === "tool_update") {
@@ -155,7 +156,6 @@ export function toToolCallPush(event: unknown):
                 toolCallId: asToolCallId(ee.toolCallId),
                 partialResult: ee.partialResult,
             },
-            id: ee.toolCallId,
         };
     }
     return {
@@ -163,10 +163,11 @@ export function toToolCallPush(event: unknown):
         params: {
             ts,
             toolCallId: asToolCallId(ee.toolCallId),
-            toolName: ee.toolName ?? "tool",
+            ...(typeof ee.toolName === "string" && ee.toolName.length > 0
+                ? { toolName: ee.toolName }
+                : {}),
             isError: ee.isError === true,
             result: ee.result,
         },
-        id: ee.toolCallId,
     };
 }

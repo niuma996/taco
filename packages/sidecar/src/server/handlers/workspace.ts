@@ -9,7 +9,6 @@
 
 import type { WorkspaceAssociationKey } from "@taco-ai/protocol";
 import { asWorkspaceId, WORKSPACE_ASSOCIATION_SCOPES } from "@taco-ai/protocol";
-import { AssociationValidationError } from "../../workspace/associationStore.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
 /**
@@ -36,20 +35,6 @@ function requireKey(
         throw new RpcHandlerError("invalid_params", "key.id is required");
     }
     return key;
-}
-
-/**
- * Turn a validation failure into a coded `invalid_params` response.
- *
- * Without this, `normalizeError` would flatten it to `internal` and the
- * desktop would lose the reason the grant was refused — which is the one
- * thing the user needs to see (it names the offending path and the rule).
- */
-function mapValidationError(e: unknown): never {
-    if (e instanceof AssociationValidationError) {
-        throw new RpcHandlerError("invalid_params", e.message);
-    }
-    throw e;
 }
 
 export function registerWorkspaceHandlers(): void {
@@ -93,22 +78,13 @@ export function registerWorkspaceHandlers(): void {
     registerMethod("workspaceAssociationsGet", false, async ({ server, params }) => {
         const key = requireKey(params);
         const stored = server.associations.get(key);
-        return { roots: stored.roots, entries: stored.entries };
+        return { entries: stored.entries };
     });
 
     registerMethod("workspaceAssociationsSet", false, async ({ server, params }) => {
         const key = requireKey(params);
-        const entries = params?.entries;
-        const roots = params?.roots;
-        if (entries === undefined && roots === undefined) {
-            throw new RpcHandlerError("invalid_params", "roots or entries is required");
-        }
-        try {
-            const stored = await server.associations.set(key, { entries, roots });
-            return { roots: stored.roots, entries: stored.entries };
-        } catch (e) {
-            mapValidationError(e);
-        }
+        const stored = await server.associations.set(key, { entries: params.entries });
+        return { entries: stored.entries };
     });
 
     registerMethod("workspaceAssociationsResolve", false, async ({ server, params }) => {
@@ -118,7 +94,18 @@ export function registerWorkspaceHandlers(): void {
         }
         const resolved = server.associations.resolve(asWorkspaceId(workspace));
         return resolved.source
-            ? { roots: resolved.roots, entries: resolved.entries, source: resolved.source }
-            : { roots: resolved.roots, entries: resolved.entries };
+            ? { entries: resolved.entries, source: resolved.source }
+            : { entries: resolved.entries };
+    });
+
+    registerMethod("workspaceReportOpened", false, async ({ server, params }) => {
+        const roots = params?.roots;
+        if (!Array.isArray(roots)) {
+            throw new RpcHandlerError("invalid_params", "roots array is required");
+        }
+        const tracked = server.reportOpenedWorkspaces
+            ? await server.reportOpenedWorkspaces(roots)
+            : [];
+        return { roots: tracked };
     });
 }

@@ -4,8 +4,10 @@ import {
     type PushMethodName,
     PushMethods,
     type PushParams,
+    parseBotCwd,
     parseImCwd,
     type ServerPush,
+    type SessionEventPayload,
     type SessionId,
     type SubagentStartedPayload,
     type SupportedLocale,
@@ -13,7 +15,7 @@ import {
 } from "@taco-ai/protocol";
 import { viewUserContent } from "../attachments/userMessageView.ts";
 import { createLogger } from "../lib/logger.ts";
-import type { ImageContent, TextContent } from "../runtime/pi/types.ts";
+import type { HarnessEvent } from "../runtime/pi/types.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import type { WorkService } from "../work/workService.ts";
 import type { ClientSinkRegistry } from "./clientSinkRegistry.ts";
@@ -26,9 +28,19 @@ import type { Transport } from "./transport.ts";
 
 const log = createLogger("sidecar");
 
+/**
+ * What the runtime republishes onto `session.event`: the wire union plus the
+ * three tool-call events `toToolCallPush` splits into named pushes. The
+ * subagent replay path emits its own `message_*` events, which are wire-shaped
+ * without a lane.
+ */
+type RuntimeSessionEvent =
+    | SessionEventPayload
+    | Extract<HarnessEvent, { type: "tool_start" | "tool_update" | "tool_end" }>;
+
 interface RuntimePushEvent {
     sessionId: SessionId;
-    event?: unknown;
+    event: RuntimeSessionEvent;
     error?: unknown;
 }
 
@@ -117,17 +129,23 @@ export class WorkspacePush {
             work: Parameters<typeof wirePermissionPush>[0]["work"];
             uiLocale(): SupportedLocale | undefined;
             onImSessionRenamed(): void;
+            onBotSessionEvent?: (botId: string, sessionId: SessionId, event: unknown) => void;
+            onBotSessionError?: (botId: string, sessionId: SessionId, message: string) => void;
+            onBotSessionEnded?: (botId: string, sessionId: SessionId) => void;
         },
     ): void {
+        const botScope = parseBotCwd(workspaceKey);
         ws.on("session.event", (e: RuntimePushEvent) => {
+            if (botScope) {
+                hooks.onBotSessionEvent?.(botScope.botId, e.sessionId, e.event);
+            }
             // Branch: tool_start / tool_update / tool_end split into named
             // push methods (session.tool_call_*); others stay as a blob in session.event.
             // Named events let the client route directly by method (no per-
-            // message type switch), and reusing toolCallId as the push
-            // frame.id lets the client dispatcher dedupe.
+            // message type switch).
             const toolPush = toToolCallPush(e.event);
             if (toolPush) {
-                this.emit(toolPush.method, workspaceKey, e.sessionId, toolPush.params, toolPush.id);
+                this.emit(toolPush.method, workspaceKey, e.sessionId, toolPush.params);
                 return;
             }
             // ── compaction status push ──
@@ -139,35 +157,28 @@ export class WorkspacePush {
             if (this.compaction.handleSessionEvent(workspaceKey, e.sessionId, e.event)) {
                 return; // adapter already emitted CompactionStarted/Finished, skip raw session.event
             }
+            // Tool-call and compaction-lifecycle events are consumed above, so
+            // what remains is exactly the wire union.
+            const evt = e.event as SessionEventPayload;
             // User messages: strip hidden tags (e.g. ask_user_context) before
             // pushing to the UI — the model context is preserved, only the
             // display is hidden. Shallow-copy to avoid mutating the event.
             // If the stripped content is empty, the whole message is dropped
             // to avoid rendering an empty bubble.
-            const evt = e.event as {
-                type?: string;
-                message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
-                queues?: Array<{
-                    message?: { role?: string; content?: string | (TextContent | ImageContent)[] };
-                    [key: string]: unknown;
-                }>;
-            };
-            if (evt?.type === "queue_update" && Array.isArray(evt.queues)) {
+            if (evt.type === "queue_update") {
                 this.emit(PushMethods.Event, workspaceKey, e.sessionId, {
                     event: {
                         ...evt,
                         queues: evt.queues.map((entry) => {
-                            if (
-                                entry?.message?.role !== "user" ||
-                                entry.message.content === undefined
-                            ) {
+                            const message = entry.message;
+                            if (message?.role !== "user" || message.content === undefined) {
                                 return entry;
                             }
-                            const view = viewUserContent(entry.message.content);
+                            const view = viewUserContent(message.content);
                             return {
                                 ...entry,
                                 message: {
-                                    ...entry.message,
+                                    ...message,
                                     content: view.content,
                                     ...(view.userSegments
                                         ? { userSegments: view.userSegments }
@@ -186,9 +197,8 @@ export class WorkspacePush {
                 return;
             }
             if (
-                (evt?.type === "message_end" || evt?.type === "message_start") &&
-                evt.message?.role === "user" &&
-                evt.message.content !== undefined
+                (evt.type === "message_end" || evt.type === "message_start") &&
+                evt.message.role === "user"
             ) {
                 const view = viewUserContent(evt.message.content);
                 if (view.empty) return;
@@ -211,7 +221,7 @@ export class WorkspacePush {
                 return;
             }
             this.emit(PushMethods.Event, workspaceKey, e.sessionId, {
-                event: normalizeMessageUpdate(e.event),
+                event: normalizeMessageUpdate(evt) as SessionEventPayload,
             });
         });
         wirePermissionPush({
@@ -231,14 +241,17 @@ export class WorkspacePush {
             ws.publishCurrentPlanSnapshot(e.sessionId);
         });
         ws.on("session.detached", (e: RuntimePushEvent) => {
-            this.emit(PushMethods.Detached, workspaceKey, e.sessionId, {});
+            if (botScope) hooks.onBotSessionEnded?.(botScope.botId, e.sessionId);
         });
         ws.on("session.error", (e: RuntimePushEvent) => {
+            const errorMessage = e.error instanceof Error ? e.error.message : String(e.error);
+            if (botScope) hooks.onBotSessionError?.(botScope.botId, e.sessionId, errorMessage);
             this.emit(PushMethods.Error, workspaceKey, e.sessionId, {
-                error: e.error instanceof Error ? e.error.message : String(e.error),
+                error: errorMessage,
             });
         });
         ws.on("session.deleted", (e: { sessionId: SessionId }) => {
+            if (botScope) hooks.onBotSessionEnded?.(botScope.botId, e.sessionId);
             this.sessionDeleted(workspaceKey, e.sessionId);
         });
         ws.on("session.renamed", (e: { sessionId: SessionId; name: string }) => {
@@ -298,7 +311,6 @@ export class WorkspacePush {
         workspace: WorkspaceId,
         session: SessionId | undefined,
         params: PushParams<M>,
-        id?: string,
     ): void {
         // Structural routing metadata: the client uses sessionKind to decide
         // whether a frame belongs to the main session or a subagent session,
@@ -310,9 +322,9 @@ export class WorkspacePush {
             session !== undefined ? this.options.getSessionKind(workspace, session) : undefined;
         const frame =
             session === undefined
-                ? makePushFrame({ method, workspace, session, sessionKind, params, id })
+                ? makePushFrame({ method, workspace, session, sessionKind, params })
                 : this.options.events.append(workspace, session, (seq) =>
-                      makePushFrame({ method, workspace, session, sessionKind, seq, params, id }),
+                      makePushFrame({ method, workspace, session, sessionKind, seq, params }),
                   );
         void this.sendToClients(frame).catch((error) => log.warn("push delivery failed", error));
         // im:// workspaces additionally fan-out channel pushes (additive sink; no return; stdio always sends)

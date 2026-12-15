@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+    type BotProfile,
     type McpServerConfig,
     type PushMethodName,
     type PushParams,
+    parseBotCwd,
     parseImCwd,
     type SessionId,
     type SkillDiagnosticEntry,
@@ -12,6 +14,9 @@ import {
 } from "@taco-ai/protocol";
 import { loadAgents } from "../agents/loadAgents.ts";
 import type { AgentDefinition } from "../agents/types.ts";
+import { botDir, botSessionsRoot, botWorkspaceSubdir } from "../bots/botPaths.ts";
+import { BotNotFoundError } from "../bots/botStore.ts";
+import { isMasterBot } from "../bots/masterAccessPolicy.ts";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import type { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.ts";
 import { makeImSessionsRoot } from "../channels/virtualWorkspace.ts";
@@ -29,7 +34,8 @@ import { resolveGitProjectRoot } from "../git/gitService.ts";
 import { createLogger } from "../lib/logger.ts";
 import { createPrivateMcpLease, type McpScope } from "../mcp/mcpScope.ts";
 import { LocalMemoryStore, workspaceKey } from "../memory/local/store.ts";
-import { PlanPushAdapter } from "../plan/planPushAdapter.ts";
+import { checkGrantRootSafety } from "../permissions/grantRootSafety.ts";
+import { PlanPushAdapter } from "../plan/planMode.ts";
 import { DefaultDeferredToolRegistry } from "../runtime/harness/deferredToolRegistry.ts";
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
@@ -45,6 +51,7 @@ import {
     resolveWorkspaceResourceOwners,
 } from "../workspace/workspaceResources.ts";
 import { createWorkspaceScope, type WorkspaceScope } from "../workspace/workspaceScope.ts";
+import type { BotSubsystems } from "./botSubsystems.ts";
 import { resolveImExecutionCwd } from "./imExecutionCwd.ts";
 
 const log = createLogger("sidecar");
@@ -77,6 +84,7 @@ type RuntimeHooks = Pick<
     | "resolveImChatType"
     | "workHooks"
     | "dispatchRpc"
+    | "isConnectionActive"
     | "worktreeStart"
     | "artifactStore"
 >;
@@ -88,6 +96,10 @@ interface WorkspaceFactoryOptions {
     mcpScope: Pick<McpScope, "acquire">;
     extensionRegistry?: ExtensionRegistry;
     runtimeHooks?: RuntimeHooks;
+    botSubsystems?: Pick<
+        BotSubsystems,
+        "getProfileSync" | "createToolBridge" | "resolveMasterWorkspaceRoots"
+    >;
     resolveAssociations?(key: WorkspaceId): WorkspaceAssociationResolution;
     isImArtifactDeliveryEnabled?(channelId: string): boolean;
     trackImWorkspace?(channelId: string, key: WorkspaceId): void;
@@ -118,7 +130,25 @@ export class WorkspaceFactory {
         scope: WorkspaceScope;
         sessionsRoot?: string;
         imPolicy?: ImWorkspacePolicy;
+        botProfile?: BotProfile;
     }> {
+        const botRoute = parseBotCwd(key);
+        if (botRoute) {
+            const profile = this.options.botSubsystems?.getProfileSync(botRoute.botId);
+            if (!profile || profile.archived) {
+                throw new BotNotFoundError(botRoute.botId);
+            }
+            const dir = botDir(botRoute.botId);
+            const execDir = botWorkspaceSubdir(botRoute.botId);
+            const sessionsRoot = botSessionsRoot(botRoute.botId);
+            mkdirSync(execDir, { recursive: true });
+            mkdirSync(sessionsRoot, { recursive: true });
+            return {
+                scope: createWorkspaceScope(key, dir, execDir, dir),
+                sessionsRoot,
+                botProfile: profile,
+            };
+        }
         const route = parseImCwd(key);
         if (!route)
             return {
@@ -184,6 +214,9 @@ export class WorkspaceFactory {
         const agents = await loadAgents({
             builtinDir,
             userDirs: resolveAgentDirs(sources),
+            // Only the user's own global scope may carry an acp definition; see
+            // loadAgents for why a workspace file must not name the command.
+            acpDirs: [join(tacoHome(), "agents")],
         });
 
         const extensions = await activateExtensions(this.options.extensionRegistry, {
@@ -195,7 +228,7 @@ export class WorkspaceFactory {
     }
 
     async build(cwd: WorkspaceId): Promise<WorkspaceRuntime> {
-        const { scope, sessionsRoot, imPolicy } = await this.resolveWorkspacePaths(cwd);
+        const { scope, sessionsRoot, imPolicy, botProfile } = await this.resolveWorkspacePaths(cwd);
         const validateExecution = await createExecutionValidator(scope);
         const resourceOwners = resolveWorkspaceResourceOwners(scope);
         // The associated-directory layers are resolved per use: the grants are
@@ -206,6 +239,13 @@ export class WorkspaceFactory {
             scope.executionCwd,
             resourceOwners.configCwd,
             resolveAssociatedDirs,
+            scope.kind === "bot"
+                ? {
+                      includeGlobalInstructions: () =>
+                          this.options.botSubsystems?.getProfileSync(scope.botId)
+                              ?.inheritGlobalInstructions ?? false,
+                  }
+                : undefined,
         );
         const { skills, skillDiagnostics, agents, extensions } = await this.loadWorkspaceAssets(
             scope,
@@ -275,7 +315,11 @@ export class WorkspaceFactory {
             } = this.options.getDefaults();
             const stores = createWorkspaceStores(resourceOwners, {
                 memoryEnabled: runtimeDefaults.memoryEnabled,
-                checkpointsEnabled: imPolicy ? imPolicy.tools.fsTools === "allow" : true,
+                checkpointsEnabled: imPolicy
+                    ? imPolicy.tools.fsTools === "allow"
+                    : botProfile
+                      ? botProfile.toolsPolicy.fsTools === "allow"
+                      : true,
                 memoryStore: sharedMemory,
             });
             ws = new WorkspaceRuntime({
@@ -286,6 +330,15 @@ export class WorkspaceFactory {
                 configSources,
                 sessionsRoot,
                 ...runtimeDefaults,
+                ...(botProfile?.model
+                    ? {
+                          defaultProvider: botProfile.model.provider,
+                          defaultModel: botProfile.model.modelId,
+                      }
+                    : {}),
+                ...(botProfile?.thinkingLevel
+                    ? { defaultThinkingLevel: botProfile.thinkingLevel }
+                    : {}),
                 ...this.options.runtimeHooks,
                 extensions,
                 providerKeyStore: this.options.providerKeyStore,
@@ -293,6 +346,14 @@ export class WorkspaceFactory {
                 resources: { skills },
                 skillDiagnostics,
                 imPolicy,
+                resolveBotProfile:
+                    scope.kind === "bot"
+                        ? () => this.options.botSubsystems?.getProfileSync(scope.botId)
+                        : undefined,
+                botClusterBridge:
+                    scope.kind === "bot"
+                        ? this.options.botSubsystems?.createToolBridge(scope.botId)
+                        : undefined,
                 // Re-resolve per turn rather than freezing the constructor-time
                 // value: the store reads the file on each call (deliberately
                 // uncached), so a policy edited by hand or from another process
@@ -312,11 +373,32 @@ export class WorkspaceFactory {
                 // root. Resolved per use (the store is uncached), so a grant
                 // added or removed reaches a live conversation on its next
                 // message without rebuilding the workspace.
-                resolveAssociations: () =>
-                    this.options.resolveAssociations?.(scope.key) ?? {
+                resolveAssociations: () => {
+                    const base = this.options.resolveAssociations?.(scope.key) ?? {
                         roots: [],
                         entries: [],
-                    },
+                    };
+                    if (
+                        scope.kind !== "bot" ||
+                        !isMasterBot(this.options.botSubsystems?.getProfileSync(scope.botId))
+                    ) {
+                        return base;
+                    }
+                    const extra = this.options.botSubsystems?.resolveMasterWorkspaceRoots() ?? [];
+                    if (extra.length === 0) return base;
+                    const seen = new Set(base.roots.map((r) => resolve(r)));
+                    const mergedRoots = [...base.roots];
+                    const mergedEntries = [...base.entries];
+                    for (const root of extra) {
+                        const normalized = resolve(root);
+                        if (!checkGrantRootSafety(normalized).ok) continue;
+                        if (seen.has(normalized)) continue;
+                        seen.add(normalized);
+                        mergedRoots.push(normalized);
+                        mergedEntries.push({ path: normalized });
+                    }
+                    return { roots: mergedRoots, entries: mergedEntries };
+                },
                 toolRegistry,
                 // Hot-reload wiring: only the user-writable dirs are watched —
                 // the builtin dir ships with the binary and only changes via

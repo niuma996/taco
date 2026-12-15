@@ -19,7 +19,7 @@ import {
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import type { CommandOutcome } from "../../src/server/rpcResponse.ts";
 import { SidecarServer } from "../../src/server/server.ts";
-import { getWorktreeTurn } from "../../src/worktree/turnContext.ts";
+import { getWorktreeTurn } from "../../src/worktree/worktreeContext.ts";
 import { callMethod } from "../_helpers/handlerCall.ts";
 
 describe("methods.sessionCreate", () => {
@@ -621,8 +621,9 @@ describe("methods.snapshot", () => {
         "memory.list": { ensureWorkspace: true },
         "memory.upsert": { ensureWorkspace: true },
         "memory.write": { ensureWorkspace: true },
-        "provider.listModels": { ensureWorkspace: false },
         "providers.list": { ensureWorkspace: true },
+        "providers.listModels": { ensureWorkspace: false },
+        "providers.testConnection": { ensureWorkspace: false },
         "session.abort": { ensureWorkspace: true, command: true },
         "session.attach": { ensureWorkspace: true, command: true },
         "session.cancelQueued": { ensureWorkspace: true, command: true },

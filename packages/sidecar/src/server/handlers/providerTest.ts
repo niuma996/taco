@@ -1,11 +1,11 @@
 /**
- * provider.testConnection — top-level RPC that sends one minimal chat turn to
+ * providers.testConnection — top-level RPC that sends one minimal chat turn to
  * a provider and reports whether it answered.
  *
  * The probe goes through the same pi streaming path a session uses (the
  * provider's own protocol implementation, auth resolution and headers), so a
  * pass means the key, endpoint, protocol and model id all work together —
- * something `provider.listModels` cannot show, since many relays answer
+ * something `providers.listModels` cannot show, since many relays answer
  * `/models` while rejecting chat, or the reverse.
  *
  * Two param shapes:
@@ -56,7 +56,7 @@ export type ProbeFn = (
 export function registerProviderTestHandlers(deps: { probe?: ProbeFn } = {}): void {
     const probe = deps.probe ?? performProbe;
     registerMethod(
-        "providerTestConnection",
+        "providersTestConnection",
         false,
         async ({ server, params }): Promise<ProviderTestConnectionResult> => {
             const target = resolveTarget(server, params);

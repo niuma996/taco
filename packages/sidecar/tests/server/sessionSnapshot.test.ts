@@ -13,9 +13,8 @@ import {
     buildTasksGetResult,
 } from "../../src/server/handlers/sessionTasksGet.ts";
 import { SidecarServer } from "../../src/server/server.ts";
-import { findActiveListId } from "../../src/tasks/activeList.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
+import { createTaskStore, findActiveListId } from "../../src/tasks/taskTypes.ts";
 
 function fixture(kind: "main" | "subagent" = "main") {
     const server = new SidecarServer({ providerKeyStore: new ProviderKeyStore({}) });

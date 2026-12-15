@@ -1,7 +1,6 @@
 import type { TaskItem, TaskListMeta, TasksUpdatedParams } from "@taco-ai/protocol";
-import { findActiveListId } from "../../tasks/activeList.ts";
 import type { TaskStore } from "../../tasks/taskTypes.ts";
-import { isUnfinishedStatus } from "../../tasks/taskTypes.ts";
+import { findActiveListId, isUnfinishedStatus } from "../../tasks/taskTypes.ts";
 
 /** Build the {active, history} shape shared by session.tasks.get and tasks.updated. */
 export function buildTasksGetResult(store: TaskStore): {

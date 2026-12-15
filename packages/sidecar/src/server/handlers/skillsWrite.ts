@@ -23,19 +23,20 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
     type AgentScope,
+    ErrorCodes,
     SKILL_NAME_PATTERN,
     type SkillsDeleteParams,
     type SkillsWriteParams,
 } from "@taco-ai/protocol";
 import { tacoHome } from "../../config/tacoHome.ts";
+import { DomainError } from "../../lib/domainError.ts";
 import { parseYamlFrontmatter, stringifySkillDocument } from "../../skills/skillFrontmatter.ts";
 import { writeTextAtomic } from "../../store/atomicFile.ts";
 import { containsWorkspacePath, workspaceAccessPath } from "../../workspace/pathIdentity.ts";
 
-export class SkillWriteError extends Error {
+export class SkillWriteError extends DomainError {
     constructor(message: string) {
-        super(message);
-        this.name = "SkillWriteError";
+        super(ErrorCodes.InvalidParams, message);
     }
 }
 
@@ -192,8 +193,12 @@ export async function writeSkill(
     ctx: SkillScopeContext = {},
 ): Promise<{ filePath: string; absolutePath: string }> {
     validateParams(params);
-    const scope = params.scope ?? "workspace";
-    const skillsDir = skillsDirFor(scope, ctx, params.dir);
+    const scope = params.layer?.layer ?? "workspace";
+    const skillsDir = skillsDirFor(
+        scope,
+        ctx,
+        params.layer?.layer === "associated" ? params.layer.associatedDir : undefined,
+    );
     const skillDir = join(skillsDir, params.name);
     const filePath = join(skillDir, "SKILL.md");
     // The name is the directory name, so a path escape is impossible — but
@@ -239,8 +244,12 @@ export async function deleteSkill(
     ctx: SkillScopeContext = {},
 ): Promise<{ absolutePath: string }> {
     validateName(params.name);
-    const scope = params.scope ?? "workspace";
-    const skillsDir = skillsDirFor(scope, ctx, params.dir);
+    const scope = params.layer?.layer ?? "workspace";
+    const skillsDir = skillsDirFor(
+        scope,
+        ctx,
+        params.layer?.layer === "associated" ? params.layer.associatedDir : undefined,
+    );
     const skillDir = join(skillsDir, params.name);
     if (dirname(skillDir) !== skillsDir) {
         throw new SkillWriteError(`invalid skill name: ${params.name}`);
