@@ -88,10 +88,11 @@ function renderPushTable(pushMethods) {
 function discoverRuntimeMethods() {
     const handlersDir = resolve(REPO_ROOT, "packages", "sidecar", "src", "server", "handlers");
     const methodsFile = resolve(REPO_ROOT, "packages", "sidecar", "src", "server", "methods.ts");
-    // Handlers register via `registerMethod("<contractKey>", …)`, naming the
-    // row they implement rather than repeating the wire string. Resolve the
-    // key through the same contract table the source uses.
-    const re = /registerMethod\(\s*"(?<key>[A-Za-z_][A-Za-z0-9_]*)"/g;
+    // Handlers register via `registerMethod("<contractKey>", …)` or
+    // `registerServiceMethod("<contractKey>", …)` naming the row they
+    // implement rather than repeating the wire string. Resolve the key
+    // through the same contract table the source uses.
+    const re = /register(?:Service)?Method\(\s*"(?<key>[A-Za-z_][A-Za-z0-9_]*)"/g;
     const keyToName = parseRpcConstKeys();
     const names = new Set();
     for (const file of [
