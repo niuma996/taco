@@ -50,6 +50,7 @@
     "test:memory": "tsx --import ./tests/_helpers/testSetup.ts --test tests/memory/memory.test.ts tests/server/handlers/handlers.workspace.test.ts tests/runtime/attachedSession.state.test.ts tests/tools/tools.builtin.test.ts"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
     "@earendil-works/chord": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-telemetry": "1.8.0",
