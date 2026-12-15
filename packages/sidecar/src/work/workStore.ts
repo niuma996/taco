@@ -43,23 +43,12 @@ export function assertSafeWorkId(id: string): void {
 /**
  * Stable id for one source event, so a repeat launch maps to the same Work.
  * The workspace is part of the hash: two projects may hold the same session
- * id, and their source events must never share a record.
+ * id, and their source events must never share a record. A Work with no
+ * workspace is addressed by the source hash alone.
  */
 export function workIdForSource(sourceEventId: string, workspace?: string): string {
-    if (workspace === undefined) return legacyWorkIdForSource(sourceEventId);
-    return `w-${createHash("sha256")
-        .update(`${workspace}\n${sourceEventId}`)
-        .digest("hex")
-        .slice(0, 32)}`;
-}
-
-/**
- * The id scheme from before ids carried the workspace: the source hash alone.
- * Records written under it keep their id; lookups and replays resolve through
- * it so an upgrade never strands or duplicates them.
- */
-export function legacyWorkIdForSource(sourceEventId: string): string {
-    return `w-${createHash("sha256").update(sourceEventId).digest("hex").slice(0, 32)}`;
+    const scope = workspace === undefined ? sourceEventId : `${workspace}\n${sourceEventId}`;
+    return `w-${createHash("sha256").update(scope).digest("hex").slice(0, 32)}`;
 }
 
 export interface StoredResult {
@@ -75,7 +64,7 @@ export function checksumOf(text: string): string {
     return createHash("sha256").update(text).digest("hex");
 }
 
-type WorkIdResolution = { kind: "found"; workId: string } | { kind: "missing" | "ambiguous" };
+type WorkIdResolution = { kind: "found"; workId: string } | { kind: "missing" };
 
 export class WorkStore {
     private readonly queue = new KeyedQueue();
@@ -91,50 +80,14 @@ export class WorkStore {
      * Create the Work, or return the one that already exists for this source.
      * `created` tells the caller whether it won the race.
      *
-     * `aliasId` is the id this source had before ids carried the workspace: a
-     * record stored there is adopted as-is, and its deletion marker still
-     * blocks the replay. Without it an upgraded daemon would spawn a second
-     * Work for a source it already tracks.
+     * The record lives under its own id only. A snapshot or a deletion marker
+     * already there belongs to that id, and neither is replaced.
      */
-    async createIfAbsent(
-        record: WorkRecord,
-        aliasId?: string,
-    ): Promise<{ record: WorkRecord; created: boolean }> {
-        const create = async () => {
+    async createIfAbsent(record: WorkRecord): Promise<{ record: WorkRecord; created: boolean }> {
+        return this.withQueue(record.workId, async () => {
             if (await this.isDeleted(record.workId)) throw new Error("work source was deleted");
             const existing = await this.readSnapshot(record.workId);
             if (existing) return { record: existing, created: false };
-            if (aliasId !== undefined && aliasId !== record.workId) {
-                if (await this.isDeleted(aliasId)) {
-                    const marker = JSON.parse(
-                        await readFile(join(this.root, "deleted", `${aliasId}.json`), "utf8"),
-                    ) as { workspace?: string };
-                    // Old markers carry no attribution; keep their deletion conservative.
-                    if (marker.workspace === undefined || marker.workspace === record.workspace)
-                        throw new Error("work source was deleted");
-                }
-                const legacy = await this.readSnapshot(aliasId);
-                if (
-                    legacy?.sourceEventId === record.sourceEventId &&
-                    legacy.workspace === record.workspace
-                )
-                    return { record: legacy, created: false };
-                if (
-                    !legacy &&
-                    !(await this.isDeleted(aliasId)) &&
-                    (await this.hasSnapshot(aliasId))
-                )
-                    throw new Error("cannot replace an unrecognized work snapshot");
-            }
-            if (
-                record.workspace !== undefined &&
-                record.workId === legacyWorkIdForSource(record.sourceEventId)
-            ) {
-                const scopedId = workIdForSource(record.sourceEventId, record.workspace);
-                if (await this.isDeleted(scopedId)) throw new Error("work source was deleted");
-                const scoped = await this.readSnapshot(scopedId);
-                if (scoped) return { record: scoped, created: false };
-            }
             const snapshotExists = await stat(join(this.dir(record.workId), "work.json")).then(
                 () => true,
                 (error: NodeJS.ErrnoException) => {
@@ -145,11 +98,7 @@ export class WorkStore {
             if (snapshotExists) throw new Error("cannot replace an unrecognized work snapshot");
             await this.write(record);
             return { record, created: true };
-        };
-        // Both schemes share the legacy queue; canonical mutations retain their per-id queue.
-        return aliasId !== undefined && aliasId !== record.workId
-            ? this.withQueue(aliasId, () => this.withQueue(record.workId, create))
-            : this.withQueue(record.workId, create);
+        });
     }
 
     async get(workId: string): Promise<WorkRecord | undefined> {
@@ -158,59 +107,25 @@ export class WorkStore {
     }
 
     /**
-     * The canonical id behind a possibly-stale one. A record written before
-     * ids carried the workspace answers to both its stored id and the
-     * composite a caller computes today. Unknown or ambiguous aliases resolve
-     * to undefined. Deleted owners still resolve so they cannot change projects.
+     * The canonical id behind a possibly-stale one. Only a record stored under
+     * the queried id answers to it. Unknown ids resolve to undefined. Deleted
+     * owners still resolve so they cannot change projects.
      */
     async resolveId(workId: string): Promise<string | undefined> {
         const resolved = await this.resolveIdentity(workId);
         return resolved.kind === "found" ? resolved.workId : undefined;
     }
 
-    /** Notifications distinguish an untracked source from an ambiguous tracked alias. */
+    /** Notifications distinguish an untracked source from a tracked one. */
     async resolveIdentity(workId: string): Promise<WorkIdResolution> {
         assertSafeWorkId(workId);
         // A deleted or unreadable direct owner must never retarget a different project.
         if ((await this.isDeleted(workId)) || (await this.hasSnapshot(workId)))
             return { kind: "found", workId };
-        const identities: Pick<WorkRecord, "workId" | "sourceEventId" | "workspace">[] =
-            await this.list();
-        const markers = await readdir(join(this.root, "deleted")).catch((error) => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-            throw error;
-        });
-        for (const file of markers) {
-            if (!file.endsWith(".json") || !isSafeWorkId(file.slice(0, -5))) continue;
-            const marker = JSON.parse(
-                await readFile(join(this.root, "deleted", file), "utf8"),
-            ) as Partial<WorkRecord>;
-            if (marker.workId === file.slice(0, -5) && typeof marker.sourceEventId === "string")
-                identities.push({
-                    workId: marker.workId,
-                    sourceEventId: marker.sourceEventId,
-                    ...(typeof marker.workspace === "string"
-                        ? { workspace: marker.workspace }
-                        : {}),
-                });
-        }
-        const matches = new Set(
-            identities
-                .filter(
-                    (record) =>
-                        legacyWorkIdForSource(record.sourceEventId) === workId ||
-                        (record.workspace !== undefined &&
-                            workIdForSource(record.sourceEventId, record.workspace) === workId),
-                )
-                .map((record) => record.workId),
-        );
-        if (matches.size === 0) return { kind: "missing" };
-        if (matches.size > 1) return { kind: "ambiguous" };
-        for (const id of matches) return { kind: "found", workId: id };
         return { kind: "missing" };
     }
 
-    /** Distinguish absent legacy sources from existing snapshots that could not be decoded. */
+    /** Distinguish an absent source from an existing snapshot that could not be decoded. */
     async hasSnapshot(workId: string): Promise<boolean> {
         try {
             await stat(join(this.dir(workId), "work.json"));

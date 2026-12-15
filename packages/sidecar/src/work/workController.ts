@@ -31,7 +31,7 @@ import {
     waitForInput as waitWorkForInput,
     withWaitingDeadline,
 } from "./workState.ts";
-import { legacyWorkIdForSource, type WorkStore, workIdForSource } from "./workStore.ts";
+import { type WorkStore, workIdForSource } from "./workStore.ts";
 import {
     type DeliveryTarget,
     isTerminal,
@@ -96,6 +96,16 @@ export interface StartInboundWorkArgs {
     readonly maxMessageLength?: number;
     readonly queueId: string;
     readonly operation: WorkOperationRef;
+}
+
+export interface StartDelegationWorkArgs {
+    readonly sourceEventId: string;
+    readonly title: string;
+    readonly workspace: string;
+    readonly sessionId: string;
+    readonly sourceBotId: string;
+    readonly sourceSessionId?: string;
+    readonly worktreeBranch?: string;
 }
 
 export interface SettleWorkArgs {
@@ -167,7 +177,6 @@ export class WorkController {
     async startScheduled(args: StartScheduledWorkArgs): Promise<WorkRecord> {
         const now = this.now();
         const workId = workIdForSource(args.sourceEventId, args.workspace);
-        const legacyId = legacyWorkIdForSource(args.sourceEventId);
         const record: WorkRecord = {
             schemaVersion: WORK_SCHEMA_VERSION,
             workId,
@@ -189,7 +198,7 @@ export class WorkController {
                 ...(args.operation ? { operation: args.operation } : {}),
             },
         };
-        const { record: stored, created } = await this.store.createIfAbsent(record, legacyId);
+        const { record: stored, created } = await this.store.createIfAbsent(record);
         if (created) {
             this.onChange(workId);
             // Pruned on start rather than only at boot: a frequent job would
@@ -232,10 +241,36 @@ export class WorkController {
                 operation: args.operation,
             },
         };
-        const { record: stored, created } = await this.store.createIfAbsent(
-            record,
-            legacyWorkIdForSource(args.sourceEventId),
-        );
+        const { record: stored, created } = await this.store.createIfAbsent(record);
+        if (created) this.onChange(workId);
+        return stored;
+    }
+
+    /** Begin tracking a bot-to-local-workspace delegated task. */
+    async startDelegation(args: StartDelegationWorkArgs): Promise<WorkRecord> {
+        const now = this.now();
+        const workId = workIdForSource(args.sourceEventId, args.workspace);
+        const record: WorkRecord = {
+            schemaVersion: WORK_SCHEMA_VERSION,
+            workId,
+            revision: 0,
+            kind: "delegation",
+            title: args.title,
+            sourceEventId: args.sourceEventId,
+            workspace: args.workspace,
+            parentSessionId: args.sessionId,
+            sourceBotId: args.sourceBotId,
+            ...(args.sourceSessionId !== undefined
+                ? { sourceSessionId: args.sourceSessionId }
+                : {}),
+            ...(args.worktreeBranch !== undefined ? { worktreeBranch: args.worktreeBranch } : {}),
+            status: "running",
+            ownerInstanceId: this.instanceId,
+            createdAt: now,
+            updatedAt: now,
+            attempt: { attemptId: uuidv7(), startedAt: now },
+        };
+        const { record: stored, created } = await this.store.createIfAbsent(record);
         if (created) this.onChange(workId);
         return stored;
     }
@@ -243,10 +278,6 @@ export class WorkController {
     async start(args: StartWorkArgs): Promise<WorkRecord> {
         const now = this.now();
         const workId = workIdForSource(args.sourceEventId, args.workspace);
-        // Records from before ids carried the workspace keep their original
-        // id; the store adopts them rather than doubling the source.
-        const legacyId =
-            args.workspace !== undefined ? legacyWorkIdForSource(args.sourceEventId) : undefined;
         const record: WorkRecord = {
             schemaVersion: WORK_SCHEMA_VERSION,
             workId,
@@ -279,7 +310,7 @@ export class WorkController {
             updatedAt: now,
             attempt: { attemptId: uuidv7(), startedAt: now },
         };
-        const { record: stored, created } = await this.store.createIfAbsent(record, legacyId);
+        const { record: stored, created } = await this.store.createIfAbsent(record);
         if (created) this.onChange(workId);
         return stored;
     }

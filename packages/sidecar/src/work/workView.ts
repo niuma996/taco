@@ -56,6 +56,9 @@ export function toSummary(work: WorkRecord): WorkSummary {
         title: work.title,
         ...(work.agentType !== undefined ? { agentType: work.agentType } : {}),
         ...(work.jobId !== undefined ? { jobId: work.jobId } : {}),
+        ...(work.sourceBotId !== undefined ? { sourceBotId: work.sourceBotId } : {}),
+        ...(work.sourceSessionId !== undefined ? { sourceSessionId: work.sourceSessionId } : {}),
+        ...(work.worktreeBranch !== undefined ? { worktreeBranch: work.worktreeBranch } : {}),
         ...(work.sourceMemberIds !== undefined
             ? { sourceMemberIds: [...work.sourceMemberIds] }
             : {}),
@@ -68,7 +71,6 @@ export function toSummary(work: WorkRecord): WorkSummary {
         sessionId: work.parentSessionId,
         sessionState: work.sessionState ?? (work.workspace ? "available" : "unavailable"),
         ...(work.waiting ? { waiting: work.waiting } : {}),
-        parentSessionId: work.parentSessionId,
         ...(work.childSessionId !== undefined ? { childSessionId: work.childSessionId } : {}),
         ...(work.result ? { completeness: work.result.completeness } : {}),
         ...(work.result?.summary !== undefined ? { summary: work.result.summary } : {}),

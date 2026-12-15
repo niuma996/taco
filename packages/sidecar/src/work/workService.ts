@@ -10,7 +10,6 @@ import {
     type AgentMessage,
     type CommandPermissionRequest,
     type ImRoute,
-    makeImCwd,
     type SessionId,
     type SessionTarget,
     WORK_REASON_MERGED,
@@ -29,7 +28,11 @@ import { withManagedOperation } from "../runtime/harness/operationExecution.ts";
 import type { WaitingInteraction } from "../runtime/session/waitingInteraction.ts";
 import { resolveWaitingInteraction } from "../runtime/session/waitingInteraction.ts";
 import { workspaceAccessPath, workspacePathsOverlap } from "../workspace/pathIdentity.ts";
-import { type SettleWorkArgs, WorkController } from "./workController.ts";
+import {
+    type SettleWorkArgs,
+    type StartDelegationWorkArgs,
+    WorkController,
+} from "./workController.ts";
 import { type DeliveryClock, systemClock, WorkDeliverer } from "./workDelivery.ts";
 import { WorkExecution } from "./workExecution.ts";
 import type {
@@ -57,8 +60,8 @@ import { WorkQueueStore } from "./workQueueStore.ts";
 import { isQueueTerminal, type WorkQueueEntry } from "./workQueueTypes.ts";
 import { WorkReconciler } from "./workReconciler.ts";
 import { recoverWorkSettlements } from "./workSettlementRecovery.ts";
-import { isSafeWorkId, legacyWorkIdForSource, WorkStore, workIdForSource } from "./workStore.ts";
-import { isTerminal } from "./workTypes.ts";
+import { isSafeWorkId, WorkStore, workIdForSource } from "./workStore.ts";
+import { isTerminal, type WorkRecord } from "./workTypes.ts";
 import { buildList, toSummary, type WorkListArgs } from "./workView.ts";
 
 const log = createLogger("sidecar.work.service");
@@ -316,7 +319,6 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
     /** Startup: close out Works whose process died, prune, then re-send what is still owed. */
     async start(): Promise<void> {
         await this.store.cleanupDeleted();
-        await this.migrateLegacyWorkspaceKeys();
         for (const work of await this.store.list())
             if (work.kind === "inbound" && !isTerminal(work.status) && work.workspace)
                 this.inboundReplyOwners.set(
@@ -341,24 +343,6 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
         });
         if (!this.maintenanceStopped) this.maintenance.start();
         await this.queue?.start();
-    }
-
-    /** Rewrite pre-2.11 IM Work snapshots that stored the physical scratch cwd. */
-    private async migrateLegacyWorkspaceKeys(): Promise<void> {
-        for (const record of await this.store.list()) {
-            if (record.workspace?.startsWith("im://")) continue;
-            // Scoped ids are immutable. Historical attribution needs the frozen
-            // delivery target; a bare session id cannot establish project ownership.
-            if (record.workId !== legacyWorkIdForSource(record.sourceEventId)) continue;
-            const route = record.delivery?.target ?? record.deliveryTarget;
-            if (!route) continue;
-            const key = makeImCwd(route.channelId, route.peerId, route.chatId);
-            await this.store.mutate(record.workId, (current) =>
-                current.workspace === key
-                    ? undefined
-                    : { ...current, workspace: key, updatedAt: Date.now() },
-            );
-        }
     }
 
     /** A channel finished connecting: anything held back for it can go now. */
@@ -907,21 +891,12 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
         workId: string,
         tracked = true,
         parentTarget?: SessionTarget,
-        legacyWorkId?: string,
         expectedAttemptId?: string,
     ): Promise<ParentNoticeDecision> {
         try {
-            // A replay recomputes the composite id; a record from before ids
-            // carried the workspace still owns the claim. An unknown id keeps
-            // its old skip/retry verdict below.
-            let resolved = isSafeWorkId(workId)
+            const resolved = isSafeWorkId(workId)
                 ? await this.store.resolveIdentity(workId)
                 : undefined;
-            // Old pending entries have no stored Work id. Their producer can
-            // supply the old hash, including tombstones with no source metadata.
-            if (resolved?.kind === "missing" && legacyWorkId && isSafeWorkId(legacyWorkId))
-                resolved = await this.store.resolveIdentity(legacyWorkId);
-            if (resolved?.kind === "ambiguous") return { mode: "skip" };
             if (resolved?.kind === "found") workId = resolved.workId;
             const work = await this.store.get(workId);
             if (
@@ -1027,6 +1002,46 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
 
     onNoticeRunRelease(workId: string, _parentSessionId: SessionId): void {
         this.controller.releaseReplies(workId);
+    }
+
+    /** Begin tracking a bot-to-local-workspace delegated task in the Work ledger. */
+    startDelegation(args: StartDelegationWorkArgs): Promise<WorkRecord> {
+        return this.controller.startDelegation(args);
+    }
+
+    /**
+     * Execute a tracked delegation Work under `WorkExecution` so cancellation
+     * (`work.cancel`) aborts the target session. While running, any pending
+     * `PermissionBroker` request on the target workspace is projected live onto
+     * this Work as `status: "waiting"` via `WorkPermissionProjection`; this
+     * method handles settling or persisting a terminal `WaitingInteraction`.
+     */
+    async executeDelegation(
+        work: WorkRecord,
+        run: () => Promise<{
+            readonly outcome: "completed" | "error" | "aborted";
+            readonly resultText: string;
+            readonly reason?: string;
+            readonly waiting?: WaitingInteraction;
+        }>,
+    ): Promise<WorkRecord | undefined> {
+        const result = await this.execution.run(work.workId, work.parentSessionId, () => run());
+        if (result.waiting) {
+            return this.controller.waitForInput(
+                work.workId,
+                result.waiting,
+                work.attempt.attemptId,
+            );
+        }
+        return this.controller.settle({
+            workId: work.workId,
+            attemptId: work.attempt.attemptId,
+            outcome: result.outcome,
+            resultText: result.resultText,
+            ...(result.reason !== undefined ? { reason: result.reason } : {}),
+            deliver: false,
+            parentWillReply: false,
+        });
     }
 }
 

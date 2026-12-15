@@ -58,6 +58,14 @@ export function denialGuidance(
             "permission settings."
         );
     }
+    if (reason === "unattended_bot") {
+        return (
+            `[denied] ${action} requires interactive approval, which is not permitted under this ` +
+            "bot's current unattended policy. Do not retry it, and do not attempt the same outcome " +
+            `by another route — ${alternativeRoutes}. Report what you wanted to run to the user so ` +
+            "they can run it in an interactive desktop chat or adjust the bot's unattended policy."
+        );
+    }
     if (reason === "timeout") {
         return (
             "[denied] The permission request timed out before the user responded. Do not retry " +

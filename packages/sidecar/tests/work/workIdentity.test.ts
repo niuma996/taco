@@ -1,9 +1,8 @@
 /**
  * Work identity across workspaces: a Work is addressed by the composite of
  * its workspace and its source event, so two projects can hold the same
- * session id without sharing records. Records written before ids carried the
- * workspace stay addressable — by their original id everywhere, and by the id
- * a replay computes today at the dedup check.
+ * session id without sharing records. A record answers only to the id it was
+ * written under.
  */
 
 import assert from "node:assert/strict";
@@ -14,7 +13,7 @@ import { it } from "node:test";
 import type { ImRoute } from "@taco-ai/protocol";
 import { asSessionId, makeImCwd } from "@taco-ai/protocol";
 import { sourceEventIdFor, WorkService } from "../../src/work/workService.ts";
-import { legacyWorkIdForSource, workIdForSource } from "../../src/work/workStore.ts";
+import { workIdForSource } from "../../src/work/workStore.ts";
 import { WORK_SCHEMA_VERSION, type WorkRecord } from "../../src/work/workTypes.ts";
 
 const channels = {
@@ -37,10 +36,11 @@ async function withService(
     await run(service, root);
 }
 
-function legacyRecord(sourceEventId: string, workspace?: string): WorkRecord {
+/** A record stored under the pre-workspace id: the source hash alone. */
+function preWorkspaceRecord(sourceEventId: string, workspace?: string): WorkRecord {
     return {
         schemaVersion: WORK_SCHEMA_VERSION,
-        workId: legacyWorkIdForSource(sourceEventId),
+        workId: workIdForSource(sourceEventId),
         revision: 0,
         kind: "subagent",
         title: "old",
@@ -79,21 +79,14 @@ it("separates same-sessionId launches across workspaces", async (t) => {
         assert.equal((await service.store.list()).length, 2);
         assert.equal(service.workIdFor(parent, "tc-1", "/ws/a"), a);
         assert.equal(service.workIdFor(parent, "tc-1", "/ws/b"), b);
-        // The pre-workspace id is ambiguous once both scoped records exist;
+        // The unscoped id addresses no record once both scoped ones exist;
         // it must never select one project arbitrarily.
-        assert.equal(
-            await service.store.resolveId(
-                legacyWorkIdForSource(sourceEventIdFor("shared-parent", "tc-1")),
-            ),
-            undefined,
-        );
-        assert.deepEqual(
-            await service.beginParentNotice(
-                legacyWorkIdForSource(sourceEventIdFor("shared-parent", "tc-1")),
-                false,
-            ),
-            { mode: "skip" },
-        );
+        const unscoped = workIdForSource(sourceEventIdFor("shared-parent", "tc-1"));
+        assert.equal(await service.store.resolveId(unscoped), undefined);
+        const undecided = await service.beginParentNotice(unscoped, false);
+        assert.notEqual(undecided.mode, "capture");
+        assert.equal((await service.store.get(a))?.parentNotice, undefined);
+        assert.equal((await service.store.get(b))?.parentNotice, undefined);
 
         // Recovery by child session is scoped: the other workspace cannot see it.
         assert.equal(
@@ -113,10 +106,10 @@ it("separates same-sessionId launches across workspaces", async (t) => {
     });
 });
 
-it("adopts a pre-workspace record on replay instead of duplicating it", async (t) => {
+it("creates the scoped record instead of adopting a pre-workspace one", async (t) => {
     await withService(t, async (service) => {
         const source = sourceEventIdFor("p", "tc");
-        const seeded = await service.store.createIfAbsent(legacyRecord(source, "/ws/a"));
+        const seeded = await service.store.createIfAbsent(preWorkspaceRecord(source, "/ws/a"));
         assert.equal(seeded.created, true);
 
         const workId = await service.onLaunch({
@@ -126,38 +119,21 @@ it("adopts a pre-workspace record on replay instead of duplicating it", async (t
             childSessionId: asSessionId("c"),
             agentType: "e",
         });
-        assert.equal(workId, seeded.record.workId);
-        assert.equal((await service.store.list()).length, 1);
+        const scoped = workIdForSource(source, "/ws/a");
+        assert.equal(workId, scoped);
+        assert.notEqual(workId, seeded.record.workId);
+        assert.equal((await service.store.list()).length, 2);
 
-        // Both the stored id and the composite id a caller computes today resolve.
-        const composite = workIdForSource(source, "/ws/a");
-        assert.notEqual(composite, workId);
-        assert.ok(workId);
-        assert.equal((await service.get(workId)).work?.workId, workId);
-        assert.equal((await service.get(composite)).work?.workId, workId);
-
-        // The parent-notice claim also resolves the composite id.
-        await service.controller.settle({
-            workId,
-            outcome: "completed",
-            resultText: "answer",
-            parentWillReply: false,
-        });
-        const claim = await service.beginParentNotice(composite);
-        assert.equal(claim.mode, "silent");
-        assert.ok(claim.claimId);
-
-        // Cancel, retry and delete accept the composite id too.
-        assert.equal((await service.retryDelivery(composite)).outcome, "not_retryable");
-        assert.equal((await service.delete(composite)).outcome, "deleted");
-        assert.equal(await service.store.get(workId), undefined);
+        // Each id reaches only its own record.
+        assert.equal((await service.get(scoped)).work?.workId, scoped);
+        assert.equal((await service.get(seeded.record.workId)).work?.workId, seeded.record.workId);
     });
 });
 
 it("does not adopt an old record from another or unknown workspace", async (t) => {
     await withService(t, async (service) => {
         const source = sourceEventIdFor("p", "tc");
-        await service.store.createIfAbsent(legacyRecord(source, "/ws/a"));
+        await service.store.createIfAbsent(preWorkspaceRecord(source, "/ws/a"));
 
         const otherWorkspace = await service.onLaunch({
             workspace: "/ws/b",
@@ -170,7 +146,7 @@ it("does not adopt an old record from another or unknown workspace", async (t) =
         assert.equal((await service.store.list()).length, 2);
 
         const unknownSource = sourceEventIdFor("p-unknown", "tc");
-        await service.store.createIfAbsent(legacyRecord(unknownSource));
+        await service.store.createIfAbsent(preWorkspaceRecord(unknownSource));
         const scopedUnknown = await service.onLaunch({
             workspace: "/ws/b",
             parentSessionId: asSessionId("p-unknown"),
@@ -186,7 +162,7 @@ it("does not adopt an old record from another or unknown workspace", async (t) =
 it("does not claim a legacy notification from another or unknown workspace", async (t) => {
     await withService(t, async (service) => {
         const old = {
-            ...legacyRecord(sourceEventIdFor("p", "tc"), "/ws/a"),
+            ...preWorkspaceRecord(sourceEventIdFor("p", "tc"), "/ws/a"),
             status: "completed" as const,
         };
         await service.store.createIfAbsent(old);
@@ -199,7 +175,7 @@ it("does not claim a legacy notification from another or unknown workspace", asy
         );
         assert.equal((await service.store.get(old.workId))?.parentNotice, undefined);
         const unknown = {
-            ...legacyRecord(sourceEventIdFor("p", "unknown")),
+            ...preWorkspaceRecord(sourceEventIdFor("p", "unknown")),
             status: "completed" as const,
         };
         await service.store.createIfAbsent(unknown);
@@ -213,10 +189,9 @@ it("does not claim a legacy notification from another or unknown workspace", asy
     });
 });
 
-it("keeps alias controls and tombstones scoped across restart", async (t) => {
+it("keeps tombstones scoped across restart", async (t) => {
     await withService(t, async (service, root) => {
         const source = sourceEventIdFor("p", "tc");
-        const old = legacyWorkIdForSource(source);
         const scoped = await service.controller.start({
             sourceEventId: source,
             workspace: "/ws/a",
@@ -230,11 +205,17 @@ it("keeps alias controls and tombstones scoped across restart", async (t) => {
             { sessionId: "shared-child", toolCallId: "q", toolName: "askUser" },
             scoped.attempt.attemptId,
         );
-        assert.equal((await service.get(old)).work?.workId, scoped.workId);
-        assert.equal((await service.cancel(old, "other-attempt")).outcome, "attempt_mismatch");
-        assert.equal((await service.cancel(old, scoped.attempt.attemptId)).outcome, "accepted");
-        assert.equal((await service.retryDelivery(old)).outcome, "not_retryable");
-        assert.equal((await service.delete(old)).outcome, "deleted");
+        assert.equal((await service.get(scoped.workId)).work?.workId, scoped.workId);
+        assert.equal(
+            (await service.cancel(scoped.workId, "other-attempt")).outcome,
+            "attempt_mismatch",
+        );
+        assert.equal(
+            (await service.cancel(scoped.workId, scoped.attempt.attemptId)).outcome,
+            "accepted",
+        );
+        assert.equal((await service.retryDelivery(scoped.workId)).outcome, "not_retryable");
+        assert.equal((await service.delete(scoped.workId)).outcome, "deleted");
         const restarted = new WorkService({
             root,
             instanceId: "i2",
@@ -242,7 +223,7 @@ it("keeps alias controls and tombstones scoped across restart", async (t) => {
             resolveRoute: () => undefined,
         });
         t.after(() => restarted.stop());
-        assert.equal((await restarted.get(old)).work, null);
+        assert.equal((await restarted.get(scoped.workId)).work, null);
         const b = await restarted.controller.start({
             sourceEventId: source,
             workspace: "/ws/b",
@@ -252,21 +233,25 @@ it("keeps alias controls and tombstones scoped across restart", async (t) => {
             title: "b",
         });
         assert.notEqual(b.workId, scoped.workId);
-        assert.equal((await restarted.get(old)).work, null);
-        assert.equal((await restarted.cancel(old, b.attempt.attemptId)).outcome, "not_found");
+        assert.equal((await restarted.get(scoped.workId)).work, null);
+        assert.equal(
+            (await restarted.cancel(scoped.workId, b.attempt.attemptId)).outcome,
+            "not_found",
+        );
         assert.equal((await restarted.store.get(b.workId))?.status, "running");
     });
 });
 
-it("honors historical tombstones that lack source and workspace attribution", async (t) => {
+it("honors a deletion marker only for the id it names", async (t) => {
     await withService(t, async (service, root) => {
         const source = sourceEventIdFor("p", "tc");
-        const old = legacyWorkIdForSource(source);
+        const old = workIdForSource(source);
         await mkdir(join(root, "deleted"));
         await writeFile(
             join(root, "deleted", `${old}.json`),
             JSON.stringify({ workId: old, deletedAt: 1 }),
         );
+        // The tombstone under the pre-workspace id does not block the scoped record.
         assert.equal(
             await service.onLaunch({
                 workspace: "/ws/a",
@@ -275,70 +260,32 @@ it("honors historical tombstones that lack source and workspace attribution", as
                 childSessionId: asSessionId("c"),
                 agentType: "e",
             }),
+            workIdForSource(source, "/ws/a"),
+        );
+        assert.equal((await service.store.list()).length, 1);
+
+        // A tombstone under the scoped id does block it.
+        const scoped = workIdForSource(source, "/ws/a");
+        await writeFile(
+            join(root, "deleted", `${scoped}.json`),
+            JSON.stringify({
+                workId: scoped,
+                sourceEventId: source,
+                workspace: "/ws/a",
+                deletedAt: 1,
+            }),
+        );
+        assert.equal(
+            await service.onLaunch({
+                workspace: "/ws/a",
+                parentSessionId: asSessionId("p"),
+                parentToolCallId: "tc",
+                childSessionId: asSessionId("c2"),
+                agentType: "e",
+            }),
             undefined,
         );
-        assert.equal((await service.store.list()).length, 0);
-        assert.deepEqual(
-            await service.beginParentNotice(
-                workIdForSource(source, "/ws/a"),
-                false,
-                { workspace: "/ws/a", sessionId: "p" },
-                old,
-            ),
-            { mode: "skip" },
-        );
     });
-});
-
-it("returns the canonical id for every hook in an aliased parent notice", async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "taco-work-identity-"));
-    const calls: { sessionId: string; workspace?: string }[] = [];
-    const service = new WorkService({
-        root,
-        instanceId: "i",
-        channels,
-        resolveRoute: (sessionId, workspace) => {
-            calls.push({ sessionId, workspace });
-            return workspace === "/ws/a"
-                ? { channelId: "chan", peerId: "peer", chatId: "chat" }
-                : undefined;
-        },
-    });
-    t.after(async () => {
-        service.stop();
-        await rm(root, { recursive: true, force: true });
-    });
-
-    const source = sourceEventIdFor("p-notice", "tc");
-    const seeded = await service.store.createIfAbsent(legacyRecord(source, "/ws/a"));
-    const legacyId = seeded.record.workId;
-    await service.controller.settle({
-        workId: legacyId,
-        attemptId: "att-1",
-        outcome: "completed",
-        resultText: "answer",
-        deliverTo: { channelId: "chan", peerId: "peer", chatId: "chat", bindingId: "binding-1" },
-        parentWillReply: true,
-    });
-    const composite = workIdForSource(source, "/ws/a");
-    const decision = await service.beginParentNotice(composite);
-    assert.equal(decision.mode, "capture");
-    assert.ok(decision.claimId);
-    assert.equal(decision.workId, legacyId);
-
-    const noticeId = decision.workId ?? composite;
-    service.onNoticeRunStart(noticeId, asSessionId("p-notice"));
-    assert.equal(service.controller.isCapturing(legacyId), true);
-    assert.equal(service.controller.isCapturing(composite), false);
-    service.onNoticeRunRelease(noticeId, asSessionId("p-notice"));
-
-    await service.endParentNotice(composite, decision.claimId, {
-        status: "completed",
-        reply: "reply",
-    });
-    await service.deliverer.forget(legacyId);
-    assert.equal((await service.store.get(legacyId))?.status, "completed");
-    assert.equal((await service.get(composite)).resultText, "answer");
 });
 
 it("isolates notice reply holds when session ids match across workspaces", async (t) => {
@@ -351,53 +298,60 @@ it("isolates notice reply holds when session ids match across workspaces", async
     });
 });
 
-it("serializes concurrent legacy and composite creation for the same workspace", async (t) => {
-    await withService(t, async (service) => {
-        const legacy = legacyRecord(sourceEventIdFor("p-race", "tc"), "/ws/a");
-        const composite = { ...legacy, workId: workIdForSource(legacy.sourceEventId, "/ws/a") };
-        const results = await Promise.all([
-            service.store.createIfAbsent(legacy),
-            service.store.createIfAbsent(composite, legacy.workId),
-        ]);
-        assert.equal(results.filter((result) => result.created).length, 1);
-        assert.equal(results[0].record.workId, results[1].record.workId);
-        assert.equal((await service.store.list()).length, 1);
-    });
-});
-
-it("keeps a deleted old id from retargeting another workspace", async (t) => {
+it("does not let a deleted id reach another workspace's record", async (t) => {
     await withService(t, async (service) => {
         const source = sourceEventIdFor("p", "tc");
-        const legacy = legacyRecord(source, "/ws/a");
-        await service.store.createIfAbsent(legacy);
-        const b = { ...legacy, workspace: "/ws/b", workId: workIdForSource(source, "/ws/b") };
-        await service.store.createIfAbsent(b);
+        const a = await service.controller.start({
+            sourceEventId: source,
+            workspace: "/ws/a",
+            parentSessionId: "p",
+            childSessionId: "child-a",
+            agentType: "e",
+            title: "a",
+        });
+        const b = await service.controller.start({
+            sourceEventId: source,
+            workspace: "/ws/b",
+            parentSessionId: "p",
+            childSessionId: "child-b",
+            agentType: "e",
+            title: "b",
+        });
         await service.controller.settle({
-            workId: legacy.workId,
+            workId: a.workId,
             outcome: "completed",
             resultText: "a",
             parentWillReply: false,
         });
-        assert.equal((await service.delete(legacy.workId)).outcome, "deleted");
-        assert.equal((await service.get(legacy.workId)).work, null);
-        assert.deepEqual(await service.beginParentNotice(workIdForSource(source, "/ws/a"), false), {
+        assert.equal((await service.delete(a.workId)).outcome, "deleted");
+        assert.equal((await service.get(a.workId)).work, null);
+        // The tombstone owns the id: a notice for it never reaches the other project.
+        assert.deepEqual(await service.beginParentNotice(a.workId, false), {
             mode: "skip",
         });
         assert.equal((await service.store.get(b.workId))?.status, "running");
+        assert.equal((await service.store.get(b.workId))?.parentNotice, undefined);
     });
 });
 
-it("keeps a deleted legacy source deleted when replayed under a composite id", async (t) => {
+it("keeps a deleted source deleted when it is replayed", async (t) => {
     await withService(t, async (service) => {
         const source = sourceEventIdFor("p", "tc");
-        const { record } = await service.store.createIfAbsent(legacyRecord(source, "/ws/a"));
+        const work = await service.controller.start({
+            sourceEventId: source,
+            workspace: "/ws/a",
+            parentSessionId: "p",
+            childSessionId: "c",
+            agentType: "e",
+            title: "a",
+        });
         await service.controller.settle({
-            workId: record.workId,
+            workId: work.workId,
             outcome: "completed",
             resultText: "answer",
             parentWillReply: false,
         });
-        assert.equal((await service.delete(record.workId)).outcome, "deleted");
+        assert.equal((await service.delete(work.workId)).outcome, "deleted");
 
         const replayed = await service.onLaunch({
             workspace: "/ws/a",
@@ -419,7 +373,7 @@ it("addresses a record without workspace attribution by its plain source id only
             childSessionId: asSessionId("c"),
             agentType: "e",
         });
-        assert.equal(workId, legacyWorkIdForSource(sourceEventIdFor("p", "tc")));
+        assert.equal(workId, workIdForSource(sourceEventIdFor("p", "tc")));
         assert.ok(workId);
         assert.equal(await service.store.resolveId(workId), workId);
         // A composite id computed with some workspace never steals this record.

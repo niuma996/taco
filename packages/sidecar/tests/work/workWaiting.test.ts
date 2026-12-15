@@ -167,6 +167,7 @@ it("projects broker requests without persisting approval or trusting a restarted
         sessionId: asSessionId("s"),
         toolCallId: asToolCallId("shell-1"),
         command: "secret",
+        kind: "command",
         evaluation: { behavior: "ask", risk: "workspaceWrite", reason: "needs approval" },
     };
     service.permissionRequested("/a", request);
@@ -245,7 +246,7 @@ it("wires real broker requested/resolved events to the projection without granti
         sessionId: "s",
     });
     const broker = new PermissionBroker(() => ({ mode: "ask", allow: [], deny: [] }));
-    const frames: Record<string, unknown>[] = [];
+    const frames: Array<{ requestId?: unknown }> = [];
     const unwire = wirePermissionPush({
         broker,
         workspace: "/a" as never,
@@ -271,38 +272,6 @@ it("wires real broker requested/resolved events to the projection without granti
     assert.equal((await decision).approved, false);
     assert.equal((await service.get(w.workId)).work?.waiting, undefined);
     assert.equal(frames.length, 2);
-});
-
-it("rewrites a legacy physical IM workspace key to the route key at startup", async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "taco-work-legacy-im-"));
-    const route = { channelId: "wechat-1", peerId: "peer", chatId: "chat" };
-    const service = new WorkService({
-        root,
-        instanceId: "i",
-        channels: {
-            sendText: async () => ({ kind: "confirmed" as const }),
-            maxMessageLength: () => 2000,
-        },
-        resolveRoute: () => route,
-    });
-    t.after(async () => {
-        service.stop();
-        await rm(root, { recursive: true, force: true });
-    });
-    const work = await service.controller.start({
-        sourceEventId: "legacy-im",
-        parentSessionId: "s",
-        childSessionId: "c",
-        agentType: "e",
-        title: "legacy",
-    });
-    await service.store.mutate(work.workId, (current) => ({
-        ...current,
-        workspace: "/tmp/old-scratch",
-        deliveryTarget: route,
-    }));
-    await service.start();
-    assert.equal((await service.store.get(work.workId))?.workspace, "im://wechat-1/peer/chat");
 });
 
 it("marks a missing target during startup reconciliation but preserves unknown targets", async (t) => {

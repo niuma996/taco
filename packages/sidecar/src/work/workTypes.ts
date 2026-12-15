@@ -173,6 +173,12 @@ export interface WorkRecord {
     readonly agentType?: string;
     /** The job that fired, for a scheduled Work. */
     readonly jobId?: string;
+    /** Bot id that delegated this Work to a local workspace (`kind: "delegation"`). */
+    readonly sourceBotId?: string;
+    /** Originating bot session id for a delegated Work, when launched from a session. */
+    readonly sourceSessionId?: string;
+    /** Linked Git worktree branch created for an isolated delegation, when enabled. */
+    readonly worktreeBranch?: string;
     readonly status: WorkStatus;
     /** The process that is driving this Work. A different id means it died. */
     readonly ownerInstanceId: string;

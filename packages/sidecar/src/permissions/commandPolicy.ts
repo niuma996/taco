@@ -1,5 +1,7 @@
-import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
     CommandEvaluation,
     CommandPermissionConfig,
@@ -353,6 +355,126 @@ export interface CommandEvaluationContext {
     language?: ShellLanguage;
     /** IM callers retain the existing dynamic-syntax approval boundary. */
     allowPathGlobs?: boolean;
+}
+
+function canonicalizeTargetPath(target: string, cwd: string): string | undefined {
+    let expanded = target;
+    if (expanded === "~") {
+        expanded = homedir();
+    } else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+        expanded = resolve(homedir(), expanded.slice(2));
+    } else if (expanded.startsWith("file://")) {
+        try {
+            expanded = fileURLToPath(expanded);
+        } catch {
+            return undefined;
+        }
+    }
+    const absolute = resolve(cwd, expanded);
+    try {
+        return realpathSync(absolute);
+    } catch {
+        // Target may not exist yet; resolve the nearest existing ancestor so symlinks
+        // in parent directories cannot disguise an out-of-root destination.
+        let probe = absolute;
+        const tail: string[] = [];
+        while (true) {
+            const parent = dirname(probe);
+            if (parent === probe) return absolute;
+            tail.unshift(probe.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));
+            probe = parent;
+            if (existsSync(probe)) {
+                try {
+                    return resolve(realpathSync(probe), ...tail);
+                } catch {
+                    return absolute;
+                }
+            }
+        }
+    }
+}
+
+function isWithinCanonicalRoots(candidate: string, canonicalRoots: readonly string[]): boolean {
+    return canonicalRoots.some((root) => {
+        const rel = relative(root, candidate);
+        return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    });
+}
+
+function extractPathCandidate(token: string): string | undefined {
+    if (!token) return undefined;
+    if (token.startsWith("--")) {
+        const eq = token.indexOf("=");
+        if (eq < 0) return undefined;
+        return token.slice(eq + 1);
+    }
+    if (token.startsWith("-")) {
+        // Short option with attached path value, e.g. `-f/etc/passwd` or `-C~/repo`
+        const match = /^-[A-Za-z](.+)$/.exec(token);
+        if (!match) return undefined;
+        const val = match[1] ?? "";
+        if (
+            isAbsolute(val) ||
+            val === "~" ||
+            val.startsWith("~/") ||
+            val.startsWith("~\\") ||
+            val.startsWith("file://") ||
+            /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(val)
+        ) {
+            return val;
+        }
+        return undefined;
+    }
+    return token;
+}
+
+function tokenMayEscapeRoots(token: string, cwd: string): boolean {
+    if (
+        isAbsolute(token) ||
+        token === "~" ||
+        token.startsWith("~/") ||
+        token.startsWith("~\\") ||
+        token.startsWith("file://") ||
+        token === ".." ||
+        /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(token)
+    ) {
+        return true;
+    }
+    // Also check existing relative paths so a symlink inside the workspace pointing
+    // outside allowedRoots cannot be read in read-only mode.
+    try {
+        lstatSync(resolve(cwd, token));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function areReadOnlyArgsWithinRoots(
+    node: ParsedShellNode,
+    cwds: readonly string[],
+    roots: readonly string[],
+): boolean {
+    if (roots.length === 0) return true;
+    const canonicalRoots = roots.map((r) => {
+        try {
+            return realpathSync(r);
+        } catch {
+            return resolve(r);
+        }
+    });
+    for (const rawArg of node.argv.slice(1)) {
+        const candidate = extractPathCandidate(rawArg);
+        if (!candidate) continue;
+        for (const cwd of cwds) {
+            if (!tokenMayEscapeRoots(candidate, cwd)) continue;
+            const resolved = canonicalizeTargetPath(candidate, cwd);
+            if (!resolved || !isWithinCanonicalRoots(resolved, canonicalRoots)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 function authorizedDirectory(
@@ -798,14 +920,27 @@ function evaluateParsed(
         }
         const strict = !node.redirects && isStrictReadOnly(text);
         if (readOnly) {
+            if (!strict) {
+                values.push(
+                    result("deny", "read-only execution refuses mutating commands", {
+                        risk: risk.risk,
+                    }),
+                );
+                continue;
+            }
+            if (!areReadOnlyArgsWithinRoots(node, cwds, roots)) {
+                values.push(
+                    result("deny", "read-only command accesses a path outside authorized roots", {
+                        risk: "readOnly",
+                        persistentAllowed: false,
+                    }),
+                );
+                continue;
+            }
             values.push(
-                result(
-                    strict ? "allow" : "deny",
-                    strict
-                        ? "recognized read-only command"
-                        : "read-only execution refuses mutating commands",
-                    { risk: strict ? "readOnly" : risk.risk },
-                ),
+                result("allow", "recognized read-only command", {
+                    risk: "readOnly",
+                }),
             );
             continue;
         }

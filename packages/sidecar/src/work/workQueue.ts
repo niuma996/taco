@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentMessage } from "@taco-ai/protocol";
+import { type AgentMessage, ErrorCodes } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { resolveWaitingInteraction } from "../runtime/session/waitingInteraction.ts";
 import type {
@@ -366,7 +366,7 @@ export class WorkQueue {
                         }));
                     } catch (error) {
                         throw Object.assign(new Error("queue admission state needs recovery"), {
-                            code: "queue_recovery_required",
+                            code: ErrorCodes.QueueRecoveryRequired,
                             cause: error,
                         });
                     }
@@ -383,7 +383,7 @@ export class WorkQueue {
             // The harness accepted the operation but its queue projection could
             // not be written. Inspect the same operation on the next pass; never
             // settle it as failed or invoke a replacement while this is ambiguous.
-            if (code === "queue_recovery_required") return false;
+            if (code === ErrorCodes.QueueRecoveryRequired) return false;
             if (
                 code === "session_busy" &&
                 !current.operationAccepted &&

@@ -17,7 +17,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX, IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { tacoHome } from "../config/tacoHome.ts";
 
 export type GrantRootVerdict = { ok: true } | { ok: false; reason: string };
@@ -70,16 +70,32 @@ export function checkGrantRootSafety(root: string): GrantRootVerdict {
     if (!path.isAbsolute(root)) {
         return { ok: false, reason: `must be an absolute path: ${root}` };
     }
-    if (root.startsWith(IM_CWD_PREFIX)) {
-        return { ok: false, reason: `must be a filesystem path, not an IM workspace: ${root}` };
+    if (root.startsWith(IM_CWD_PREFIX) || root.startsWith(BOT_CWD_PREFIX)) {
+        return {
+            ok: false,
+            reason: `must be a filesystem path, not a virtual workspace: ${root}`,
+        };
     }
     const real = realpathBestEffort(root);
     const home = realpathBestEffort(tacoHome());
+    const rawDefaultWorkspace = path.join(home, "workspace");
+    let defaultWorkspace = rawDefaultWorkspace;
+    try {
+        defaultWorkspace = fs.realpathSync(rawDefaultWorkspace);
+    } catch {
+        // Not created yet — keep the lexical path beneath `home` so we never
+        // walk back up to `home` itself.
+    }
     if (isSameOrInside(real, home) || isSameOrInside(home, real)) {
-        return {
-            ok: false,
-            reason: `must not be inside or contain the Taco home directory: ${root}`,
-        };
+        // The default user workspace (`$TACO_HOME/workspace`) is explicitly
+        // safe to associate/report; `$TACO_HOME` itself and every other
+        // internal directory remain forbidden.
+        if (!isSameOrInside(real, defaultWorkspace)) {
+            return {
+                ok: false,
+                reason: `must not be inside or contain the Taco home directory: ${root}`,
+            };
+        }
     }
     if (real === path.parse(real).root) {
         return { ok: false, reason: `must not be the filesystem root: ${root}` };

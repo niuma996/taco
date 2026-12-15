@@ -11,7 +11,7 @@ import {
     parsePermissionRule,
     validatePermissionRule,
 } from "../../src/permissions/shellRuleMatching.ts";
-import { createPlanModeState, enterPlanMode, exitPlanMode } from "../../src/plan/planModeState.ts";
+import { createPlanModeState, enterPlanMode, exitPlanMode } from "../../src/plan/planMode.ts";
 
 describe("shellParser", () => {
     describe("Tree-sitter shell parsing", () => {

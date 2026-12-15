@@ -43,6 +43,10 @@ export interface PermissionBrokerOptions {
      *  Used by read-only subagents (e.g. explorer) so that a user's
      *  root-session allowlist cannot leak into the child's shell execution. */
     readOnly?: boolean;
+    /** Dynamic per-turn read-only guard (e.g. unattended bot turn with `read-only` policy). */
+    isReadOnlyTurn?: () => boolean;
+    /** Force an interactive `ask` (never auto-allow) for commands matching sensitive paths. */
+    shouldForceAsk?: (command: string) => boolean;
     /**
      * The directories a shell command may `cd` into.
      *
@@ -65,7 +69,13 @@ export interface PermissionBrokerOptions {
      * channel has no approval UI, and the desktop user is usually not
      * watching, so a prompt only stalls the conversation until it times out.
      */
-    refuseApprovals?: boolean;
+    /**
+     * Refuse interactive command approvals instead of waiting for a UI prompt.
+     * Pass a thunk when refusal varies per turn (e.g. IM vs unattended bot turns).
+     * Returning `true` uses `"im_channel"`; returning a specific denial reason
+     * (e.g. `"unattended_bot"`) surfaces that exact reason to tools and UI.
+     */
+    refuseApprovals?: boolean | (() => boolean | CommandPermissionDenialReason | undefined);
 }
 
 export class PermissionBroker extends EventEmitter {
@@ -75,9 +85,11 @@ export class PermissionBroker extends EventEmitter {
     private readonly resolveDisplayContext?: PermissionBrokerOptions["resolveDisplayContext"];
     private readonly imCommandPolicy?: PermissionBrokerOptions["imCommandPolicy"];
     private readonly readOnly: boolean;
+    private readonly isReadOnlyTurn?: () => boolean;
+    private readonly shouldForceAsk?: (command: string) => boolean;
     private readonly commandContext: PermissionBrokerOptions["commandContext"];
     private readonly hasApprover: () => boolean;
-    private readonly refuseApprovals: boolean;
+    private readonly resolveRefusalReason: () => CommandPermissionDenialReason | undefined;
 
     constructor(
         private readonly globalConfig: () => CommandPermissionConfig,
@@ -88,9 +100,20 @@ export class PermissionBroker extends EventEmitter {
         this.resolveDisplayContext = options?.resolveDisplayContext;
         this.imCommandPolicy = options?.imCommandPolicy;
         this.readOnly = options?.readOnly ?? false;
+        this.isReadOnlyTurn = options?.isReadOnlyTurn;
+        this.shouldForceAsk = options?.shouldForceAsk;
         this.commandContext = options?.commandContext;
         this.hasApprover = options?.hasApprover ?? (() => true);
-        this.refuseApprovals = options?.refuseApprovals ?? false;
+        const refuse = options?.refuseApprovals ?? false;
+        this.resolveRefusalReason =
+            typeof refuse === "function"
+                ? () => {
+                      const verdict = refuse();
+                      if (verdict === true) return "im_channel";
+                      if (typeof verdict === "string") return verdict;
+                      return undefined;
+                  }
+                : () => (refuse ? "im_channel" : undefined);
     }
 
     async evaluateAndRequest(args: {
@@ -124,24 +147,37 @@ export class PermissionBroker extends EventEmitter {
             displaySessionId !== args.sessionId
                 ? (this.sessionRules.get(displaySessionId) ?? [])
                 : [];
+        const effectiveReadOnly = this.readOnly || this.isReadOnlyTurn?.() === true;
         // readOnly: drop every rule source so a user's allowlist cannot leak
-        // into read-only subagents (explorer).
-        const allow = this.readOnly
+        // into read-only subagents or unattended read-only bot turns.
+        const allow = effectiveReadOnly
             ? []
             : [...(config.allow ?? []), ...ownRules, ...inheritedRules];
         const baseConfig = { ...config, allow };
         const imPolicy = this.imCommandPolicy?.();
         const context = {
             ...this.commandContext?.(),
-            ...(this.refuseApprovals ? { allowPathGlobs: false } : {}),
+            ...(this.resolveRefusalReason() !== undefined ? { allowPathGlobs: false } : {}),
             ...(args.cwd ? { cwd: args.cwd } : {}),
             ...(args.language ? { language: args.language } : {}),
         };
-        const evaluation = this.readOnly
+        const rawEvaluation = effectiveReadOnly
             ? evaluateReadOnlyCommand(args.command, context)
             : imPolicy
               ? evaluateCommandForImWorkspace(args.command, baseConfig, imPolicy, context)
               : evaluateCommand(args.command, baseConfig, context);
+        // Sensitive-path guardrail: never silently auto-allow a command that
+        // references a protected credential/config path (e.g. Master auto mode
+        // touching `taco.json` or `channels/`).
+        const evaluation: CommandEvaluation =
+            rawEvaluation.behavior === "allow" && this.shouldForceAsk?.(args.command) === true
+                ? {
+                      ...rawEvaluation,
+                      behavior: "ask",
+                      reason: "command references a protected Taco configuration or credential path",
+                      persistentAllowed: false,
+                  }
+                : rawEvaluation;
         if (args.signal?.aborted) {
             return {
                 approved: false,
@@ -151,9 +187,7 @@ export class PermissionBroker extends EventEmitter {
             };
         }
         // readOnly: an "ask" (needs UI approval) degrades to deny immediately.
-        // The isolated broker has no UI wiring — waiting would hang the
-        // explorer for the full requestTimeoutMs before timing out.
-        if (this.readOnly) {
+        if (effectiveReadOnly) {
             return {
                 approved: evaluation.behavior === "allow",
                 scope: "once",
@@ -174,6 +208,7 @@ export class PermissionBroker extends EventEmitter {
             toolCallId: asToolCallId(args.toolCallId),
             command: args.command,
             evaluation,
+            kind: "command",
             displaySessionId: asSessionId(displaySessionId),
             displayToolCallId:
                 displayToolCallId === undefined ? undefined : asToolCallId(displayToolCallId),
@@ -258,16 +293,19 @@ export class PermissionBroker extends EventEmitter {
         /** Absolute path the tool is trying to write. */
         writePath: string;
         signal?: AbortSignal;
+        /** Optional custom reason for non-plan write approval requests. */
+        reason?: string;
+        /** Approval kind presented to the UI (defaults to `"planWrite"`). */
+        kind?: "planWrite" | "unattendedWrite";
     }): Promise<CommandPermissionDecision> {
         const evaluation: CommandEvaluation = {
             behavior: "ask",
             risk: "workspaceWrite",
-            reason: "plan mode allows only the plan document to be written",
+            reason: args.reason ?? "plan mode allows only the plan document to be written",
             persistentAllowed: false,
         };
-        // A read-only subagent has no approval wiring of its own; treat an ask
-        // as a denial, exactly as evaluateAndRequest does.
-        if (this.readOnly) {
+        // A read-only subagent or unattended read-only turn has no write escape hatch.
+        if (this.readOnly || this.isReadOnlyTurn?.() === true) {
             return { approved: false, scope: "once", evaluation };
         }
         const unanswerable = this.unanswerableReason();
@@ -284,13 +322,14 @@ export class PermissionBroker extends EventEmitter {
         const displaySessionId = display?.displaySessionId ?? args.sessionId;
         const displayToolCallId = display?.displayToolCallId;
 
+        const requestKind = args.kind ?? "planWrite";
         const request: CommandPermissionRequest = {
             requestId: randomUUID(),
             sessionId: asSessionId(args.sessionId),
             toolCallId: asToolCallId(args.toolCallId),
-            command: `plan write: ${args.writePath}`,
+            command: `${requestKind === "unattendedWrite" ? "unattended write" : "plan write"}: ${args.writePath}`,
             evaluation,
-            kind: "planWrite",
+            kind: requestKind,
             writePath: args.writePath,
             displaySessionId: asSessionId(displaySessionId),
             displayToolCallId:
@@ -300,11 +339,12 @@ export class PermissionBroker extends EventEmitter {
     }
 
     /**
-     * Why an ask cannot be put to anyone, or undefined when it can. An IM
-     * conversation refuses first: it holds even while a desktop is connected.
+     * Why an ask cannot be put to anyone, or undefined when it can. Channel or
+     * unattended refusals take precedence over desktop connectivity.
      */
     private unanswerableReason(): CommandPermissionDenialReason | undefined {
-        if (this.refuseApprovals) return "im_channel";
+        const refused = this.resolveRefusalReason();
+        if (refused) return refused;
         if (!this.hasApprover()) return "no_approver";
         return undefined;
     }

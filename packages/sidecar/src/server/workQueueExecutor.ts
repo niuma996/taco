@@ -10,24 +10,41 @@ import {
     asWorkspaceId,
     createRpcRequest,
     ErrorCodes,
+    parseBotCwd,
     parseImCwd,
     RPC,
-    type RpcRequest,
-    type RpcResponse,
+    type RpcCall,
 } from "@taco-ai/protocol";
 import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
+import { withBotTurnGovernance } from "../bots/botTurnContext.ts";
 import { stageMedia, withUndeliveredNote } from "../channels/ingress.ts";
 import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import type { WorkQueueEntry } from "../work/workQueueTypes.ts";
+import type { CommandResponse } from "./rpcTypes.ts";
 
 export interface WorkQueueExecutorDeps {
-    dispatchRpc(req: RpcRequest): Promise<RpcResponse>;
+    dispatchRpc(req: RpcCall): Promise<CommandResponse>;
 }
 
 export class WorkQueueExecutor {
     constructor(private readonly deps: WorkQueueExecutorDeps) {}
 
     async execute(entry: WorkQueueEntry): Promise<AgentMessage> {
+        const botScope = parseBotCwd(entry.workspace);
+        if (botScope) {
+            return withBotTurnGovernance(
+                {
+                    origin: entry.kind === "inbound" ? "im-bridge" : "scheduled-job",
+                    botId: botScope.botId,
+                    workTracked: true,
+                },
+                () => this.executeEntry(entry),
+            );
+        }
+        return this.executeEntry(entry);
+    }
+
+    private async executeEntry(entry: WorkQueueEntry): Promise<AgentMessage> {
         let createSession = entry.createSession === true;
         if (entry.kind === "scheduled" && createSession) {
             const existing = await this.deps.dispatchRpc(
@@ -111,7 +128,7 @@ export class WorkQueueExecutor {
         );
     }
 
-    private async dispatchQueueRpc(request: RpcRequest): Promise<RpcResponse> {
+    private async dispatchQueueRpc(request: RpcCall): Promise<CommandResponse> {
         // The persisted operation id already supplies getResult/accept/drive
         // recovery. A commandId would additionally cache session_busy and
         // replay that transient failure instead of admitting the retry.
@@ -121,7 +138,7 @@ export class WorkQueueExecutor {
         return response;
     }
 
-    private queuedReply(response: RpcResponse): AgentMessage {
+    private queuedReply(response: CommandResponse): AgentMessage {
         if (!response.ok) throw new Error("queue response changed after validation");
         const message = (response.result as { assistantMessage?: AgentMessage } | undefined)
             ?.assistantMessage;

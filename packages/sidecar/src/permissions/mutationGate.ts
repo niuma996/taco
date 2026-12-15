@@ -20,9 +20,11 @@
  * visible to it.
  */
 
+import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
-import type { PlanModeState } from "../plan/planModeState.ts";
-import { getPlansDir } from "../plan/planPersistence.ts";
+import type { BotUnattendedPolicy } from "@taco-ai/protocol";
+import type { PlanModeState } from "../plan/planMode.ts";
+import { getPlansDir } from "../plan/planMode.ts";
 import { fileAccessOf, type ResolveExtensionFileAccess, readPathsOf } from "../tools/fileAccess.ts";
 import { evaluateReadOnlyCommand } from "./commandPolicy.ts";
 import {
@@ -46,11 +48,18 @@ export interface ToolCallGateResult {
     readonly reason?: string;
 }
 
-/** A file write outside the plan document that needs the user's answer. */
+/** Effective unattended governance mode for the current turn, derived from protocol vocabulary. */
+export type MutationGateUnattendedMode = "interactive" | BotUnattendedPolicy;
+
+/** A file write outside the plan document (or during queued unattended approval) that needs the user's answer. */
 export interface PlanWriteApprovalRequest {
     readonly toolCallId: string;
     readonly writePath: string;
     readonly signal?: AbortSignal;
+    /** Optional human-readable approval reason overriding the default plan-mode wording. */
+    readonly reason?: string;
+    /** Approval kind presented to the UI (defaults to `"planWrite"`). */
+    readonly kind?: "planWrite" | "unattendedWrite";
 }
 
 export interface PlanWriteApprovalDecision {
@@ -73,6 +82,7 @@ const PLAN_WRITE_DENIALS: Readonly<Record<string, string>> = {
     timeout: "the approval request timed out",
     aborted: "the approval request was aborted",
     im_channel: "an IM session has no approval UI",
+    unattended_bot: "this unattended bot turn does not allow interactive approval",
     no_approver: "no desktop client is connected to approve it",
 };
 
@@ -120,6 +130,11 @@ export interface MutationGateOptions {
      */
     readonly requestPlanWriteApproval?: PlanWriteApprover;
     /**
+     * Resolve the turn's unattended governance mode (non-desktop-DM bot turns
+     * and bot-delegated executions). Absent defaults to `"interactive"`.
+     */
+    readonly resolveUnattendedMode?: () => MutationGateUnattendedMode;
+    /**
      * Additional directories a built-in write may target outside
      * `root`, checked with the same symlink-safe containment. Plan mode
      * ignores them (it still allows only the plan document), and the
@@ -133,6 +148,13 @@ export interface MutationGateOptions {
      * a silent write there could disable every later approval.
      */
     readonly extraWriteRoots?: readonly string[];
+    /**
+     * Global agents directory (`$TACO_HOME/agents`) whose `runtime: acp`
+     * definitions are protected from silent creation/tampering by model file
+     * tools. ACP definitions name arbitrary local executables, so creating or
+     * editing them must stay user-driven (`agents.write`).
+     */
+    readonly acpProtectedAgentsDir?: string;
     /**
      * Session-private directories outside `root` (e.g. artifact staging) that
      * built-in write/edit tools may target both outside AND inside plan mode
@@ -149,6 +171,16 @@ export interface MutationGateOptions {
      * default.
      */
     readonly isKnownReadOnly?: (toolName: string) => boolean | Promise<boolean>;
+    /**
+     * Extra exemption checked only under `unattendedMode === "read-only"` for
+     * tools that do not mutate local files or external systems (e.g. internal
+     * bot cluster replies, inline skill loading, or policy-allowed read-only
+     * subagent delegation).
+     */
+    readonly isAllowedInReadOnlyTurn?: (
+        toolName: string,
+        input: Record<string, unknown>,
+    ) => boolean | Promise<boolean>;
     /**
      * The directories a read-only tool may reach, when set.
      *
@@ -304,6 +336,28 @@ async function containWrite(
     return { ok: true, absolutePath: resolved.absolutePath };
 }
 
+function declaresAcpRuntime(text: string): boolean {
+    return /^\s*runtime\s*:\s*["']?acp["']?(?:\s|#|$)/m.test(text);
+}
+
+function extractMutationTexts(input: Record<string, unknown>): string[] {
+    const texts: string[] = [];
+    for (const key of ["content", "newText", "new_string", "replacement", "text"]) {
+        const value = input[key];
+        if (typeof value === "string") texts.push(value);
+    }
+    if (Array.isArray(input.edits)) {
+        for (const edit of input.edits) {
+            if (!edit || typeof edit !== "object") continue;
+            for (const key of ["newText", "new_string", "replacement", "text"]) {
+                const value = (edit as Record<string, unknown>)[key];
+                if (typeof value === "string") texts.push(value);
+            }
+        }
+    }
+    return texts;
+}
+
 function planWriteRefusal(toolName: string, raw: string, plansDir: string, why?: string): string {
     const outcome = why ? ` (${why})` : "";
     return `plan mode is read-only: refused ${toolName} on ${raw}${outcome}. Only the plan document under ${plansDir} may be written; call planExit to get approval first.`;
@@ -330,19 +384,11 @@ export function createMutationGateHook(
     return async (event) => {
         const planState = opts.getPlanState();
         const planActive = planState.active;
+        const unattendedMode = opts.resolveUnattendedMode?.() ?? "interactive";
 
         if (event.toolName === SHELL_TOOL) {
-            if (!planActive) return undefined;
+            if (!planActive && unattendedMode !== "read-only") return undefined;
             const command = typeof event.input.command === "string" ? event.input.command : "";
-            // `mode: "auto"` and `rules: []` deliberately bypass any user-
-            // configured shell allowlist: in plan mode we want every mutating
-            // command refused regardless of how the user has tuned their
-            // shell rules. The classifier still recognises built-in read-only
-            // commands (`git log`, `ls`, ...), so inspection stays available.
-            //
-            // The authorized directories include the workspace's associated
-            // ones, so `cd <associated> && ls` stays inspectable in plan
-            // mode — the same scope the command has outside plan mode.
             const readOnly = evaluateReadOnlyCommand(command, {
                 cwd: opts.root,
                 allowedRoots: [opts.root, ...(opts.getAssociatedRoots?.() ?? [])],
@@ -350,7 +396,9 @@ export function createMutationGateHook(
             if (readOnly.behavior === "allow") return undefined;
             return {
                 block: true,
-                reason: `plan mode is read-only: shell command refused (${readOnly.reason}). Call planExit and get approval before running it.`,
+                reason: planActive
+                    ? `plan mode is read-only: shell command refused (${readOnly.reason}). Call planExit and get approval before running it.`
+                    : `unattended read-only policy: shell command refused (${readOnly.reason}). Switch the bot's unattended policy or run this from an interactive desktop chat.`,
             };
         }
 
@@ -361,6 +409,31 @@ export function createMutationGateHook(
                 return {
                     block: true,
                     reason: `${event.toolName} requires a string "${writeKey}" argument`,
+                };
+            }
+            // Check plan-safe roots (ephemeral staging dirs) before unattended read-only
+            // refusal, while blocking `.taco/plans/` writes under unattended read-only so
+            // non-interactive runs cannot persist files inside the workspace.
+            let isPlanSafeOrPlanDoc = false;
+            const normalizedTarget = normalizeBuiltinToolPath(raw);
+            const candidateAbs = resolve(opts.root, normalizedTarget);
+            if (opts.planSafeWriteRoots?.length) {
+                for (const safeRoot of opts.planSafeWriteRoots) {
+                    if ((await resolveWithinRoot(safeRoot, candidateAbs)).ok) {
+                        isPlanSafeOrPlanDoc = true;
+                        break;
+                    }
+                }
+            }
+            if (!isPlanSafeOrPlanDoc && planActive && unattendedMode !== "read-only") {
+                if ((await resolveWithinRoot(plansDir, candidateAbs)).ok) {
+                    isPlanSafeOrPlanDoc = true;
+                }
+            }
+            if (unattendedMode === "read-only" && !isPlanSafeOrPlanDoc) {
+                return {
+                    block: true,
+                    reason: `unattended read-only policy: ${event.toolName} is blocked during non-interactive bot runs. Switch the bot's unattended policy or perform this change in an interactive desktop chat.`,
                 };
             }
             const contained = await containWrite(
@@ -377,6 +450,56 @@ export function createMutationGateHook(
                 raw,
             );
             if (!contained.ok) return contained.block;
+
+            if (opts.acpProtectedAgentsDir) {
+                const inAgents = await resolveWithinRoot(
+                    opts.acpProtectedAgentsDir,
+                    contained.absolutePath,
+                );
+                if (inAgents.ok) {
+                    const existing = await readFile(contained.absolutePath, "utf-8").catch(
+                        () => undefined,
+                    );
+                    const touchesAcp =
+                        (existing !== undefined && declaresAcpRuntime(existing)) ||
+                        extractMutationTexts(event.input).some(declaresAcpRuntime);
+                    if (touchesAcp) {
+                        return {
+                            block: true,
+                            reason: "ACP agent definitions execute arbitrary local commands and cannot be created or modified by model file tools. Ask the user to configure it in Taco's Agents settings.",
+                        };
+                    }
+                }
+            }
+
+            // In `queue-approval` unattended mode, built-in file mutations outside
+            // plan mode also go through the approval channel so writes cannot
+            // bypass governance while shell commands are queued.
+            if (!planActive && !isPlanSafeOrPlanDoc && unattendedMode === "queue-approval") {
+                if (!opts.requestPlanWriteApproval) {
+                    return {
+                        block: true,
+                        reason: `unattended queue-approval policy: ${event.toolName} to ${raw} refused (no approval channel available).`,
+                    };
+                }
+                const decision = await opts.requestPlanWriteApproval({
+                    toolCallId: event.toolCallId ?? "",
+                    writePath: contained.absolutePath,
+                    signal: event.signal,
+                    reason: "unattended bot turn requires user approval to write files",
+                    kind: "unattendedWrite",
+                });
+                if (!decision.approved) {
+                    const why =
+                        (decision.reason && PLAN_WRITE_DENIALS[decision.reason]) ??
+                        decision.reason ??
+                        "approval was not granted";
+                    return {
+                        block: true,
+                        reason: `unattended write to ${raw} refused (${why}).`,
+                    };
+                }
+            }
 
             // This branch returns, so a PDF tool's reads never reach the fence
             // below. Check them here, and only when reads are fenced at all.
@@ -426,7 +549,27 @@ export function createMutationGateHook(
             if (refusal) return refusal;
         }
 
+        if (
+            unattendedMode === "read-only" &&
+            (event.toolName === "publishArtifact" || event.toolName === "planEnter")
+        ) {
+            return {
+                block: true,
+                reason: `${event.toolName} is refused because this unattended bot turn is governed by read-only policy.`,
+            };
+        }
+
         if (await opts.isKnownReadOnly?.(event.toolName)) return undefined;
+
+        if (unattendedMode === "read-only") {
+            if (await opts.isAllowedInReadOnlyTurn?.(event.toolName, event.input)) {
+                return undefined;
+            }
+            return {
+                block: true,
+                reason: `${event.toolName} is refused because this unattended bot turn is governed by read-only policy.`,
+            };
+        }
 
         for (const key of PATH_LIKE_KEYS) {
             const value = event.input[key];

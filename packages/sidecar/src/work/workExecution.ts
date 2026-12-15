@@ -1,4 +1,4 @@
-import type { WorkCancelResult } from "@taco-ai/protocol";
+import { ErrorCodes, type WorkCancelResult } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { textBlocks } from "../lib/textBlocks.ts";
 import { withManagedOperation } from "../runtime/harness/operationExecution.ts";
@@ -106,7 +106,7 @@ export class WorkExecution {
                     } catch (error) {
                         if (!admission) throw error;
                         throw Object.assign(new Error("accepted Work operation needs recovery"), {
-                            code: "queue_recovery_required",
+                            code: ErrorCodes.QueueRecoveryRequired,
                             cause: error,
                         });
                     }

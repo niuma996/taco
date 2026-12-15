@@ -1,0 +1,191 @@
+/** Runtime execution of bot group turns and peer-DM turns over WorkspaceRuntime. */
+
+import {
+    type BotGroupActiveTool,
+    makeBotCwd,
+    type SessionId,
+    type SupportedLocale,
+    type WorkspaceId,
+} from "@taco-ai/protocol";
+import type { ImageContent } from "../runtime/pi/types.ts";
+import { SessionNotFoundError } from "../runtime/session/sessionLookup.ts";
+import type { WorkspaceRuntime } from "../runtime/workspace.ts";
+import { type BotGroupTurnContext, withBotGroupTurnContext } from "../tags/botGroupContext.ts";
+import { withInboundMessageMeta } from "../tags/messageMeta.ts";
+import { withBotDirectRelayDepth } from "../tools/botClusterTools.ts";
+import { withBotTurnGovernance } from "./botTurnContext.ts";
+
+export interface BotTurnResult {
+    readonly text: string;
+    readonly noReply: boolean;
+}
+
+interface BotDirectMessageTurnResult {
+    readonly text: string;
+}
+
+export interface BotTurnExecutor {
+    runGroupTurn(params: {
+        readonly botId: string;
+        readonly sessionId: SessionId;
+        readonly promptText: string;
+        readonly images?: ImageContent[];
+        readonly senderLabel: string;
+        readonly sentAt: number;
+        readonly uiLocale?: SupportedLocale;
+        readonly groupContext: Omit<BotGroupTurnContext, "noReply" | "noReplyReason">;
+        readonly onDraftDelta?: (delta: string) => void;
+        /** Fired at each `tool_start` so the host can surface live tool activity. */
+        readonly onActiveTool?: (tool: BotGroupActiveTool) => void;
+        readonly signal: AbortSignal;
+    }): Promise<BotTurnResult>;
+    runDirectMessageTurn(params: {
+        readonly toBotId: string;
+        readonly sessionId: SessionId;
+        readonly promptText: string;
+        readonly senderLabel: string;
+        readonly sentAt: number;
+        readonly relayDepth: number;
+        readonly signal?: AbortSignal;
+    }): Promise<BotDirectMessageTurnResult | undefined>;
+}
+
+/** Extract the final assistant text from a pi harness event stream. */
+function extractAssistantText(event: unknown): string | undefined {
+    if (!event || typeof event !== "object") return undefined;
+    const e = event as {
+        type?: string;
+        message?: { role?: string; content?: Array<{ type?: string; text?: string }> };
+    };
+    if (e.type !== "message_end" || e.message?.role !== "assistant") return undefined;
+    const parts = (e.message.content ?? [])
+        .filter((b) => b.type === "text" && typeof b.text === "string")
+        .map((b) => b.text ?? "");
+    return parts.join("").trim();
+}
+
+function extractTextDelta(event: unknown): string | undefined {
+    if (!event || typeof event !== "object") return undefined;
+    const e = event as {
+        type?: string;
+        assistantMessageEvent?: { type?: string; delta?: string };
+    };
+    if (e.type !== "message_update") return undefined;
+    if (
+        e.assistantMessageEvent?.type === "text_delta" &&
+        typeof e.assistantMessageEvent.delta === "string"
+    ) {
+        return e.assistantMessageEvent.delta;
+    }
+    return undefined;
+}
+
+/** Extract a live tool-activity snapshot from a harness `tool_start` event. */
+function extractActiveTool(event: unknown): BotGroupActiveTool | undefined {
+    if (!event || typeof event !== "object") return undefined;
+    const e = event as { type?: string; toolName?: string };
+    if (e.type !== "tool_start" || typeof e.toolName !== "string" || e.toolName.length === 0) {
+        return undefined;
+    }
+    return { name: e.toolName };
+}
+
+/** Production `BotTurnExecutor` backed by `SidecarServer.ensureWorkspace("bot://<id>")`. */
+export function createRuntimeBotTurnExecutor(
+    ensureWorkspace: (cwd: WorkspaceId) => Promise<WorkspaceRuntime>,
+): BotTurnExecutor {
+    async function ensureBotSession(ws: WorkspaceRuntime, sessionId: SessionId) {
+        try {
+            await ws.openSession(sessionId);
+        } catch (err) {
+            if (!(err instanceof SessionNotFoundError)) throw err;
+            await ws.createSession(sessionId);
+        }
+        return ws.attach(sessionId);
+    }
+
+    return {
+        async runGroupTurn(params) {
+            const ws = await ensureWorkspace(makeBotCwd(params.botId));
+            const attached = await ensureBotSession(ws, params.sessionId);
+            let finalText = "";
+            const onEvent = (event: unknown) => {
+                const delta = extractTextDelta(event);
+                if (delta) params.onDraftDelta?.(delta);
+                const tool = extractActiveTool(event);
+                if (tool) params.onActiveTool?.(tool);
+                const text = extractAssistantText(event);
+                if (text !== undefined) finalText = text;
+            };
+            const onAbort = () => {
+                void attached.abort().catch(() => undefined);
+            };
+            attached.on("event", onEvent);
+            params.signal.addEventListener("abort", onAbort, { once: true });
+            try {
+                if (params.signal.aborted) return { text: "", noReply: true };
+                let noReply = false;
+                await withBotTurnGovernance(
+                    { origin: "bot-group", botId: params.botId, workTracked: false },
+                    async () => {
+                        await withBotGroupTurnContext(params.groupContext, async (handle) => {
+                            await withInboundMessageMeta(
+                                ws.workspaceKey,
+                                params.sessionId,
+                                { sender: params.senderLabel, sentAt: params.sentAt },
+                                async () => {
+                                    await attached.prompt(
+                                        params.promptText,
+                                        params.images,
+                                        params.uiLocale,
+                                    );
+                                },
+                            );
+                            noReply = handle.noReply;
+                        });
+                    },
+                );
+                return { text: finalText.trim(), noReply };
+            } finally {
+                params.signal.removeEventListener("abort", onAbort);
+                attached.off("event", onEvent);
+            }
+        },
+
+        async runDirectMessageTurn(params) {
+            const ws = await ensureWorkspace(makeBotCwd(params.toBotId));
+            const attached = await ensureBotSession(ws, params.sessionId);
+            let finalText = "";
+            const onEvent = (event: unknown) => {
+                const text = extractAssistantText(event);
+                if (text !== undefined) finalText = text;
+            };
+            const onAbort = () => {
+                void attached.abort().catch(() => undefined);
+            };
+            attached.on("event", onEvent);
+            params.signal?.addEventListener("abort", onAbort, { once: true });
+            try {
+                if (params.signal?.aborted) return { text: "" };
+                await withBotTurnGovernance(
+                    { origin: "bot-dm", botId: params.toBotId, workTracked: false },
+                    () =>
+                        withBotDirectRelayDepth(params.relayDepth, async () => {
+                            await withInboundMessageMeta(
+                                ws.workspaceKey,
+                                params.sessionId,
+                                { sender: params.senderLabel, sentAt: params.sentAt },
+                                async () => {
+                                    await attached.prompt(params.promptText);
+                                },
+                            );
+                        }),
+                );
+                return { text: finalText.trim() };
+            } finally {
+                params.signal?.removeEventListener("abort", onAbort);
+                attached.off("event", onEvent);
+            }
+        },
+    };
+}

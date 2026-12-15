@@ -95,7 +95,9 @@ async function rig(
  */
 async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boolean): Promise<T> {
     const startedAt = Date.now();
-    const deadline = startedAt + 10_000;
+    // Generous budget: the work queue settles through real timers, and six
+    // workers competing for CPU can stretch a 10s window past its deadline.
+    const deadline = startedAt + 30_000;
     for (;;) {
         const value = await read();
         if (accept(value)) return value;

@@ -87,7 +87,6 @@ export interface BackgroundWorkHooks {
         workId: string,
         tracked?: boolean,
         target?: SessionTarget,
-        legacyWorkId?: string,
         expectedAttemptId?: string,
     ): Promise<ParentNoticeDecision>;
     /** Release only unadmitted prompts; admitted prompts remain closed even on failure. */

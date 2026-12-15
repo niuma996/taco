@@ -353,13 +353,7 @@ for (const capture of [false, true]) {
             path: "/actual.txt",
             parentWillReply: capture,
         });
-        const decision = await service.beginParentNotice(
-            workId,
-            true,
-            target,
-            undefined,
-            attemptId,
-        );
+        const decision = await service.beginParentNotice(workId, true, target, attemptId);
         assert.equal(decision.mode, capture ? "capture" : "silent");
         assert.ok(decision.mode === "capture" || decision.mode === "silent");
         assert.deepEqual(decision.notice, {
@@ -390,11 +384,11 @@ it("rejects a stale expected attempt inside the claim mutation after a concurren
         }
         return mutate(id, update);
     };
-    assert.deepEqual(await service.beginParentNotice(workId, true, target, undefined, attemptId), {
+    assert.deepEqual(await service.beginParentNotice(workId, true, target, attemptId), {
         mode: "skip",
     });
     assert.equal((await service.store.get(workId))?.parentNotice, undefined);
-    const current = await service.beginParentNotice(workId, true, target, undefined, "new-attempt");
+    const current = await service.beginParentNotice(workId, true, target, "new-attempt");
     assert.equal(current.mode, "silent");
 });
 
@@ -414,7 +408,7 @@ it("freezes notice metadata from the claimed snapshot even when the Work changes
             }));
         return claimed;
     };
-    const decision = await service.beginParentNotice(workId, true, target, undefined, attemptId);
+    const decision = await service.beginParentNotice(workId, true, target, attemptId);
     assert.ok(decision.mode === "silent");
     assert.equal(decision.notice?.attemptId, attemptId);
     assert.equal(decision.notice?.outcome, "completed");
@@ -428,16 +422,13 @@ it("retries claim persistence failure without consuming parent awareness", async
     service.store.mutate = async () => {
         throw new Error("claim disk unavailable");
     };
-    assert.deepEqual(await service.beginParentNotice(workId, true, target, undefined, attemptId), {
+    assert.deepEqual(await service.beginParentNotice(workId, true, target, attemptId), {
         mode: "skip",
         retry: true,
     });
     service.store.mutate = mutate;
     assert.equal((await service.store.get(workId))?.parentNotice, undefined);
-    assert.equal(
-        (await service.beginParentNotice(workId, true, target, undefined, attemptId)).mode,
-        "silent",
-    );
+    assert.equal((await service.beginParentNotice(workId, true, target, attemptId)).mode, "silent");
 });
 
 it("keeps legacy claims compatible while enforcing expected attempts for direct admission", async (t) => {
