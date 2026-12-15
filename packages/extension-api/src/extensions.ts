@@ -1,6 +1,6 @@
 import type { ImageContent, TextContent, Usage } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@taco-ai/pi-harness";
-import type { ExtensionPermission, ExtensionSource } from "@taco-ai/protocol";
+import type { ExtensionPermission } from "@taco-ai/protocol";
 import type { ChannelTypeDefinition } from "./channels.js";
 import type { SystemPromptContributor, TagSpec } from "./contributions.js";
 import type { FileAccess, TacoTool } from "./tools.js";
@@ -225,8 +225,6 @@ export interface WorkspaceContribution {
     activationStatus?: () =>
         | { active: boolean; reason?: string }
         | Promise<{ active: boolean; reason?: string }>;
-    /** @deprecated The host assigns the registration source. */
-    source?: ExtensionSource;
 }
 
 /**
