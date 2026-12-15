@@ -9,7 +9,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asWorkspaceId, type ServerPush } from "@taco-ai/protocol";
+import { asWorkspaceId, type EventParams, PushMethods, type ServerPush } from "@taco-ai/protocol";
 import { TacoClient } from "@taco-ai/shared/node";
 import { createDefaultSidecarSpawn } from "@taco-ai/shared/spawn";
 
@@ -76,20 +76,16 @@ async function main(): Promise<number> {
     const sessionEventTypes: string[] = [];
     let sessionErrorCount = 0;
     let assistantText = "";
-    /** Resolves on agent_end to signal that the turn has fully settled. */
-    let agentEndResolve: (() => void) | null = null;
-    const agentEndPromise = new Promise<void>((resolve) => {
-        agentEndResolve = resolve;
+    /** Resolves on run_end to signal that the turn has fully settled. */
+    let runEndResolve: (() => void) | null = null;
+    const runEndPromise = new Promise<void>((resolve) => {
+        runEndResolve = resolve;
     });
 
     client.onPush((p) => {
         pushEvents.push(p);
-        if (p.method === "session.event") {
-            const ev = (
-                p.params as
-                    | { event?: { type?: string; message?: { role?: string; content?: unknown } } }
-                    | undefined
-            )?.event;
+        if (p.method === PushMethods.Event) {
+            const ev = (p.params as EventParams | undefined)?.event;
             if (ev?.type) sessionEventTypes.push(ev.type);
             // Stream incremental + terminal-merge deltas.
             if (ev?.type === "message_update" && ev.message?.role === "assistant") {
@@ -97,8 +93,8 @@ async function main(): Promise<number> {
             } else if (ev?.type === "message_end" && ev.message?.role === "assistant") {
                 const t = extractText(ev.message.content);
                 if (t && !assistantText.endsWith(t)) assistantText += t;
-            } else if (ev?.type === "agent_end") {
-                agentEndResolve?.();
+            } else if (ev?.type === "run_end") {
+                runEndResolve?.();
             }
         } else if (p.method === "session.error") {
             sessionErrorCount++;
@@ -125,9 +121,20 @@ async function main(): Promise<number> {
         const r = await client.sessionCreate({ workspace: cwd, initialPrompt: prompt });
         process.stderr.write(`[e2e] session.create -> ${r.sessionId}\n`);
 
-        // session.create waits synchronously for the reply; after agent_end, give a
+        // session.create waits synchronously for the reply; after run_end, give a
         // 100ms buffer so any trailing pushes settle (instead of a fixed 200ms sleep).
-        await agentEndPromise;
+        // Bound the wait: a missing run_end would skip the cleanup in `finally`
+        // and leave the sandbox behind.
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+            runEndPromise,
+            new Promise<never>((_, reject) => {
+                deadline = setTimeout(
+                    () => reject(new Error("run_end timed out after 60000ms")),
+                    60_000,
+                );
+            }),
+        ]).finally(() => clearTimeout(deadline));
         await new Promise((r) => setTimeout(r, 100));
 
         process.stderr.write("\n[e2e] assertions:\n");
@@ -151,8 +158,8 @@ async function main(): Promise<number> {
             `types=[${sessionEventTypes.join(",")}]`,
         );
         check(
-            "agent_end received (run fully settled)",
-            sessionEventTypes.includes("agent_end"),
+            "run_end received (run fully settled)",
+            sessionEventTypes.includes("run_end"),
             `types=[${sessionEventTypes.join(",")}]`,
         );
         check("no session.error push", sessionErrorCount === 0, `count=${sessionErrorCount}`);

@@ -77,100 +77,109 @@ async function cmdStart() {
         if (!trimmed) continue;
         if (trimmed === "/quit" || trimmed === "/exit") break;
 
-        if (trimmed === "/list") {
-            const list = await client.sessionList({ workspace: currentCwd });
-            process.stderr.write(`${JSON.stringify(list, null, 2)}\n`);
-            continue;
-        }
-
-        if (trimmed === "/checkpoints") {
-            const r = await client.checkpointsList({ workspace: currentCwd });
-            if (!r.enabled) {
-                process.stderr.write("[taco] checkpoints are disabled for this workspace\n");
+        // A failing RPC must not take the whole REPL down: report it and keep
+        // reading lines. `/quit` stays outside the guard so it still exits.
+        try {
+            if (trimmed === "/list") {
+                const list = await client.sessionList({ workspace: currentCwd });
+                process.stderr.write(`${JSON.stringify(list, null, 2)}\n`);
                 continue;
             }
-            if (r.checkpoints.length === 0) {
-                process.stderr.write("[taco] no checkpoints yet\n");
+
+            if (trimmed === "/checkpoints") {
+                const r = await client.checkpointsList({ workspace: currentCwd });
+                if (!r.enabled) {
+                    process.stderr.write("[taco] checkpoints are disabled for this workspace\n");
+                    continue;
+                }
+                if (r.checkpoints.length === 0) {
+                    process.stderr.write("[taco] no checkpoints yet\n");
+                    continue;
+                }
+                for (const c of r.checkpoints) {
+                    const paths = c.files
+                        .map((f) => `${f.path}${f.existed ? "" : " (new)"}`)
+                        .join(", ");
+                    process.stderr.write(`  ${c.id}  ${c.createdAt}  ${c.label}\n    ${paths}\n`);
+                }
                 continue;
             }
-            for (const c of r.checkpoints) {
-                const paths = c.files
-                    .map((f) => `${f.path}${f.existed ? "" : " (new)"}`)
-                    .join(", ");
-                process.stderr.write(`  ${c.id}  ${c.createdAt}  ${c.label}\n    ${paths}\n`);
-            }
-            continue;
-        }
 
-        if (trimmed.startsWith("/restore ")) {
-            const id = trimmed.slice(9).trim();
-            const list = await client.checkpointsList({ workspace: currentCwd });
-            const cp = list.enabled ? list.checkpoints.find((c) => c.id === id) : undefined;
-            if (!cp) {
-                process.stderr.write(`[taco] checkpoint not found: ${id}\n`);
+            if (trimmed.startsWith("/restore ")) {
+                const id = trimmed.slice(9).trim();
+                const list = await client.checkpointsList({ workspace: currentCwd });
+                const cp = list.enabled ? list.checkpoints.find((c) => c.id === id) : undefined;
+                if (!cp) {
+                    process.stderr.write(`[taco] checkpoint not found: ${id}\n`);
+                    continue;
+                }
+                process.stderr.write(`[taco] about to restore ${cp.label} (${cp.createdAt})\n`);
+                for (const f of cp.files) {
+                    const action = f.existed ? "rewrite" : "delete ";
+                    process.stderr.write(`  ${action}  ${f.path}\n`);
+                }
+                const yes = await confirm("Restore these files? [yes/no] ");
+                if (yes !== true) {
+                    process.stderr.write("[taco] aborted\n");
+                    if (yes === null) break;
+                    continue;
+                }
+                const r = await client.checkpointsRestore({
+                    workspace: currentCwd,
+                    checkpointId: id,
+                    sessionId: currentSession ?? undefined,
+                });
+                for (const p of r.restored) process.stderr.write(`  restored ${p}\n`);
+                for (const p of r.deleted) process.stderr.write(`  deleted  ${p}\n`);
+                for (const f of r.failed)
+                    process.stderr.write(`  FAILED   ${f.path}: ${f.reason}\n`);
+                if (r.protectionId) {
+                    process.stderr.write(`[taco] pre-restore checkpoint: ${r.protectionId}\n`);
+                }
                 continue;
             }
-            process.stderr.write(`[taco] about to restore ${cp.label} (${cp.createdAt})\n`);
-            for (const f of cp.files) {
-                const action = f.existed ? "rewrite" : "delete ";
-                process.stderr.write(`  ${action}  ${f.path}\n`);
-            }
-            const yes = await confirm("Restore these files? [yes/no] ");
-            if (yes !== true) {
-                process.stderr.write("[taco] aborted\n");
-                if (yes === null) break;
+
+            if (trimmed.startsWith("/cd ")) {
+                currentCwd = asWorkspaceId(resolvePath(trimmed.slice(4)));
+                process.stderr.write(`[taco] cwd -> ${currentCwd}\n`);
+                currentSession = null;
                 continue;
             }
-            const r = await client.checkpointsRestore({
-                workspace: currentCwd,
-                checkpointId: id,
-                sessionId: currentSession ?? undefined,
-            });
-            for (const p of r.restored) process.stderr.write(`  restored ${p}\n`);
-            for (const p of r.deleted) process.stderr.write(`  deleted  ${p}\n`);
-            for (const f of r.failed) process.stderr.write(`  FAILED   ${f.path}: ${f.reason}\n`);
-            if (r.protectionId) {
-                process.stderr.write(`[taco] pre-restore checkpoint: ${r.protectionId}\n`);
+
+            if (trimmed.startsWith("/send ")) {
+                const text = trimmed.slice(6);
+                const r = await client.sessionCreate({
+                    workspace: currentCwd,
+                    initialPrompt: text,
+                });
+                currentSession = r.sessionId;
+                process.stderr.write(`[taco] session=${currentSession}\n`);
+                process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
+                continue;
             }
-            continue;
-        }
 
-        if (trimmed.startsWith("/cd ")) {
-            currentCwd = asWorkspaceId(resolvePath(trimmed.slice(4)));
-            process.stderr.write(`[taco] cwd -> ${currentCwd}\n`);
-            currentSession = null;
-            continue;
-        }
-
-        if (trimmed.startsWith("/send ")) {
-            const text = trimmed.slice(6);
-            const r = await client.sessionCreate({
-                workspace: currentCwd,
-                initialPrompt: text,
-            });
-            currentSession = r.sessionId;
-            process.stderr.write(`[taco] session=${currentSession}\n`);
-            process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
-            continue;
-        }
-
-        // Prompt the active session by default.
-        if (!currentSession) {
-            // Open a session if none is active.
-            const r = await client.sessionCreate({
-                workspace: currentCwd,
-                initialPrompt: trimmed,
-            });
-            currentSession = r.sessionId;
-            process.stderr.write(`[taco] new session=${currentSession}\n`);
-            process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
-        } else {
-            const r = await client.sessionPrompt({
-                workspace: currentCwd,
-                sessionId: currentSession,
-                text: trimmed,
-            });
-            process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
+            // Prompt the active session by default.
+            if (!currentSession) {
+                // Open a session if none is active.
+                const r = await client.sessionCreate({
+                    workspace: currentCwd,
+                    initialPrompt: trimmed,
+                });
+                currentSession = r.sessionId;
+                process.stderr.write(`[taco] new session=${currentSession}\n`);
+                process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
+            } else {
+                const r = await client.sessionPrompt({
+                    workspace: currentCwd,
+                    sessionId: currentSession,
+                    text: trimmed,
+                });
+                process.stderr.write(`${JSON.stringify(r.assistantMessage, null, 2)}\n`);
+            }
+        } catch (err) {
+            process.stderr.write(
+                `[taco] error: ${err instanceof Error ? err.message : String(err)}\n`,
+            );
         }
     }
 
@@ -195,6 +204,14 @@ async function cmdHistory(cwd: string, sessionId: string) {
         workspace: asWorkspaceId(resolvePath(cwd)),
         sessionId: asSessionId(sessionId),
     });
+    console.log(JSON.stringify(r, null, 2));
+    await client.dispose();
+}
+
+async function cmdWorkspaces() {
+    const client = await createClient();
+    await client.handshake();
+    const r = await client.workspaceList();
     console.log(JSON.stringify(r, null, 2));
     await client.dispose();
 }
@@ -229,6 +246,9 @@ async function main() {
                 process.exit(1);
             }
             await cmdHistory(argv[1], argv[2]);
+            break;
+        case "workspaces":
+            await cmdWorkspaces();
             break;
         case "watch":
             if (argv.length < 2) {
