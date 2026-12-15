@@ -8,14 +8,6 @@
  *   `extensions → runtime → extensions` cycle.
  */
 
-import type { ExtensionSessionFailure, ExtensionWorkspaceStatus } from "@taco-ai/protocol";
-import { createLogger } from "../lib/logger.ts";
-import type {
-    ContextHookBuckets,
-    ExtensionRegistry,
-    SessionActivatorEntry,
-    ToolResultHookBuckets,
-} from "./registry.ts";
 import type {
     ContextHook,
     ExtensionDisposer,
@@ -28,7 +20,15 @@ import type {
     SystemPromptContributor,
     ToolCallHook,
     WorkspaceContribution,
-} from "./types.ts";
+} from "@taco-ai/extension-api";
+import type { ExtensionSessionFailure, ExtensionWorkspaceStatus } from "@taco-ai/protocol";
+import { createLogger } from "../lib/logger.ts";
+import type {
+    ContextHookBuckets,
+    ExtensionRegistry,
+    SessionActivatorEntry,
+    ToolResultHookBuckets,
+} from "./registry.ts";
 
 import { WorkspaceExtensionDiagnostics } from "./workspaceDiagnostics.ts";
 

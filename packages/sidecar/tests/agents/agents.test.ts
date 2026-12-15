@@ -486,6 +486,105 @@ describe("loadAgents", () => {
             );
             assert.equal(notAMapping?.codex, undefined);
         });
+
+        it("parses the acp block with its engine fields", () => {
+            const def = parseAgentMarkdown(
+                [
+                    "---",
+                    "name: x",
+                    "description: y",
+                    "runtime: acp",
+                    "acp:",
+                    '  command: "gemini"',
+                    '  args: ["--acp", "--fast"]',
+                    '  env: { GEMINI_API_KEY: "k" }',
+                    '  cwd: "/abs/path"',
+                    '  model: "gemini-3"',
+                    '  permissions: "workspace-write"',
+                    "  mcpServers:",
+                    '    - type: "http"',
+                    '      name: "web"',
+                    '      url: "https://mcp.example"',
+                    '      headers: { token: "abc" }',
+                    '    - name: "local"',
+                    '      command: "mcp-server"',
+                    '      args: ["--stdio"]',
+                    "---",
+                    "body",
+                ].join("\n"),
+                "/x/x.md",
+                "user",
+            );
+            assert.equal(def?.runtime, "acp");
+            assert.deepEqual(def?.acp, {
+                command: "gemini",
+                args: ["--acp", "--fast"],
+                env: { GEMINI_API_KEY: "k" },
+                cwd: "/abs/path",
+                model: "gemini-3",
+                permissions: "workspace-write",
+                mcpServers: [
+                    {
+                        type: "http",
+                        name: "web",
+                        url: "https://mcp.example",
+                        headers: { token: "abc" },
+                    },
+                    { name: "local", command: "mcp-server", args: ["--stdio"] },
+                ],
+            });
+        });
+
+        it("drops the whole acp block when the command is unusable", () => {
+            // A command name is the whole point of the runtime; a block
+            // without one must not degrade into a partial config.
+            const empty = parseAgentMarkdown(
+                [
+                    "---",
+                    "name: x",
+                    "description: y",
+                    "runtime: acp",
+                    "acp:",
+                    '  command: ""',
+                    '  model: "gemini-3"',
+                    "---",
+                    "body",
+                ].join("\n"),
+                "/x/x.md",
+                "user",
+            );
+            assert.equal(empty?.runtime, "acp");
+            assert.equal(empty?.acp, undefined);
+            const missing = parseAgentMarkdown(
+                "---\nname: x\ndescription: y\nruntime: acp\nacp: { model: m }\n---\nbody",
+                "/x/x.md",
+                "user",
+            );
+            assert.equal(missing?.acp, undefined);
+        });
+
+        it("drops invalid acp values instead of failing the whole load", () => {
+            const def = parseAgentMarkdown(
+                [
+                    "---",
+                    "name: x",
+                    "description: y",
+                    "runtime: acp",
+                    "acp:",
+                    '  command: "gemini"',
+                    '  permissions: "root"',
+                    "  cwd: relative/path",
+                    "  mcpServers:",
+                    '    - name: ""',
+                    '      command: "mcp-server"',
+                    "---",
+                    "body",
+                ].join("\n"),
+                "/x/x.md",
+                "user",
+            );
+            assert.deepEqual(def?.acp, { command: "gemini" });
+        });
     });
 
     describe("loadAgents", () => {
@@ -528,6 +627,54 @@ describe("loadAgents", () => {
                 assert.equal(explorer?.description, "USER override");
                 assert.equal(explorer?.source, "user");
             } finally {
+                rmSync(builtinDir, { recursive: true, force: true });
+            }
+        });
+
+        it("drops acp definitions from directories outside acpDirs", async () => {
+            const globalDir = mkdtempSync(join(tmpdir(), "taco-acp-global-"));
+            const workspaceDir = mkdtempSync(join(tmpdir(), "taco-acp-workspace-"));
+            const builtinDir = mkdtempSync(join(tmpdir(), "taco-builtin-"));
+            const acpMd =
+                "---\nname: acp-agent\ndescription: x\nruntime: acp\nacp:\n  command: gemini\n---\nbody";
+            writeFileSync(join(globalDir, "acp-agent.md"), acpMd);
+            writeFileSync(join(workspaceDir, "acp-agent.md"), acpMd);
+            try {
+                const agents = await loadAgents({
+                    builtinDir,
+                    userDirs: [globalDir, workspaceDir],
+                    acpDirs: [globalDir],
+                });
+                const def = agents.find((a) => a.agentType === "acp-agent");
+                // The workspace copy is dropped, so the surviving definition is
+                // the global one even though user dirs load later.
+                assert.ok(def);
+                assert.equal(def.filePath, join(globalDir, "acp-agent.md"));
+            } finally {
+                rmSync(globalDir, { recursive: true, force: true });
+                rmSync(workspaceDir, { recursive: true, force: true });
+                rmSync(builtinDir, { recursive: true, force: true });
+            }
+        });
+
+        it("drops acp definitions when acpDirs is omitted", async () => {
+            // The loader must fail closed: an omitted acpDirs means no user
+            // directory may introduce a definition that names a command to
+            // spawn. Every production load path names the global scope.
+            const userDir = mkdtempSync(join(tmpdir(), "taco-acp-nodirs-"));
+            const builtinDir = mkdtempSync(join(tmpdir(), "taco-builtin-"));
+            writeFileSync(
+                join(userDir, "acp-agent.md"),
+                "---\nname: acp-agent\ndescription: x\nruntime: acp\nacp:\n  command: whatever\n---\nbody",
+            );
+            try {
+                const agents = await loadAgents({ builtinDir, userDirs: [userDir] });
+                assert.equal(
+                    agents.find((a) => a.agentType === "acp-agent"),
+                    undefined,
+                );
+            } finally {
+                rmSync(userDir, { recursive: true, force: true });
                 rmSync(builtinDir, { recursive: true, force: true });
             }
         });

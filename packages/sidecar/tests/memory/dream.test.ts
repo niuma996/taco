@@ -941,7 +941,7 @@ describe("runDream", () => {
 // ─── id resolution ───────────────────────────────────────────────────────────
 
 describe("dream plan id resolution", () => {
-    it("preserves exact legacy references and resolves uniquely normalized ids", () => {
+    it("resolves an exact id and leaves an unmatched normalized id for the validator", () => {
         const entries = [
             topic("user_role_zh", { type: "user" }),
             topic("user_role_en", { type: "user" }),
@@ -960,7 +960,32 @@ describe("dream plan id resolution", () => {
         const resolved = resolveActionIds(actions, views);
         assert.deepEqual(
             resolved.map((action) => action.id),
-            ["user_role_zh", "user_role_en"],
+            ["user_role_zh", "userroleen"],
+        );
+        const check = validateDreamPlan(resolved, views);
+        assert.equal(check.ok, false, "a normalized id names no topic");
+        if (!check.ok) assert.match(check.reason, /userroleen/);
+    });
+
+    it("acts on an underscore topic by its exact id", () => {
+        const views = buildTopicViews(
+            [topic("user_role_zh", { type: "user" }), topic("keep_me")],
+            {},
+            DEFAULT_DREAM_OPTIONS,
+            NOW.getTime(),
+        );
+        const actions = submit([
+            {
+                action: "archive",
+                id: "user_role_zh",
+                reason: "duplicate",
+                supersededBy: "keep_me",
+            },
+        ]);
+        const resolved = resolveActionIds(actions, views);
+        assert.deepEqual(
+            resolved.map((action) => action.id),
+            ["user_role_zh"],
         );
         assert.equal(validateDreamPlan(resolved, views).ok, true);
     });

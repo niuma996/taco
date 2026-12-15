@@ -3,16 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
-import { activateExtensions } from "../../src/extensions/activation.ts";
-import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
-import { loadExtensions } from "../../src/extensions/loader.ts";
-import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import type {
     ContextEvent,
     ContextResult,
     ExtensionManifest,
     ToolResultEvent,
-} from "../../src/extensions/types.ts";
+} from "@taco-ai/extension-api";
+import { activateExtensions } from "../../src/extensions/activation.ts";
+import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
+import { loadExtensions } from "../../src/extensions/loader.ts";
+import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import type { AgentHarnessTool, ExecutionToolContext } from "../../src/runtime/pi/types.ts";
 import { tagRegistry, unregisterExtensionTag } from "../../src/tags/registry.ts";
 import type { TagSpec } from "../../src/tags/types.ts";

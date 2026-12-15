@@ -17,8 +17,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { createLogger } from "../lib/logger.ts";
 import { checkpointStoragePaths } from "../workspace/storagePaths.ts";
 import { enqueueCheckpointIndexWrite, waitForCheckpointIndex } from "./writeCoordinator.ts";
+
+const log = createLogger("checkpoints");
 
 /** One captured file. `content: null` records "did not exist", so restoring deletes it. */
 export interface CheckpointFile {
@@ -54,14 +57,37 @@ const INDEX_CAP = 200;
 
 /**
  * Current on-disk schema version for `index.json`. New writes use an envelope
- * (`{ schemaVersion, checkpoints }`); reads accept the pre-versioning bare
- * array as v1. An index from a newer sidecar reports a newer version so the
- * store degrades to "no checkpoints" instead of restoring a stale shape.
+ * (`{ schemaVersion, checkpoints }`); reads accept an envelope whose version is
+ * absent or current. An index from a newer sidecar reports a newer version so
+ * the store degrades to "no checkpoints" instead of restoring a stale shape.
  */
 const CHECKPOINT_INDEX_SCHEMA_VERSION = 1;
 
 function sha256(buf: Buffer | string): string {
     return createHash("sha256").update(buf).digest("hex");
+}
+
+/**
+ * The checkpoints an index file holds.
+ *
+ * A bare array predates the envelope and is not an index: it is refused, never
+ * loaded and never rewritten — overwriting it would drop every restore point
+ * the file still holds.
+ */
+function indexFrom(raw: unknown): CheckpointMeta[] {
+    if (raw === undefined) return [];
+    if (Array.isArray(raw)) {
+        log.warn("checkpoint index is a pre-versioning bare array; refusing to load it");
+        return [];
+    }
+    const envelope = raw as { schemaVersion?: unknown; checkpoints?: unknown };
+    if (
+        typeof envelope?.schemaVersion === "number" &&
+        envelope.schemaVersion > CHECKPOINT_INDEX_SCHEMA_VERSION
+    ) {
+        return [];
+    }
+    return Array.isArray(envelope?.checkpoints) ? (envelope.checkpoints as CheckpointMeta[]) : [];
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -150,26 +176,19 @@ export class CheckpointStore {
         this.indexPath = paths.indexPath;
     }
 
-    private async readIndex(): Promise<CheckpointMeta[]> {
+    /** Read and parse `index.json`. `undefined` when it is missing or corrupt. */
+    private async readRawIndex(): Promise<unknown> {
         try {
-            const parsed = JSON.parse(await readFile(this.indexPath, "utf8")) as unknown;
-            // Pre-versioning indexes were a bare CheckpointMeta[]; treat as v1.
-            if (Array.isArray(parsed)) return parsed as CheckpointMeta[];
-            const envelope = parsed as { schemaVersion?: unknown; checkpoints?: unknown };
-            if (
-                typeof envelope?.schemaVersion === "number" &&
-                envelope.schemaVersion > CHECKPOINT_INDEX_SCHEMA_VERSION
-            ) {
-                return [];
-            }
-            return Array.isArray(envelope?.checkpoints)
-                ? (envelope.checkpoints as CheckpointMeta[])
-                : [];
+            return JSON.parse(await readFile(this.indexPath, "utf8")) as unknown;
         } catch {
             // Missing or corrupt index degrades to "no checkpoints" rather than
             // failing the write that triggered the read.
-            return [];
+            return undefined;
         }
+    }
+
+    private async readIndex(): Promise<CheckpointMeta[]> {
+        return indexFrom(await this.readRawIndex());
     }
 
     /**
@@ -229,7 +248,17 @@ export class CheckpointStore {
         };
 
         const next = enqueueCheckpointIndexWrite(this.indexPath, async () => {
-            const index = await this.readIndex();
+            const raw = await this.readRawIndex();
+            if (Array.isArray(raw)) {
+                // A bare array is not an index. Writing the envelope over it
+                // would drop every checkpoint it still holds, so refuse before
+                // the write — the old bytes stay and the blobs this call wrote
+                // are rolled back by the catch below.
+                throw new Error(
+                    "checkpoint index is a pre-versioning bare array; not overwriting it",
+                );
+            }
+            const index = indexFrom(raw);
             index.push(meta);
             const pruned = index.length > INDEX_CAP ? index.slice(-INDEX_CAP) : index;
             const envelope = {

@@ -11,7 +11,18 @@ const literals = ["A # B", "key: value", "'quoted'", '"quoted"', "true", "2026-0
 const source = { sessionId: "s", recordedAt: "2020-01-01T00:00:00.000Z", via: "tool" };
 const body = "first\r\n---\r\nlast";
 
-function legacy(value: string): string {
+/** Single-quoted YAML scalar; `''` is the escape for a quote inside it. */
+function quote(value: string): string {
+    return `'${value.replaceAll("'", "''")}'`;
+}
+
+/** A topic file as the codec writes it: the marker plus the topic's fields. */
+function marked(value: string): string {
+    return `---\r\ntopicCodec: 1\r\nname: ${quote(value)}\r\ndescription: ${quote(value)}\r\ntype: user\r\ncreatedAt: '2020-01-01'\r\nexplicitlyRequested: false\r\nsources: ${JSON.stringify([source, source, null])}\r\n---\r\n\r\n  ${body}  \r\n`;
+}
+
+/** A file without the codec marker: no longer a topic, so it is skipped. */
+function unmarked(value: string): string {
     return `---\r\nname: ${value}\r\ndescription: ${value}\r\ntype: user\r\ncreatedAt: '2020-01-01'\r\nupdatedAt: true\r\nexplicitlyRequested: false\r\nsources: ${JSON.stringify([source, source, null])}\r\n---\r\n\r\n  ${body}  \r\n`;
 }
 
@@ -36,31 +47,25 @@ describe("topic codec", () => {
     });
 
     for (const value of literals) {
-        it(`preserves unmarked literal ${JSON.stringify(value)} in active and archived files`, () => {
-            const raw = legacy(value);
+        it(`skips unmarked literal ${JSON.stringify(value)} in active and archived files`, () => {
+            const raw = unmarked(value);
             const activePath = join(store.topicDir, "file-id.md");
             const archivePath = join(store.topicDir, "archive", "file-id.md");
             writeFileSync(activePath, raw);
             writeFileSync(archivePath, raw);
-            const active = store.getTopic("file-id");
-            assert.ok(active);
-            assert.equal(active.id, "file-id");
-            assert.equal(active.name, value);
-            assert.equal(active.description, value);
-            assert.equal(active.createdAt, "'2020-01-01'");
-            assert.equal(active.updatedAt, "true");
-            assert.equal(active.explicitlyRequested, false);
-            assert.deepEqual(active.sources, [source]);
-            assert.equal(active.content, body);
-            assert.deepEqual(store.listArchivedTopics(), [active]);
+            assert.equal(store.getTopic("file-id"), undefined);
+            assert.deepEqual(store.listTopics(), []);
+            assert.deepEqual(store.listArchivedTopics(), []);
+            assert.equal(parseTopicFrontmatter(raw), null);
+            // Skipped, not rewritten: the file stays exactly as it was.
             assert.equal(readFileSync(activePath, "utf8"), raw);
             assert.equal(readFileSync(archivePath, "utf8"), raw);
-            assert.equal(parseTopicFrontmatter(raw)?.name, value);
         });
     }
 
     it("uses file ids and mtime for missing timestamps, including archive history ids", async () => {
-        const raw = "---\nname: Legacy\ndescription: \ntype: reference\n---\n\n body \n---\nend ";
+        const raw =
+            "---\ntopicCodec: 1\nname: Legacy\ndescription: \ntype: reference\n---\n\n body \n---\nend ";
         const paths = [
             join(store.topicDir, "legacy.id.md"),
             join(store.topicDir, "archive", "legacy.id.md"),
@@ -166,7 +171,7 @@ describe("topic codec", () => {
         assert.deepEqual(parsed?.sources, [{ ...source, explicitlyRequested: true }]);
     });
 
-    it("rejects invalid marked YAML and unsupported versions without a legacy fallback", () => {
+    it("rejects invalid marked YAML and unsupported versions", () => {
         for (const header of [
             "topicCodec: 1\nname: [broken\ntype: user",
             String.raw`"topic\u0043odec": 1` + "\nname: [broken\ntype: user",
@@ -178,7 +183,7 @@ describe("topic codec", () => {
     });
 
     it("preserves false explicit metadata in archive cleanup snapshots", async () => {
-        writeFileSync(join(store.topicDir, "archive", "legacy.md"), legacy("Legacy"));
+        writeFileSync(join(store.topicDir, "archive", "legacy.md"), marked("Legacy"));
         await store.purgeArchivedTopics({
             retentionDays: 7,
             now: new Date("2100-01-01T00:00:00.000Z"),
@@ -190,7 +195,7 @@ describe("topic codec", () => {
     });
 
     it("preserves a body starting with a fence and accepts CAS against the update result", async () => {
-        writeFileSync(join(store.topicDir, "legacy.md"), legacy("A # B"));
+        writeFileSync(join(store.topicDir, "legacy.md"), marked("A # B"));
         const before = store.getTopic("legacy");
         assert.ok(before);
         const content = "---\r\nname: body metadata\r\n---\r\n正文";
@@ -226,26 +231,17 @@ describe("topic codec", () => {
         });
     });
 
-    it("keeps legacy source timestamp strings literal", () => {
-        const recordedAt = "2020-01-01T08:00:00+08:00";
-        const raw = legacy("A # B").replaceAll(source.recordedAt, recordedAt);
-        writeFileSync(join(store.topicDir, "legacy.md"), raw);
-        writeFileSync(join(store.topicDir, "archive", "legacy.md"), raw);
-        assert.deepEqual(store.getTopic("legacy")?.sources, [{ ...source, recordedAt }]);
-        assert.deepEqual(store.listArchivedTopics()[0]?.sources, [{ ...source, recordedAt }]);
-    });
-
-    it("does not treat marker text inside an unmarked YAML block value as a codec marker", () => {
+    it("does not treat marker text inside a marked file's block value as a codec marker", () => {
         const raw =
-            "---\nname: A # B\ndescription: 'quoted'\ntype: user\nnotes: |\n  topicCodec: 2\n  \"topicCodec\": 2\n---\nbody";
-        writeFileSync(join(store.topicDir, "unmarked.md"), raw);
-        writeFileSync(join(store.topicDir, "archive", "unmarked.md"), raw);
+            "---\ntopicCodec: 1\nname: Marked\ndescription: 'quoted'\ntype: user\nnotes: |\n  topicCodec: 2\n  \"topicCodec\": 2\n---\nbody";
+        writeFileSync(join(store.topicDir, "marked-block.md"), raw);
+        writeFileSync(join(store.topicDir, "archive", "marked-block.md"), raw);
         // Missing createdAt falls back to each file's mtime; fixture timestamps must match.
         const fixtureTime = new Date("2020-01-01T00:00:00.000Z");
-        fs.utimesSync(join(store.topicDir, "unmarked.md"), fixtureTime, fixtureTime);
-        fs.utimesSync(join(store.topicDir, "archive", "unmarked.md"), fixtureTime, fixtureTime);
-        assert.equal(store.getTopic("unmarked")?.name, "A # B");
-        assert.equal(store.getTopic("unmarked")?.description, "'quoted'");
+        fs.utimesSync(join(store.topicDir, "marked-block.md"), fixtureTime, fixtureTime);
+        fs.utimesSync(join(store.topicDir, "archive", "marked-block.md"), fixtureTime, fixtureTime);
+        assert.equal(store.getTopic("marked-block")?.name, "Marked");
+        assert.equal(store.getTopic("marked-block")?.description, "quoted");
         assert.deepEqual(store.listArchivedTopics(), store.listTopics());
     });
 
@@ -288,7 +284,7 @@ describe("topic codec", () => {
             const path = join(store.topicDir, "future.md");
             const archivedPath = join(store.topicDir, "archive", "future.md");
             writeFileSync(path, raw);
-            writeFileSync(archivedPath, legacy("Archived"));
+            writeFileSync(archivedPath, marked("Archived"));
             const archived = readFileSync(archivedPath, "utf8");
             await assert.rejects(
                 operation === "append"
@@ -307,12 +303,12 @@ describe("topic codec", () => {
             assert.equal(readFileSync(archivedPath, "utf8"), archived);
         });
     }
-    it("keeps rollback timestamps and provenance readable by the legacy line reader", async () => {
+    it("emits every field on one line, so a line reader and the YAML parser agree", async () => {
         const createdAt = "2020-01-01T00:00:00.000Z";
         const updatedAt = "2020-02-01T00:00:00.000Z";
         const archivedAt = "2020-03-01T00:00:00.000Z";
         await store.appendEntry({
-            id: "rollback",
+            id: "encoded",
             name: "A: B # C",
             description: "true",
             type: "user",
@@ -322,48 +318,42 @@ describe("topic codec", () => {
             sources: [{ ...source, via: "tool" }],
             content: "body\ncreatedAt: 'literal'\nsources:\n  - body list",
         });
-        const raw = readFileSync(join(store.topicDir, "rollback.md"), "utf8");
+        const raw = readFileSync(join(store.topicDir, "encoded.md"), "utf8");
         const header = raw.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
-        const oldGet = (key: string) =>
+        const line = (key: string) =>
             header.match(new RegExp(`^${key}:[\\t ]*([^\\r\\n]*)$`, "m"))?.[1]?.trim() ?? "";
         for (const [key, expected] of Object.entries({ createdAt, updatedAt, archivedAt })) {
-            assert.equal(oldGet(key), expected);
-            assert.ok(Number.isFinite(Date.parse(oldGet(key))));
+            assert.equal(line(key), expected);
+            assert.ok(Number.isFinite(Date.parse(line(key))));
         }
-        assert.deepEqual(JSON.parse(oldGet("sources")), [source]);
+        assert.deepEqual(JSON.parse(line("sources")), [source]);
         assert.equal(parseTopicFrontmatter(raw)?.name, "A: B # C");
         assert.equal(
-            oldGet("name"),
+            line("name"),
             "'A: B # C'",
-            "special titles still require an explicit downgrade warning",
+            "a title with a colon needs quoting to stay one scalar",
         );
         assert.equal(
-            store.getTopic("rollback")?.content,
+            store.getTopic("encoded")?.content,
             "body\ncreatedAt: 'literal'\nsources:\n  - body list",
         );
-        assert.equal(store.getTopic("rollback")?.createdAt, createdAt);
-        assert.equal(store.getTopic("rollback")?.archivedAt, archivedAt);
+        assert.equal(store.getTopic("encoded")?.createdAt, createdAt);
+        assert.equal(store.getTopic("encoded")?.archivedAt, archivedAt);
     });
 
-    it("normalizes numeric YAML source identifiers while keeping legacy validation strict", () => {
+    it("normalizes numeric YAML source identifiers", () => {
         const header =
             "topicCodec: 1\nname: Source\ntype: user\nsources:\n  - sessionId: 123\n    entryId: 456\n    via: tool\n    recordedAt: '2020-01-01T00:00:00.000Z'";
         const raw = `---\n${header}\n---\nbody`;
         assert.deepEqual(parseTopicFrontmatter(raw)?.sources, [
             { ...source, sessionId: "123", entryId: "456" },
         ]);
-        assert.equal(
-            parseTopicFrontmatter(
-                `---\nname: Legacy\ntype: user\nsources: ${JSON.stringify([{ ...source, sessionId: 123, entryId: 456 }])}\n---\nbody`,
-            )?.sources,
-            undefined,
-        );
     });
 
     it("reads only the target during CAS and rejects paths outside the topic directory", async (t) => {
         for (const id of ["target", "unrelated"])
-            writeFileSync(join(store.topicDir, `${id}.md`), legacy(id));
-        writeFileSync(join(store.topicDir, "archive", "restore.md"), legacy("Archived"));
+            writeFileSync(join(store.topicDir, `${id}.md`), marked(id));
+        writeFileSync(join(store.topicDir, "archive", "restore.md"), marked("Archived"));
         const target = store.getTopic("target");
         const archived = store.listArchivedTopics()[0];
         assert.ok(target);

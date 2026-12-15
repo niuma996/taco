@@ -51,8 +51,16 @@ export type SubagentContextMode = "independent" | "fork";
  *   `chatToAgent` input sent while a Codex run is active is queued durably
  *   and drained after the current turn settles — never a second concurrent
  *   SDK run on the same native thread.
+ * - `acp` — the run is delegated to an external command that speaks Agent
+ *   Client Protocol over stdio, spawned per run. taco gates it only through
+ *   `session/request_permission` callbacks (see {@link AcpPermissionProfile})
+ *   and its own fs handlers — a cooperative boundary, not a sandbox.
+ *   Definitions are restricted to the global `$TACO_HOME/agents` scope: the
+ *   command is arbitrary, so a workspace-cloned file must not be able to
+ *   name one. `chatToAgent` continues it through `session/load` when the
+ *   agent advertises `loadSession` and the native mapping was saved.
  */
-export type SubagentRuntime = "standard" | "claude-code" | "codex";
+export type SubagentRuntime = "standard" | "claude-code" | "codex" | "acp";
 
 /** Codex sandbox mode; mirrors the Codex SDK's `sandboxMode`. */
 export type CodexSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
@@ -80,6 +88,56 @@ export interface CodexAgentConfig {
     model?: string;
     sandbox?: CodexSandboxMode;
     approvalPolicy?: CodexApprovalPolicy;
+}
+
+/**
+ * taco's gate over an ACP agent's `session/request_permission` callbacks,
+ * keyed by the reported tool-call kind. Cooperative, not a sandbox: an agent
+ * that never asks is never gated.
+ *
+ * - `read-only` (default) — allow read/search/fetch/think; deny everything
+ *   else, including shell execution and unclassified tools.
+ * - `workspace-write` — additionally allow edit/move/delete and unclassified
+ *   tools (e.g. MCP-provided ones); still deny shell execution.
+ * - `danger-full-access` — allow everything, including shell execution.
+ */
+export type AcpPermissionProfile = "read-only" | "workspace-write" | "danger-full-access";
+
+/**
+ * MCP server handed to the ACP agent in `session/new`. Records stay in
+ * YAML-friendly map form; the runner converts env/headers to ACP's
+ * name/value arrays.
+ */
+export type AcpMcpServerConfig =
+    | { type: "http"; name: string; url: string; headers?: Record<string, string> }
+    | { type: "sse"; name: string; url: string; headers?: Record<string, string> }
+    | { name: string; command: string; args?: string[]; env?: Record<string, string> };
+
+/**
+ * `acp`-only engine settings parsed from the definition's `acp:` frontmatter
+ * block: which external command to spawn per run and how to reach it. The
+ * command must already be installed and signed in — taco neither installs
+ * nor authenticates external ACP agents. Omitted permissions normalize to
+ * read-only before the first run and persist for resume.
+ */
+export interface AcpAgentConfig {
+    /** Executable to spawn, resolved against PATH at run time, e.g. "your-agent". */
+    command: string;
+    args?: string[];
+    env?: Record<string, string>;
+    /**
+     * Absolute directory the agent runs in; the spawner rejects paths
+     * outside the workspace/associated set. Omitted = the workspace's
+     * execution cwd at spawn time.
+     */
+    cwd?: string;
+    /**
+     * Model preference, applied via `session/set_config_option` only when the
+     * agent advertises a model option; inert otherwise.
+     */
+    model?: string;
+    permissions?: AcpPermissionProfile;
+    mcpServers?: AcpMcpServerConfig[];
 }
 
 /**
@@ -145,6 +203,8 @@ export interface AgentDefinition {
     cwd?: string;
     /** `codex` only: engine-specific settings from the `codex:` frontmatter block. */
     codex?: CodexAgentConfig;
+    /** `acp` only: engine-specific settings from the `acp:` frontmatter block. */
+    acp?: AcpAgentConfig;
     /** Optional in-context examples. Injected into the child's system prompt
      *  ahead of `systemPrompt` (md body) so the examples establish tone and
      *  contract before the role body takes over. Keep total length under a

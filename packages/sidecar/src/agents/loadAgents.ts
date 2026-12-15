@@ -8,7 +8,11 @@
 import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { parseFrontmatter } from "../lib/frontmatter.ts";
+import { createLogger } from "../lib/logger.ts";
 import type {
+    AcpAgentConfig,
+    AcpMcpServerConfig,
+    AcpPermissionProfile,
     AgentDefinition,
     AgentFewShot,
     ClaudeCodePermissionMode,
@@ -18,6 +22,8 @@ import type {
     SubagentContextMode,
     SubagentRuntime,
 } from "./types.ts";
+
+const log = createLogger("sidecar.loadAgents");
 
 interface AgentFrontmatter {
     name?: string;
@@ -32,6 +38,7 @@ interface AgentFrontmatter {
     permissionMode?: unknown;
     cwd?: unknown;
     codex?: unknown;
+    acp?: unknown;
     [key: string]: unknown;
 }
 
@@ -96,6 +103,7 @@ export function parseAgentMarkdown(
         permissionMode: parsePermissionMode(frontmatter.permissionMode),
         cwd: parseCwd(frontmatter.cwd),
         codex: parseCodexConfig(frontmatter.codex),
+        acp: parseAcpConfig(frontmatter.acp),
         source,
         filePath,
     };
@@ -139,7 +147,9 @@ function parseContext(raw: unknown): SubagentContextMode | undefined {
 
 /** Validate the optional `runtime:` entry; absent or unknown = the default (`standard`). */
 function parseRuntime(raw: unknown): SubagentRuntime | undefined {
-    if (raw === "standard" || raw === "claude-code" || raw === "codex") return raw;
+    if (raw === "standard" || raw === "claude-code" || raw === "codex" || raw === "acp") {
+        return raw;
+    }
     return undefined;
 }
 
@@ -190,6 +200,80 @@ function parseCodexConfig(raw: unknown): CodexAgentConfig | undefined {
     return Object.keys(config).length > 0 ? config : undefined;
 }
 
+const ACP_PERMISSION_PROFILES: ReadonlySet<string> = new Set<AcpPermissionProfile>([
+    "read-only",
+    "workspace-write",
+    "danger-full-access",
+]);
+
+/** Validate a `{key: value}` string map; non-string values are dropped. */
+function parseStringMap(raw: unknown, maxEntries: number): Record<string, string> | undefined {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (key.trim() === "" || typeof value !== "string") continue;
+        out[key] = value;
+        if (Object.keys(out).length >= maxEntries) break;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseStringList(raw: unknown, maxItems: number): string[] | undefined {
+    if (!Array.isArray(raw) || raw.length === 0) return undefined;
+    const out = raw.map(String).filter((entry) => entry.trim() !== "");
+    return out.length > 0 ? out.slice(0, maxItems) : undefined;
+}
+
+function parseAcpMcpServer(raw: unknown): AcpMcpServerConfig | undefined {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const record = raw as Record<string, unknown>;
+    const name = nonEmptyString(record.name, 64);
+    if (name === undefined) return undefined;
+    if (record.type === "http" || record.type === "sse") {
+        const url = nonEmptyString(record.url, 2048);
+        if (url === undefined) return undefined;
+        const headers = parseStringMap(record.headers, 32);
+        return { type: record.type, name, url, ...(headers ? { headers } : {}) };
+    }
+    const command = nonEmptyString(record.command, 512);
+    if (command === undefined) return undefined;
+    const args = parseStringList(record.args, 64);
+    const env = parseStringMap(record.env, 64);
+    return { name, command, ...(args ? { args } : {}), ...(env ? { env } : {}) };
+}
+
+/**
+ * Validate the optional `acp:` frontmatter block. Unlike the other blocks,
+ * an entry without a usable `command` is discarded wholesale — a command
+ * name is the whole point of the runtime, and falling back to a partial
+ * config would spawn something the author never named.
+ */
+function parseAcpConfig(raw: unknown): AcpAgentConfig | undefined {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const record = raw as Record<string, unknown>;
+    const command = nonEmptyString(record.command, 512);
+    if (command === undefined) return undefined;
+    const config: AcpAgentConfig = { command };
+    const args = parseStringList(record.args, 64);
+    if (args !== undefined) config.args = args;
+    const env = parseStringMap(record.env, 64);
+    if (env !== undefined) config.env = env;
+    const cwd = parseCwd(record.cwd);
+    if (cwd !== undefined) config.cwd = cwd;
+    const model = nonEmptyString(record.model, 256);
+    if (model !== undefined) config.model = model;
+    if (typeof record.permissions === "string" && ACP_PERMISSION_PROFILES.has(record.permissions)) {
+        config.permissions = record.permissions as AcpPermissionProfile;
+    }
+    if (Array.isArray(record.mcpServers) && record.mcpServers.length > 0) {
+        const servers = record.mcpServers
+            .map(parseAcpMcpServer)
+            .filter((server): server is AcpMcpServerConfig => server !== undefined);
+        if (servers.length > 0) config.mcpServers = servers;
+    }
+    return config;
+}
+
 const PERMISSION_MODES: ReadonlySet<string> = new Set<ClaudeCodePermissionMode>([
     "auto",
     "default",
@@ -199,7 +283,6 @@ const PERMISSION_MODES: ReadonlySet<string> = new Set<ClaudeCodePermissionMode>(
     "bypassPermissions",
     "inherit",
 ]);
-
 /** Validate the optional `permissionMode:` entry; absent or unknown = the default (`auto`). */
 function parsePermissionMode(raw: unknown): ClaudeCodePermissionMode | undefined {
     return typeof raw === "string" && PERMISSION_MODES.has(raw)
@@ -219,6 +302,7 @@ function parseCwd(raw: unknown): string | undefined {
 export async function loadAgentDir(
     dir: string,
     source: "builtin" | "user",
+    options?: { allowAcp?: boolean },
 ): Promise<AgentDefinition[]> {
     let files: string[];
     try {
@@ -233,7 +317,18 @@ export async function loadAgentDir(
         try {
             const content = await readFile(filePath, "utf-8");
             const def = parseAgentMarkdown(content, filePath, source);
-            if (def) out.push(def);
+            if (!def) continue;
+            // An acp definition names an arbitrary command to spawn, so only
+            // the user's own global scope may carry one — a file cloned into a
+            // workspace or granted associated directory must never name it.
+            if (def.runtime === "acp" && options?.allowAcp !== true) {
+                log.warn("dropping acp agent definition outside the global scope", {
+                    agentType: def.agentType,
+                    filePath,
+                });
+                continue;
+            }
+            out.push(def);
         } catch {
             // A single failed file does not abort the load; parseAgentMarkdown
             // silently drops .md files with a missing `name`.
@@ -247,6 +342,14 @@ export interface LoadAgentsOptions {
     builtinDir: string;
     /** User-defined directories (may be empty). Missing directories are silently ignored. */
     userDirs: string[];
+    /**
+     * Subset of `userDirs` from which `runtime: "acp"` definitions load.
+     * Omitted = none may carry one. An acp definition names an arbitrary
+     * command to spawn, so a directory outside the user's own global scope
+     * must never be able to introduce one — the default therefore fails
+     * closed rather than open.
+     */
+    acpDirs?: readonly string[];
 }
 
 /**
@@ -257,11 +360,12 @@ export interface LoadAgentsOptions {
  */
 export async function loadAgents(opts: LoadAgentsOptions): Promise<AgentDefinition[]> {
     const byType = new Map<string, AgentDefinition>();
-    for (const def of await loadAgentDir(opts.builtinDir, "builtin")) {
+    for (const def of await loadAgentDir(opts.builtinDir, "builtin", { allowAcp: true })) {
         byType.set(def.agentType, def);
     }
     for (const dir of opts.userDirs) {
-        for (const def of await loadAgentDir(dir, "user")) {
+        const allowAcp = opts.acpDirs?.includes(dir) === true;
+        for (const def of await loadAgentDir(dir, "user", { allowAcp })) {
             byType.set(def.agentType, def); // user overrides builtin
         }
     }

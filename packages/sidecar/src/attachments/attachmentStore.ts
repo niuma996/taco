@@ -25,10 +25,12 @@ import {
     type AttachmentKind,
     type AttachmentRefusalReason,
     type AttachmentStageResult,
+    ErrorCodes,
     type MessageAttachment,
 } from "@taco-ai/protocol";
 
 import { tacoHome } from "../config/tacoHome.ts";
+import { DomainError } from "../lib/domainError.ts";
 import { restrictOwner } from "../lib/fsPermissions.ts";
 import { detectMimeType, isModelImageMime } from "./mimeType.ts";
 
@@ -39,13 +41,14 @@ export const ATTACHMENT_STAGING_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_NAME_LENGTH = 120;
 
 /** A refusal the caller should show to the user, not log as a fault. */
-export class AttachmentError extends Error {
+export class AttachmentError extends DomainError {
     constructor(
         readonly code: AttachmentRefusalReason,
         message: string,
     ) {
-        super(message);
-        this.name = "AttachmentError";
+        super(code === "not_found" ? ErrorCodes.NotFound : ErrorCodes.InvalidParams, message, {
+            reason: code,
+        });
     }
 }
 
@@ -202,6 +205,18 @@ export async function commitAttachments(
     sessionsRoot: string,
     sessionId: string,
 ): Promise<MessageAttachment[]> {
+    return commitAttachmentsToDir(ids, workspaceId, sessionAttachmentsDir(sessionsRoot, sessionId));
+}
+
+/**
+ * Move staged files into an arbitrary target directory (used by both session
+ * commits and bot-group message attachments) and describe them.
+ */
+export async function commitAttachmentsToDir(
+    ids: readonly string[],
+    workspaceId: string,
+    destDir: string,
+): Promise<MessageAttachment[]> {
     if (ids.length === 0) return [];
     const stagedRoot = stagingRoot(workspaceId);
     const resolved: Array<{ id: string; name: string; staged: string }> = [];
@@ -227,7 +242,6 @@ export async function commitAttachments(
         resolved.push({ id, name, staged: join(dir, name) });
     }
 
-    const destDir = sessionAttachmentsDir(sessionsRoot, sessionId);
     await mkdir(destDir, { recursive: true, mode: 0o700 });
     await restrictOwner(destDir, 0o700);
     const out: MessageAttachment[] = [];

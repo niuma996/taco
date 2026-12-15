@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { before, describe, it } from "node:test";
-import type { RpcRequest, RpcResponse, SessionId } from "@taco-ai/protocol";
+import type { RpcCall, SessionId } from "@taco-ai/protocol";
 import { ErrorCodes, makeImCwd } from "@taco-ai/protocol";
 import type { ConversationRouter as ConversationRouterType } from "../../src/channels/conversationRouter.ts";
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
@@ -15,6 +15,7 @@ import type { Job } from "../../src/scheduler/types.ts";
 import type { MethodCtx } from "../../src/server/methodRegistry.ts";
 import { getRegisteredMethod } from "../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import type { TacoToolContext } from "../../src/tools/context.ts";
 import { createJobsRunNowTool } from "../../src/tools/jobs.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
@@ -22,27 +23,21 @@ import { invokeTool } from "../_helpers/invokeTool.ts";
 export type _ServerRpcSurfaceRef = ServerRpcSurface;
 
 describe("dispatcher", () => {
-    type FakeResponse =
-        | { id: string; ok: true; result: unknown }
-        | {
-              id: string;
-              ok: false;
-              error: { code: string; message: string };
-          };
+    type FakeResponse = CommandResponse;
 
     interface FakeServer {
-        calls: RpcRequest[];
-        dispatchRpc(req: RpcRequest): Promise<RpcResponse>;
+        calls: RpcCall[];
+        dispatchRpc(req: RpcCall): Promise<CommandResponse>;
         lookupRoute?(workspace: string): { sessionId: string } | undefined;
     }
 
-    function makeFakeServer(respond: (req: RpcRequest) => Promise<FakeResponse>): FakeServer {
-        const calls: RpcRequest[] = [];
+    function makeFakeServer(respond: (req: RpcCall) => Promise<FakeResponse>): FakeServer {
+        const calls: RpcCall[] = [];
         return {
             calls,
             dispatchRpc: async (req) => {
                 calls.push(req);
-                return respond(req) as Promise<RpcResponse>;
+                return respond(req) as Promise<CommandResponse>;
             },
         };
     }
@@ -96,7 +91,10 @@ describe("dispatcher", () => {
         it("dispatches a single session.create carrying the prompt", async () => {
             const fake = makeFakeServer(async (req) => {
                 assert.equal(req.method, "session.create");
-                assert.ok(req.id.startsWith("sched-"), `expected sched- prefix, got ${req.id}`);
+                assert.ok(
+                    String(req.id).startsWith("sched-"),
+                    `expected sched- prefix, got ${req.id}`,
+                );
                 const p = req.params as {
                     sessionId?: string;
                     initialPrompt?: string;
@@ -210,7 +208,7 @@ describe("dispatcher", () => {
             const workspace = makeImCwd("ch", "peer", "chat");
             const requests: { waitForCompletion?: boolean }[] = [];
             const fake = {
-                dispatchRpc: async (): Promise<RpcResponse> => {
+                dispatchRpc: async (): Promise<CommandResponse> => {
                     throw new Error("legacy dispatch must not run");
                 },
                 lookupRoute: () => ({ sessionId: "caller" }),
@@ -250,7 +248,7 @@ describe("dispatcher", () => {
         it("still reports actual queued failures for regular scheduled fires", async () => {
             const workspace = makeImCwd("ch", "peer", "chat");
             const dispatcher = createJobDispatcher(() => ({
-                dispatchRpc: async (): Promise<RpcResponse> => {
+                dispatchRpc: async (): Promise<CommandResponse> => {
                     throw new Error("legacy dispatch must not run");
                 },
                 lookupRoute: () => ({ sessionId: "target" }),
@@ -790,10 +788,10 @@ describe("dispatcher.integration", () => {
     }
 
     interface FakeServer {
-        calls: RpcRequest[];
+        calls: RpcCall[];
         /** Set to a workspace stub to back the `session.create` handler. */
         workspaceByKey: Map<string, WorkspaceStub>;
-        dispatchRpc(req: RpcRequest): Promise<RpcResponse>;
+        dispatchRpc(req: RpcCall): Promise<CommandResponse>;
         lookupRoute?(workspace: string): { sessionId: string } | undefined;
         /** Surface to satisfy DispatchSurface. */
         conversationRouterView?: ConversationRouterType;
@@ -804,7 +802,7 @@ describe("dispatcher.integration", () => {
      *  resolve its `workspace` param. Other methods are stubbed to fail
      *  loudly so a bug that goes off-rails surfaces immediately. */
     function makeRealServer(opts: { workspaces: Record<string, WorkspaceStub> }): FakeServer {
-        const calls: RpcRequest[] = [];
+        const calls: RpcCall[] = [];
         const workspaceByKey = new Map<string, WorkspaceStub>(Object.entries(opts.workspaces));
         return {
             calls,
@@ -826,14 +824,14 @@ describe("dispatcher.integration", () => {
                         server: {} as MethodCtx<unknown>["server"],
                         params,
                     } as MethodCtx<unknown>);
-                    return { id: req.id, ok: true, result } as RpcResponse;
+                    return { id: req.id, ok: true, result } as CommandResponse;
                 } catch (e) {
                     const message = e instanceof Error ? e.message : String(e);
                     return {
                         id: req.id,
                         ok: false,
                         error: { code: "internal", message },
-                    } as RpcResponse;
+                    } as CommandResponse;
                 }
             },
         };
@@ -920,13 +918,13 @@ describe("dispatcher.integration", () => {
                         id: req.id,
                         ok: false,
                         error: { code: "not_found", message: "gone" },
-                    } as RpcResponse;
+                    } as CommandResponse;
                 }
                 return {
                     id: req.id,
                     ok: true,
                     result: { sessionId: req.id },
-                } as RpcResponse;
+                } as CommandResponse;
             };
             const events: Array<{ jobId: string; sessionId: string }> = [];
             const dispatcher = createJobDispatcher(() => server, {
@@ -961,13 +959,13 @@ describe("dispatcher.integration", () => {
                         id: req.id,
                         ok: false,
                         error: { code: "not_found", message: "gone" },
-                    } as RpcResponse;
+                    } as CommandResponse;
                 }
                 return {
                     id: req.id,
                     ok: true,
                     result: { sessionId: req.id },
-                } as RpcResponse;
+                } as CommandResponse;
             };
             const dispatcher = createJobDispatcher(() => server, {
                 onPinnedSessionCreated: async () => {

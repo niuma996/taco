@@ -360,9 +360,11 @@ describe("attachment.stage handler", () => {
                 cwd: WS,
             }),
             (e: unknown) => {
-                const fault = e as { code?: string; data?: { reason?: string } };
+                // AttachmentError.code carries the refusal reason; the wire
+                // fault code the client reads is DomainError.rpcCode.
+                const fault = e as { rpcCode?: string; data?: { reason?: string } };
                 return (
-                    fault.code === ErrorCodes.InvalidParams && fault.data?.reason === "too_large"
+                    fault.rpcCode === ErrorCodes.InvalidParams && fault.data?.reason === "too_large"
                 );
             },
         );

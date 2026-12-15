@@ -14,13 +14,7 @@
  * See `memory.ts` for the same self-RPC pattern.
  */
 
-import type {
-    Job,
-    RpcMethodName,
-    RpcMethodParams,
-    RpcMethodResult,
-    SessionStrategy,
-} from "@taco-ai/protocol";
+import type { Job, SessionStrategy } from "@taco-ai/protocol";
 import {
     jobIdSchema,
     jobMaxConsecutiveFailuresSchema,
@@ -34,6 +28,7 @@ import { Type } from "typebox";
 import type { AgentHarnessTool } from "../runtime/pi/types.ts";
 import { withJobCaller } from "../scheduler/invocationContext.ts";
 import type { TacoToolContext } from "./context.ts";
+import { defineSelfRpcTool } from "./defineTool.ts";
 
 // ─── schema ──────────────────────────────────────────────────────────────────
 
@@ -112,62 +107,11 @@ type JobsUpdateInput = Static<typeof jobsUpdateSchema>;
 type JobsDeleteInput = Static<typeof jobsDeleteSchema>;
 type JobsRunNowInput = Static<typeof jobsRunNowSchema>;
 
-// ─── shared tool builder ─────────────────────────────────────────────────────
-
-interface JobsToolOptions<M extends Extract<RpcMethodName, `jobs.${string}`>, TInput> {
-    name: string;
-    label: string;
-    summary: string;
-    mutates: boolean;
-    schema: import("typebox").TSchema;
-    rpcMethod: M;
-    buildParams: (input: TInput, ctx: TacoToolContext) => RpcMethodParams<M>;
-    render: (input: TInput, result: RpcMethodResult<M>, ctx: TacoToolContext) => string;
-}
-
-function buildJobsTool<M extends Extract<RpcMethodName, `jobs.${string}`>, TInput>(
-    opts: JobsToolOptions<M, TInput>,
-): AgentHarnessTool<TacoToolContext> {
-    return {
-        name: opts.name,
-        label: opts.label,
-        description: `${opts.summary}\n\nBacked by ${opts.rpcMethod}.`,
-        parameters: opts.schema as unknown as AgentHarnessTool<TacoToolContext>["parameters"],
-        executionMode: "sequential",
-        taco: {
-            promptSummary: opts.summary,
-            mutates: opts.mutates,
-        },
-        async execute(
-            _toolCallId: string,
-            input: TInput,
-            _onUpdate: unknown,
-            ctx: TacoToolContext,
-        ): Promise<{ content: { type: "text"; text: string }[]; details: unknown }> {
-            const { workspace, actor, call } = ctx;
-            if (!call) {
-                throw new Error(`${opts.rpcMethod}: no self-RPC dispatcher in this workspace`);
-            }
-            const params = opts.buildParams(input, ctx);
-            const invoke = () => call<M>(opts.rpcMethod, workspace, { ...params, actor });
-            const result =
-                opts.rpcMethod === RPC.jobsRunNow
-                    ? await withJobCaller({ workspace, sessionId: ctx.sessionId }, invoke)
-                    : await invoke();
-            return {
-                content: [{ type: "text", text: opts.render(input, result, ctx) }],
-                details: result,
-            };
-        },
-    };
-}
-
 // ─── six tools ───────────────────────────────────────────────────────────────
 
 export function createJobsListTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.list", JobsListInput>({
+    return defineSelfRpcTool<"jobs.list", JobsListInput>({
         name: "jobsList",
-        label: "jobsList",
         summary:
             "List every scheduled job visible to the current session — IM jobs filtered to the current channel/peer, IDE jobs to the current workspace. Use before create/update to discover existing ids and avoid collisions.",
         mutates: false,
@@ -192,9 +136,8 @@ export function createJobsListTool(): AgentHarnessTool<TacoToolContext> {
 }
 
 function createJobsGetTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.get", JobsGetInput>({
+    return defineSelfRpcTool<"jobs.get", JobsGetInput>({
         name: "jobsGet",
-        label: "jobsGet",
         summary:
             "Read one scheduled job by id — returns the full record (schedule, args, and recent run history). Use when the list summary is too terse to decide the next action.",
         mutates: false,
@@ -207,9 +150,8 @@ function createJobsGetTool(): AgentHarnessTool<TacoToolContext> {
 }
 
 export function createJobsCreateTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.create", JobsCreateInput>({
+    return defineSelfRpcTool<"jobs.create", JobsCreateInput>({
         name: "jobsCreate",
-        label: "jobsCreate",
         summary:
             "Create a new scheduled job in this session's scope. The daemon generates the globally unique id. Channel sessions default to reuse the current conversation; non-channel sessions default to pin a dedicated session and may explicitly choose new.",
         mutates: true,
@@ -236,9 +178,8 @@ export function createJobsCreateTool(): AgentHarnessTool<TacoToolContext> {
 }
 
 export function createJobsUpdateTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.update", JobsUpdateInput>({
+    return defineSelfRpcTool<"jobs.update", JobsUpdateInput>({
         name: "jobsUpdate",
-        label: "jobsUpdate",
         summary:
             "Replace an existing scheduled job by id. The scope cannot be changed. Channel jobs only use reuse; non-channel jobs default to pin and may explicitly choose new.",
         mutates: true,
@@ -259,9 +200,8 @@ export function createJobsUpdateTool(): AgentHarnessTool<TacoToolContext> {
 }
 
 function createJobsDeleteTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.delete", JobsDeleteInput>({
+    return defineSelfRpcTool<"jobs.delete", JobsDeleteInput>({
         name: "jobsDelete",
-        label: "jobsDelete",
         summary:
             "Remove a scheduled job by id. The daemon also drops its in-flight lock file, so any currently running fire finishes naturally without leaking state.",
         mutates: true,
@@ -273,15 +213,23 @@ function createJobsDeleteTool(): AgentHarnessTool<TacoToolContext> {
 }
 
 export function createJobsRunNowTool(): AgentHarnessTool<TacoToolContext> {
-    return buildJobsTool<"jobs.runNow", JobsRunNowInput>({
+    return defineSelfRpcTool<"jobs.runNow", JobsRunNowInput>({
         name: "jobsRunNow",
-        label: "jobsRunNow",
         summary:
             'Force-fire a job immediately, outside its schedule. When the job targets this session, status="ok" means durably ACCEPTED: the returned workId tracks the independent execution after this turn releases the session. A self-fired max_runs:1 job may retire before that execution finishes; inspect its Work for the eventual outcome. Other targets wait for completion or a question requiring input. status="skipped" means an overlapping fire held the lock. status="failed" carries the invocation error.',
         mutates: true,
         schema: jobsRunNowSchema,
         rpcMethod: RPC.jobsRunNow,
         buildParams: (input) => ({ id: input.id }),
+        // A runNow is recorded against the calling session so the Work it
+        // produces can be traced back to this turn.
+        invoke: (input, ctx, call) => {
+            const run = () =>
+                call(RPC.jobsRunNow, ctx.workspace, { id: input.id, actor: ctx.actor });
+            return ctx.sessionId
+                ? withJobCaller({ workspace: ctx.workspace, sessionId: ctx.sessionId }, run)
+                : run();
+        },
         render: (input, result, _ctx) => {
             if (result.status === "ok") {
                 return result.workId

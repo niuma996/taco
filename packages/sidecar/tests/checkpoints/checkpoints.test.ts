@@ -239,6 +239,39 @@ describe("CheckpointStore", () => {
         assert.deepEqual(await ctx.store.list(), []);
     });
 
+    it("refuses a bare-array index: it loads as empty and is not overwritten", async () => {
+        writeFileSync(ctx.file("a.ts"), "x");
+        await ctx.store.create({ sessionId: "s1", label: "t1", paths: [ctx.file("a.ts")] });
+        const indexPath = join(
+            ctx.home,
+            "checkpoints",
+            readdirSync(join(ctx.home, "checkpoints"))[0],
+            "index.json",
+        );
+        // A pre-versioning index: a bare array of checkpoints, not an envelope.
+        const legacy = JSON.stringify([
+            {
+                id: "old",
+                sessionId: "s1",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                label: "old",
+                files: [],
+            },
+        ]);
+        writeFileSync(indexPath, legacy);
+
+        // Nothing loads from it — the bare array is not an index.
+        assert.deepEqual(await ctx.store.list(), []);
+        assert.equal(await ctx.store.get("old"), undefined);
+
+        // And a new checkpoint refuses to write over it: the old bytes stay.
+        await assert.rejects(
+            ctx.store.create({ sessionId: "s1", label: "t2", paths: [ctx.file("a.ts")] }),
+            /bare array/,
+        );
+        assert.equal(readFileSync(indexPath, "utf8"), legacy);
+    });
+
     it("isolates workspaces from each other", async () => {
         writeFileSync(ctx.file("a.ts"), "x");
         await ctx.store.create({ sessionId: "s1", label: "t1", paths: [ctx.file("a.ts")] });

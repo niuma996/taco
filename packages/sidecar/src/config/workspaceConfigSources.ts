@@ -49,11 +49,20 @@ export interface WorkspaceConfigSources {
     resolveAssociatedDirs?: () => AssociatedConfigDirs;
 }
 
+export interface WorkspaceConfigSourcesOptions {
+    /**
+     * Include global `$TACO_HOME` and `~/.claude` instruction fallbacks (default: true).
+     * Pass a thunk when the preference can change while the workspace is live (e.g. bots).
+     */
+    readonly includeGlobalInstructions?: boolean | (() => boolean);
+}
+
 /** Skills and instructions are first-wins; agents override earlier entries. */
 export function resolveWorkspaceConfigSources(
     cwd: string,
     projectRoot: string = cwd,
     resolveAssociatedDirs?: () => AssociatedConfigDirs,
+    options?: WorkspaceConfigSourcesOptions,
 ): WorkspaceConfigSources {
     // pi's relativeEnvPath compares against forward slashes even on Windows.
     const fwd = (path: string) => path.replace(/\\/g, "/");
@@ -89,18 +98,31 @@ export function resolveWorkspaceConfigSources(
             ...workspaceAgentDirs,
         ],
         workspaceAgentDirs,
-        instructionDirs: [
-            { dir: resolvePath(cwd, ".taco"), label: "project-taco" },
-            { dir: cwd, label: "project" },
-            ...(resolvePath(projectRoot) === resolvePath(cwd)
-                ? []
-                : [
-                      { dir: resolvePath(projectRoot, ".taco"), label: "project-taco" as const },
-                      { dir: projectRoot, label: "project" as const },
-                  ]),
-            { dir: userTaco, label: "user-taco" },
-            { dir: resolvePath(home, ".claude"), label: "user-claude" },
-        ],
+        get instructionDirs() {
+            const includeGlobal =
+                typeof options?.includeGlobalInstructions === "function"
+                    ? options.includeGlobalInstructions()
+                    : options?.includeGlobalInstructions !== false;
+            return [
+                { dir: resolvePath(cwd, ".taco"), label: "project-taco" as const },
+                { dir: cwd, label: "project" as const },
+                ...(resolvePath(projectRoot) === resolvePath(cwd)
+                    ? []
+                    : [
+                          {
+                              dir: resolvePath(projectRoot, ".taco"),
+                              label: "project-taco" as const,
+                          },
+                          { dir: projectRoot, label: "project" as const },
+                      ]),
+                ...(includeGlobal
+                    ? [
+                          { dir: userTaco, label: "user-taco" as const },
+                          { dir: resolvePath(home, ".claude"), label: "user-claude" as const },
+                      ]
+                    : []),
+            ];
+        },
         resolveAssociatedDirs,
     };
 }

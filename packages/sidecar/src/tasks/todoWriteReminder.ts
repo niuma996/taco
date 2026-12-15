@@ -9,12 +9,11 @@
  * calendar time), since that's what both the model and the tag system see.
  */
 
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
 import { appendUserTag } from "../tags/appendUserTag.ts";
 import { tagWrap } from "../tags/builder.ts";
-import { findActiveListId } from "./activeList.ts";
 import type { TaskStore } from "./taskTypes.ts";
-import { isUnfinishedStatus } from "./taskTypes.ts";
+import { findActiveListId, isUnfinishedStatus } from "./taskTypes.ts";
 
 /**
  * Number of assistant turns without a TodoWrite call before we remind.

@@ -467,7 +467,7 @@ function makeConfigCtx(calls: { method: string; params: unknown }[] = []) {
                 return {
                     global: {
                         defaultModel: "claude-opus-5",
-                        anthropicApiKey: { configured: true },
+                        apiKeys: { anthropic: { configured: true } },
                     },
                 } as R;
             }

@@ -16,14 +16,12 @@
 import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { IM_CWD_PREFIX } from "@taco-ai/protocol";
-import { JobAlreadyExistsError } from "../lib/jobsErrors.ts";
 import { createLogger } from "../lib/logger.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
 import { KeyedQueue } from "../store/serial.ts";
-import { isBuiltinJob } from "./builtinJobs.ts";
 import { assertSafeJobId, isSafeJobId } from "./jobId.ts";
 import type { Job } from "./types.ts";
+import { JobAlreadyExistsError } from "./types.ts";
 
 const log = createLogger("sidecar.scheduler.store");
 
@@ -137,22 +135,9 @@ export class JobStore {
         }
         try {
             const job = JSON.parse(raw) as Job;
-            if (!isBuiltinJob(job) && job.command !== "agent.invoke") {
-                log.warn(
-                    `job ${job.id} (${path}) uses legacy unsupported command ${JSON.stringify(job.command)}; recreate it with agent.invoke`,
-                );
-            }
-            const workspace =
-                typeof job.args?.workspace === "string" ? job.args.workspace : undefined;
-            if (
-                workspace?.startsWith(IM_CWD_PREFIX) &&
-                job.sessionStrategy !== undefined &&
-                job.sessionStrategy !== "reuse"
-            ) {
-                log.warn(
-                    `job ${job.id} (${path}) targets an IM workspace with unsupported sessionStrategy=${JSON.stringify(job.sessionStrategy)}; update it to "reuse"`,
-                );
-            }
+            // A job the current dispatcher cannot route is still returned: the
+            // file stays on disk so the user can edit or delete it, and only
+            // the scheduler refuses to fire it (see jobSupport.ts).
             return {
                 ...job,
                 history: job.history ?? [],

@@ -18,6 +18,7 @@
  * session's context window.
  */
 
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
 import type { InstructionsConfig } from "@taco-ai/protocol";
 import {
     type InstructionsResolution,
@@ -26,7 +27,6 @@ import {
     resolveInstructions,
 } from "../config/instructions.ts";
 import type { WorkspaceConfigSources } from "../config/workspaceConfigSources.ts";
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";

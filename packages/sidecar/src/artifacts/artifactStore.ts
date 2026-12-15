@@ -24,7 +24,7 @@ import type {
 import { detectMimeType, isModelImageMime } from "../attachments/mimeType.ts";
 
 import { createLogger } from "../lib/logger.ts";
-import { getPlansDir } from "../plan/planPersistence.ts";
+import { getPlansDir } from "../plan/planMode.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
 import {

@@ -14,7 +14,7 @@
  * partially applied.
  */
 
-import { type MemoryEntry, type MemoryEntryType, normalizeMemoryTopicId } from "../types.ts";
+import type { MemoryEntry, MemoryEntryType } from "../types.ts";
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -163,29 +163,17 @@ export const MAX_DREAM_ACTIONS = 40;
 /**
  * Point a plan's ids at the topics they name.
  *
- * The model is shown the ids as they sit on disk, and older topics keep the
- * underscores they were written with (`user_role_zh`). Resolve references
- * against the shown topics: an exact match first, then a unique normalized one.
+ * The model is shown the ids as they sit on disk, so an id that is not an
+ * exact view id names no topic: it stays unchanged and the validator rejects
+ * the plan.
  */
 export function resolveActionIds(
     actions: readonly DreamAction[],
     views: readonly DreamTopicView[],
 ): DreamAction[] {
-    const exact = new Set(views.map((view) => view.id));
-    const normalized = new Map<string, string[]>();
-    for (const view of views) {
-        const key = normalizeMemoryTopicId(view.id);
-        const bucket = normalized.get(key);
-        if (bucket) bucket.push(view.id);
-        else normalized.set(key, [view.id]);
-    }
-    const resolve = (id: string): string => {
-        if (exact.has(id)) return id;
-        const bucket = normalized.get(normalizeMemoryTopicId(id));
-        // An ambiguous key names two topics: leave the id alone and let the
-        // validator reject it rather than guess which one was meant.
-        return bucket && bucket.length === 1 ? bucket[0] : id;
-    };
+    // A topic id is only itself: an id that names no topic stays unchanged.
+    const byId = new Map(views.map((view) => [view.id, view.id]));
+    const resolve = (id: string): string => byId.get(id) ?? id;
     // A merge target names the topic to create, so it keeps its own id: mapping
     // it onto an existing topic would turn a runnable plan into a rejected one.
     const mergeTargets = new Set(

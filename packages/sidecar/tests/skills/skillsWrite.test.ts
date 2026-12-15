@@ -176,7 +176,7 @@ describe("skills write", () => {
     it("refuses a write into a directory the user never granted", async () => {
         await assert.rejects(
             () =>
-                writeSkill(params({ scope: "associated", dir: associated }), {
+                writeSkill(params({ layer: { layer: "associated", associatedDir: associated } }), {
                     workspaceDir: workspace,
                     associatedSkillDirs: [],
                 }),
@@ -208,10 +208,13 @@ describe("skills write", () => {
     });
 
     it("writes into a granted associated directory", async () => {
-        const written = await writeSkill(params({ scope: "associated", dir: associated }), {
-            workspaceDir: workspace,
-            associatedSkillDirs: [associated],
-        });
+        const written = await writeSkill(
+            params({ layer: { layer: "associated", associatedDir: associated } }),
+            {
+                workspaceDir: workspace,
+                associatedSkillDirs: [associated],
+            },
+        );
         assert.equal(
             written.absolutePath,
             join(associated, ".taco", "skills", "review", "SKILL.md"),
@@ -220,7 +223,15 @@ describe("skills write", () => {
 
     it("refuses an associated write without a directory", async () => {
         await assert.rejects(
-            () => writeSkill(params({ scope: "associated" }), { workspaceDir: workspace }),
+            // The wire schema requires associatedDir; call the writer directly
+            // to cover the guard beneath it.
+            () =>
+                writeSkill(
+                    params({ layer: { layer: "associated" } as SkillsWriteParams["layer"] }),
+                    {
+                        workspaceDir: workspace,
+                    },
+                ),
             /associated directory/,
         );
     });
@@ -259,8 +270,7 @@ describe("skills write", () => {
                     {
                         workspace: asWorkspaceId("/w"),
                         name: "review",
-                        scope: "associated",
-                        dir: associated,
+                        layer: { layer: "associated", associatedDir: associated },
                     },
                     { workspaceDir: workspace, associatedSkillDirs: [] },
                 ),
@@ -269,7 +279,9 @@ describe("skills write", () => {
     });
 
     it("uses the global layer for the global scope", async () => {
-        const written = await writeSkill(params({ scope: "global" }), { workspaceDir: workspace });
+        const written = await writeSkill(params({ layer: { layer: "global" } }), {
+            workspaceDir: workspace,
+        });
         assert.equal(written.absolutePath, resolve(written.absolutePath));
         assert.match(written.absolutePath, /skills[\\/]review[\\/]SKILL\.md$/);
     });

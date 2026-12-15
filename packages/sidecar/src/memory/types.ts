@@ -6,7 +6,8 @@
  * aligns with Claude Code's automemory.
  */
 
-import type { MemoryTopicEntry } from "@taco-ai/protocol";
+import { ErrorCodes, type MemoryTopicEntry } from "@taco-ai/protocol";
+import { DomainError } from "../lib/domainError.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 
 export type MemorySource = NonNullable<MemoryTopicEntry["sources"]>[number];
@@ -223,13 +224,18 @@ export interface MemoryExtractionGateState {
 // ─── errors ────────────────────────────────────────────────────────────────────
 
 /** Conflict signal thrown by writeMemory when on-disk hash doesn't match baseHash. */
-export class MemoryConflictError extends Error {
+export class MemoryConflictError extends DomainError {
+    /** Wire code, available on the thrown error as well as the RPC frame. */
+    readonly code = ErrorCodes.MemoryConflict;
+
     constructor(
         public readonly currentContent: string,
         public readonly currentHash: string,
     ) {
-        super("MEMORY.md changed on disk");
-        this.name = "MemoryConflictError";
+        super(ErrorCodes.MemoryConflict, "MEMORY.md changed on disk", {
+            currentContent,
+            currentHash,
+        });
     }
 }
 

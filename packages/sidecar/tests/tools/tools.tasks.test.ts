@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import { buildSessionTaskState } from "../../src/runtime/session/sessionTaskState.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
 import { loadAllTaskLists, saveTaskListToDisk } from "../../src/tasks/taskPersistence.ts";
+import { createTaskStore } from "../../src/tasks/taskTypes.ts";
 import { createTaskCreateTool } from "../../src/tools/taskCreate.ts";
 import { createTaskListTool } from "../../src/tools/taskList.ts";
 import { createTaskUpdateTool } from "../../src/tools/taskUpdate.ts";
@@ -53,36 +53,48 @@ for (const toolName of ["taskCreate", "todoWrite"] as const) {
     });
 }
 
-it("migrates legacy task IDs on restore and persists usable IDs through todoWrite", async () => {
+it("skips a task file without schemaVersion and leaves it on disk", async () => {
     const root = await mkdtemp(join(tmpdir(), "taco-task-restore-"));
     try {
         const initial = await buildSessionTaskState(TEST_SESSION_ID, root);
-        for (const id of ["old-list", "current-list"]) {
-            const list = createTaskList(initial.taskStore, id, id);
-            const task = addTask(initial.taskStore, id, {
-                ...taskInput,
-                status: id === "old-list" ? "completed" : "pending",
-            });
-            task.id = "task-1";
-            await saveTaskListToDisk(initial.tasksDir, list);
-            if (id === "old-list") {
-                // Unversioned files are also a supported legacy format.
-                const raw = JSON.parse(
-                    await readFile(join(initial.tasksDir, `${id}.json`), "utf-8"),
-                );
-                delete raw.schemaVersion;
-                await writeFile(join(initial.tasksDir, `${id}.json`), JSON.stringify(raw));
-            }
-        }
+        const list = createTaskList(initial.taskStore, "old-list", "old-list");
+        addTask(initial.taskStore, "old-list", taskInput);
+        await saveTaskListToDisk(initial.tasksDir, list);
+
+        const path = join(initial.tasksDir, "old-list.json");
+        const raw = JSON.parse(await readFile(path, "utf-8"));
+        delete raw.schemaVersion;
+        const stripped = JSON.stringify(raw);
+        await writeFile(path, stripped);
+
+        // A file without a version predates versioning: it is skipped, not
+        // read as v1.
+        assert.deepEqual(await loadAllTaskLists(initial.tasksDir), []);
+        const restored = await buildSessionTaskState(TEST_SESSION_ID, root);
+        assert.equal(restored.taskStore.lists.get("old-list"), undefined);
+        // The file stays on disk, unchanged — nothing rewrites or deletes it.
+        assert.equal(await readFile(path, "utf-8"), stripped);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+it("restores task IDs exactly as written and persists usable IDs through todoWrite", async () => {
+    const root = await mkdtemp(join(tmpdir(), "taco-task-restore-"));
+    try {
+        const initial = await buildSessionTaskState(TEST_SESSION_ID, root);
+        const list = createTaskList(initial.taskStore, "current-list", "current-list");
+        const task = addTask(initial.taskStore, "current-list", taskInput);
+        // A legacy-shaped id is kept verbatim — the loader no longer rewrites it.
+        task.id = "task-1";
+        await saveTaskListToDisk(initial.tasksDir, list);
 
         const restored = await buildSessionTaskState(TEST_SESSION_ID, root);
         const store = restored.taskStore;
-        const old = store.lists.get("old-list");
         const current = store.lists.get("current-list");
-        assert.ok(old && current);
+        assert.ok(current);
         assert.equal(store.currentListId, current.id);
-        assert.notEqual(old.tasks[0].id, current.tasks[0].id);
-        assert.notEqual(current.tasks[0].id, "task-1");
+        assert.equal(current.tasks[0].id, "task-1");
         assert.equal(current.metadata.nextTaskId, 2);
         assert.equal(current.tasks[0].content, taskInput.content);
         const update = createTaskUpdateTool(
@@ -91,12 +103,10 @@ it("migrates legacy task IDs on restore and persists usable IDs through todoWrit
             testTaskPublisher(),
             TEST_SESSION_ID,
         );
-        for (const taskId of ["task-1", old.tasks[0].id]) {
-            await assert.rejects(
-                invokeTool(update, { taskId, updates: { status: "failed" } }, context),
-                /Task not found/,
-            );
-        }
+        await assert.rejects(
+            invokeTool(update, { taskId: "task-99", updates: { status: "failed" } }, context),
+            /Task not found/,
+        );
         const listed = await invokeTool(createTaskListTool(store), {}, context);
         assert.ok(JSON.stringify(listed.content).includes(current.tasks[0].id));
         const originalId = current.tasks[0].id;
@@ -128,7 +138,6 @@ it("migrates legacy task IDs on restore and persists usable IDs through todoWrit
         const reattached = await buildSessionTaskState(TEST_SESSION_ID, root);
         const replacement = reattached.taskStore.lists.get(current.id)?.tasks[0];
         assert.equal(replacement?.id, replacementId);
-        assert.equal(reattached.taskStore.lists.get("old-list")?.tasks[0].id, old.tasks[0].id);
         await invokeTool(
             createTaskUpdateTool(
                 reattached.taskStore,

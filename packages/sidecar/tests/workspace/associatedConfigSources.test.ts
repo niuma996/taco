@@ -274,11 +274,9 @@ describe("associated configuration layers", () => {
                 description: "Moved",
                 maxTurns: 10,
                 systemPrompt: "Updated",
-                scope: "associated",
-                dir: other,
+                layer: { layer: "associated", associatedDir: other },
                 previousAgentType: "shared",
-                previousScope: "associated",
-                previousDir: associated,
+                previousLayer: { layer: "associated", associatedDir: associated },
             },
             await readAssociatedAgents(ctx),
             ctx,
@@ -332,11 +330,13 @@ describe("associated configuration layers", () => {
         ] as const) {
             const skills = await callMethod<SkillsListResult>("skills.list", {
                 workspace,
-                params: { workspace: workspaceId, scope: "associated", dir },
+                params: {
+                    workspace: workspaceId,
+                    layer: { layer: "associated", associatedDir: dir },
+                },
             });
             assert.equal(skills.skills.length, 1);
             assert.equal(skills.skills[0]?.description, `${suffix} skill`);
-            assert.equal(skills.skills[0]?.associatedDir, dir);
             assert.deepEqual(skills.skills[0]?.layer, { layer: "associated", associatedDir: dir });
             const skillContent = await callMethod<SkillContentResult>("skills.content", {
                 workspace,
@@ -352,11 +352,13 @@ describe("associated configuration layers", () => {
 
             const agents = await callMethod<AgentsListResult>("agents.list", {
                 workspace,
-                params: { workspace: workspaceId, scope: "associated", dir },
+                params: {
+                    workspace: workspaceId,
+                    layer: { layer: "associated", associatedDir: dir },
+                },
             });
             assert.equal(agents.agents.length, 1);
             assert.equal(agents.agents[0]?.description, `${suffix} agent`);
-            assert.equal(agents.agents[0]?.associatedDir, dir);
             assert.deepEqual(agents.agents[0]?.layer, { layer: "associated", associatedDir: dir });
             const agentContent = await callMethod<AgentsContentResult>("agents.content", {
                 workspace,

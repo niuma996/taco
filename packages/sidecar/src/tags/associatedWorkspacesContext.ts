@@ -17,7 +17,7 @@
  * nothing to say about it, and a tag naming zero directories is noise.
  */
 
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { findBalancedTagsSkippingFences } from "./fenceAware.ts";

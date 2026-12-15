@@ -17,6 +17,7 @@ import {
     buildProjectManifestsHook,
     getProjectManifestsTagSpec,
 } from "@taco-ai/builtin-extensions/project-manifests";
+import type { ContextEvent } from "@taco-ai/extension-api";
 import { extensionSkillDirInputs } from "../../src/config/config.ts";
 import {
     activateExtensions,
@@ -27,7 +28,6 @@ import { gitContextHost, projectManifestsHost } from "../../src/extensions/built
 import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
-import type { ContextEvent } from "../../src/extensions/types.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { evaluateCommand } from "../../src/permissions/commandPolicy.ts";
 import { SlashNormalizedExecutionEnv } from "../../src/runtime/harness/slashNormalizedEnv.ts";

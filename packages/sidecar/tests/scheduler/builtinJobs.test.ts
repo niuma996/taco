@@ -10,7 +10,6 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { JobsScopeError } from "../../src/lib/jobsErrors.ts";
 import {
     defaultMemoryDreamJob,
     isBuiltinJob,
@@ -26,6 +25,7 @@ import { JobsController } from "../../src/scheduler/jobsController.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import { JobStore } from "../../src/scheduler/store.ts";
 import type { Job } from "../../src/scheduler/types.ts";
+import { JobsScopeError } from "../../src/scheduler/types.ts";
 
 /** Schedulers created by `setup`; stopped after each test so an enabled cron
  *  job's timer cannot keep the process alive. */

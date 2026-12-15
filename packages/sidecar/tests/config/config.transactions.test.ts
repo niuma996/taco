@@ -676,7 +676,7 @@ it("preserves nested provider credentials when resolving unrelated config change
         saveGlobalConfig({ apiKeys: { openai: "nested-openai", anthropic: "nested-anthropic" } });
         assert.equal(resolveConfig().apiKeys.openai, "nested-openai");
         assert.equal(resolveConfig().apiKeys.anthropic, "nested-anthropic");
-        assert.equal(resolveConfig({ openaiApiKey: "cli" }).apiKeys.openai, "cli");
+        assert.equal(resolveConfig({ apiKeys: { openai: "cli" } }).apiKeys.openai, "cli");
     } finally {
         if (previous === undefined) Reflect.deleteProperty(process.env, "TACO_HOME");
         else process.env.TACO_HOME = previous;

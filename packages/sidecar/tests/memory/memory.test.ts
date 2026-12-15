@@ -367,13 +367,13 @@ describe("store", () => {
         });
 
         it("updateTopic frontmatter omits updatedAt line when entry.updatedAt undefined (backward compat)", () => {
-            // Write a legacy-format file (no updatedAt line) and verify
+            // Write a topic file (no updatedAt line) and verify
             // readProjectTopics parses it correctly with updatedAt: undefined.
             const projDir = join(tmpRoot, "memory", "projects", workspaceKey("ws-test"));
             mkdirSync(projDir, { recursive: true });
             writeFileSync(
                 join(projDir, "old_style.md"),
-                "---\nname: Old\ndescription: desc\ntype: user\n---\n\nold content\n",
+                "---\ntopicCodec: 1\nname: Old\ndescription: desc\ntype: user\n---\n\nold content\n",
             );
             const store = mkStore();
             const got = store.getTopic("old_style");
@@ -444,6 +444,7 @@ describe("store", () => {
     describe("parseTopicFrontmatter", () => {
         it("parses a well-formed topic file", () => {
             const raw = `---
+topicCodec: 1
 name: User role
 description: User is admin
 type: user
@@ -464,8 +465,20 @@ Some content here.`;
             assert.equal(parseTopicFrontmatter("no frontmatter at all"), null);
         });
 
+        it("returns null when the codec marker is missing", () => {
+            const raw = `---
+name: x
+description: y
+type: user
+---
+
+content`;
+            assert.equal(parseTopicFrontmatter(raw), null);
+        });
+
         it("returns null when type is invalid", () => {
             const raw = `---
+topicCodec: 1
 name: x
 description: y
 type: bogus
@@ -657,8 +670,8 @@ describe("extractor", () => {
             );
         });
 
-        it("does not fork a legacy underscore id into a kebab-case duplicate", async () => {
-            const { extractor, appended } = makeExtractor(
+        it("adds the normalized form of an underscore id as a topic of its own", async () => {
+            const { extractor, appended, updates } = makeExtractor(
                 [
                     {
                         action: "add",
@@ -671,7 +684,25 @@ describe("extractor", () => {
                 [existingTopic({ id: "user_language" })],
             );
             await extractor.onRunEnd(conversation);
-            assert.equal(appended.length, 0);
+            // The underscore topic keeps its own id; the add does not touch it.
+            assert.deepEqual(updates, []);
+            assert.deepEqual(
+                appended.map((entry) => entry.id),
+                ["userlanguage"],
+            );
+        });
+
+        it("updates an underscore topic only by its exact id", async () => {
+            const { extractor, appended, updates } = makeExtractor(
+                [
+                    { action: "update", id: "userrolezh", content: "normalized form" },
+                    { action: "update", id: "user_role_zh", content: "exact id" },
+                ],
+                [existingTopic({ id: "user_role_zh" })],
+            );
+            await extractor.onRunEnd(conversation);
+            assert.deepEqual(updates, [{ id: "user_role_zh", content: "exact id" }]);
+            assert.deepEqual(appended, []);
         });
 
         it("shows existing content to the model so updates can keep its details", async () => {

@@ -9,6 +9,10 @@
  * again, the new fire is dropped — better than letting model turns
  * stack up. The lock is released in `finally` even on error.
  *
+ * A job the current dispatcher cannot route is never fired — see
+ * `unsupportedJobReason`. Its file stays on disk so the user can edit or
+ * delete it.
+ *
  * The `invoke` callback is supplied by the daemon (not owned by this
  * module) so the scheduler doesn't have to know how `agent.invoke`
  * dispatches into the workspace runtime. Returning a rejected promise
@@ -18,9 +22,11 @@
 import { randomUUID } from "node:crypto";
 import { readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isPidAlive } from "@taco-ai/shared/daemonPaths";
 import { createLogger } from "../lib/logger.ts";
 import type { ScheduledHandle } from "./cronerAdapter.ts";
 import { nextFireAfter, scheduleNext } from "./cronerAdapter.ts";
+import { unsupportedJobReason } from "./jobSupport.ts";
 import {
     DEFAULT_MAX_CONSECUTIVE_FAILURES,
     HISTORY_LIMIT,
@@ -30,17 +36,6 @@ import {
 } from "./types.ts";
 
 const log = createLogger("sidecar.scheduler");
-
-/** Only ESRCH proves the owner is gone; permission or probe failures do not. */
-function isPidAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (err) {
-        const code = (err as NodeJS.ErrnoException)?.code;
-        return code !== "ESRCH";
-    }
-}
 
 /** Post-fire counter state, plus the retirement verdict.
  *
@@ -207,10 +202,11 @@ export class Scheduler {
         }, LOCK_SWEEP_MS);
         this.sweepTimer.unref?.();
         const jobs = await this.opts.store.list();
+        const supported = jobs.filter((job) => job.enabled && this.isSupported(job));
         if (!this.bootReplayed) {
             this.bootReplayed = true;
-            for (const job of jobs) {
-                if (job.enabled && job.run_on_startup && this.shouldReplayMissedRun(job)) {
+            for (const job of supported) {
+                if (job.run_on_startup && this.shouldReplayMissedRun(job)) {
                     // Fire-and-forget — `start()` must not block on user prompts.
                     // The first regular schedule fire is independent; it will fire
                     // at its normal cadence.
@@ -220,8 +216,8 @@ export class Scheduler {
                 }
             }
         }
-        for (const job of jobs) {
-            if (job.enabled) this.attach(job);
+        for (const job of supported) {
+            this.attach(job);
         }
         log.info(`scheduler started with ${this.handles.size} job(s)`);
     }
@@ -241,7 +237,9 @@ export class Scheduler {
     async reload(id: string): Promise<void> {
         this.detach(id);
         const job = await this.opts.store.get(id);
-        if (job?.enabled) this.attach(job);
+        if (!job?.enabled) return;
+        if (!this.isSupported(job)) return;
+        this.attach(job);
     }
 
     /** Force-fire a job immediately, bypassing the schedule. Used by
@@ -251,6 +249,7 @@ export class Scheduler {
     async runNow(id: string): Promise<JobRunResult> {
         const job = await this.opts.store.get(id);
         if (!job) return { status: "failed", error: "job not found" };
+        if (!this.isSupported(job)) return { status: "failed", error: "unsupported job" };
         return this.runJob(job);
     }
 
@@ -277,7 +276,23 @@ export class Scheduler {
         }
     }
 
+    /**
+     * Whether the scheduler may fire `job`.
+     *
+     * A job the current dispatcher cannot route is refused here rather than
+     * dropped by the store: the file stays on disk so the user can edit or
+     * delete it, but the job never fires. One warning per refusal, naming the
+     * job and the reason — never the file path.
+     */
+    private isSupported(job: Job): boolean {
+        const reason = unsupportedJobReason(job);
+        if (reason === undefined) return true;
+        log.warn(`job ${job.id} is not fired: ${reason}`);
+        return false;
+    }
+
     private async runJob(job: Job): Promise<JobRunResult> {
+        if (!this.isSupported(job)) return { status: "failed", error: "unsupported job" };
         const lockPath = join(this.opts.lockDir ?? ".", `${job.id}.lock`);
         try {
             // `wx` → create-only; EEXIST means another invocation holds the lock.

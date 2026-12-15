@@ -16,7 +16,7 @@ export function frontmatterValue(value: string): string {
     return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-/** Encode new topics as versioned YAML 1.2; unmarked files retain literal legacy semantics. */
+/** Encode a topic as versioned YAML 1.2. Only files carrying the codec parse back. */
 export function buildTopicFile(entry: MemoryEntry): string {
     if (!entry.name.trim()) throw new Error("memory topic name must not be blank");
     const frontmatter: Record<string, unknown> = {
@@ -31,10 +31,9 @@ export function buildTopicFile(entry: MemoryEntry): string {
             ? {}
             : { explicitlyRequested: entry.explicitlyRequested }),
     };
-    // Keep fields consumed by pre-codec Taco releases in their old form during
-    // rollback: Date.parse(createdAt) and JSON.parse(sources) must still work.
-    // Under YAML 1.2, ISO timestamps are unquoted scalars, and single-line JSON
-    // arrays are valid YAML flow sequences.
+    // Under YAML 1.2 an ISO timestamp is an unquoted scalar and a single-line
+    // JSON array is a flow sequence, so both fields round-trip through the
+    // YAML parser unchanged.
     const yamlLines = stringify(frontmatter, { singleQuote: true, lineWidth: 0 })
         .trimEnd()
         .split("\n");
@@ -51,45 +50,17 @@ function parseTopic(raw: string): { frontmatter: TopicFrontmatter; content: stri
     const match = raw.match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n([\s\S]*)$/);
     if (!match) return null;
     const header = match[1];
-    let data: Record<string, unknown> = {};
+    let data: Record<string, unknown>;
     try {
         data = parseYamlRecord(header);
     } catch {
-        // Reject malformed marked files; unmarked legacy headers need not be YAML.
-        // A failed parse cannot distinguish a corrupt marked document from a
-        // legacy literal, so inspect only a possible top-level codec key.
-        const keys = header.matchAll(/^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|topicCodec))[\t ]*:/gm);
-        for (const [, key] of keys) {
-            try {
-                if (Object.hasOwn(parseYamlRecord(`${key}: null`), "topicCodec")) return null;
-            } catch {
-                // A malformed key cannot identify the versioned codec.
-            }
-        }
+        // Neither a corrupt marked file nor a file that is not YAML at all
+        // describes a topic; both are skipped.
+        return null;
     }
-    // YAML resolves quoted/escaped marker keys. Parsing success alone must not
-    // change unmarked legacy literals such as A # B, 'quoted', true or dates.
-    const marked = data && Object.hasOwn(data, "topicCodec");
-    if (marked) {
-        if (data.topicCodec !== 1) return null;
-    } else {
-        const get = (key: string): string =>
-            header.match(new RegExp(`^${key}:[\\t ]*([^\\r\\n]*)$`, "m"))?.[1]?.trim() ?? "";
-        data = Object.fromEntries(
-            ["name", "description", "type", "createdAt", "updatedAt", "archivedAt"].map((key) => [
-                key,
-                get(key),
-            ]),
-        );
-        const explicit = get("explicitlyRequested");
-        data.explicitlyRequested =
-            explicit === "true" ? true : explicit === "false" ? false : undefined;
-        try {
-            data.sources = JSON.parse(get("sources"));
-        } catch {
-            // Legacy provenance is best-effort, independently of the topic.
-        }
-    }
+    // The codec key is what tells a topic file apart from any other markdown
+    // that happens to sit in the topic directory. An unmarked file is skipped.
+    if (data.topicCodec !== 1) return null;
     const text = (key: string): string => {
         const value = data[key];
         return typeof value === "string" ? value : value instanceof Date ? value.toISOString() : "";
@@ -98,7 +69,7 @@ function parseTopic(raw: string): { frontmatter: TopicFrontmatter; content: stri
     if (!(MEMORY_ENTRY_TYPES as readonly string[]).includes(type)) return null;
     const createdAt = text("createdAt");
     const archivedAt = text("archivedAt");
-    const sources = parseSources(data.sources, marked);
+    const sources = parseSources(data.sources);
     return {
         content: match[2].trim(),
         frontmatter: {
@@ -131,7 +102,7 @@ export function decodeTopic(
 }
 
 /** Corrupt provenance must not hide an otherwise readable memory. */
-function parseSources(values: unknown, marked: boolean): NonNullable<MemoryEntry["sources"]> {
+function parseSources(values: unknown): NonNullable<MemoryEntry["sources"]> {
     if (!Array.isArray(values)) return [];
     const sources: NonNullable<MemoryEntry["sources"]>[number][] = [];
     for (const value of values) {
@@ -140,7 +111,7 @@ function parseSources(values: unknown, marked: boolean): NonNullable<MemoryEntry
         const scalarText = (candidate: unknown): string | undefined => {
             if (candidate instanceof Date) return candidate.toISOString();
             if (typeof candidate === "string") return candidate;
-            if (marked && typeof candidate === "number" && Number.isFinite(candidate)) {
+            if (typeof candidate === "number" && Number.isFinite(candidate)) {
                 return String(candidate);
             }
             return undefined;
@@ -159,7 +130,7 @@ function parseSources(values: unknown, marked: boolean): NonNullable<MemoryEntry
             (explicitlyRequested !== undefined && typeof explicitlyRequested !== "boolean")
         )
             continue;
-        const recordedAt = marked ? new Date(rawRecordedAt).toISOString() : rawRecordedAt;
+        const recordedAt = new Date(rawRecordedAt).toISOString();
         sources.push({
             sessionId,
             recordedAt,

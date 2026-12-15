@@ -46,7 +46,8 @@ type ShellToolResult = {
             | "permission_timeout"
             | "permission_aborted"
             | "permission_no_approver"
-            | "permission_im_channel";
+            | "permission_im_channel"
+            | "permission_unattended_bot";
     };
     isError: boolean;
 };
@@ -86,6 +87,7 @@ function denialReasonCode(
     if (reason === "aborted") return "permission_aborted";
     if (reason === "no_approver") return "permission_no_approver";
     if (reason === "im_channel") return "permission_im_channel";
+    if (reason === "unattended_bot") return "permission_unattended_bot";
     return "permission_denied";
 }
 

@@ -3,12 +3,11 @@ import type { SessionId, WorkspaceId } from "@taco-ai/protocol";
 import type { Static } from "typebox";
 import { Type } from "typebox";
 import type { AgentHarnessTool, ExecutionToolContext, TextContent } from "../runtime/pi/types.ts";
-import { findActiveListId } from "../tasks/activeList.ts";
 import { addTask, createTaskList } from "../tasks/taskMutations.ts";
 import { saveTaskListToDisk } from "../tasks/taskPersistence.ts";
 import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
-
-import { type TaskStore, taskItemSchema } from "../tasks/taskTypes.ts";
+import { findActiveListId, type TaskStore, taskItemSchema } from "../tasks/taskTypes.ts";
+import { textResult } from "./defineTool.ts";
 
 const taskCreateSchema = Type.Object({
     listName: Type.String({ description: "Task list name" }),
@@ -51,15 +50,10 @@ export function createTaskCreateTool(
             const existingActive = findActiveListId(store);
             if (existingActive) {
                 const existing = store.lists.get(existingActive);
-                return {
-                    content: [
-                        {
-                            type: "text",
-                            text: `A task list "${existing?.name ?? existingActive}" is still active with unfinished tasks. Only one list can be active at a time. Either finish the current list (taskUpdate each remaining task to completed/failed), or replace it wholesale with todoWrite. No new list was created.`,
-                        },
-                    ],
-                    details: { listId: null, taskCount: 0, taskIds: [] },
-                };
+                return textResult(
+                    `A task list "${existing?.name ?? existingActive}" is still active with unfinished tasks. Only one list can be active at a time. Either finish the current list (taskUpdate each remaining task to completed/failed), or replace it wholesale with todoWrite. No new list was created.`,
+                    { listId: null, taskCount: 0, taskIds: [] },
+                );
             }
             const listId = `list-${randomUUID()}`;
             const list = createTaskList(store, listId, params.listName);
@@ -70,15 +64,10 @@ export function createTaskCreateTool(
             }
             await saveTaskListToDisk(tasksDir, list);
             adapter.publishTasksUpdated(context.env.cwd as WorkspaceId, sessionId, store);
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: `Created list "${params.listName}" with ${taskIds.length} tasks: ${taskIds.join(", ")}`,
-                    },
-                ],
-                details: { listId, taskCount: taskIds.length, taskIds },
-            };
+            return textResult(
+                `Created list "${params.listName}" with ${taskIds.length} tasks: ${taskIds.join(", ")}`,
+                { listId, taskCount: taskIds.length, taskIds },
+            );
         },
     };
 }

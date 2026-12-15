@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
 import type { TacoToolContext } from "../../src/tools/context.ts";
 import { createWorktreeStartTool } from "../../src/tools/worktreeStart.ts";
-import type { WorktreeTurn } from "../../src/worktree/turnContext.ts";
-import { withWorktreeTurn } from "../../src/worktree/turnContext.ts";
+import type { WorktreeTurn } from "../../src/worktree/worktreeContext.ts";
+import { withWorktreeTurn } from "../../src/worktree/worktreeContext.ts";
 
 const context = {
     workspace: asWorkspaceId("/project"),

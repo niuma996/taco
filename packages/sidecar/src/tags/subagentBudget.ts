@@ -13,7 +13,7 @@
  * on every turn. A tail tag leaves the prefix byte-identical.
  */
 
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
 import { appendUserTag } from "./appendUserTag.ts";
 import { tagWrap } from "./builder.ts";
 

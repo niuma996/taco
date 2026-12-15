@@ -1,6 +1,6 @@
 ---
 name: create-agent
-description: Use when creating a custom agent definition, choosing its runtime (standard, claude-code, codex), configuring tool whitelists or context mode, or troubleshooting an agent profile.
+description: Use when creating a custom agent definition, choosing its runtime (standard, claude-code, codex, acp), configuring tool whitelists or context mode, or troubleshooting an agent profile.
 whenToUse: Covers agent .md frontmatter, read-only shell caveats, fork vs independent context, and directory precedence.
 metadata:
   version: "1.0.0"
@@ -34,10 +34,11 @@ Only `name` is required; all other keys are optional:
 - `maxTurns`: integer cap (clamped to 500).
 - `timeoutMinutes`: wall-clock timeout in minutes (clamped to 600).
 - `context`: `"independent"` (default — starts blank, sees only the caller's prompt) or `"fork"` (also receives the parent conversation transcript; costs more context and only applies to `runtime: standard`).
-- `runtime`: `"standard"` (default), `"claude-code"`, or `"codex"`.
+- `runtime`: `"standard"` (default), `"claude-code"`, `"codex"`, or `"acp"`.
 - `permissionMode`: for `claude-code` runtime (`auto`, `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`, `inherit`).
 - `cwd`: absolute path for `claude-code` runtime (omitted = calling workspace). Warn the user before setting `cwd` on a global agent, because every caller will run in that directory.
 - `codex`: optional block for `codex` runtime (`model`, `cwd`, `sandbox`: `read-only | workspace-write | danger-full-access`, `approvalPolicy`: `untrusted | on-failure | on-request | never`).
+- `acp`: optional block for `acp` runtime (`command` *(required)* — an executable serving the Agent Client Protocol over stdio, e.g. `your-agent` with `args: ["--acp"]`; plus `env`, `cwd`, `model`, `permissions`: `read-only | workspace-write | danger-full-access`, and `mcpServers`). ACP definitions live only in `$TACO_HOME/agents/` — the block names an arbitrary command, so workspace and associated directories must not carry one. The agent owns its toolset: `tools`, `permissionMode`, `maxTurns` and `context: fork` do not apply. The permission profile is a cooperative boundary answered on the agent's permission requests; it is not a sandbox.
 - `fewShots`: optional list of `{ user, assistant }` pairs injected ahead of the body.
 
 ## Critical Design Rules

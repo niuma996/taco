@@ -141,7 +141,7 @@ describe("memory sources", () => {
         const path = join(managed.topicDir, "managed.md");
         writeFileSync(
             path,
-            "---\nname: Updated\ndescription: Changed externally\ntype: project\n---\n\nlonger content",
+            "---\ntopicCodec: 1\nname: Updated\ndescription: Changed externally\ntype: project\n---\n\nlonger content",
         );
         assert.equal(resolveMemorySources(options).managedGlobal[0]?.entries[0]?.name, "Updated");
         assert.deepEqual(

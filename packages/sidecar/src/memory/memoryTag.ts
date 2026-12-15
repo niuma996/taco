@@ -15,7 +15,7 @@
  * A failing read MUST NOT fail the LLM call.
  */
 
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
 import { createLogger } from "../lib/logger.ts";
 import { appendUserTag } from "../tags/appendUserTag.ts";
 import { escapeTagText, tagWrap } from "../tags/builder.ts";

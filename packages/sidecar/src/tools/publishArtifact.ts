@@ -2,6 +2,7 @@ import { type Static, Type } from "typebox";
 import { artifactExecution } from "../artifacts/artifactOrigin.ts";
 import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import { textResult } from "./defineTool.ts";
 import type { TacoTool } from "./index.ts";
 
 const schema = Type.Object(
@@ -67,15 +68,10 @@ export function createPublishArtifactTool(store: ArtifactStore): TacoTool {
             const status = record.delivery
                 ? " Channel delivery is tracked separately. Stopping the turn does not recall a queued attachment; do not claim the file was sent."
                 : " Saved for local viewing only.";
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: `Published ${record.artifact.kind}: ${record.artifact.name}.${status}`,
-                    },
-                ],
-                details: { artifact: record.artifact },
-            };
+            return textResult(
+                `Published ${record.artifact.kind}: ${record.artifact.name}.${status}`,
+                { artifact: record.artifact },
+            );
         },
     };
 }

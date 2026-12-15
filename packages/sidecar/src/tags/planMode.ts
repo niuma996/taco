@@ -6,8 +6,8 @@
  * is suppressed once planExit clears `planState.active`.
  */
 
-import type { ContextEvent, ContextResult } from "../extensions/types.ts";
-import type { PlanModeState } from "../plan/planModeState.ts";
+import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
+import type { PlanModeState } from "../plan/planMode.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { tagWrap } from "./builder.ts";
 

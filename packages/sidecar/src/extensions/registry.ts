@@ -15,15 +15,8 @@ import {
     CHANNEL_NAME_WECOM,
 } from "@taco-ai/builtin-channels/names";
 import type { BuiltinManifest, BuiltinRegistryApi } from "@taco-ai/builtin-extensions/contract";
-import type { ChannelTypeDefinition } from "@taco-ai/extension-api";
-import type { ExtensionContributionSummary, ExtensionDisabledEntry } from "@taco-ai/protocol";
-import { isValidChannelId } from "../channels/configValidator.ts";
-import { registerExtensionTag, unregisterExtensionTag } from "../tags/registry.ts";
-import type { TagSpec } from "../tags/types.ts";
-import type { FileAccess } from "../tools/fileAccess.ts";
-import type { TacoTool } from "../tools/index.ts";
-import { isExtensionNameList, resolveExtensionConfig } from "./configuration.ts";
 import type {
+    ChannelTypeDefinition,
     ContextHook,
     ExtensionPermission,
     ExtensionSource,
@@ -33,7 +26,14 @@ import type {
     ToolCallHook,
     ToolResultHook,
     WorkspaceActivator,
-} from "./types.ts";
+} from "@taco-ai/extension-api";
+import type { ExtensionContributionSummary, ExtensionDisabledEntry } from "@taco-ai/protocol";
+import { isValidChannelId } from "../channels/configValidator.ts";
+import { registerExtensionTag, unregisterExtensionTag } from "../tags/registry.ts";
+import type { TagSpec } from "../tags/types.ts";
+import type { FileAccess } from "../tools/fileAccess.ts";
+import type { TacoTool } from "../tools/index.ts";
+import { isExtensionNameList, resolveExtensionConfig } from "./configuration.ts";
 
 export interface LoadedEntry {
     name: string;

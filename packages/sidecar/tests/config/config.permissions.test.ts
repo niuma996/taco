@@ -1,9 +1,13 @@
 // Config validation tests: command permissions (validators + disk edits) and mcpServers.
 
 import { strict as assert } from "node:assert";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+    readGlobalConfig,
     saveGlobalConfig,
+    tacoHome,
     validateCommandPermissions,
     validateMcpServers,
 } from "../../src/config/config.ts";
@@ -102,7 +106,7 @@ describe("validateCommandPermissions", () => {
 });
 
 describe("command permission canonical configuration", () => {
-    it("reads legacy rules as allow when allow is absent", () => {
+    it("ignores legacy rules when allow is absent", () => {
         assert.deepEqual(
             validateCommandPermissions(
                 { mode: "ask", rules: ["mmx *", "pnpm test"], deny: ["bash *"] },
@@ -110,7 +114,7 @@ describe("command permission canonical configuration", () => {
             ),
             {
                 mode: "ask",
-                allow: ["mmx *", "pnpm test"],
+                allow: [],
                 deny: ["bash *"],
             },
         );
@@ -163,6 +167,35 @@ describe("command permission canonical configuration", () => {
                 /allowedDirectories/,
             );
         }
+    });
+});
+
+describe("command permissions on disk", () => {
+    useTempTacoHome("permission-disk");
+
+    const path = () => join(tacoHome(), "taco.json");
+
+    it("ignores a rules-only file and leaves its bytes unchanged", () => {
+        writeFileSync(path(), JSON.stringify({ commandPermissions: { rules: ["ls *"] } }));
+        const before = readFileSync(path(), "utf8");
+        const resolved = validateCommandPermissions(
+            readGlobalConfig().commandPermissions,
+            "taco.json",
+        );
+        assert.deepEqual(resolved, { mode: "ask", allow: [], deny: [] });
+        assert.equal(readFileSync(path(), "utf8"), before);
+    });
+
+    it("still applies an explicit allow list", () => {
+        writeFileSync(
+            path(),
+            JSON.stringify({ commandPermissions: { mode: "auto", allow: ["ls *"] } }),
+        );
+        const resolved = validateCommandPermissions(
+            readGlobalConfig().commandPermissions,
+            "taco.json",
+        );
+        assert.deepEqual(resolved, { mode: "auto", allow: ["ls *"], deny: [] });
     });
 });
 

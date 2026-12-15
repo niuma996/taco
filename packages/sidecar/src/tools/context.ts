@@ -25,7 +25,7 @@ import type {
 } from "@taco-ai/protocol";
 import type { NodeExecutionEnv } from "../runtime/pi/node.ts";
 import type { Actor } from "../scheduler/types.ts";
-import type { WorktreeStart } from "../worktree/handoff.ts";
+import type { WorktreeStart } from "../worktree/worktreeContext.ts";
 
 /**
  * In-process self-RPC outbound. Mirrors the shape of every cross-process

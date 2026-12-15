@@ -69,3 +69,20 @@ export type JobRunResult = ProtocolJobRunResult;
 export const HISTORY_LIMIT = 20;
 
 export { DEFAULT_MAX_CONSECUTIVE_FAILURES } from "@taco-ai/protocol";
+
+import { DomainError } from "../lib/domainError.ts";
+
+export class JobsScopeError extends DomainError {
+    constructor(
+        public readonly code: "not_found" | "forbidden",
+        message: string,
+    ) {
+        super(code, message);
+    }
+}
+
+export class JobAlreadyExistsError extends DomainError {
+    constructor(id: string) {
+        super("conflict", `job already exists: ${id}`);
+    }
+}

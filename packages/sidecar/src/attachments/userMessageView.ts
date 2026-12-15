@@ -13,6 +13,7 @@
 import type {
     AgentMessageProvenance,
     MessageAttachment,
+    ProtocolContentBlock,
     UserMessageSegment,
 } from "@taco-ai/protocol";
 
@@ -24,7 +25,7 @@ import { stripHiddenTagsInMarkdown } from "../tags/policy/visibility.ts";
 import { parseAttachmentsTags } from "./attachmentsTag.ts";
 import { projectQuotedText } from "./quotedMessageView.ts";
 
-type Content = string | (TextContent | ImageContent)[];
+type Content = string | ProtocolContentBlock[];
 
 export interface UserMessageView {
     /** Author text and client images, excluding hidden and quoted blocks. */
@@ -137,7 +138,11 @@ export function viewUserContent(content: Content): UserMessageView {
           ? unwrapAgentText(content)
           : content.map((b) => (b.type === "text" ? { ...b, text: unwrapAgentText(b.text) } : b));
     const projection = projectQuotedText(rawText(displayContent), attachments);
-    const stripped = applyTuiVisibilityToContent(displayContent);
+    // The visibility pass only rewrites text blocks, so it keeps pi's narrower
+    // block union; a user message never carries anything but text and images.
+    const stripped = applyTuiVisibilityToContent(
+        displayContent as string | (TextContent | ImageContent)[],
+    );
     // The send-time tag is appended like the attachments tag, so stripping it
     // leaves a trailing blank run. Trim it, or the echo's text would never
     // equal the trimmed text the client showed optimistically.

@@ -8,13 +8,17 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import type { MemoryUpsertParams } from "@taco-ai/protocol";
 import { asSessionId, asWorkspaceId, MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
 import { Value } from "typebox/value";
-import { createPlanModeState, enterPlanMode, exitPlanMode } from "../../src/plan/planModeState.ts";
-import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
+import {
+    createPlanModeState,
+    enterPlanMode,
+    exitPlanMode,
+    NoopPlanPushAdapter,
+} from "../../src/plan/planMode.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import { createEditTool } from "../../src/runtime/pi/values.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
 import type { TaskList } from "../../src/tasks/taskTypes.ts";
+import { createTaskStore } from "../../src/tasks/taskTypes.ts";
 import type { TacoToolContext } from "../../src/tools/context.ts";
 import { defaultTools, defaultToolsWithTasks } from "../../src/tools/index.ts";
 import { createMemoryTool, type MemoryToolInput } from "../../src/tools/memory.ts";

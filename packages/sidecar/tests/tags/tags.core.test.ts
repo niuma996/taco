@@ -2,7 +2,7 @@
 
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import { createPlanModeState } from "../../src/plan/planModeState.ts";
+import { createPlanModeState } from "../../src/plan/planMode.ts";
 import { SYSTEM_PROMPT_SECTION_TAGS } from "../../src/prompts/buildSystemPrompt.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import { parseAskUserContext, rehydrateAskUserDetails } from "../../src/tags/askUserRehydrate.ts";
@@ -31,8 +31,8 @@ import {
     unregisterExtensionTag,
 } from "../../src/tags/registry.ts";
 import { buildActiveTasksContextHook } from "../../src/tasks/activeTasksTag.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
+import { createTaskStore } from "../../src/tasks/taskTypes.ts";
 import { TEST_DROP_TAG, TEST_EPHEMERAL_TAG } from "../_helpers/testTags.ts";
 
 const lt = "<";

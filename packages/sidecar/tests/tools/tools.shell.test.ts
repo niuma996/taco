@@ -143,6 +143,56 @@ describe("runShell — SIGTERM→SIGKILL escalation", () => {
                 `expected the grandchild to die with the process group, took ${Date.now() - started}ms`,
             );
         });
+
+        it("returns after an abort when a detached grandchild still holds the output pipes", async () => {
+            const dir = mkdtempSync(join(tmpdir(), "taco-shell-detached-"));
+            const ready = join(dir, "ready");
+            // `detached: true` puts the grandchild in its own process group, so
+            // the group kill cannot reach it — and `stdio: "inherit"` keeps the
+            // pipes open, which is what used to hang the tool call forever.
+            const script = `
+                const { spawn } = await import("node:child_process");
+                const { writeFileSync } = await import("node:fs");
+                const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], {
+                    detached: true,
+                    stdio: "inherit",
+                });
+                writeFileSync(process.argv[1], String(grandchild.pid));
+                setTimeout(() => {}, 10000);
+            `;
+            const command = [process.execPath, "--input-type=module", "-e", script, ready]
+                .map((arg) => `'${arg.replaceAll("'", "'\\''")}'`)
+                .join(" ");
+            const controller = new AbortController();
+            const pending = runShell(command, null, {
+                cwd: dir,
+                signal: controller.signal,
+                sigkillDelayMs: 50,
+            });
+            try {
+                const deadline = Date.now() + 5_000;
+                while (!existsSync(ready)) {
+                    assert.ok(Date.now() < deadline, "grandchild did not become ready");
+                    await setTimeout(5);
+                }
+                controller.abort();
+                const result = await Promise.race([pending, setTimeout(4_000).then(() => null)]);
+                assert.ok(result !== null, "runShell never returned while the pipes stayed open");
+                assert.equal(result.details.interrupted, true);
+            } finally {
+                controller.abort();
+                await Promise.race([pending, setTimeout(4_000)]);
+                const pid = existsSync(ready) ? Number(readFileSync(ready, "utf8")) : Number.NaN;
+                if (Number.isInteger(pid) && pid > 0) {
+                    try {
+                        process.kill(pid, "SIGKILL");
+                    } catch {
+                        /* already gone */
+                    }
+                }
+                rmSync(dir, { recursive: true, force: true });
+            }
+        });
     }
 });
 

@@ -1,16 +1,20 @@
 /** Local checkout validity is independent of history/storage ownership. */
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { ErrorCodes } from "@taco-ai/protocol";
 import { listGitWorktrees } from "../git/gitService.ts";
+import { DomainError } from "../lib/domainError.ts";
 import { gitDirectoryIdentity } from "./gitIdentity.ts";
 import { workspaceAccessPath } from "./pathIdentity.ts";
 import type { WorkspaceScope } from "./workspaceScope.ts";
 import { isSafeWorktreeName, WorktreeMetadataStore } from "./worktreeMetadata.ts";
 
-export class WorkspaceUnavailableError extends Error {
+export class WorkspaceUnavailableError extends DomainError {
     constructor() {
-        super("工作树目录已移除或已替换，仅可查看历史记录。请创建工作树后继续执行。");
-        this.name = "WorkspaceUnavailableError";
+        super(
+            ErrorCodes.InvalidState,
+            "工作树目录已移除或已替换，仅可查看历史记录。请创建工作树后继续执行。",
+        );
     }
 }
 

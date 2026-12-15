@@ -1,5 +1,5 @@
+import type { WorkspaceContribution } from "@taco-ai/extension-api";
 import type { ExtensionContributionSummary, ExtensionWorkspaceStatus } from "@taco-ai/protocol";
-import type { WorkspaceContribution } from "./types.ts";
 
 type Probe = NonNullable<WorkspaceContribution["activationStatus"]>;
 type ProbeResult = Awaited<ReturnType<Probe>>;

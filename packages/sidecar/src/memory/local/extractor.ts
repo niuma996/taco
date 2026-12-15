@@ -533,10 +533,8 @@ export class MemoryExtractorImpl implements MemoryExtractor {
         let unchanged = 0;
         let skipped = 0;
         let failed = false;
-        // Include normalized legacy ids so an add cannot fork an underscore id.
-        const knownAddIds = new Set(
-            existingTopics.flatMap((topic) => [topic.id, normalizeMemoryTopicId(topic.id)]),
-        );
+        // An add must not reuse an existing topic's id.
+        const knownAddIds = new Set(existingTopics.map((topic) => topic.id));
         for (const action of actions) {
             const id = action.action === "add" ? action.entry.id : action.id;
             try {

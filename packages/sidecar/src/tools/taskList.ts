@@ -1,7 +1,8 @@
 import { Type } from "typebox";
 import type { AgentHarnessTool, ExecutionToolContext, TextContent } from "../runtime/pi/types.ts";
-import { findActiveListId } from "../tasks/activeList.ts";
 import type { TaskStore } from "../tasks/taskTypes.ts";
+import { findActiveListId } from "../tasks/taskTypes.ts";
+import { textResult } from "./defineTool.ts";
 
 const taskListSchema = Type.Object({});
 
@@ -45,7 +46,7 @@ export function createTaskListTool(store: TaskStore): AgentHarnessTool<Execution
                 }
             }
             if (lines.length === 0) lines.push("No task lists yet.");
-            return { content: [{ type: "text", text: lines.join("\n") }], details: {} };
+            return textResult(lines.join("\n"), {});
         },
     };
 }

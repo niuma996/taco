@@ -41,6 +41,7 @@ import { Type } from "typebox";
 import { PRODUCT_NAME_EDIT_GUIDANCE } from "../config/productIdentity.ts";
 import { denialGuidance } from "../permissions/denialGuidance.ts";
 import type { TacoToolContext } from "./context.ts";
+import { textResult } from "./defineTool.ts";
 import type { TacoTool } from "./index.ts";
 
 const configGetSchema = Type.Object({});
@@ -194,15 +195,10 @@ function createConfigGet(): TacoTool {
                 throw new Error("configGet: no self-RPC dispatcher in this workspace");
             }
             const result = await ctx.call(RPC.settingsGet, ctx.workspace, undefined);
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: `${summarizeConfig(result.global)}\n\n${PRODUCT_NAME_RESTART_NOTE}`,
-                    },
-                ],
-                details: result.global,
-            };
+            return textResult(
+                `${summarizeConfig(result.global)}\n\n${PRODUCT_NAME_RESTART_NOTE}`,
+                result.global,
+            );
         },
     };
 }
@@ -312,17 +308,11 @@ function createConfigPatch(): TacoTool {
                     isError: true,
                 };
             }
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text:
-                            `Configuration updated.\n\n${summarizeConfig(result.global ?? {})}` +
-                            `\n\n${PRODUCT_NAME_RESTART_NOTE}`,
-                    },
-                ],
-                details: result,
-            };
+            return textResult(
+                `Configuration updated.\n\n${summarizeConfig(result.global ?? {})}` +
+                    `\n\n${PRODUCT_NAME_RESTART_NOTE}`,
+                result,
+            );
         },
     };
 }

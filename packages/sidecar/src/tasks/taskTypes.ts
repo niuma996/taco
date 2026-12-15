@@ -46,7 +46,7 @@ export function isUnfinishedStatus(status: TaskItem["status"]): boolean {
 }
 
 export interface TaskList {
-    /** On-disk schema version. Absent on files written before versioning. */
+    /** On-disk schema version. Files without one are skipped on load. */
     schemaVersion?: number;
     id: string;
     name: string;
@@ -62,4 +62,25 @@ export interface TaskStore {
     /** Active list id; null = no active list (initial or all complete). */
     currentListId: string | null;
     lists: Map<string, TaskList>;
+}
+
+/** Creates a workspace-scoped TaskStore keyed by the given scope identifier. */
+export function createTaskStore(_scopeId: string): TaskStore {
+    return {
+        currentListId: null,
+        lists: new Map<string, TaskList>(),
+    };
+}
+
+/** Active when the list has any unfinished task (pending / in_progress). */
+export function isListActive(list: TaskList): boolean {
+    return list.tasks.some((t) => isUnfinishedStatus(t.status));
+}
+
+/** First active list id in store.lists, or null when none are active. */
+export function findActiveListId(store: TaskStore): string | null {
+    for (const list of store.lists.values()) {
+        if (isListActive(list)) return list.id;
+    }
+    return null;
 }

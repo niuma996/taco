@@ -8,7 +8,7 @@
  *   3. CLI args (--default-model, --system-prompt, ...)
  */
 
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import {
     createServer as createNetServer,
     connect as netConnect,
@@ -44,6 +44,21 @@ import { StdioTransport } from "./server/stdioTransport.ts";
 import { DEFAULT_MARKER_PATH, UpgradeOrchestrator } from "./upgrader/orchestrator.ts";
 
 const log = createLogger("sidecar");
+
+/**
+ * Narrow a bound socket to the owning user. The runtime directory is 0755, so
+ * without this another local user who could reach the directory could drive
+ * RPCs — including spawning stdio MCP servers through a session's ephemeral
+ * list. Each socket is narrowed the moment its own listen succeeds; a window
+ * between bind and chmod leaves it open to them.
+ */
+function restrictSocket(path: string): void {
+    try {
+        chmodSync(path, 0o600);
+    } catch (err) {
+        log.warn(`could not restrict ${path} to 0600: ${String(err)}`);
+    }
+}
 
 /** Push tails untouched this long are pruned at daemon start. */
 const PUSH_TAIL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -92,14 +107,18 @@ interface ResolvedDeps {
  * need the same shared state, only the transport binding differs.
  */
 function resolveCliConfig(args: ReturnType<typeof parseArgs>): ReturnType<typeof resolveConfig> {
+    // The dedicated CLI flags land in the unified apiKeys map; the final
+    // `cliOverrides.apiKeys` spread in resolveConfig keeps them authoritative.
+    const apiKeys: Record<string, string> = {};
+    if (args["anthropic-api-key"]) apiKeys.anthropic = args["anthropic-api-key"];
+    if (args["openai-api-key"]) apiKeys.openai = args["openai-api-key"];
     return resolveConfig({
         defaultModel: args["default-model"],
         defaultProvider: args["default-provider"],
         sessionsRoot: args["sessions-root"],
         systemPrompt: args["system-prompt"],
         thinkingLevel: parseThinkingLevel(args["thinking-level"]),
-        anthropicApiKey: args["anthropic-api-key"],
-        openaiApiKey: args["openai-api-key"],
+        ...(Object.keys(apiKeys).length > 0 ? { apiKeys } : {}),
     });
 }
 
@@ -226,7 +245,7 @@ function pingControlOnce(path: string, timeoutMs: number): Promise<ControlProbe 
         };
         let buf = "";
         sock.once("connect", () => {
-            sock.write(`${JSON.stringify({ method: "control.ping", id: 1 })}\n`);
+            sock.write(`${JSON.stringify({ jsonrpc: "2.0", method: "control.ping", id: 1 })}\n`);
         });
         sock.on("data", (chunk: Buffer) => {
             buf += chunk.toString("utf8");
@@ -343,6 +362,7 @@ async function runDaemon(
         });
         controlServer.listen(controlSocketPath);
     });
+    if (IS_UNIX) restrictSocket(controlSocketPath);
 
     try {
         // One scheduler serves client requests and background invocations.
@@ -447,6 +467,7 @@ async function runDaemon(
             ndjsonServer.once("listening", () => resolve());
             ndjsonServer.listen(socketPath);
         });
+        if (IS_UNIX) restrictSocket(socketPath);
 
         log.info(
             `daemon listening ndjson=${socketPath} control=${controlSocketPath} sessionsRoot=${deps.sessionsRoot}`,

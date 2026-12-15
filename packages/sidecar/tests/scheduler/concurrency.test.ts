@@ -22,11 +22,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { JobsScopeError } from "../../src/lib/jobsErrors.ts";
 import { JobsController } from "../../src/scheduler/jobsController.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import { JobStore } from "../../src/scheduler/store.ts";
 import type { Job } from "../../src/scheduler/types.ts";
+import { JobsScopeError } from "../../src/scheduler/types.ts";
 
 async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
     const dir = await mkdtemp(join(tmpdir(), "taco-sched-conc-"));

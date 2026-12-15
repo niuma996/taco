@@ -45,6 +45,29 @@ const BUILTIN_TAG_REGISTRY = {
         description: "IM channel awareness (type + channel_id) — injected for IM sessions only",
     }),
 
+    /** Bot group chat context (roster + attention level). Injected during bot group turns. */
+    bot_group: defineTag({
+        name: "bot_group",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Bot group awareness (group_id + attention + roster) — injected during bot group turns only",
+    }),
+
+    /** Host-synthesized onboarding trigger for a bot's first DM turn — model-visible, hidden in TUI. */
+    bot_onboarding: defineTag({
+        name: "bot_onboarding",
+        scope: "user-request",
+        // Keep in context like ordinary conversation content (not `drop`, which strips before the LLM sees it).
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Host-synthesized trigger for a bot's proactive first-use message (hidden in TUI, model-visible)",
+    }),
+
     /** Per-turn artifact output directory directive for authorized IM turns. */
     artifact_output: defineTag({
         name: "artifact_output",

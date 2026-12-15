@@ -15,12 +15,12 @@ import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { parseImCwd } from "@taco-ai/protocol";
-import { JobAlreadyExistsError, JobsScopeError } from "../lib/jobsErrors.ts";
 import type { JobsControl } from "../runtime/serverRpcSurface.ts";
 import { BUILTIN_JOB_COMMANDS, isBuiltinJob } from "./builtinJobs.ts";
 import { createJobId } from "./jobId.ts";
 import type { Scheduler } from "./runner.ts";
 import type { Actor, Job, JobHistoryEntry, JobRunResult } from "./types.ts";
+import { JobAlreadyExistsError, JobsScopeError } from "./types.ts";
 
 export class JobsController implements JobsControl {
     constructor(

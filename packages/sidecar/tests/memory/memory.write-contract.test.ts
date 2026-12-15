@@ -70,7 +70,7 @@ describe("memory write contract", () => {
         } as unknown as MethodCtx<unknown>);
     }
 
-    it("roundtrips YAML provenance and preserves legacy topics", async () => {
+    it("roundtrips YAML provenance and preserves a topic written without it", async () => {
         await store.appendEntry({ ...entry, sources: [source, toolSource] });
         const raw = readFileSync(topicPath(), "utf8");
         assert.deepEqual(
@@ -85,7 +85,7 @@ describe("memory write contract", () => {
         ]);
         writeFileSync(
             topicPath(),
-            "---\nname: Legacy\ndescription: Old\ntype: user\n---\n\nLegacy body",
+            "---\ntopicCodec: 1\nname: Legacy\ndescription: Old\ntype: user\n---\n\nLegacy body",
         );
         const legacy = LocalMemoryStore.openByKey(store.dirKey).getTopic(entry.id);
         assert.equal(legacy?.content, "Legacy body");
@@ -101,15 +101,17 @@ describe("memory write contract", () => {
             '[null,{}, {"sessionId":"x","via":"guess","recordedAt":"bad"}]',
         ]) {
             const parsed = parseTopicFrontmatter(
-                `---\nname: Legacy\ntype: user\nsources: ${sources}\n---\n\nbody`,
+                `---\ntopicCodec: 1\nname: Legacy\ntype: user\nsources: ${sources}\n---\n\nbody`,
             );
             assert.equal(parsed?.name, "Legacy");
             assert.equal(parsed?.sources, undefined);
         }
         const parsed = parseTopicFrontmatter(
-            `---\nname: Valid\ntype: user\nsources: ${JSON.stringify([null, { ...source, recordedAt: "invalid" }, { ...source, recordedAt: " " }, { ...source, sessionId: " " }, { ...source, entryId: 1 }, { ...source, entryId: " " }, { ...source, via: " " }, source])}\n---\n\nbody`,
+            `---\ntopicCodec: 1\nname: Valid\ntype: user\nsources: ${JSON.stringify([null, { ...source, recordedAt: "invalid" }, { ...source, recordedAt: " " }, { ...source, sessionId: " " }, { ...source, entryId: 1 }, { ...source, entryId: " " }, { ...source, via: " " }, source])}\n---\n\nbody`,
         );
-        assert.deepEqual(parsed?.sources, [source]);
+        // A numeric identifier is normalised to its text form, so it is a
+        // source of its own rather than the one it was copied from.
+        assert.deepEqual(parsed?.sources, [{ ...source, entryId: "1" }, source]);
     });
 
     it("unions sources by session, via and entry identity, keeping the original record", () => {
@@ -204,7 +206,9 @@ describe("memory write contract", () => {
         const updated = await store.updateTopic(entry.id, entry.content, { description: "   " });
         assert.equal(updated.description, "");
         assert.equal(LocalMemoryStore.openByKey(store.dirKey).getTopic(entry.id)?.description, "");
-        const parsed = parseTopicFrontmatter("---\nname: \ndescription: \ntype: user\n---\n\nbody");
+        const parsed = parseTopicFrontmatter(
+            "---\ntopicCodec: 1\nname: \ndescription: \ntype: user\n---\n\nbody",
+        );
         assert.equal(parsed?.name, "");
         assert.equal(parsed?.description, "");
     });

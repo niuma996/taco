@@ -26,7 +26,13 @@ import type {
     WorkspaceAssociationWrite,
     WorkspaceId,
 } from "@taco-ai/protocol";
-import { IM_CWD_PREFIX, makeImPeerAssociationId, parseImCwd } from "@taco-ai/protocol";
+import {
+    BOT_CWD_PREFIX,
+    ErrorCodes,
+    IM_CWD_PREFIX,
+    makeImPeerAssociationId,
+    parseImCwd,
+} from "@taco-ai/protocol";
 import { tacoHome } from "../config/tacoHome.ts";
 import { createLogger } from "../lib/logger.ts";
 import {
@@ -40,38 +46,23 @@ import { SerialChain } from "../store/serial.ts";
 const log = createLogger("workspace:associations");
 
 /** On-disk schema version. Bumped when the document shape changes. */
-const ASSOCIATIONS_DOCUMENT_VERSION = 3;
+const ASSOCIATIONS_DOCUMENT_VERSION = 4;
 /** A crashed writer must not leave every later association write blocked. */
 const ASSOCIATIONS_LOCK_STALE_MS = 60_000;
 const ASSOCIATIONS_LOCK_RETRY_MS = 10;
 
-/** Per-root configuration grants, keyed by root path. */
-type GrantsByPath = Record<string, WorkspaceAssociationGrants>;
-
-/**
- * The grants of one storage level, keyed by root path.
- *
- * Kept in a bucket parallel to the roots arrays rather than inside them: a
- * v3 document must stay readable by a v2 sidecar, which would read an
- * object-shaped roots array as empty. The parallel map is simply unknown to
- * the old reader, so the roots it does understand survive untouched.
- */
-interface GrantsBuckets {
-    workspaces?: Record<string, GrantsByPath>;
-    channels?: Record<string, GrantsByPath>;
-    peers?: Record<string, GrantsByPath>;
-}
+/** The document's three scope buckets. */
+const BUCKET_NAMES = ["workspaces", "channels", "peers"] as const;
+type BucketName = (typeof BUCKET_NAMES)[number];
 
 export interface WorkspaceAssociationsDocument {
     version?: number;
     /** Workspace-scope sets, keyed by workspace id (cwd path or `im://` URL). */
-    workspaces?: Record<string, string[]>;
+    workspaces?: Record<string, WorkspaceAssociationEntry[]>;
     /** Channel-scope sets, keyed by channel id. */
-    channels?: Record<string, string[]>;
+    channels?: Record<string, WorkspaceAssociationEntry[]>;
     /** Peer-scope sets, keyed by channel/peer directory. */
-    peers?: Record<string, string[]>;
-    /** Per-root configuration grants, bucketed like the roots above. */
-    grants?: GrantsBuckets;
+    peers?: Record<string, WorkspaceAssociationEntry[]>;
 }
 
 /**
@@ -93,13 +84,14 @@ export function workspaceAssociationsPath(home: string = tacoHome()): string {
  * and the rule that rejected it — the user is looking at a permission grant
  * they tried to make and need to know which constraint blocked it.
  */
-export class AssociationValidationError extends Error {
+import { DomainError } from "../lib/domainError.ts";
+
+export class AssociationValidationError extends DomainError {
     constructor(
         message: string,
         readonly path: string,
     ) {
-        super(message);
-        this.name = "AssociationValidationError";
+        super(ErrorCodes.InvalidParams, message);
     }
 }
 
@@ -120,7 +112,7 @@ export interface AssociationStoreOptions {
  */
 function normalizeAssociationKey(key: WorkspaceAssociationKey): string {
     if (key.scope === "channel" || key.scope === "peer") return key.id;
-    if (key.id.startsWith(IM_CWD_PREFIX)) return key.id;
+    if (key.id.startsWith(IM_CWD_PREFIX) || key.id.startsWith(BOT_CWD_PREFIX)) return key.id;
     return path.resolve(key.id);
 }
 
@@ -149,39 +141,47 @@ export function associationAffectsWorkspace(cwd: string, key: WorkspaceAssociati
     return makeImPeerAssociationId(route.channelId, route.peerId) === key.id;
 }
 
-function associationBucket(
-    doc: WorkspaceAssociationsDocument,
-    scope: WorkspaceAssociationScope,
-): Record<string, string[]> | undefined {
-    if (scope === "channel") return doc.channels;
-    if (scope === "peer") return doc.peers;
-    return doc.workspaces;
-}
-
-function grantsBucket(
-    doc: WorkspaceAssociationsDocument,
-    scope: WorkspaceAssociationScope,
-): Record<string, GrantsByPath> | undefined {
-    const grants = doc.grants;
-    if (!grants) return undefined;
-    if (scope === "channel") return grants.channels;
-    if (scope === "peer") return grants.peers;
-    return grants.workspaces;
+function bucketName(scope: WorkspaceAssociationScope): BucketName {
+    if (scope === "channel") return "channels";
+    if (scope === "peer") return "peers";
+    return "workspaces";
 }
 
 /**
- * The grants of one root, or undefined when it has none.
+ * The bucket of one scope, or undefined when the document's is not a bucket.
+ *
+ * A hand-edited file can hold anything under a scope name; a bucket that is
+ * not a record of sets carries no associations and is never copied forward.
+ */
+function bucketOf(
+    doc: WorkspaceAssociationsDocument,
+    name: BucketName,
+): Record<string, WorkspaceAssociationEntry[]> | undefined {
+    const value: unknown = doc[name];
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    return value as Record<string, WorkspaceAssociationEntry[]>;
+}
+
+function associationBucket(
+    doc: WorkspaceAssociationsDocument,
+    scope: WorkspaceAssociationScope,
+): Record<string, WorkspaceAssociationEntry[]> | undefined {
+    return bucketOf(doc, bucketName(scope));
+}
+
+/**
+ * The grants of one entry.
  *
  * A corrupt grants value fails closed: an unparsable entry is treated as
  * "not granted" rather than "granted everything".
  */
-function grantsOf(byPath: GrantsByPath | undefined, root: string): WorkspaceAssociationGrants {
-    const raw = byPath?.[root];
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+function grantsOf(raw: unknown): WorkspaceAssociationGrants | undefined {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const source = raw as { agents?: unknown; skills?: unknown };
     const grants: WorkspaceAssociationGrants = {};
-    if (raw.agents === true) grants.agents = true;
-    if (raw.skills === true) grants.skills = true;
-    return grants;
+    if (source.agents === true) grants.agents = true;
+    if (source.skills === true) grants.skills = true;
+    return hasGrants(grants) ? grants : undefined;
 }
 
 /** Whether a root carries any grant at all. */
@@ -189,32 +189,37 @@ function hasGrants(grants: WorkspaceAssociationGrants): boolean {
     return grants.agents === true || grants.skills === true;
 }
 
-/**
- * Whether a write is the bare root list.
- *
- * A type guard rather than `Array.isArray`: the readonly array form does not
- * narrow through the built-in check.
- */
-function isRootList(
-    write: WorkspaceAssociationWrite | readonly string[],
-): write is readonly string[] {
-    return Array.isArray(write);
+/** One entry read off disk, or undefined when the value is not an entry. */
+function entryOf(raw: unknown): WorkspaceAssociationEntry | undefined {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const source = raw as { path?: unknown; grants?: unknown };
+    if (typeof source.path !== "string" || source.path.length === 0) return undefined;
+    const grants = grantsOf(source.grants);
+    return grants ? { path: source.path, grants } : { path: source.path };
 }
 
 /**
- * The entries of one root array, paired with their grants.
+ * The entries stored at one key.
  *
- * The grants map is keyed by the root's stored spelling, so a path that is
- * not in the map has no grants — the common case for a v1/v2 document.
+ * A bucket value that is not a list of entries yields none: a bare string
+ * array is not a set of roots and is never converted into one. An empty list
+ * is stored as "no entry" (see `set`), so it falls back like a missing key.
  */
-function entriesOf(
-    roots: readonly string[],
-    byPath: GrantsByPath | undefined,
-): WorkspaceAssociationEntry[] {
-    return roots.map((root) => {
-        const grants = grantsOf(byPath, root);
-        return hasGrants(grants) ? { path: root, grants } : { path: root };
-    });
+function entriesAt(
+    bucket: Record<string, WorkspaceAssociationEntry[]> | undefined,
+    id: string,
+): WorkspaceAssociationEntry[] | undefined {
+    const value = bucket?.[id];
+    if (!Array.isArray(value)) return undefined;
+    const entries = value
+        .map((raw) => entryOf(raw))
+        .filter((entry): entry is WorkspaceAssociationEntry => entry !== undefined);
+    return entries.length > 0 ? entries : undefined;
+}
+
+/** The bare path list of an entry set, in order. */
+function rootsOf(entries: readonly WorkspaceAssociationEntry[]): string[] {
+    return entries.map((entry) => entry.path);
 }
 
 /**
@@ -228,6 +233,8 @@ export class WorkspaceAssociationStore {
     private readonly filePath: string;
     /** Serializes writes; a rejected write must not poison the chain. */
     private readonly writes = new SerialChain();
+    /** A refused file is reported once; later reads stay silent. */
+    private refusalWarned = false;
 
     constructor(options: AssociationStoreOptions = {}) {
         this.filePath = workspaceAssociationsPath(options.home);
@@ -240,13 +247,23 @@ export class WorkspaceAssociationStore {
      * the caller that needs the difference asks `resolve` for the source.
      */
     get(key: WorkspaceAssociationKey): WorkspaceAssociationResolution {
-        const doc = this.load();
+        const { doc } = this.load();
         const bucket = associationBucket(doc, key.scope);
-        const entry = bucket?.[normalizeAssociationKey(key)];
-        if (!Array.isArray(entry)) return { roots: [], entries: [] };
-        const roots = entry.filter((v): v is string => typeof v === "string");
-        const byPath = grantsBucket(doc, key.scope)?.[normalizeAssociationKey(key)];
-        return { roots, entries: entriesOf(roots, byPath) };
+        const entries = entriesAt(bucket, normalizeAssociationKey(key));
+        if (!entries) return { roots: [], entries: [] };
+        return { roots: rootsOf(entries), entries };
+    }
+
+    /** Return all local (non-virtual) workspace keys recorded in the store. */
+    listLocalWorkspaceKeys(): string[] {
+        const { doc } = this.load();
+        const keys = Object.keys(bucketOf(doc, "workspaces") ?? {});
+        return keys.filter(
+            (key) =>
+                !key.startsWith(IM_CWD_PREFIX) &&
+                !key.startsWith(BOT_CWD_PREFIX) &&
+                path.isAbsolute(key),
+        );
     }
 
     /**
@@ -272,15 +289,10 @@ export class WorkspaceAssociationStore {
     resolve(workspace: WorkspaceId): WorkspaceAssociationResolution {
         const id = normalizeAssociationKey({ scope: "workspace", id: workspace });
         const own: WorkspaceAssociationKey = { scope: "workspace", id };
-        const doc = this.load();
-        const ownEntry = doc.workspaces?.[id];
-        if (Array.isArray(ownEntry)) {
-            const roots = ownEntry.filter((v): v is string => typeof v === "string");
-            return {
-                roots,
-                entries: entriesOf(roots, doc.grants?.workspaces?.[id]),
-                source: own,
-            };
+        const { doc } = this.load();
+        const ownEntries = entriesAt(bucketOf(doc, "workspaces"), id);
+        if (ownEntries) {
+            return { roots: rootsOf(ownEntries), entries: ownEntries, source: own };
         }
         if (workspace.startsWith(IM_CWD_PREFIX)) {
             const route = parseImCwd(workspace);
@@ -289,21 +301,19 @@ export class WorkspaceAssociationStore {
                     scope: "peer",
                     id: makeImPeerAssociationId(route.channelId, route.peerId),
                 };
-                const peerEntry = doc.peers?.[peerKey.id];
-                if (Array.isArray(peerEntry)) {
-                    const roots = peerEntry.filter((v): v is string => typeof v === "string");
+                const peerEntries = entriesAt(bucketOf(doc, "peers"), peerKey.id);
+                if (peerEntries) {
                     return {
-                        roots,
-                        entries: entriesOf(roots, doc.grants?.peers?.[peerKey.id]),
+                        roots: rootsOf(peerEntries),
+                        entries: peerEntries,
                         source: peerKey,
                     };
                 }
-                const channelEntry = doc.channels?.[route.channelId];
-                if (Array.isArray(channelEntry)) {
-                    const roots = channelEntry.filter((v): v is string => typeof v === "string");
+                const channelEntries = entriesAt(bucketOf(doc, "channels"), route.channelId);
+                if (channelEntries) {
                     return {
-                        roots,
-                        entries: entriesOf(roots, doc.grants?.channels?.[route.channelId]),
+                        roots: rootsOf(channelEntries),
+                        entries: channelEntries,
                         source: { scope: "channel", id: route.channelId },
                     };
                 }
@@ -320,48 +330,42 @@ export class WorkspaceAssociationStore {
      * stale by the time it lands. An empty list removes the entry rather
      * than storing an empty one, so the channel fallback resumes to apply.
      *
-     * A legacy `roots`-only write keeps the grants of the paths it keeps:
-     * a client that cannot express grants must not be able to drop them.
+     * A file that is not a current document is never rewritten: writing over
+     * it would drop every other association it holds. The write fails
+     * instead, and the file stays as it is.
      */
     async set(
         key: WorkspaceAssociationKey,
-        write: WorkspaceAssociationWrite | readonly string[],
+        write: WorkspaceAssociationWrite,
     ): Promise<WorkspaceAssociationResolution> {
         const prepared = await this.writes.run(async () => {
             const release = await this.acquireFileLock();
             try {
-                const prepared = this.prepare(key, isRootList(write) ? { roots: write } : write);
+                const prepared = this.prepare(key, write);
                 // The lock must cover the read as well as the write. Separate
                 // store instances are used by daemon connections, so a lock
                 // only around persist() would still allow stale read-modify-
                 // writes to discard another connection's entry.
-                const doc = this.load();
-                const bucket =
-                    key.scope === "channel"
-                        ? "channels"
-                        : key.scope === "peer"
-                          ? "peers"
-                          : "workspaces";
-                const next: WorkspaceAssociationsDocument = { ...doc };
-                const entries = { ...(next[bucket] ?? {}) };
-                const grants: GrantsBuckets = { ...(next.grants ?? {}) };
-                const grantBucket = { ...(grants[bucket] ?? {}) };
-                const id = normalizeAssociationKey(key);
-                if (prepared.roots.length === 0) {
-                    delete entries[id];
-                    delete grantBucket[id];
-                } else {
-                    entries[id] = prepared.roots;
-                    if (Object.keys(prepared.grants).length > 0) {
-                        grantBucket[id] = prepared.grants;
-                    } else {
-                        delete grantBucket[id];
-                    }
+                const { doc, refused } = this.load();
+                if (refused) {
+                    throw new AssociationValidationError(
+                        "the workspace associations file is a pre-3.0 document and was not modified; move it aside and add the directories again",
+                        this.filePath,
+                    );
                 }
+                const bucket = bucketName(key.scope);
+                const next: WorkspaceAssociationsDocument = {
+                    version: ASSOCIATIONS_DOCUMENT_VERSION,
+                };
+                for (const name of BUCKET_NAMES) {
+                    const value = bucketOf(doc, name);
+                    if (value) next[name] = { ...value };
+                }
+                const entries = { ...(next[bucket] ?? {}) };
+                const id = normalizeAssociationKey(key);
+                if (prepared.entries.length === 0) delete entries[id];
+                else entries[id] = prepared.entries;
                 next[bucket] = entries;
-                grants[bucket] = grantBucket;
-                next.grants = grants;
-                next.version = ASSOCIATIONS_DOCUMENT_VERSION;
                 await this.persist(next);
                 return prepared;
             } finally {
@@ -372,63 +376,36 @@ export class WorkspaceAssociationStore {
     }
 
     /**
-     * Normalize a write into the roots to store plus the grants per root.
+     * Normalize a write into the entries to store.
      *
-     * Legacy writes read grants as part of preparation, so callers run this
-     * under the same inter-process lock as the document read-modify-write.
+     * Preparation runs under the same inter-process lock as the document
+     * read-modify-write, so a root the rules reject never reaches the file.
      */
     private prepare(
         key: WorkspaceAssociationKey,
         write: WorkspaceAssociationWrite,
     ): {
         roots: string[];
-        grants: GrantsByPath;
         entries: WorkspaceAssociationEntry[];
     } {
-        const grants: GrantsByPath = {};
         const entries: WorkspaceAssociationEntry[] = [];
         const roots: string[] = [];
         const seen = new Set<string>();
-        const incoming: readonly WorkspaceAssociationEntry[] | undefined = write.entries;
-        const candidates: readonly WorkspaceAssociationEntry[] =
-            incoming ?? (write.roots ?? []).map((path) => ({ path }));
-        for (const entry of candidates) {
+        for (const entry of write.entries) {
             const root = this.validateOne(key, entry.path, seen);
             if (root === undefined) continue;
             roots.push(root);
-            // A legacy path-only write keeps the grants of the paths it
-            // keeps: a client that cannot express grants must not be able to
-            // drop them.
-            const carried: WorkspaceAssociationGrants | undefined =
-                incoming === undefined ? this.storedGrants(key, entry.path) : entry.grants;
             const granted = {
-                ...(carried?.agents === true ? { agents: true } : {}),
-                ...(carried?.skills === true ? { skills: true } : {}),
+                ...(entry.grants?.agents === true ? { agents: true } : {}),
+                ...(entry.grants?.skills === true ? { skills: true } : {}),
             };
             if (hasGrants(granted)) {
-                grants[root] = granted;
                 entries.push({ path: root, grants: granted });
             } else {
                 entries.push({ path: root });
             }
         }
-        return { roots, grants, entries };
-    }
-
-    /**
-     * The grants a root currently carries at one key.
-     *
-     * Read from the stored document, so it reflects what was actually saved
-     * rather than what an earlier read of the same set saw.
-     */
-    private storedGrants(
-        key: WorkspaceAssociationKey,
-        root: string,
-    ): WorkspaceAssociationGrants | undefined {
-        const doc = this.load();
-        const byPath = grantsBucket(doc, key.scope)?.[normalizeAssociationKey(key)];
-        const grants = grantsOf(byPath, root);
-        return hasGrants(grants) ? grants : undefined;
+        return { roots, entries };
     }
 
     /**
@@ -481,7 +458,11 @@ export class WorkspaceAssociationStore {
         // The workspace's own path is compared as given: it is the directory
         // the user picked, and a workspace id that does not resolve to a
         // directory cannot contain anything.
-        if (key.scope === "workspace" && !key.id.startsWith(IM_CWD_PREFIX)) {
+        if (
+            key.scope === "workspace" &&
+            !key.id.startsWith(IM_CWD_PREFIX) &&
+            !key.id.startsWith(BOT_CWD_PREFIX)
+        ) {
             // The workspace's own directory, in its real form: `real` is
             // realpath'd, so comparing a merely-resolved path against it
             // would miss a symlinked parent (macOS resolves /var → /private/var)
@@ -513,22 +494,44 @@ export class WorkspaceAssociationStore {
     }
 
     /**
-     * Read the document from disk. A missing or corrupt file yields an empty
-     * document — never fatal, so a bad edit cannot lock the user out.
+     * Read the document from disk.
+     *
+     * A missing or corrupt file yields an empty document — never fatal, so a
+     * bad edit cannot lock the user out. A file that parses but is not a
+     * current document is refused: its associations are not read, and the
+     * file is left exactly as it is on disk.
      */
-    private load(): WorkspaceAssociationsDocument {
+    private load(): { doc: WorkspaceAssociationsDocument; refused: boolean } {
         try {
             const raw = fs.readFileSync(this.filePath, "utf8");
             const parsed: unknown = JSON.parse(raw);
             if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-                return parsed as WorkspaceAssociationsDocument;
+                const doc = parsed as WorkspaceAssociationsDocument;
+                if (doc.version === ASSOCIATIONS_DOCUMENT_VERSION) return { doc, refused: false };
+                this.warnRefused();
+                return { doc: {}, refused: true };
             }
         } catch (e) {
             if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
                 log.warn(`failed to read workspace associations: ${String(e)}`);
             }
         }
-        return {};
+        return { doc: {}, refused: false };
+    }
+
+    /**
+     * Warn once that the file on disk is not a current document.
+     *
+     * The warning names neither the file's path nor its contents: the path
+     * is the user's home directory, and the body may hold the directories
+     * the user granted.
+     */
+    private warnRefused(): void {
+        if (this.refusalWarned) return;
+        this.refusalWarned = true;
+        log.warn(
+            `workspace associations file ignored: not version ${ASSOCIATIONS_DOCUMENT_VERSION}`,
+        );
     }
 
     private async persist(doc: WorkspaceAssociationsDocument): Promise<void> {

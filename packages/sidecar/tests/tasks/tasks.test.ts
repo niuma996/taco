@@ -3,16 +3,18 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import type { ContextEvent } from "@taco-ai/extension-api";
 import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
-import type { ContextEvent } from "../../src/extensions/types.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
-import { findActiveListId, isListActive } from "../../src/tasks/activeList.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
-import { sessionTasksDir } from "../../src/tasks/sessionTasksDir.ts";
 import { addTask, createTaskList } from "../../src/tasks/taskMutations.ts";
-import { loadAllTaskLists, saveTaskListToDisk } from "../../src/tasks/taskPersistence.ts";
+import {
+    loadAllTaskLists,
+    saveTaskListToDisk,
+    sessionTasksDir,
+} from "../../src/tasks/taskPersistence.ts";
 import { TaskPushAdapter } from "../../src/tasks/taskPushAdapter.ts";
 import type { TaskList, TaskStore } from "../../src/tasks/taskTypes.ts";
+import { createTaskStore, findActiveListId, isListActive } from "../../src/tasks/taskTypes.ts";
 import { buildTodoWriteReminderContextHook } from "../../src/tasks/todoWriteReminder.ts";
 
 describe("activeList", () => {

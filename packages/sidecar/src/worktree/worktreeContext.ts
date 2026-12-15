@@ -1,3 +1,18 @@
+/**
+ * Worktree handoff contract, capability probe, and ephemeral per-turn context.
+ */
+
+import { AsyncLocalStorage } from "node:async_hooks";
+import type {
+    MessageAttachment,
+    MessageQuoteInput,
+    SessionId,
+    WorkspaceId,
+    WorktreeBase,
+    WorktreeHandoffParams,
+} from "@taco-ai/protocol";
+import type { ImageContent } from "../runtime/pi/types.ts";
+
 /** Git is probed at turn start; an unproven repository never receives the mutation tool. */
 export function worktreeCapabilityFromInventory(inventory: {
     readonly status: string;
@@ -19,4 +34,37 @@ Inspect Git status in the source checkout before handoff. The working_tree_chang
 worktreeStart creates a managed worktree and a new session, then executes the current user task there. Do not repeat the task or make the same edits in the source session after a successful call. Report the destination if the handoff fails; the tool retains any created session for inspection and retry.
 For a steered or queued request without source-turn context, pass a self-contained task explicitly. Only an ordinary prompt automatically carries its verbatim text, images and attachments.
 </worktree_isolation>`;
+}
+
+export interface WorktreeStartRequest {
+    readonly sourceWorkspace: WorkspaceId;
+    readonly sourceSessionId: SessionId;
+    readonly name: string;
+    readonly base?: WorktreeBase;
+    readonly task: string;
+    readonly images?: ImageContent[];
+    readonly attachments?: readonly MessageAttachment[];
+    readonly quotes?: readonly MessageQuoteInput[];
+    readonly signal?: AbortSignal;
+}
+
+type WorktreeStartResult = WorktreeHandoffParams;
+export type WorktreeStart = (request: WorktreeStartRequest) => Promise<WorktreeStartResult>;
+
+export interface WorktreeTurn {
+    readonly sourceSessionId: SessionId;
+    readonly text: string;
+    readonly images?: ImageContent[];
+    readonly attachments?: readonly MessageAttachment[];
+    readonly quotes?: readonly MessageQuoteInput[];
+}
+
+const current = new AsyncLocalStorage<WorktreeTurn>();
+
+export function withWorktreeTurn<T>(turn: WorktreeTurn, operation: () => Promise<T>): Promise<T> {
+    return current.run(turn, operation);
+}
+
+export function getWorktreeTurn(): WorktreeTurn | undefined {
+    return current.getStore();
 }

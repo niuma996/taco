@@ -63,7 +63,7 @@ export class DeadlineError extends Error {
 }
 
 export interface WithDeadlineOptions {
-    /** Maximum wait before the local race wins. Must be a positive finite number. */
+    /** Maximum wait before the local race wins. Must be a positive integer <= 2_147_483_647. */
     readonly timeoutMs: number;
     /**
      * Stable machine-routable token identifying which capability's timeout
@@ -91,6 +91,12 @@ export interface WithDeadlineOptions {
 }
 
 /**
+ * Largest delay Node's setTimeout accepts before overflowing signed 32-bit int and
+ * silently clamping to 1ms with TimeoutOverflowWarning.
+ */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/**
  * Races `promise` against a local deadline timer. The deadline signal is
  * fused with `externalSignal` so either can cancel the underlying call,
  * and `onTimeout` runs once if the local timer wins so the caller can
@@ -112,21 +118,36 @@ export async function withDeadline<T>(promise: Promise<T>, opts: WithDeadlineOpt
             `withDeadline: timeoutMs must be a positive finite number, got ${timeoutMs}`,
         );
     }
-    const ac = new AbortController();
-    const onExternalAbort = (): void => ac.abort();
-    if (externalSignal) {
-        if (externalSignal.aborted) ac.abort();
-        else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    // Require an integer delay <= 2^31 - 1 so fractional ms aren't silently
+    // truncated and oversized delays don't overflow Node's int32 timer into 1ms.
+    if (!Number.isInteger(timeoutMs)) {
+        throw new Error(`withDeadline: timeoutMs must be an integer, got ${timeoutMs}`);
     }
-    let timedOut = false;
-    const timer = setTimeout(() => {
-        timedOut = true;
-        ac.abort();
-    }, timeoutMs);
+    if (timeoutMs > MAX_TIMEOUT_MS) {
+        throw new Error(
+            `withDeadline: timeoutMs must be at most ${MAX_TIMEOUT_MS}, got ${timeoutMs}`,
+        );
+    }
+    if (externalSignal?.aborted) {
+        throw new DeadlineError(code, label, timeoutMs);
+    }
+    // setTimeout + AbortController is used for the local deadline instead of
+    // AbortSignal.timeout(): Node's AbortSignal.timeout creates an unref'd timer
+    // (letting the event loop exit before the deadline when no other ref'd handle
+    // exists) and cannot be cleared on fast settlement. AbortSignal.any still
+    // combines externalSignal without manual add/removeEventListener bookkeeping.
+    const timeoutAc = new AbortController();
+    const timer = setTimeout(() => timeoutAc.abort(), timeoutMs);
+    const signal = externalSignal
+        ? AbortSignal.any([externalSignal, timeoutAc.signal])
+        : timeoutAc.signal;
+    const abortRace = rejectOnAbort(signal, code, label, timeoutMs);
     try {
-        return await Promise.race([promise, rejectOnAbort(ac.signal, code, label, timeoutMs)]);
+        return await Promise.race([promise, abortRace.promise]);
     } catch (err) {
-        if (timedOut && onTimeout) {
+        // The local deadline won the race only when the timeout signal is the
+        // one that aborted — an external abort leaves it untouched.
+        if (timeoutAc.signal.aborted && !externalSignal?.aborted && onTimeout) {
             try {
                 await onTimeout();
             } catch {
@@ -137,8 +158,7 @@ export async function withDeadline<T>(promise: Promise<T>, opts: WithDeadlineOpt
         throw err;
     } finally {
         clearTimeout(timer);
-        if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
-        ac.abort();
+        abortRace.dispose();
     }
 }
 
@@ -147,16 +167,25 @@ function rejectOnAbort(
     code: string,
     label: string,
     timeoutMs: number,
-): Promise<never> {
-    return new Promise((_resolve, reject) => {
+): { promise: Promise<never>; dispose: () => void } {
+    let onAbort: (() => void) | undefined;
+    const promise = new Promise<never>((_resolve, reject) => {
         if (signal.aborted) {
             reject(new DeadlineError(code, label, timeoutMs));
             return;
         }
-        signal.addEventListener("abort", () => reject(new DeadlineError(code, label, timeoutMs)), {
-            once: true,
-        });
+        onAbort = () => reject(new DeadlineError(code, label, timeoutMs));
+        signal.addEventListener("abort", onAbort, { once: true });
     });
+    return {
+        promise,
+        dispose: () => {
+            if (onAbort) {
+                signal.removeEventListener("abort", onAbort);
+                onAbort = undefined;
+            }
+        },
+    };
 }
 
 /**

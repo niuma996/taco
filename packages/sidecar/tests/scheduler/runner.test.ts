@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { applyRunOutcome, Scheduler } from "../../src/scheduler/runner.ts";
+import { JobStore } from "../../src/scheduler/store.ts";
 import { DEFAULT_MAX_CONSECUTIVE_FAILURES, type Job } from "../../src/scheduler/types.ts";
 
 class MemoryStore {
@@ -611,7 +612,11 @@ test("start() removes lock files whose owning pid is dead", async () => {
     });
 });
 
-for (const code of ["EPERM", "EACCES", "EIO"]) {
+// The shared isPidAlive treats only EPERM as "the owner is still there"
+// (POSIX returns EPERM for a live process owned by another user). Any
+// other probe failure means we could not confirm the owner, so the lock
+// counts as abandoned.
+for (const code of ["EPERM"]) {
     test(`start() preserves a recent lock when probing its owner fails with ${code}`, async (t) => {
         await withTmp(async (dir) => {
             const job = intervalJob("protected", 60_000, { enabled: false });
@@ -635,6 +640,44 @@ for (const code of ["EPERM", "EACCES", "EIO"]) {
                 strictEqual(await readFile(join(dir, "protected.lock"), "utf8"), lock);
                 strictEqual((await scheduler.runNow(job.id)).status, "skipped");
                 strictEqual(invoked, false);
+            } finally {
+                scheduler.stop();
+            }
+        });
+    });
+}
+
+for (const code of ["EACCES", "EIO"]) {
+    test(`start() removes a recent lock when probing its owner fails with ${code}`, async (t) => {
+        await withTmp(async (dir) => {
+            const job = intervalJob("protected", 60_000, { enabled: false });
+            const lock = JSON.stringify({ pid: 12345, started_at: new Date().toISOString() });
+            await writeFile(join(dir, "protected.lock"), lock);
+            const store = new MemoryStore();
+            store.jobs.set(job.id, job);
+            let invoked = false;
+            const scheduler = new Scheduler({
+                store,
+                lockDir: dir,
+                invoke: async () => {
+                    invoked = true;
+                },
+            });
+            t.mock.method(process, "kill", () => {
+                throw Object.assign(new Error("cannot probe owner"), { code });
+            });
+            try {
+                await scheduler.start();
+                await readFile(join(dir, "protected.lock")).then(
+                    () => {
+                        throw new Error(`lock should have been removed after ${code}`);
+                    },
+                    (err: NodeJS.ErrnoException) => {
+                        strictEqual(err.code, "ENOENT");
+                    },
+                );
+                strictEqual((await scheduler.runNow(job.id)).status, "ok");
+                strictEqual(invoked, true);
             } finally {
                 scheduler.stop();
             }
@@ -781,5 +824,85 @@ test("start() leaves lock files held by a live, recent pid alone", async () => {
         const raw = await readFile(join(dir, "fresh.lock"), "utf-8");
         ok(raw.length > 0);
         scheduler.stop();
+    });
+});
+
+test("an unsupported job is never fired and its file is left untouched", async () => {
+    await withTmp(async (dir) => {
+        const store = new JobStore(dir);
+        const job = intervalJob("legacy", 50, { command: "shell.exec" });
+        await store.save(job);
+        const before = await readFile(join(dir, "legacy.json"), "utf8");
+
+        let invocations = 0;
+        const scheduler = new Scheduler({
+            store,
+            lockDir: dir,
+            invoke: async () => {
+                invocations += 1;
+            },
+        });
+        await scheduler.start();
+        await new Promise((r) => setTimeout(r, 150));
+        scheduler.stop();
+
+        strictEqual(invocations, 0);
+        const result = await scheduler.runNow("legacy");
+        strictEqual(result.status, "failed");
+        strictEqual(result.error, "unsupported job");
+        // The file is neither rewritten nor deleted.
+        strictEqual(await readFile(join(dir, "legacy.json"), "utf8"), before);
+    });
+});
+
+test("an IM job with an unsupported session strategy is never fired", async () => {
+    await withTmp(async (dir) => {
+        const store = new JobStore(dir);
+        await store.save(
+            intervalJob("im-legacy", 50, {
+                command: "agent.invoke",
+                args: { workspace: "im://channel/peer/chat", prompt: "ping" },
+                sessionStrategy: "new",
+            }),
+        );
+
+        let invocations = 0;
+        const scheduler = new Scheduler({
+            store,
+            lockDir: dir,
+            invoke: async () => {
+                invocations += 1;
+            },
+        });
+        await scheduler.start();
+        await new Promise((r) => setTimeout(r, 150));
+        scheduler.stop();
+
+        strictEqual(invocations, 0);
+        const result = await scheduler.runNow("im-legacy");
+        strictEqual(result.status, "failed");
+        strictEqual(result.error, "unsupported job");
+    });
+});
+
+test("a built-in job is still fired", async () => {
+    await withTmp(async (dir) => {
+        const store = new MemoryStore();
+        store.jobs.set(
+            "dream",
+            intervalJob("dream", 50, { command: "memory.dream", builtin: true }),
+        );
+        let invocations = 0;
+        const scheduler = new Scheduler({
+            store,
+            lockDir: dir,
+            invoke: async () => {
+                invocations += 1;
+            },
+        });
+        await scheduler.start();
+        await waitFor(() => invocations >= 1, 500);
+        scheduler.stop();
+        strictEqual(invocations >= 1, true);
     });
 });

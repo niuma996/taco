@@ -13,12 +13,24 @@
 
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import {
+    clearUpgradeMarker,
+    readUpgradeMarker as readSharedUpgradeMarker,
+    sameInstallPath,
+    type UpgradeMarker,
+    writeUpgradeMarker,
+} from "@taco-ai/shared/daemonPaths";
 import { tacoHome } from "../config/tacoHome.ts";
 import { createLogger } from "../lib/logger.ts";
-import { clearUpgradeMarker, readUpgradeMarker, sameInstallPath } from "./marker.ts";
-import type { UpgradeMarker } from "./types.ts";
 
 const log = createLogger("sidecar.upgrader");
+
+export { clearUpgradeMarker, sameInstallPath, type UpgradeMarker, writeUpgradeMarker };
+
+/** Read + parse the upgrade marker. Missing / malformed → null. */
+export function readUpgradeMarker(path: string): Promise<UpgradeMarker | null> {
+    return readSharedUpgradeMarker(path, (msg) => log.warn(msg));
+}
 
 export interface OrchestratorDeps {
     /** Absolute path to the upgrade-marker.json. Tests typically use

@@ -10,6 +10,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type {
+    ExtensionApiVersion,
+    ExtensionManifest,
+    ExtensionModule,
+    ExtensionSource,
+} from "@taco-ai/extension-api";
 import { tacoHome } from "../config/config.ts";
 import { createLogger } from "../lib/logger.ts";
 import { extensionRequireRoot } from "../runtime/runtimeResources.ts";
@@ -17,12 +23,6 @@ import { BUILTIN_EXTENSIONS } from "./builtinManifests.ts";
 import { resolveExtensionConfig } from "./configuration.ts";
 import { createExtensionApi } from "./extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "./registry.ts";
-import type {
-    ExtensionApiVersion,
-    ExtensionManifest,
-    ExtensionModule,
-    ExtensionSource,
-} from "./types.ts";
 
 const log = createLogger("taco-ext");
 

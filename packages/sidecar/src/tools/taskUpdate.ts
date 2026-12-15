@@ -2,12 +2,16 @@ import type { SessionId, WorkspaceId } from "@taco-ai/protocol";
 import type { Static } from "typebox";
 import { Type } from "typebox";
 import type { AgentHarnessTool, ExecutionToolContext, TextContent } from "../runtime/pi/types.ts";
-import { findActiveListId } from "../tasks/activeList.ts";
 import { updateTask } from "../tasks/taskMutations.ts";
 import { saveTaskListToDisk } from "../tasks/taskPersistence.ts";
 import type { TaskSnapshotPublisher } from "../tasks/taskPushAdapter.ts";
-
-import { isUnfinishedStatus, type TaskStore, taskStatusSchema } from "../tasks/taskTypes.ts";
+import {
+    findActiveListId,
+    isUnfinishedStatus,
+    type TaskStore,
+    taskStatusSchema,
+} from "../tasks/taskTypes.ts";
+import { textResult } from "./defineTool.ts";
 
 const taskUpdateSchema = Type.Object({
     taskId: Type.String({
@@ -68,17 +72,7 @@ export function createTaskUpdateTool(
                 adapter.publishTasksUpdated(context.env.cwd as WorkspaceId, sessionId, store);
             }
 
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: `Task "${task.content}" updated`,
-                    },
-                ],
-                details: {
-                    taskId: params.taskId,
-                },
-            };
+            return textResult(`Task "${task.content}" updated`, { taskId: params.taskId });
         },
     };
 }

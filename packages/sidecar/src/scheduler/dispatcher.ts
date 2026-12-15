@@ -21,15 +21,16 @@ import {
     asWorkspaceId,
     createRpcRequest,
     ErrorCodes,
+    parseBotCwd,
     RPC,
-    type RpcRequest,
-    type RpcResponse,
+    type RpcCall,
 } from "@taco-ai/protocol";
-
+import { withBotTurnGovernance } from "../bots/botTurnContext.ts";
 import { createLogger } from "../lib/logger.ts";
 import { textFromAgentMessage } from "../runtime/harness/messageText.ts";
 import type { QueuedOutcome, QueuedWatch } from "../runtime/harness/queuedWatch.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
+import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { ScheduledFireSettle, ScheduledWorkHooks } from "../work/workHooks.ts";
 import { isBuiltinJob } from "./builtinJobs.ts";
 import { isJobCaller } from "./invocationContext.ts";
@@ -41,7 +42,7 @@ const log = createLogger("sidecar.scheduler.dispatcher");
 /** Minimal surface the dispatcher needs from SidecarServer. Kept narrow
  *  so tests can stub it without dragging in the full ServerRpcSurface. */
 interface DispatchSurface {
-    dispatchRpc(req: RpcRequest): Promise<RpcResponse>;
+    dispatchRpc(req: RpcCall): Promise<CommandResponse>;
     lookupRoute?(workspace: string): { sessionId: string } | undefined;
     /** Buffer queue events before prompting; absent on test stubs. */
     queueWatch?(workspace: string, sessionId: string): QueuedWatch | undefined;
@@ -139,9 +140,16 @@ export function createJobDispatcher(
         }
         const workspace = typeof job.args.workspace === "string" ? job.args.workspace : "*";
         const server = resolveServer(workspace);
+        const botScope = parseBotCwd(workspace);
+        const invoke = () => invokeAgent(server, job, workspace, options, fire);
         switch (job.command) {
             case "agent.invoke":
-                return invokeAgent(server, job, workspace, options, fire);
+                return botScope
+                    ? withBotTurnGovernance(
+                          { origin: "scheduled-job", botId: botScope.botId, workTracked: true },
+                          invoke,
+                      )
+                    : invoke();
             default:
                 throw new UnsupportedScheduledCommand(job.command);
         }
@@ -518,8 +526,7 @@ async function attachAndPrompt(
  *  rejects the second prompt with `LaneBusy` → `SessionBusy`. Failing the
  *  fire is what led the observed IM session to conclude "this is a deadlock".
  *  Queue the prompt as a follow-up instead — consumed at the run's next
- *  `may_finish` boundary — mirroring the IM ingress busy path
- *  (channels/ingress.ts deliverAsFollowUp).
+ *  `may_finish` boundary — so the fire waits its turn instead of failing.
  *
  *  If the run ended between the rejection and the enqueue (mode "idle"), retry
  *  the prompt once so the fire isn't left sitting in an unconsumed inbox. */

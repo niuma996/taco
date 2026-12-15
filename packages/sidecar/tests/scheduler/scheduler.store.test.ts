@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { JobAlreadyExistsError } from "../../src/lib/jobsErrors.ts";
 import { InvalidJobIdError } from "../../src/scheduler/jobId.ts";
 import { JobStore } from "../../src/scheduler/store.ts";
 import type { Job } from "../../src/scheduler/types.ts";
+import { JobAlreadyExistsError } from "../../src/scheduler/types.ts";
 import { KeyedQueue } from "../../src/store/serial.ts";
 
 describe("store", () => {

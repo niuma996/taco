@@ -56,10 +56,11 @@ function waitForInitialize(path, timeoutMs = 5_000) {
         let buf = "";
         sock.on("connect", () => {
             const req = {
+                jsonrpc: "2.0",
                 id: "boot-timing-probe",
                 commandId: "boot-timing-probe",
                 method: "initialize",
-                params: { protocolVersion: { major: 2, minor: 0 }, clientCapabilities: {} },
+                params: { protocolVersion: { major: 3, minor: 0 }, clientCapabilities: {} },
             };
             sock.write(`${JSON.stringify(req)}\n`);
         });
@@ -69,10 +70,18 @@ function waitForInitialize(path, timeoutMs = 5_000) {
             if (nl === -1) return;
             try {
                 const frame = JSON.parse(buf.slice(0, nl));
-                if (frame.id === "boot-timing-probe" && typeof frame.ok === "boolean") {
+                if (frame.id === "boot-timing-probe") {
                     clearTimeout(timer);
                     sock.destroy();
-                    resolve();
+                    if ("result" in frame && !("error" in frame)) {
+                        resolve();
+                    } else {
+                        reject(
+                            new Error(
+                                `initialize rejected: ${frame.error?.data?.code ?? frame.error?.code ?? "unknown_error"}`,
+                            ),
+                        );
+                    }
                 }
             } catch {
                 clearTimeout(timer);

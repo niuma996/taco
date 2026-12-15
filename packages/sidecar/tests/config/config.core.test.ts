@@ -40,8 +40,6 @@ describe("saveGlobalConfig round-trip", () => {
         { name: "sessionsRoot", value: "/tmp/sessions" },
         { name: "systemPrompt", value: "be terse" },
         { name: "thinkingLevel", value: "medium" },
-        { name: "anthropicApiKey", value: "sk-ant-test" },
-        { name: "openaiApiKey", value: "sk-openai-test" },
         {
             name: "commandPermissions",
             value: { mode: "auto", allow: ["pnpm test"], deny: [] },
@@ -61,8 +59,6 @@ describe("saveGlobalConfig round-trip", () => {
         "sessionsRoot",
         "systemPrompt",
         "thinkingLevel",
-        "anthropicApiKey",
-        "openaiApiKey",
         "artifactRetentionDays",
         "userAgent",
         "productName",
@@ -115,6 +111,45 @@ describe("saveGlobalConfig round-trip", () => {
         saveGlobalConfig({ compaction: { threshold: 0.6 } });
         const after = readGlobalConfig();
         assert.deepEqual(after.compaction, { enabled: true, threshold: 0.6 });
+    });
+});
+
+describe("top-level API key fields", () => {
+    useTempTacoHome("config-top-level-keys");
+
+    // Pre-3.0 taco.json carried top-level anthropicApiKey / openaiApiKey. 3.0
+    // reads only the `apiKeys` map — the top-level fields are ignored and the
+    // file is left exactly as it was.
+    const writeRaw = (shape: Record<string, unknown>) => {
+        writeFileSync(join(tacoHome(), "taco.json"), JSON.stringify(shape));
+    };
+
+    it("does not fold a top-level anthropicApiKey into apiKeys", () => {
+        writeRaw({ anthropicApiKey: "sk-ant-old", openaiApiKey: "sk-openai-old" });
+        const after = readGlobalConfig();
+        assert.equal(after.apiKeys?.anthropic, undefined);
+        assert.equal(after.apiKeys?.openai, undefined);
+        assert.equal(resolveConfig().apiKeys.anthropic, "");
+    });
+
+    it("leaves the file bytes unchanged after a read", () => {
+        writeRaw({ anthropicApiKey: "sk-ant-old" });
+        const path = join(tacoHome(), "taco.json");
+        const before = readFileSync(path, "utf8");
+        readGlobalConfig();
+        assert.equal(readFileSync(path, "utf8"), before);
+    });
+
+    it("keeps an explicit apiKeys entry", () => {
+        writeRaw({ anthropicApiKey: "sk-ant-old", apiKeys: { anthropic: "sk-ant-new" } });
+        assert.equal(readGlobalConfig().apiKeys?.anthropic, "sk-ant-new");
+    });
+
+    it("does not fold the top-level key into apiKeys on save", () => {
+        writeRaw({ anthropicApiKey: "sk-ant-old", openaiApiKey: "sk-openai-old" });
+        saveGlobalConfig({ defaultModel: "anthropic/claude-sonnet" });
+        assert.equal(readGlobalConfig().apiKeys?.anthropic, undefined);
+        assert.equal(resolveConfig().apiKeys.anthropic, "");
     });
 });
 

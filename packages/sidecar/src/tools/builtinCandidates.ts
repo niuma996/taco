@@ -9,7 +9,7 @@ import type { ToolCandidate } from "../runtime/harness/deferredToolRegistry.ts";
 import { configToolCandidates } from "./configCandidates.ts";
 import { sessionHistoryToolCandidates } from "./sessionSearch.ts";
 
-export function builtinToolCandidates(scopeKind: "local" | "im"): ToolCandidate[] {
+export function builtinToolCandidates(scopeKind: "local" | "im" | "bot"): ToolCandidate[] {
     return [
         ...configToolCandidates(),
         // Not offered to IM workspaces: a third party drives those, and

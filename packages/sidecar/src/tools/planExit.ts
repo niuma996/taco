@@ -4,8 +4,12 @@ import type { Static } from "typebox";
 import { Type } from "typebox";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import { createLogger } from "../lib/logger.ts";
-import { isPlanModeActive, type PlanModeState } from "../plan/planModeState.ts";
-import { getPlanPath, getPlansDir } from "../plan/planPersistence.ts";
+import {
+    getPlanPath,
+    getPlansDir,
+    isPlanModeActive,
+    type PlanModeState,
+} from "../plan/planMode.ts";
 import type {
     AgentHarnessTool,
     Context,

@@ -9,12 +9,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { ErrorCodes, type RpcRequest, type RpcResponse } from "@taco-ai/protocol";
+import { ErrorCodes, type RpcRequest } from "@taco-ai/protocol";
 import type { QueuedOutcome, QueuedWatch } from "../../src/runtime/harness/queuedWatch.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import { createJobDispatcher } from "../../src/scheduler/dispatcher.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import type { Job } from "../../src/scheduler/types.ts";
+import type { CommandResponse } from "../../src/server/rpcTypes.ts";
 import type {
     ScheduledFire,
     ScheduledFireSettle,
@@ -33,7 +34,7 @@ class RecordingHooks implements ScheduledWorkHooks {
     }
 }
 
-type Respond = (req: RpcRequest) => RpcResponse;
+type Respond = (req: RpcRequest) => CommandResponse;
 
 function server(respond: Respond, route?: string) {
     const calls: RpcRequest[] = [];
@@ -79,7 +80,7 @@ function busyServer(watch: ManualWatch | undefined, order: string[]) {
                 id: req.id,
                 ok: false,
                 error: { code: ErrorCodes.SessionBusy, message: "busy" },
-            } as RpcResponse;
+            } as CommandResponse;
         }
         if (req.method === "session.followUp") return ok(req, { mode: "queued", entryId: "e-1" });
         return ok(req, {});
@@ -101,8 +102,8 @@ const imJob = () =>
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-const ok = (req: RpcRequest, result: unknown): RpcResponse =>
-    ({ id: req.id, ok: true, result }) as RpcResponse;
+const ok = (req: RpcRequest, result: unknown): CommandResponse =>
+    ({ id: req.id, ok: true, result }) as CommandResponse;
 
 function job(overrides: Partial<Job> = {}): Job {
     return {
@@ -167,7 +168,7 @@ describe("dispatcher tracks agent fires as Work", () => {
                     id: req.id,
                     ok: false,
                     error: { code: "model_unavailable", message: "no model" },
-                }) as RpcResponse,
+                }) as CommandResponse,
         );
         const dispatch = createJobDispatcher(() => fake, { work: hooks });
         await assert.rejects(dispatch(job(), { fireId: "f1", onWork: () => undefined }));
@@ -241,7 +242,7 @@ describe("dispatcher tracks agent fires as Work", () => {
                     id: req.id,
                     ok: false,
                     error: { code: ErrorCodes.Aborted, message: "session.prompt aborted" },
-                }) as RpcResponse,
+                }) as CommandResponse,
         );
         const dispatch = createJobDispatcher(() => fake, { work: hooks });
         await assert.rejects(dispatch(job(), { fireId: "f1", onWork: () => undefined }));

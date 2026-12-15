@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { makeImCwd } from "@taco-ai/protocol";
-import { JobsScopeError } from "../../src/lib/jobsErrors.ts";
 import { assertSafeJobId, isSafeJobId } from "../../src/scheduler/jobId.ts";
 import { JobsController } from "../../src/scheduler/jobsController.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import { JobStore, pinSession } from "../../src/scheduler/store.ts";
 import type { Actor, Job } from "../../src/scheduler/types.ts";
+import { JobsScopeError } from "../../src/scheduler/types.ts";
 
 describe("jobsController", () => {
     async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {

@@ -15,7 +15,7 @@ export interface WorkspaceResourceOwners {
 export function resolveWorkspaceResourceOwners(scope: WorkspaceScope): WorkspaceResourceOwners {
     return {
         memory:
-            scope.kind === "im"
+            scope.kind !== "local"
                 ? scope.key
                 : scope.projectRoot === scope.executionCwd
                   ? scope.sessionCwd

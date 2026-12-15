@@ -1,6 +1,7 @@
 import type { WorktreeHandoffParams } from "@taco-ai/protocol";
 import { type Static, Type } from "typebox";
-import { getWorktreeTurn } from "../worktree/turnContext.ts";
+import { getWorktreeTurn } from "../worktree/worktreeContext.ts";
+import { textResult } from "./defineTool.ts";
 import type { TacoTool } from "./index.ts";
 
 const schema = Type.Object({
@@ -68,15 +69,10 @@ export function createWorktreeStartTool(): TacoTool {
                 ...(ownsTurn?.quotes?.length ? { quotes: ownsTurn.quotes } : {}),
                 ...(piContext.abortSignal ? { signal: piContext.abortSignal } : {}),
             });
-            return {
-                content: [
-                    {
-                        type: "text",
-                        text: `Task handed off to session ${handoff.sessionId} in ${handoff.path} on ${handoff.branch}. Do not repeat the task or edit the same files in the source session.`,
-                    },
-                ],
-                details: handoff satisfies WorktreeHandoffParams,
-            };
+            return textResult(
+                `Task handed off to session ${handoff.sessionId} in ${handoff.path} on ${handoff.branch}. Do not repeat the task or edit the same files in the source session.`,
+                handoff satisfies WorktreeHandoffParams,
+            );
         },
     };
 }

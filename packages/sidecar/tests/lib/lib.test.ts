@@ -280,6 +280,53 @@ describe("async", () => {
             );
         });
 
+        it("does NOT run onTimeout when externalSignal aborted and the local timer did not", async () => {
+            let calls = 0;
+            const ac = new AbortController();
+            setTimeout(() => ac.abort(), 25);
+            await assert.rejects(
+                () =>
+                    withDeadline(new Promise<string>(() => {}), {
+                        timeoutMs: 60_000,
+                        code: "MCP_TIMEOUT",
+                        label: "mcp server foo: listTools",
+                        externalSignal: ac.signal,
+                        onTimeout: () => {
+                            calls++;
+                        },
+                    }),
+                (err: unknown) => {
+                    assert.ok(err instanceof DeadlineError);
+                    return true;
+                },
+            );
+            await new Promise((r) => setImmediate(r));
+            assert.equal(calls, 0);
+        });
+
+        it("runs onTimeout when the local timer wins while an externalSignal is present", async () => {
+            let calls = 0;
+            const ac = new AbortController();
+            await assert.rejects(
+                () =>
+                    withDeadline(new Promise<string>(() => {}), {
+                        timeoutMs: 25,
+                        code: "MCP_TIMEOUT",
+                        label: "mcp server foo: connect",
+                        externalSignal: ac.signal,
+                        onTimeout: () => {
+                            calls++;
+                        },
+                    }),
+                (err: unknown) => {
+                    assert.ok(err instanceof DeadlineError);
+                    return true;
+                },
+            );
+            await new Promise((r) => setImmediate(r));
+            assert.equal(calls, 1);
+        });
+
         it("rejects when externalSignal aborts during the wait", async () => {
             const ac = new AbortController();
             setTimeout(() => ac.abort(), 25);
@@ -321,6 +368,50 @@ describe("async", () => {
                     }),
                 /timeoutMs must be a positive finite number/,
             );
+        });
+
+        it("refuses a fractional timeoutMs with our own Error, not a raw RangeError", async () => {
+            const err = await withDeadline(Promise.resolve("x"), {
+                timeoutMs: 25.5,
+                code: "X",
+                label: "y",
+            }).then(
+                () => undefined,
+                (e: unknown) => e,
+            );
+            assert.ok(err instanceof Error);
+            // AbortSignal.timeout would have thrown a RangeError here — the
+            // guard must reject before any signal is built.
+            assert.ok(!(err instanceof RangeError));
+            assert.ok(!(err instanceof DeadlineError));
+            assert.match((err as Error).message, /timeoutMs must be an integer/);
+        });
+
+        it("refuses a timeoutMs past the signed int32 range with our own Error, and accepts 2^31 - 1", async () => {
+            const err = await withDeadline(Promise.resolve("x"), {
+                timeoutMs: 2 ** 31,
+                code: "X",
+                label: "y",
+            }).then(
+                () => undefined,
+                (e: unknown) => e,
+            );
+            assert.ok(err instanceof Error);
+            // Node clamps delays >= 2^31 to 1ms (and throws RangeError above uint32) —
+            // the guard must reject before any signal is built.
+            assert.ok(!(err instanceof RangeError));
+            assert.ok(!(err instanceof DeadlineError));
+            assert.match((err as Error).message, /timeoutMs must be at most 2147483647/);
+
+            const ok = await withDeadline(
+                new Promise<string>((resolve) => setTimeout(() => resolve("ok"), 15)),
+                {
+                    timeoutMs: 2 ** 31 - 1,
+                    code: "X",
+                    label: "y",
+                },
+            );
+            assert.equal(ok, "ok");
         });
     });
 

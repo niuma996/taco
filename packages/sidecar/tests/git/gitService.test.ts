@@ -15,7 +15,9 @@ async function fixture(run: (root: string) => Promise<void>) {
     try {
         await run(await realpath(root));
     } finally {
-        await rm(root, { recursive: true, force: true });
+        // Git child processes and lock files can still be flushing when the
+        // test body returns; retry the removal instead of failing cleanup.
+        await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
 }
 async function repository(root: string) {

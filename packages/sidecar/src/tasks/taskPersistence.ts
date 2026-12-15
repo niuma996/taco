@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { SessionId } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { writeJsonAtomic } from "../store/atomicFile.ts";
 import type { TaskList } from "./taskTypes.ts";
@@ -7,9 +8,9 @@ import type { TaskList } from "./taskTypes.ts";
 const log = createLogger("tasks");
 
 /**
- * Current on-disk schema version for task lists. Files written before
- * versioning have no `schemaVersion` and are read as v1; files from a newer
- * sidecar are skipped rather than parsed with a stale shape.
+ * Current on-disk schema version for task lists. Files from a newer sidecar
+ * are skipped rather than parsed with a stale shape; files that carry no
+ * `schemaVersion` at all predate versioning and are skipped too.
  */
 const TASK_LIST_SCHEMA_VERSION = 1;
 
@@ -25,19 +26,17 @@ export async function saveTaskListToDisk(baseDir: string, list: TaskList): Promi
     );
 }
 
-/** Parse one task list, treating a missing version as v1 and skipping newer ones. */
+/** Parse one task list, skipping files whose schema version we cannot honour. */
 function parseTaskList(content: string, filePath: string): TaskList | undefined {
     const parsed = JSON.parse(content) as TaskList;
-    const version = parsed.schemaVersion ?? TASK_LIST_SCHEMA_VERSION;
+    const version: unknown = parsed.schemaVersion;
+    if (typeof version !== "number") {
+        log.warn(`skipping task file ${filePath}: missing schemaVersion`);
+        return undefined;
+    }
     if (version > TASK_LIST_SCHEMA_VERSION) {
         log.warn(`skipping task file ${filePath}: unsupported schemaVersion ${version}`);
         return undefined;
-    }
-    // Legacy counters were reused across lists. Never expose ambiguous IDs to taskUpdate.
-    for (const task of parsed.tasks) {
-        if (/^task-\d+$/.test(task.id)) {
-            task.id = `task-${parsed.id}-${task.id.slice("task-".length)}`;
-        }
     }
     return parsed;
 }
@@ -66,4 +65,9 @@ export async function loadAllTaskLists(baseDir: string): Promise<TaskList[]> {
         }
     }
     return lists;
+}
+
+/** `<sessionsRoot>/<sid>/tasks` — task state shares `sessionsRoot` with JsonlSessionRepo. */
+export function sessionTasksDir(sessionId: SessionId, sessionsRoot: string): string {
+    return join(sessionsRoot, sessionId, "tasks");
 }

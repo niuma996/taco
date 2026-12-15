@@ -7,11 +7,6 @@
  * `registry.addToolResultInterceptor` in `registerBuiltinExtensions`.
  */
 
-import type { SystemPromptContributor } from "../prompts/buildSystemPrompt.ts";
-import type { TagSpec } from "../tags/types.ts";
-import { freezeExtensionConfig } from "./configuration.ts";
-import type { ExtensionRegistry } from "./registry.ts";
-import { EXTERNAL_SOURCE } from "./registry.ts";
 import type {
     ContextHook,
     ExtensionApi,
@@ -24,7 +19,12 @@ import type {
     ToolResultHook,
     WorkspaceActivator,
     WorkspaceContribution,
-} from "./types.ts";
+} from "@taco-ai/extension-api";
+import type { SystemPromptContributor } from "../prompts/buildSystemPrompt.ts";
+import type { TagSpec } from "../tags/types.ts";
+import { freezeExtensionConfig } from "./configuration.ts";
+import type { ExtensionRegistry } from "./registry.ts";
+import { EXTERNAL_SOURCE } from "./registry.ts";
 
 /**
  * Human-readable label for each `ExtensionPermission`, used when an extension
@@ -43,10 +43,7 @@ const PERM_LABELS: Record<ExtensionPermission, string> = {
     channels: "registerChannelType",
 };
 
-const WORKSPACE_PERMISSIONS: Record<
-    Exclude<keyof WorkspaceContribution, "source">,
-    ExtensionPermission
-> = {
+const WORKSPACE_PERMISSIONS: Record<keyof WorkspaceContribution, ExtensionPermission> = {
     contextHooks: "context",
     toolCallHooks: "toolCall",
     toolResultHooks: "toolResult",

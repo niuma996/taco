@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { createMutationGateHook } from "../../src/permissions/mutationGate.ts";
-import { createPlanModeState, enterPlanMode } from "../../src/plan/planModeState.ts";
+import { createPlanModeState, enterPlanMode } from "../../src/plan/planMode.ts";
 import { createPlanExitTool } from "../../src/tools/planExit.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
 

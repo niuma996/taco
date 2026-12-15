@@ -25,6 +25,7 @@ import { Value } from "typebox/value";
 import { withMemoryWriteOrigin } from "../memory/writeOrigin.ts";
 import type { AgentHarnessTool } from "../runtime/pi/types.ts";
 import type { TacoToolContext } from "./context.ts";
+import { textResult } from "./defineTool.ts";
 import { resolveVisibleSession } from "./sessionHistoryVisibility.ts";
 
 // ─── schema ──────────────────────────────────────────────────────────────────
@@ -202,10 +203,7 @@ export function createMemoryTool(): AgentHarnessTool<TacoToolContext> {
                 }),
             );
             const text = `memory.upsert ${result.outcome}: ${params.id}`;
-            return {
-                content: [{ type: "text", text }],
-                details: result,
-            };
+            return textResult(text, result);
         },
     };
 }

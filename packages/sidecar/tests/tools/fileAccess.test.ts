@@ -4,8 +4,8 @@ import { ArtifactStore } from "../../src/artifacts/artifactStore.ts";
 import { activateExtensions } from "../../src/extensions/activation.ts";
 import { BUILTIN_EXTENSIONS } from "../../src/extensions/builtinManifests.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
-import { NoopPlanPushAdapter } from "../../src/plan/planPushAdapter.ts";
-import { createTaskStore } from "../../src/tasks/createTaskStore.ts";
+import { NoopPlanPushAdapter } from "../../src/plan/planMode.ts";
+import { createTaskStore } from "../../src/tasks/taskTypes.ts";
 import { builtinToolCandidates } from "../../src/tools/builtinCandidates.ts";
 import {
     fileAccessOf,

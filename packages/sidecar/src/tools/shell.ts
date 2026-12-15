@@ -11,6 +11,8 @@ import type { TextContent } from "../runtime/pi/types.ts";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
+/** How long `close` still gets after SIGKILL before the wait is abandoned. */
+const FORCE_SETTLE_DELAY_MS = 500;
 
 /**
  * Escalate even after a POSIX group leader exits: descendants can still hold
@@ -168,13 +170,22 @@ export async function runShell(
     });
 
     let sigkillTimer: ReturnType<typeof setTimeout> | null = null;
+    let forceSettleTimer: ReturnType<typeof setTimeout> | null = null;
+    let forceSettle: (() => void) | null = null;
+    const escalate = () => {
+        escalateToSigkill(child);
+        // Timeout and abort can both escalate; drop the earlier handle so the
+        // stale timer is not left running past cleanup.
+        if (forceSettleTimer) clearTimeout(forceSettleTimer);
+        forceSettleTimer = setTimeout(() => forceSettle?.(), FORCE_SETTLE_DELAY_MS);
+    };
     const timer = setTimeout(() => {
         interrupted = true;
         killProcessTree(child, "SIGTERM");
         // POSIX: SIGTERM gives the child a chance to flush; SIGKILL after 5s is
         // the hard backstop. Windows taskkill /F already forces termination;
         // retry if the direct child is still alive after the delay.
-        sigkillTimer = setTimeout(() => escalateToSigkill(child), sigkillDelayMs);
+        sigkillTimer = setTimeout(escalate, sigkillDelayMs);
     }, timeoutMs);
 
     const onAbort = () => {
@@ -185,7 +196,7 @@ export async function runShell(
         // open forever. Clear any timer the timeout path already set so the
         // two escalations do not stack.
         if (sigkillTimer) clearTimeout(sigkillTimer);
-        sigkillTimer = setTimeout(() => escalateToSigkill(child), sigkillDelayMs);
+        sigkillTimer = setTimeout(escalate, sigkillDelayMs);
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -198,10 +209,21 @@ export async function runShell(
         };
         child.once("close", (code) => settle(code ?? 0));
         child.once("error", () => settle(-1));
+        // `close` needs every holder of the inherited stdout/stderr pipes gone.
+        // A descendant that left the process group (setsid, double-fork, a
+        // detached spawn) survives the group kill and keeps them open, so it
+        // never fires — and the abort awaiting this call never settles. Drop
+        // the pipes and end the wait instead.
+        forceSettle = () => {
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            settle(-1);
+        };
     });
 
     clearTimeout(timer);
     if (sigkillTimer) clearTimeout(sigkillTimer);
+    if (forceSettleTimer) clearTimeout(forceSettleTimer);
     opts.signal?.removeEventListener("abort", onAbort);
 
     // Flush any bytes the decoder buffered waiting for the rest of a multibyte

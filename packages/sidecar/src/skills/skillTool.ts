@@ -89,6 +89,13 @@ export function createSkillTool(
          * production walks process.env.PATH, already merged with the login shell.
          */
         commandOnPath?: (name: string) => boolean;
+        /**
+         * Subagent access gate (same predicate SessionRegistry uses to mount
+         * the `agent` tools). When it returns false, `runAs: subagent` skills
+         * are refused with a clear error instead of spawning — the skill tool
+         * stays available for inline skills.
+         */
+        isSubagentAllowed?: () => boolean;
     },
 ): AgentHarnessTool<ExecutionToolContext, typeof skillSchema, SkillToolDetails> {
     const { parentSessionId, getReinjector, spawnSkillSubagent, skillAuthoringGuidance } = options;
@@ -150,6 +157,18 @@ export function createSkillTool(
                         {
                             type: "text",
                             text: `Skill "${skill.name}" is inline-only and cannot run as a subagent. Invoke it from the main session via the inline path instead.`,
+                        },
+                    ],
+                    details: { skillName: skill.name, found: true, runAs: "subagent" },
+                };
+            }
+
+            if (runAs === "subagent" && options.isSubagentAllowed && !options.isSubagentAllowed()) {
+                return {
+                    content: [
+                        {
+                            type: "text",
+                            text: `Skill "${skill.name}" requires subagent mode, but this session's subagent access is disabled by its tool policy (subagents: "deny"). Invoke an inline skill or ask the owner to enable subagents.`,
                         },
                     ],
                     details: { skillName: skill.name, found: true, runAs: "subagent" },

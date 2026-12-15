@@ -2,7 +2,7 @@
 
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import type { ContextEvent } from "../../src/extensions/types.ts";
+import type { ContextEvent } from "@taco-ai/extension-api";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import { buildAssociatedWorkspacesContextHook } from "../../src/tags/associatedWorkspacesContext.ts";
 import { buildCompactionReminderHook } from "../../src/tags/compactionReminder.ts";
