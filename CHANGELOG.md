@@ -8,75 +8,108 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
-This release drops support for the disk formats that older Taco versions
-wrote: some older files are no longer read, and a few settings have to be
-renamed before they take effect.
+## [0.5.0] — 2026-12-15
+
+This release moves the sidecar wire to JSON-RPC 2.0 (protocol 3.0), adds
+first-class bots, bot groups, workspace delegation, and a bidirectional IM
+channel bridge, and brings an ACP editor bridge plus a redesigned desktop
+workbench. It also drops support for older on-disk formats and renames a few
+settings before they take effect.
+
+### Added
+
+- First-class bots and bot groups (`bot://`): named bots own isolated
+  workspaces, `AGENTS.md` personas, avatars, reusable templates (including
+  bundled `defaultJobs`), and proactive onboarding; group chats support
+  `@mention` routing, relay cutoffs, quoted messages, and file attachments. —
+  `desktop` + `sidecar` + `protocol`
+- Managed workspace delegation (`botDelegateToWorkspace`): bots delegate tasks
+  into authorized project workspaces with optional Git worktree isolation and
+  Work ledger tracking (`WorkKind = "delegation"`). — `sidecar` + `protocol` +
+  `desktop`
+- Bidirectional IM channel bridge (`botChannels.*`): route external channels or
+  chats to bots and groups with work queued per target, peer allowlists,
+  echo-loop protection, rate limiting, and allowlisted outbound channel tools
+  (`botListChannelTargets` / `botSendToChannel`). — `sidecar` + `desktop` +
+  `protocol`
+- A right-side bot and group configuration drawer: inspect policies, manage bot
+  scheduled jobs inline, follow live member avatars and state, and jump between
+  group members and IM bindings without leaving the chat. — `desktop` +
+  `sidecar`
+- ACP editor bridge (`taco acp`): expose the live daemon to ACP-compatible
+  editors over stdio with session-scoped MCP servers; the bridge ships as the
+  new `@taco-ai/acp` package. — `cli` + `sidecar` + `acp`
+- External ACP agents as subagents: configure an ACP-compatible executable with
+  command, args, env, cwd, model, and a permission profile (`read-only` /
+  `workspace-write` / `danger-full-access`), with workspace-fenced file access,
+  MCP forwarding, and native session resume. — `desktop` + `sidecar` +
+  `protocol`
+- A redesigned desktop workbench: the shell switches between Workspaces,
+  Channels, and Bots; configuration lives in a unified modal with layer-aware
+  agent, skill, and memory views, and workspace removal, association, and
+  worktree management use dedicated dialogs. — `desktop`
 
 ### Breaking changes
 
-- Extensions no longer set their own source: `WorkspaceContribution.source`
-  is gone, and the host assigns the source now. Stop setting the field, and
-  rebuild an extension that still sends it. — `extension-api`
-- Older work records are left alone: A work snapshot written before 2.11 is
-  not adopted and is not merged into the current id. An IM work that was
-  already stored without a workspace in its id stays as it is, and the next
-  launch creates a second record for the same source; the old record is not
-  deleted. — `sidecar`
-- Older session files report less: A session file written before Pi 0.85
-  that has not been opened no longer says whether it was a subagent or which
-  session it belonged to, and it can show up in the normal session list. An
-  install that already scanned the file gets the same result. The activity
-  time and your questions still show. — `sidecar`
-- An IM policy that is not version 2 is ignored: A policy file whose
-  `version` is missing or below 2 is not loaded, and commands fall back to
-  asking. The file stays on disk until you save the policy again; that save
-  starts from the defaults and replaces the old file. — `sidecar`
-- A working directory stored only on the old channel binding is dropped: A
-  policy file that still has `binding.executionCwd` or `perChatScratch` is
-  read without those fields, including when `version` is already 2. The
-  working directory falls back to the default and is no longer protected
-  from cleanup. Open the channel policy and save it again if you still want
-  that directory. — `sidecar`
-- A memory topic file without `topicCodec: 1` is skipped: The file is left
-  on disk, the topic is not listed, and the topic is not updated. —
-  `sidecar`
-- Memory topic ids are no longer matched without their underscores: A topic
-  whose id contains underscores is not also known by the id with the
-  underscores removed. Adding it creates a second topic with the underscores
-  removed, while an update that uses the exact id still applies. —
-  `sidecar`
-- A `workspace-associations.json` that is not version 4 is ignored: The file
-  is left on disk, and saving an association against it fails until you move
-  the file aside and add the directories again. The directories and grants
-  in the old file are not copied over. — `sidecar`
-- Provider API keys move into `apiKeys`: Move `anthropicApiKey` and
-  `openaiApiKey` under it. The old fields stay in the file but are no longer
-  applied, so those keys are not used until you move them. — `sidecar`
-- `commandPermissions.rules` is now `commandPermissions.allow`: Rename it in
-  your config. The old field stays in the file but is not applied, so a
-  config that only has `rules` ends up with an empty allow list. —
-  `sidecar`
-- Unsupported scheduled jobs no longer start: A job whose command is not
-  `agent.invoke`, and a job on an IM workspace whose session strategy is set
-  to something other than `reuse`, are not started. Built-in jobs still run.
-  The job file is kept and still listed, so you can edit or delete it. —
-  `sidecar`
-- A bot avatar cannot be an emoji or a short word: Saving a bot with one is
-  rejected. Existing bots still load, and the avatar shows the first
-  character of the name. Because the save sends the stored avatar back,
-  saving any other field of the profile fails too, until you clear the
-  avatar or pick a new one. — `desktop` + `sidecar`
-- A task list file without `schemaVersion` is not loaded: It is not deleted
-  either. A file with `schemaVersion` 1 still loads. — `sidecar`
-- A checkpoint index that is a plain JSON array is not loaded: A later edit
-  does not replace that file and does not record a new checkpoint there, but
-  the edit itself still goes through. — `sidecar`
-- A failed subagent run from an older version no longer shows in the
-  subagent list: A run that wrote its session id only as
-  `[subagent session: …]` in the result text is not picked up any more. —
+- Sidecar protocol major bumped from `2.33` to `3.0`: clients advertising
+  protocol major `2` are rejected at `initialize` with `incompatible_protocol`;
+  upgrade the desktop app, CLI, and sidecar together. The envelope is JSON-RPC
+  2.0, and wire cleanup removes legacy 2.x aliases, capability projections, and
+  the `session.detached` push. Enum extensions: `PermissionRequestKind` adds
+  `"unattendedWrite"`, `CommandPermissionDenialReason` adds `"unattended_bot"`,
+  and `WorkKind` adds `"delegation"`. — `sidecar` + `protocol`
+- Unattended bot turns default to `read-only`: bot group chats, scheduled jobs,
+  IM-bridged turns, and workspace delegations refuse file mutations, shell
+  writes, out-of-root shell reads, `planEnter`, `publishArtifact`, and mutating
+  bot/extension tools. Set `toolsPolicy.unattendedPolicy` to `"queue-approval"`
+  or `"allow-scoped"` in the bot profile to restore writes. — `sidecar` +
   `desktop`
-- Directory artifacts need an HTML entry: One that has a preview path but no
-  HTML entry is no longer shown as an HTML directory. — `desktop`
+- Extensions no longer set their own source: `WorkspaceContribution.source` is
+  gone, and the host assigns the source now. Stop setting the field, and rebuild
+  an extension that still sends it. — `extension-api`
+- Older saved state is no longer migrated: a work snapshot written before 2.11
+  is not adopted or merged into the current id; a session file written before
+  Pi 0.85 that has not been opened no longer reports whether it was a subagent
+  or which session it belonged to and may show up in the normal session list;
+  an IM policy whose `version` is missing or below 2 is not loaded and commands
+  fall back to asking; `binding.executionCwd` and `perChatScratch` on a channel
+  binding are dropped and the working directory falls back to the default. Old
+  files stay on disk; re-save a policy or association to replace it. —
+  `sidecar`
+- Older memory and catalog files are ignored: a memory topic file without
+  `topicCodec: 1` is skipped, and topic ids are no longer matched without their
+  underscores; a `workspace-associations.json` that is not version 4 is ignored
+  until you move it aside and re-add the directories; a task list file without
+  `schemaVersion` is not loaded (`schemaVersion: 1` still loads); a checkpoint
+  index stored as a plain JSON array is not loaded. — `sidecar`
+- Config fields renamed: move `anthropicApiKey` and `openaiApiKey` under
+  `apiKeys`, and rename `commandPermissions.rules` to
+  `commandPermissions.allow`. The old fields stay in the file but are no longer
+  applied. — `sidecar`
+- Unsupported scheduled jobs no longer start: a job whose command is not
+  `agent.invoke`, and a job on an IM workspace whose session strategy is set to
+  something other than `reuse`, are not started. Built-in jobs still run. The
+  job file is kept and still listed, so you can edit or delete it. — `sidecar`
+- A bot avatar cannot be an emoji or a short word: saving a bot with one is
+  rejected. Existing bots still load and show the first character of their
+  name, and saving any other profile field fails until you clear the avatar or
+  pick a new one. — `desktop` + `sidecar`
+- Desktop legacy fallbacks are gone: a failed subagent run from an older version
+  recorded only as `[subagent session: …]` in result text no longer appears in
+  the subagent list, and a directory artifact with a preview path but no HTML
+  entry is no longer shown as an HTML directory. — `desktop`
+
+### Upgrade notes
+
+- Upgrade the desktop app, CLI, and sidecar together (protocol 3.0). Clients on
+  protocol 2.x are rejected at handshake. The desktop replaces an outdated
+  daemon on its own; if you registered the daemon as a system service with
+  `taco install`, upgrade it with `taco upgrade` or restart it. — `all`
+- Unattended bot turns default to `read-only`; set
+  `toolsPolicy.unattendedPolicy` to `"queue-approval"` or `"allow-scoped"` in
+  the bot profile to restore writes. — `sidecar` + `desktop`
+- `@taco-ai/acp` is a new package published alongside `@taco-ai/sidecar` at
+  `0.5.0`; `taco acp` is available from the updated CLI. — `cli` + `acp`
 
 ## [0.4.9] — 2026-12-05
 

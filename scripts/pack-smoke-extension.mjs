@@ -84,13 +84,16 @@ async function check({
             officeEntry?.contributions.commandPermissionRules ?? [],
             disableBuiltins || officeConfig.autoApprove === false ? [] : ["officecli *"],
         );
-        const { skills } = await client.skillsList({ workspace, scope: "builtin" });
+        const { skills } = await client.skillsList({
+            workspace,
+            layer: { layer: "builtin" },
+        });
         assert.equal(
-            skills.some((skill) => skill.name === "officecli" && skill.source === "builtin"),
+            skills.some((skill) => skill.name === "officecli" && skill.layer?.layer === "builtin"),
             !disableBuiltins && officeConfig.bundledSkill !== false,
         );
         assert.equal(
-            skills.some((skill) => skill.name === "pdf-edit" && skill.source === "builtin"),
+            skills.some((skill) => skill.name === "pdf-edit" && skill.layer?.layer === "builtin"),
             !disableBuiltins,
         );
         const { tools } = await client.toolsList({ workspace });

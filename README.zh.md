@@ -26,7 +26,7 @@
 
 </div>
 
-Taco 是一个协议优先的 AI Agent 运行时与桌面端工作台，基于 [`@taco-ai/pi-harness`](packages/sidecar/package.json) 与 `pi-ai` 构建。单个常驻 sidecar 守护进程（`@taco-ai/sidecar`）通过 stdio 或本地 socket 暴露 **NDJSON JSON-RPC** 接口，让 Tauri 2 + React 桌面客户端、支持 ACP 协议的编辑器（`@taco-ai/acp`）、命令行工具（`@taco-ai/cli`）以及外部 IM 渠道能够并发驱动多工作区、多会话的智能体协作。
+Taco 是一个协议优先的 AI Agent 运行时与桌面端工作台，基于 `pi-ai` 构建。单个常驻 sidecar 守护进程（`@taco-ai/sidecar`）通过 stdio 或本地 socket 暴露 **NDJSON JSON-RPC** 接口，让 Tauri 2 + React 桌面客户端、支持 ACP 协议的编辑器（`@taco-ai/acp`）、命令行工具（`@taco-ai/cli`）以及外部 IM 渠道能够并发驱动多工作区、多会话的智能体协作。
 
 <p align="center">
   <picture>
@@ -128,19 +128,6 @@ Taco 将常驻个人助理与多角色协作直接内置为与本地编程同等
 
 - **外部 Agent 作为子代理接入** — 对其他 Agent（`Claude Code`、`Codex` 以及外部 `ACP` Agent）的调度并非替代主运行时，而是以可插拔子代理（Subagent Runtime）的形式纳入 Taco 统一的 `agent` / `chatToAgent` / `listAgentSessions` 编排层，共享工作区边界与原生会话续聊能力。
 - **基于 MCP 的双向通信能力** — 启动 `Claude Code`（进程内 SDK MCP Server）或 `Codex`（单次运行带令牌鉴权的本地 Socket/Stdio MCP 桥）子代理时，Taco 会将 `chatToAgent` 与 `listAgentSessions` 挂载进子代理，使外部 Agent 也能反向发起通信并与其他会话协同。
-
----
-
-## 更多内置运行时能力
-
-| 能力 | 说明 |
-|---|---|
-| **子代理隔离与防护** | 支持 `standard`、`claude-code`、`codex` 与 `acp` 四类子代理运行时，提供工具白名单、递归深度限制、`independent` / `fork` 上下文模式与原生会话续聊。 |
-| **Plan 模式与检查点** | `planEnter` / `planExit` 围绕 `.taco/plans/<slug>.md` 实施写前审批硬闸门；回合级写前快照支持随时一键回滚。 |
-| **对话内沙箱产物渲染** | `publishArtifact` 可在会话卡片内就地预览单文件 HTML、含独立 CSS/JS/ES Module 的 HTML 目录、Markdown、CSV 与图片，并支持实验性回传原 IM 渠道（参见[渠道产出物配置](docs/03-config.zh.md#channel-artifacts)）。 |
-| **5 级风险 PermissionBroker** | 覆盖 `readOnly` 到 `privilegeEscape` 五级风险判定，支持 `once` / `session` / `global` 授权作用域、子代理继承与按工作区覆盖的 IM 策略。 |
-| **主题记忆与 Dream 整理** | 基于主题文件的长期记忆（`MEMORY.md` + `projects/`），支持后台 Dream 自动整合与按轮按需注入。 |
-| **扩展系统与按需 MCP** | 通过 `@taco-ai/extension-api` 统一贡献工具、Skill、Tag 与 IM 渠道；支持 stdio 与 Streamable HTTP MCP 服务按需动态加载。 |
 
 ---
 

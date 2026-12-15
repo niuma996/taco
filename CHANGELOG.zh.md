@@ -8,52 +8,86 @@ Taco 所有值得注意的变更都记录在此文件中。
 
 ## [未发布]
 
-本次发布不再兼容旧版本写下的磁盘格式：一些旧文件不再被读取，个别设置需要改名后才能生效。
+## \[0.5.0] — 2026-12-15
+
+这次发布把 sidecar 线路迁移到 JSON-RPC 2.0（协议 3.0），带来一等公民机器人、机器人群、
+工作区委托和双向 IM 渠道桥接，还新增了给编辑器用的 ACP 桥接与重做后的桌面端界面。
+同时不再兼容较旧的磁盘格式，个别设置需要改名后才能生效。
+
+### 新增
+
+- 一等公民机器人与机器人群（`bot://`）：具名机器人拥有独立工作区、人设
+  （`AGENTS.md`）、头像、模板库（含 `defaultJobs`）与首次主动引导；群聊支持
+  `@mention` 唤醒、接力上限、消息引用与附件。— `desktop` + `sidecar` + `protocol`
+- 工作区托管委托（`botDelegateToWorkspace`）：机器人可将任务委托到已授权的本地
+  项目工作区执行，支持可选 Git worktree 隔离并在 Work 面板追踪
+  （`WorkKind = "delegation"`）。— `sidecar` + `protocol` + `desktop`
+- 外部 IM 渠道双向桥接（`botChannels.*`）：将外部渠道/会话按目标排队路由至指定
+  机器人或机器人群，支持成员白名单、自消息回环抑制与限流，并通过白名单控制出站
+  工具（`botListChannelTargets` / `botSendToChannel`）。— `sidecar` + `desktop` +
+  `protocol`
+- 右侧机器人 / 群聊配置抽屉：在对话侧直接查看能力策略、启停与触发机器人定时任务、
+  查看实时更新的群成员头像与状态，以及外部 IM 绑定。— `desktop` + `sidecar`
+- ACP 编辑器桥接（`taco acp`）：通过 stdio 把运行中的 daemon 暴露给 ACP 编辑器，
+  并提供会话级 MCP 服务；桥接以新包 `@taco-ai/acp` 发布。— `cli` + `sidecar` +
+  `acp`
+- 外部 ACP 智能体作为子代理：可配置任意 ACP 可执行程序及其命令、参数、环境变量、
+  工作目录、模型与权限档位（`read-only` / `workspace-write` /
+  `danger-full-access`），文件访问受工作区围栏约束，支持 MCP 转发与原生会话恢复。
+  — `desktop` + `sidecar` + `protocol`
+- 桌面端界面重做：应用外壳在 Workspaces、Channels、Bots 间切换；配置集中在统一
+  弹窗中，按配置层展示智能体、技能与记忆；工作区移除、关联与 worktree 管理都有
+  独立对话框。— `desktop`
 
 ### 破坏性变更
 
-- 扩展不再自己指定来源：`WorkspaceContribution.source` 已移除，来源改由宿主
-  分配。仍在设置该字段的扩展请不要再设置，并重新构建。— `extension-api`
-- 旧的工作记录不再被接管：2.11 之前写入的工作快照既不会被接管，也不会并入当
-  前 id。已经以不含工作区的 id 存下来的 IM 工作保持原样，下次启动会为同一个
-  来源再建一条记录，旧记录不会被删除。— `sidecar`
-- Pi 0.85 之前写下的会话文件信息变少：尚未打开过的这类文件不再说明自己是不是
-  子代理、属于哪个会话，也可能出现在普通会话列表里；已经扫描过该文件的安装得
-  到的结果相同。活动时间和你的提问仍然看得见。— `sidecar`
-- `version` 缺失或低于 2 的 IM 策略不再加载：命令会回退为逐条询问。文件会留
-  在磁盘上，直到你再次保存策略；这次保存从默认值开始，并覆盖旧文件。— `sidecar`
-- 只写在旧渠道绑定里的工作目录不再生效：策略文件里如果还留着
-  `binding.executionCwd` 或 `perChatScratch`，即使 `version` 已经是 2，这两个
-  字段也不会被读取。工作目录会回到默认值，也不再受清理保护。若还想用这个目录，
-  请打开渠道策略再保存一次。— `sidecar`
-- 未标记 `topicCodec: 1` 的记忆主题文件会被跳过：文件留在磁盘上，主题既不出
-  现在列表里，也不会被更新。— `sidecar`
-- 记忆主题的 id 不再忽略下划线：id 中含下划线的主题，不再同时可以用去掉下划
-  线的 id 找到。新增它会在旁边多出一个去掉下划线的主题，而用完全一致的 id 更
-  新仍然有效。— `sidecar`
-- 不是版本 4 的 `workspace-associations.json` 会被忽略：文件留在磁盘上，在它
-  之上保存关联会失败，需要先把文件移开，再重新添加目录。旧文件里的目录与授权
-  不会被复制过来。— `sidecar`
-- 服务商密钥统一放进 `apiKeys`：请把 `anthropicApiKey` 与 `openaiApiKey` 移
-  进去。旧字段会留在文件里，但不再生效，在移动之前这些密钥不会被使用。—
+- Sidecar 协议主版本由 `2.33` 升至 `3.0`：协议主版本为 `2` 的旧客户端将在
+  `initialize` 握手阶段收到 `incompatible_protocol` 拒绝，请同步升级桌面端、CLI
+  与 sidecar。信封改为 JSON-RPC 2.0，并清理了 2.x 的旧别名、能力投影与
+  `session.detached` 推送。枚举扩展：`PermissionRequestKind` 新增
+  `"unattendedWrite"`，`CommandPermissionDenialReason` 新增 `"unattended_bot"`，
+  `WorkKind` 新增 `"delegation"`。— `sidecar` + `protocol`
+- 无人值守机器人回合默认采用 `read-only` 策略：机器人群聊、定时任务、外部 IM
+  桥接与工作区委托拒绝文件写入、写命令、越界 shell 读路径、`planEnter`、
+  `publishArtifact` 及有副作用的工具调用；在机器人档案中将
+  `toolsPolicy.unattendedPolicy` 设为 `"queue-approval"` 或 `"allow-scoped"` 可恢复
+  写能力。— `sidecar` + `desktop`
+- 扩展不再自己指定来源：`WorkspaceContribution.source` 已移除，来源改由宿主分配。
+  仍在设置该字段的扩展请不要再设置，并重新构建。— `extension-api`
+- 旧版保存的状态不再迁移：2.11 之前写入的工作快照不会被接管或并入当前 id；
+  Pi 0.85 之前写下且尚未打开过的会话文件不再说明自己是不是子代理、属于哪个会话，
+  也可能出现在普通会话列表里；`version` 缺失或低于 2 的 IM 策略不再加载，命令
+  回退为逐条询问；渠道绑定上的 `binding.executionCwd` 与 `perChatScratch` 会被
+  丢弃，工作目录回到默认值。旧文件仍留在磁盘上，重新保存策略或关联即可替换。—
   `sidecar`
-- `commandPermissions.rules` 改名为 `commandPermissions.allow`：请在配置里改
-  名。旧字段留在文件中不再生效，只写了 `rules` 的配置会得到一张空的允许列
-  表。— `sidecar`
-- 不受支持的计划任务不再启动：命令不是 `agent.invoke` 的任务，以及位于 IM 工
-  作区、且会话策略不设为 `reuse` 的任务，都不会被启动。内置任务照常运行。任
-  务文件会保留并照常列出，你可以编辑或删除它。— `sidecar`
-- 机器人头像不再接受 emoji 或短词：保存机器人时会被拒绝。已有机器人仍能加
-  载，头像显示名称的第一个字符。由于保存会把存下来的头像一并回传，档案里的其
-  他字段也要先清空头像或换一张新头像才能保存成功。— `desktop` + `sidecar`
-- 没有 `schemaVersion` 的任务清单文件不会被加载：它也不会被删除。
-  `schemaVersion` 为 1 的文件仍能正常加载。— `sidecar`
-- 以 JSON 数组存放的检查点索引不会被加载：之后的编辑不会覆盖该文件，也不会在
-  那里记录新的检查点，但编辑本身照常进行。— `sidecar`
-- 旧版失败的子代理运行不再出现在子代理列表里：只在结果文本里写下
-  `[subagent session: …]` 会话 id 的运行，已经无法被识别。— `desktop`
-- 目录产物需要 HTML 入口：只有预览路径、没有 HTML 入口的目录产物，不再显示为
-  HTML 目录。— `desktop`
+- 旧格式的记忆与目录文件会被忽略：未标记 `topicCodec: 1` 的记忆主题文件会被跳过，
+  记忆主题 id 也不再忽略下划线匹配；不是版本 4 的 `workspace-associations.json`
+  需要先移开再重新添加目录；没有 `schemaVersion` 的任务清单不会被加载
+  （`schemaVersion` 为 1 的仍会加载）；以纯 JSON 数组存放的检查点索引不会被加载。
+  — `sidecar`
+- 配置字段改名：请把 `anthropicApiKey` 与 `openaiApiKey` 移进 `apiKeys`，并把
+  `commandPermissions.rules` 改名为 `commandPermissions.allow`。旧字段留在文件里但
+  不再生效。— `sidecar`
+- 不受支持的计划任务不再启动：命令不是 `agent.invoke` 的任务，以及位于 IM 工作区、
+  且会话策略不设为 `reuse` 的任务，都不会被启动。内置任务照常运行。任务文件会保留
+  并照常列出，你可以编辑或删除它。— `sidecar`
+- 机器人头像不再接受 emoji 或短词：保存机器人时会被拒绝。已有机器人仍能加载并
+  显示名称的第一个字符；在清空头像或换一张新头像之前，保存档案里的其他字段也会
+  失败。— `desktop` + `sidecar`
+- 桌面端不再保留旧版兜底：只在结果文本里写下 `[subagent session: …]` 的旧版失败
+  子代理运行不再出现在子代理列表里；只有预览路径、没有 HTML 入口的目录产物也不再
+  显示为 HTML 目录。— `desktop`
+
+### 升级说明
+
+- 请同时升级桌面端、CLI 与 sidecar（协议 3.0）。协议 2.x 的客户端会在握手阶段
+  被拒绝。桌面端会自动替换版本不匹配的旧 daemon；如果你用 `taco install` 把
+  daemon 注册为系统服务，需要 `taco upgrade` 或重启 daemon。— `all`
+- 无人值守机器人回合默认采用 `read-only`；在机器人档案中把
+  `toolsPolicy.unattendedPolicy` 设为 `"queue-approval"` 或 `"allow-scoped"` 可恢复
+  写入。— `sidecar` + `desktop`
+- `@taco-ai/acp` 是随 `@taco-ai/sidecar` 一同以 `0.5.0` 发布的新包；升级后的 CLI
+  提供 `taco acp` 命令。— `cli` + `acp`
 
 ## \[0.4.9] — 2026-12-05
 

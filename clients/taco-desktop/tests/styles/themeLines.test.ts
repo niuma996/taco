@@ -297,9 +297,10 @@ describe("chat surfaces on the DESIGN.md steps", () => {
         assert.match(card, /border-radius:\s*var\(--r-lg\)/);
         assert.match(card, /border:\s*1px solid transparent/);
         assert.match(
-            ruleBody(css, ".input-card:focus-within"),
+            ruleBody(css, ".input-card::after"),
             /box-shadow:\s*inset 0 0 0 1\.5px var\(--border-focus\)/,
         );
+        assert.match(ruleBody(css, ".input-card:focus-within::after"), /opacity:\s*1/);
         assert.match(ruleBody(css, "footer.input textarea:focus"), /outline:\s*none/);
         assert.ok(!css.includes("backdrop-filter"), "the composer must stay opaque");
     });
@@ -336,7 +337,7 @@ describe("chat surfaces on the DESIGN.md steps", () => {
                 /margin:\s*(?:10px 10px 10px 0|var\(--space-2-5\) var\(--space-2-5\) var\(--space-2-5\) 0)/,
                 `${selector} inset`,
             );
-            assert.match(body, /background:\s*var\(--bg-surface\)/, `${selector} surface`);
+            assert.match(body, /background:\s*var\(--bg-panel\)/, `${selector} surface`);
             assert.doesNotMatch(body, /border-left:/, `${selector} must not keep the edge line`);
         }
     });

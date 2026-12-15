@@ -26,7 +26,7 @@
 
 </div>
 
-Taco is a protocol-first AI agent runtime and desktop workbench built on [`@taco-ai/pi-harness`](packages/sidecar/package.json) and `pi-ai`. A single long-lived sidecar daemon (`@taco-ai/sidecar`) exposes an **NDJSON JSON-RPC** surface over stdio or local sockets, letting the Tauri 2 + React desktop workbench, code editors via ACP (`@taco-ai/acp`), CLI tools (`@taco-ai/cli`), and external IM channels drive multi-workspace, multi-session agent conversations concurrently.
+Taco is a protocol-first AI agent runtime and desktop workbench built on `pi-ai`. A single long-lived sidecar daemon (`@taco-ai/sidecar`) exposes an **NDJSON JSON-RPC** surface over stdio or local sockets, letting the Tauri 2 + React desktop workbench, code editors via ACP (`@taco-ai/acp`), CLI tools (`@taco-ai/cli`), and external IM channels drive multi-workspace, multi-session agent conversations concurrently.
 
 <p align="center">
   <picture>
@@ -129,19 +129,6 @@ Unlike thin "agent shell" wrappers that only put a UI in front of an external CL
 
 - **External Agents as First-Class Subagents** — Rather than replacing the core runtime, external agents (`Claude Code`, `Codex`, and external `ACP` agents) participate as pluggable subagent runtimes orchestrated through Taco's unified `agent` / `chatToAgent` / `listAgentSessions` surface with native session resume and workspace boundaries.
 - **Bidirectional Communication via MCP** — For `Claude Code` (in-process SDK MCP server) and `Codex` (per-run token-authenticated stdio/socket MCP bridge), Taco mounts its `chatToAgent` and `listAgentSessions` tools directly into the child runtime so external subagents can communicate back and coordinate with sibling agent sessions.
-
----
-
-## Built-in Runtime Capabilities
-
-| Capability | Summary |
-|---|---|
-| **Subagent Isolation & Guards** | Per-agent tool whitelists, recursion depth limits, `independent` / `fork` context modes, and native session continuation across `standard`, `claude-code`, `codex`, and `acp` runtimes. |
-| **Plan Mode & Checkpoints** | `planEnter` / `planExit` enforce read-before-write approval gates around `.taco/plans/<slug>.md`; turn-level file snapshots enable instant checkpoint restore. |
-| **Inline Sandboxed Artifacts** | `publishArtifact` renders single-file HTML, multi-file HTML directories (CSS/JS/ES modules), Markdown, CSV, and images directly inside chat cards, with optional IM channel delivery (see [channel artifacts](docs/03-config.md#channel-artifacts)). |
-| **5-Tier PermissionBroker** | Classifies actions across 5 risk levels (`readOnly` to `privilegeEscape`) with `once` / `session` / `global` scopes, subagent inheritance, and per-workspace IM rules. |
-| **Memory & Dream Consolidation** | Topic-based long-term memory (`MEMORY.md` + `projects/`) with background Dream consolidation and per-turn injection. |
-| **Extensions & Deferred MCP** | Unified extension contract (`@taco-ai/extension-api`) plus stdio / Streamable HTTP MCP servers loaded on demand via `DeferredToolRegistry`. |
 
 ---
 
