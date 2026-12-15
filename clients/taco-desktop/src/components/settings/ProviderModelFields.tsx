@@ -5,12 +5,12 @@ import { Controller, type UseFormReturn, useFieldArray, useWatch } from "react-h
 import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { formatModelWindow, parseModelWindow } from "../../lib/modelWindow.ts";
+import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
 import { FormField } from "../ui/FormField.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Switch } from "../ui/Switch.tsx";
-import { Tag } from "../ui/Tag.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import {
     modelDraft,
@@ -75,8 +75,8 @@ export function ProviderModelFields({
         setFetchError(null);
         try {
             const result = provider
-                ? await client.providerListModels({ providerId: provider.id })
-                : await client.providerListModels({
+                ? await client.providersListModels({ providerId: provider.id })
+                : await client.providersListModels({
                       baseUrl: baseUrl.trim(),
                       api,
                       apiKey: keyInput.trim(),
@@ -137,9 +137,9 @@ export function ProviderModelFields({
                             <span className="provider-detail-model-id" title={m.id}>
                                 {m.id}
                             </span>
-                            <Tag className="provider-row-badge">
+                            <Badge tone="neutral" size="xs" className="provider-detail-model-badge">
                                 {t("settings.providerOriginBuiltin")}
-                            </Tag>
+                            </Badge>
                             <IconButton
                                 size="sm"
                                 tone="danger"
@@ -162,12 +162,18 @@ export function ProviderModelFields({
                                         {m.id}
                                     </span>
                                     {!isCustom && (
-                                        <Tag className="provider-row-badge">
+                                        <Badge
+                                            tone="neutral"
+                                            size="xs"
+                                            className="provider-detail-model-badge"
+                                        >
                                             {t("settings.providerOriginExtra")}
-                                        </Tag>
+                                        </Badge>
                                     )}
-                                    <Tag
-                                        className="provider-row-badge"
+                                    <Badge
+                                        tone="neutral"
+                                        size="xs"
+                                        className="provider-detail-model-badge"
                                         title={t("settings.providerModelWindow")}
                                     >
                                         {parseModelWindow(m.windowDraft) === undefined
@@ -175,13 +181,17 @@ export function ProviderModelFields({
                                             : formatModelWindow(
                                                   parseModelWindow(m.windowDraft) as number,
                                               )}
-                                    </Tag>
+                                    </Badge>
                                     {(m.images === "on" ||
                                         (m.images === "unchanged" &&
                                             m.input?.includes("image"))) && (
-                                        <Tag className="provider-row-badge">
+                                        <Badge
+                                            tone="neutral"
+                                            size="xs"
+                                            className="provider-detail-model-badge"
+                                        >
                                             {t("settings.providerModelImagesBadge")}
-                                        </Tag>
+                                        </Badge>
                                     )}
                                     <IconButton
                                         size="sm"
@@ -307,9 +317,9 @@ export function ProviderModelFields({
                             <span className="provider-detail-model-id" title={mid}>
                                 {mid}
                             </span>
-                            <Tag className="provider-row-badge">
+                            <Badge tone="neutral" size="xs" className="provider-detail-model-badge">
                                 {t("settings.providerOriginHidden")}
-                            </Tag>
+                            </Badge>
                             <IconButton
                                 size="sm"
                                 aria-label={t("settings.providerModelRestore")}

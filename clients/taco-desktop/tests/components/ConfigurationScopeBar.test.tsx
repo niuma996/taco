@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 import { ConfigurationScopeBar } from "../../src/components/ConfigurationScopeBar";
 
@@ -22,8 +22,8 @@ describe("ConfigurationScopeBar", () => {
                 onTargetChange={() => {}}
             />,
         );
-        // effective, builtin, global, workspace, associated
-        assert.equal(screen.getAllByRole("tab").length, 5);
+        // effective, builtin, global, workspace, associated, compat
+        assert.equal(screen.getAllByRole("tab").length, 6);
         assert.equal(
             screen
                 .getByRole("tab", { name: /configScope.effective/ })
@@ -47,6 +47,7 @@ describe("ConfigurationScopeBar", () => {
             "configScope.global",
             "configScope.workspace",
             "configScope.associated",
+            "configScope.compat",
         ]);
         fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" });
         assert.deepEqual(onScopeChange.mock.calls.at(-1), ["builtin"]);
@@ -62,6 +63,75 @@ describe("ConfigurationScopeBar", () => {
         );
         assert.ok(screen.getByRole("combobox", { name: "configScope.targetLabel" }));
         assert.ok(screen.getByText("~/.taco"));
+    });
+
+    it("shows the compatibility directory as its own tab", () => {
+        render(
+            <ConfigurationScopeBar
+                variant="catalog"
+                scope="effective"
+                onScopeChange={() => {}}
+                targetCwd="/repo"
+                targetOptions={targets}
+                onTargetChange={() => {}}
+                layerCounts={{ effective: 70, global: 16, compat: 44 }}
+            />,
+        );
+        const compat = screen.getByRole("tab", { name: /configScope.compat/ });
+        assert.ok(within(compat).getByText("44"));
+    });
+
+    it("passes layer counts and disabled hints into the real source tabs", () => {
+        const onScopeChange = vi.fn();
+        render(
+            <ConfigurationScopeBar
+                variant="catalog"
+                scope="effective"
+                onScopeChange={onScopeChange}
+                targetCwd="/repo"
+                targetOptions={targets}
+                onTargetChange={() => {}}
+                layerCounts={{ effective: 4, associated: 0 }}
+                disabledLayerHints={{ associated: "Grant a directory first" }}
+            />,
+        );
+        assert.ok(
+            within(screen.getByRole("tab", { name: /configScope.effective/ })).getByText("4"),
+        );
+        const associated = screen.getByRole("tab", { name: /configScope.associated/ });
+        assert.ok(within(associated).getByText("0"));
+        assert.equal(associated.getAttribute("aria-disabled"), "true");
+        assert.equal(associated.getAttribute("aria-description"), "Grant a directory first");
+        fireEvent.click(associated);
+        assert.equal(onScopeChange.mock.calls.length, 0);
+    });
+
+    it("keeps End on an activatable layer when the trailing layer is disabled", () => {
+        const onScopeChange = vi.fn();
+        render(
+            <ConfigurationScopeBar
+                variant="catalog"
+                scope="effective"
+                onScopeChange={onScopeChange}
+                targetCwd="/repo"
+                targetOptions={targets}
+                onTargetChange={() => {}}
+                disabledLayerHints={{
+                    associated: "Grant a directory first",
+                    compat: "No compatibility imports",
+                }}
+            />,
+        );
+        const tablist = screen.getByRole("tablist");
+        // The trailing layers are disabled here, so End has to land on the
+        // workspace layer instead of becoming a dead key.
+        fireEvent.keyDown(tablist, { key: "End" });
+        assert.deepEqual(onScopeChange.mock.calls.at(-1), ["workspace"]);
+        assert.equal(
+            document.activeElement?.textContent,
+            "configScope.workspace",
+            "focus lands on the activatable workspace layer",
+        );
     });
 
     it("shows only the effective source for runtime tools and handles an absent target", () => {

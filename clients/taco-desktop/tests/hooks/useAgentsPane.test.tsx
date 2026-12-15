@@ -28,7 +28,7 @@ function deferred<T>() {
 }
 
 const input: AgentSaveInput = {
-    scope: "workspace",
+    layer: { layer: "workspace" },
     agentType: "demo",
     description: "Edited agent",
     runtime: "standard",
@@ -36,13 +36,13 @@ const input: AgentSaveInput = {
     systemPrompt: "Edited prompt",
 };
 
-function catalog({ workspace, scope }: AgentsListParams): AgentsListResult {
+function catalog({ workspace, layer }: AgentsListParams): AgentsListResult {
+    const scope = layer?.layer;
     const agents: AgentEntry[] = ["demo", "other"].map((agentType) => ({
         agentType,
         description: `${workspace}:${scope ?? "effective"}:${agentType}`,
         runtime: "standard",
-        source: "user",
-        scope: scope === "global" ? "global" : "workspace",
+        layer: { layer: scope === "global" ? ("global" as const) : ("workspace" as const) },
         editable: true,
     }));
     return { agents, cwdChoices: [workspace, `${workspace}/associated`] };
@@ -64,7 +64,7 @@ function makeClient() {
         async (params: AgentsContentParams): Promise<AgentsContentResult> => ({
             ...catalog(params).agents[0],
             agentType: params.agentType,
-            systemPrompt: `${params.workspace}:${params.scope}:${params.agentType}`,
+            systemPrompt: `${params.workspace}:${params.layer?.layer ?? "effective"}:${params.agentType}`,
             maxTurns: 5,
         }),
     );
@@ -118,18 +118,21 @@ it("uses the effective entry's associated layer and separates same-name detail c
             {
                 agentType: "demo",
                 description: dir,
-                source: "user",
                 layer: { layer: "associated", associatedDir: dir },
                 editable: true,
             },
         ],
     });
     fixture.agentsList.mockResolvedValue(result("/shared-a"));
-    fixture.agentsContent.mockImplementation(async (params) => ({
-        ...result(params.dir ?? "wrong layer").agents[0],
-        agentType: params.agentType,
-        systemPrompt: params.dir ?? "wrong layer",
-    }));
+    fixture.agentsContent.mockImplementation(async (params) => {
+        const dir =
+            params.layer?.layer === "associated" ? params.layer.associatedDir : "wrong layer";
+        return {
+            ...result(dir).agents[0],
+            agentType: params.agentType,
+            systemPrompt: dir,
+        };
+    });
     const options = queryWrapper();
     const view = renderHook(() => useAgentsPane(fixture.client, true, workspace), options);
     await waitFor(() => expect(view.result.current.agentContent?.systemPrompt).toBe("/shared-a"));
@@ -143,6 +146,117 @@ it("uses the effective entry's associated layer and separates same-name detail c
     expect(fixture.agentsContent).toHaveBeenLastCalledWith(
         expect.objectContaining({ layer: { layer: "associated", associatedDir: "/shared-b" } }),
     );
+});
+
+it("selects same-name effective entries by layer and file identity", async () => {
+    const fixture = makeClient();
+    const entries: AgentEntry[] = [
+        {
+            agentType: "review",
+            description: "workspace winner",
+            layer: { layer: "workspace" },
+            filePath: "/repo/.taco/agents/review.md",
+            editable: true,
+        },
+        {
+            agentType: "review",
+            description: "global loser",
+            layer: { layer: "global" },
+            filePath: "/global/.taco/agents/review.md",
+            editable: true,
+            shadowed: true,
+            shadowedBy: { layer: "workspace", filePath: "/repo/.taco/agents/review.md" },
+        },
+    ];
+    fixture.agentsList.mockResolvedValue({ agents: entries });
+    fixture.agentsContent.mockImplementation(async (params) => {
+        const entry =
+            entries.find((candidate) => candidate.layer?.layer === params.layer?.layer) ??
+            entries[0];
+        return {
+            ...entry,
+            agentType: params.agentType,
+            systemPrompt: `${params.layer?.layer}:${params.agentType}`,
+        };
+    });
+    const view = renderHook(() => useAgentsPane(fixture.client, true, "/repo-a", "effective"), {
+        ...queryWrapper(),
+    });
+    await waitFor(() =>
+        expect(view.result.current.agentContent?.description).toBe("workspace winner"),
+    );
+
+    expect(view.result.current.setSelectedAgentKey).toBeTypeOf("function");
+    act(() => view.result.current.setSelectedAgentKey("global:/global/.taco/agents/review.md"));
+
+    await waitFor(() => expect(view.result.current.agentContent?.description).toBe("global loser"));
+    expect(fixture.agentsContent).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            agentType: "review",
+            layer: { layer: "global" },
+        }),
+    );
+});
+
+it("keeps the edited shadowed entry selected after saving a same-name agent", async () => {
+    const fixture = makeClient();
+    const entries: AgentEntry[] = [
+        {
+            agentType: "review",
+            description: "workspace winner",
+            layer: { layer: "workspace" },
+            filePath: "/repo/.taco/agents/review.md",
+            editable: true,
+        },
+        {
+            agentType: "review",
+            description: "global loser",
+            layer: { layer: "global" },
+            filePath: "/global/.taco/agents/review.md",
+            editable: true,
+            shadowed: true,
+            shadowedBy: { layer: "workspace", filePath: "/repo/.taco/agents/review.md" },
+        },
+    ];
+    fixture.agentsList.mockResolvedValue({ agents: entries });
+    fixture.agentsContent.mockImplementation(async (params) => {
+        const entry =
+            entries.find((candidate) => candidate.layer?.layer === params.layer?.layer) ??
+            entries[0];
+        return {
+            ...entry,
+            agentType: params.agentType,
+            systemPrompt: `${params.layer?.layer}:${params.agentType}`,
+        };
+    });
+    const view = renderHook(() => useAgentsPane(fixture.client, true, "/repo-a", "effective"), {
+        ...queryWrapper(),
+    });
+    await waitFor(() =>
+        expect(view.result.current.agentContent?.description).toBe("workspace winner"),
+    );
+
+    act(() => view.result.current.setSelectedAgentKey("global:/global/.taco/agents/review.md"));
+    await waitFor(() =>
+        expect(view.result.current.selectedAgentKey).toBe("global:/global/.taco/agents/review.md"),
+    );
+
+    await act(async () => {
+        await view.result.current.saveAgent({
+            layer: { layer: "global" },
+            agentType: "review",
+            description: "edited global agent",
+            runtime: "standard",
+            maxTurns: 5,
+            systemPrompt: "edited prompt",
+        });
+    });
+
+    // The save must not fall back to the same-name entry in another layer.
+    await waitFor(() =>
+        expect(view.result.current.selectedAgentKey).toBe("global:/global/.taco/agents/review.md"),
+    );
+    expect(view.result.current.agentContent?.description).toBe("global loser");
 });
 
 const transitions = [
@@ -165,8 +279,8 @@ describe("useAgentsPane mutation generations", () => {
                 act(() => {
                     mutation =
                         operation === "save"
-                            ? h.result.current.saveAgent(input, "demo", "workspace")
-                            : h.result.current.deleteAgent("demo", "workspace");
+                            ? h.result.current.saveAgent(input, "demo", { layer: "workspace" })
+                            : h.result.current.deleteAgent("demo", { layer: "workspace" });
                 });
                 h.rerender({ cwd: transition.cwd, scope: transition.scope });
                 await loaded(h, transition.cwd, transition.scope);
@@ -207,8 +321,8 @@ describe("useAgentsPane mutation generations", () => {
             mutate.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
             const run = () =>
                 operation === "save"
-                    ? h.result.current.saveAgent(input, "demo", "workspace")
-                    : h.result.current.deleteAgent("demo", "workspace");
+                    ? h.result.current.saveAgent(input, "demo", { layer: "workspace" })
+                    : h.result.current.deleteAgent("demo", { layer: "workspace" });
             let oldMutation!: Promise<void>;
             act(() => {
                 oldMutation = run();
@@ -245,7 +359,7 @@ describe("useAgentsPane mutation generations", () => {
             h.agentsList.mockReturnValueOnce(reloading.promise);
             let saving!: Promise<void>;
             await act(async () => {
-                saving = h.result.current.saveAgent(input, "demo", "workspace");
+                saving = h.result.current.saveAgent(input, "demo", { layer: "workspace" });
             });
             h.rerender({ cwd: transition.cwd, scope: transition.scope });
             await act(async () => {
@@ -270,9 +384,9 @@ describe("useAgentsPane mutation generations", () => {
         });
         const readCount = h.agentsList.mock.calls.length;
         await act(async () => {
-            await h.result.current.saveAgent(input, "demo", "workspace");
+            await h.result.current.saveAgent(input, "demo", { layer: "workspace" });
         });
-        expect(h.agentsList).toHaveBeenCalledTimes(readCount + 2);
+        expect(h.agentsList).toHaveBeenCalledTimes(readCount + 3);
         expect(h.result.current.selectedAgentType).toBe("demo");
         expect(h.result.current.agentSaving).toBe(false);
     });
@@ -282,7 +396,7 @@ describe("useAgentsPane mutation generations", () => {
         await loaded(h);
         h.agentsList.mockResolvedValueOnce({ agents: [], cwdChoices: ["/repo-a"] });
         await act(async () => {
-            await h.result.current.deleteAgent("demo", "workspace");
+            await h.result.current.deleteAgent("demo", { layer: "workspace" });
         });
         await waitFor(() => expect(h.result.current.agents).toEqual([]));
         expect(h.result.current.selectedAgentType).toBeNull();
@@ -305,13 +419,15 @@ describe("useAgentsPane read queries", () => {
         });
         await act(async () =>
             pendingContent.resolve({
-                ...catalog({ workspace: asWorkspaceId("/repo-a"), scope: "workspace" }).agents[0],
+                ...catalog({ workspace: asWorkspaceId("/repo-a"), layer: { layer: "workspace" } })
+                    .agents[0],
                 systemPrompt: "/repo-a:workspace:demo",
             }),
         );
         await loaded(two);
         await loaded(one);
-        expect(fixture.agentsList).toHaveBeenCalledTimes(2);
+        // Both readers share workspace, global, and effective layer-count catalogs.
+        expect(fixture.agentsList).toHaveBeenCalledTimes(3);
         expect(fixture.agentsContent).toHaveBeenCalledTimes(1);
         expect(fixture.agentsRuntimeStatus).toHaveBeenCalledTimes(1);
         const original = one.result.current.agentContent;
@@ -323,13 +439,13 @@ describe("useAgentsPane read queries", () => {
             auth: "signed-in",
         });
         await act(async () => {
-            await one.result.current.saveAgent(input, "demo", "workspace");
+            await one.result.current.saveAgent(input, "demo", { layer: "workspace" });
             await one.result.current.refreshCodexRuntime();
         });
         await waitFor(() => expect(two.result.current.agentContent?.systemPrompt).toBe("saved"));
         await waitFor(() => expect(two.result.current.codexRuntimeStatus?.installed).toBe(true));
         expect(one.result.current.agentContent?.systemPrompt).toBe("saved");
-        expect(fixture.agentsList).toHaveBeenCalledTimes(4);
+        expect(fixture.agentsList).toHaveBeenCalledTimes(6);
     });
 
     it("refreshes content after saving the same selected type with an unchanged catalog", async () => {
@@ -338,7 +454,7 @@ describe("useAgentsPane read queries", () => {
         const original = h.result.current.agentContent;
         if (!original) throw new Error("missing content");
         h.agentsList.mockResolvedValue(
-            catalog({ workspace: asWorkspaceId("/repo-a"), scope: "workspace" }),
+            catalog({ workspace: asWorkspaceId("/repo-a"), layer: { layer: "workspace" } }),
         );
         h.agentsContent.mockResolvedValue({ ...original, systemPrompt: "updated prompt" });
         await act(async () => {
@@ -416,7 +532,7 @@ describe("useAgentsPane read queries", () => {
                 mutation =
                     operation === "save"
                         ? h.result.current.saveAgent(input)
-                        : h.result.current.deleteAgent("demo", "workspace");
+                        : h.result.current.deleteAgent("demo", { layer: "workspace" });
             });
             h.rerender({ cwd: "/repo-b", scope: "workspace" });
             await loaded(h, "/repo-b");
@@ -444,7 +560,7 @@ describe("useAgentsPane read queries", () => {
             expect(content[0].state.isInvalidated).toBe(true);
             h.rerender({ cwd: "/repo-a", scope: "workspace" });
             await loaded(h);
-            await waitFor(() => expect(h.agentsList).toHaveBeenCalledTimes(count + 2));
+            await waitFor(() => expect(h.agentsList).toHaveBeenCalledTimes(count + 3));
         });
     }
 
@@ -460,7 +576,7 @@ describe("useAgentsPane read queries", () => {
         h.rerender({ cwd: "/repo-a", scope: "workspace" });
         await loaded(h);
         await act(async () => {
-            await h.result.current.saveAgent(input, "demo", "global");
+            await h.result.current.saveAgent(input, "demo", { layer: "global" });
         });
         for (const scope of ["global", "effective"]) {
             expect(
@@ -555,7 +671,7 @@ describe("useAgentsPane refresh and write failures", () => {
                 failed = (
                     operation === "save"
                         ? h.result.current.saveAgent(input)
-                        : h.result.current.deleteAgent("demo", "workspace")
+                        : h.result.current.deleteAgent("demo", { layer: "workspace" })
                 ).catch((error: unknown) => error);
             });
             h.agentsContent.mockRejectedValueOnce(new Error("current content failed"));
@@ -583,7 +699,7 @@ describe("useAgentsPane refresh and write failures", () => {
         h.agentsWrite.mockReturnValueOnce(pending.promise);
         let saving!: Promise<void>;
         act(() => {
-            saving = h.result.current.saveAgent({ ...input, scope: "global" });
+            saving = h.result.current.saveAgent({ ...input, layer: { layer: "global" } });
         });
         h.rerender({ cwd: "/repo-b", scope: "effective" });
         await loaded(h, "/repo-b");

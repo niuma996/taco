@@ -11,7 +11,7 @@
  * granted the skills layer to.
  */
 
-import type { AgentScope } from "@taco-ai/protocol";
+import type { AgentScope, EditableLayerRef } from "@taco-ai/protocol";
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n/useI18n";
 import { Button } from "../ui/Button";
@@ -24,9 +24,8 @@ import { TextInput } from "../ui/TextInput";
 
 /** What the form produces; the pane adds the workspace. */
 export interface SkillFormValue {
-    scope: AgentScope;
-    /** `associated` only: the granted directory the skill lives in. */
-    dir?: string;
+    /** The layer the skill lives in; the associated variant pins its directory. */
+    layer: EditableLayerRef;
     name: string;
     description: string;
     whenToUse?: string;
@@ -68,9 +67,13 @@ export function SkillForm(props: SkillFormProps) {
     const isEdit = props.existing !== undefined;
     const locationLocked = isEdit || props.fixedScope !== undefined;
     const [scope, setScope] = useState<AgentScope>(
-        props.existing?.scope ?? props.fixedScope ?? "workspace",
+        props.existing?.layer.layer ?? props.fixedScope ?? "workspace",
     );
-    const [dir, setDir] = useState(props.existing?.dir ?? props.associatedDirs?.[0] ?? "");
+    const [dir, setDir] = useState(
+        props.existing?.layer.layer === "associated"
+            ? props.existing.layer.associatedDir
+            : (props.associatedDirs?.[0] ?? ""),
+    );
     const [name, setName] = useState(props.existing?.name ?? "");
     const [description, setDescription] = useState(props.existing?.description ?? "");
     const [whenToUse, setWhenToUse] = useState(props.existing?.whenToUse ?? "");
@@ -118,8 +121,10 @@ export function SkillForm(props: SkillFormProps) {
     const save = async () => {
         if (!valid || props.saving) return;
         await props.onSave({
-            scope,
-            ...(scope === "associated" && dir !== "" ? { dir } : {}),
+            layer:
+                scope === "associated"
+                    ? { layer: "associated", associatedDir: dir }
+                    : { layer: scope },
             name: trimmedName,
             description: description.trim(),
             ...(whenToUse.trim() !== "" ? { whenToUse: whenToUse.trim() } : {}),

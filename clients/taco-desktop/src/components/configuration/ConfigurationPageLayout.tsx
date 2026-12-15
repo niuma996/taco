@@ -1,10 +1,10 @@
-import type { ImConversationEntry } from "@taco-ai/protocol";
+import type { BotProfile, ImConversationEntry } from "@taco-ai/protocol";
 import type { ReactNode } from "react";
 import type { useConfigurationScope } from "../../hooks/useConfigurationScope";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import type { ConfigurationScope, ConfigurationScopeVariant } from "../../lib/configurationScope";
 import type { WorkspaceMode } from "../../lib/conversationMode";
-import { ConfigurationScopeBar } from "../ConfigurationScopeBar";
+import { ConfigurationScopeBar, type ConfigurationScopeBarProps } from "../ConfigurationScopeBar";
 
 export interface ConfigurationControllerProps {
     active?: boolean;
@@ -13,6 +13,7 @@ export interface ConfigurationControllerProps {
     activeCwd: string | undefined;
     workspaces: Record<string, unknown>;
     conversations: readonly ImConversationEntry[] | null;
+    bots?: readonly BotProfile[];
     conversationsLoading: boolean;
     conversationsError: string | null;
     onRetryTargets: () => void;
@@ -30,15 +31,24 @@ export interface ConfigurationControllerProps {
     requestedScopeKey?: number;
     /** The associated root the request selected, when opening that layer. */
     requestedDir?: string;
+    /** When hosted inside ConfigModal, ModalScopeBar owns the target selector. */
+    hideTargetSelector?: boolean;
 }
 
 interface ConfigurationPageLayoutProps
     extends Pick<
         ConfigurationControllerProps,
-        "mode" | "conversations" | "conversationsLoading" | "conversationsError" | "onRetryTargets"
+        | "mode"
+        | "conversations"
+        | "conversationsLoading"
+        | "conversationsError"
+        | "onRetryTargets"
+        | "hideTargetSelector"
     > {
     variant: ConfigurationScopeVariant;
     configuration: ReturnType<typeof useConfigurationScope>;
+    layerCounts?: ConfigurationScopeBarProps["layerCounts"];
+    disabledLayerHints?: ConfigurationScopeBarProps["disabledLayerHints"];
     children: ReactNode;
 }
 
@@ -50,6 +60,9 @@ export function ConfigurationPageLayout({
     conversationsLoading,
     conversationsError,
     onRetryTargets,
+    hideTargetSelector = false,
+    layerCounts,
+    disabledLayerHints,
     children,
 }: ConfigurationPageLayoutProps) {
     return (
@@ -57,6 +70,7 @@ export function ConfigurationPageLayout({
             <ConfigurationScopeBar
                 variant={variant}
                 {...configuration}
+                hideTargetSelector={hideTargetSelector}
                 onScopeChange={configuration.setScope}
                 onTargetChange={configuration.setTargetCwd}
                 targetsLoading={
@@ -65,6 +79,8 @@ export function ConfigurationPageLayout({
                 }
                 targetsError={mode === "im" ? conversationsError : null}
                 onRetryTargets={onRetryTargets}
+                layerCounts={layerCounts}
+                disabledLayerHints={disabledLayerHints}
             />
             <div className="configuration-pane-body">{children}</div>
         </div>

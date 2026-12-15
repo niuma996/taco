@@ -5,7 +5,9 @@ import {
 } from "@taco-ai/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
 import { Modal } from "../components/ui/Modal";
+import { SettingsSection } from "../components/ui/SettingsSection";
 import { useT } from "../i18n/useI18n";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { PluginConfigFields } from "./PluginConfigFields";
@@ -146,8 +148,7 @@ export function PluginSettingsDialog({
             }
         >
             {entry.configSchema && client && (
-                <section className="plugins-settings-section">
-                    <h3>{t("plugins.configuration")}</h3>
+                <SettingsSection title={t("plugins.configuration")}>
                     <p className="plugins-registration-hint">{t("plugins.configRestartHint")}</p>
                     {!config && !error && <p role="status">{t("plugins.configLoading")}</p>}
                     {config && fields.length > 0 && (
@@ -172,29 +173,25 @@ export function PluginSettingsDialog({
                         </p>
                     )}
                     {(saved || config?.pendingRestart) && (
-                        <p
-                            role="status"
-                            className={
-                                saved
-                                    ? "plugins-config-feedback plugins-config-feedback--success"
-                                    : "plugins-config-feedback plugins-config-feedback--pending"
-                            }
-                        >
-                            {t(saved ? "plugins.configSaved" : "plugins.configPending")}
-                        </p>
+                        <Callout tone={saved ? "ok" : "info"} role="status">
+                            <span
+                                className={`plugins-config-feedback plugins-config-feedback--${saved ? "success" : "pending"}`}
+                            >
+                                {t(saved ? "plugins.configSaved" : "plugins.configPending")}
+                            </span>
+                        </Callout>
                     )}
-                </section>
+                </SettingsSection>
             )}
             {error && (
-                <p role="alert" className="plugins-config-error">
+                <Callout tone="warn" role="alert">
                     {error}
-                </p>
+                </Callout>
             )}
             {children && (
-                <section className="plugins-settings-section">
-                    <h3>{t("plugins.contributionDetails")}</h3>
+                <SettingsSection title={t("plugins.contributionDetails")}>
                     {children}
-                </section>
+                </SettingsSection>
             )}
         </Modal>
     );

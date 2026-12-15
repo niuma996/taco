@@ -10,6 +10,7 @@ import type { AgentsRuntimeStatusResult } from "@taco-ai/protocol";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n/useI18n.ts";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
 
 export interface CodexRuntimeNoticeProps {
     status?: AgentsRuntimeStatusResult | null;
@@ -128,7 +129,7 @@ export function CodexRuntimeNotice(props: CodexRuntimeNoticeProps) {
                         <span className="codex-setup-title">
                             {t("agents.form.codexSetupTitle")}
                         </span>
-                        <span className="codex-setup-chip codex-setup-chip--pending">{chip}</span>
+                        <span className="codex-setup-chip">{chip}</span>
                     </div>
                 </div>
             ) : props.installing ? (
@@ -137,7 +138,7 @@ export function CodexRuntimeNotice(props: CodexRuntimeNoticeProps) {
                         <span className="codex-setup-title">
                             {t("agents.form.codexSetupTitle")}
                         </span>
-                        <span className="codex-setup-chip codex-setup-chip--pending">{chip}</span>
+                        <span className="codex-setup-chip">{chip}</span>
                     </div>
                     <p className="codex-setup-text">{body}</p>
                     <p className="codex-setup-text">{detail}</p>
@@ -170,11 +171,7 @@ export function CodexRuntimeNotice(props: CodexRuntimeNoticeProps) {
                     ) : null}
                 </div>
             )}
-            {props.error ? (
-                <div className="error-banner" role="alert">
-                    {props.error}
-                </div>
-            ) : null}
+            {props.error ? <Callout tone="danger">{props.error}</Callout> : null}
             {status?.installed && status.auth !== "signed-in" && props.onRefresh ? (
                 <div className="codex-setup-actions">
                     <Button size="sm" variant="ghost" onClick={props.onRefresh}>

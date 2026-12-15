@@ -4,7 +4,7 @@
  */
 
 import { strict as assert } from "node:assert";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MEMORY_ROOT_ID } from "../../src/lib/memoryPaneTypes";
 import { MemoryPane } from "../../src/views/MemoryPane";
@@ -29,8 +29,14 @@ const sampleData = {
             type: "user" as const,
             content: "User said pnpm.",
             createdAt: "2026-07-29T00:00:00.000Z",
+            memoryLayer: "current" as const,
         },
     ],
+    memorySources: {
+        target: "workspace" as const,
+        associatedWorkspaces: [],
+        managedGlobal: { enabled: false },
+    },
 };
 
 describe("MemoryPane", () => {
@@ -192,6 +198,62 @@ describe("MemoryPane", () => {
         assert.equal((ui.getByRole("textbox") as HTMLTextAreaElement).value, "my draft");
     });
 
+    it("asks before dropping unsaved edits when another memory is selected", async () => {
+        const onSelect = vi.fn();
+        const { container } = render(
+            <MemoryPane
+                data={sampleData}
+                loading={false}
+                error={null}
+                selectedId={MEMORY_ROOT_ID}
+                onSelect={onSelect}
+                onSaveMemory={async () => ({ ok: true })}
+                onDeleteTopic={async () => {}}
+                onRefresh={() => {}}
+                saving={false}
+            />,
+        );
+        const ui = within(container);
+        fireEvent.click(ui.getByText("memory.edit"));
+        fireEvent.change(ui.getByRole("textbox"), { target: { value: "my draft" } });
+
+        const topicRow = container.querySelector('[data-memory-row="user_role"]');
+        assert.ok(topicRow);
+        fireEvent.click(topicRow);
+        expect(onSelect).not.toHaveBeenCalled();
+
+        fireEvent.click(await screen.findByText("memory.discard"));
+        await waitFor(() => expect(onSelect).toHaveBeenCalledWith("user_role"));
+    });
+
+    it("hands the host a discard handle that drops the draft", () => {
+        const onDirtyChange = vi.fn();
+        const { container } = render(
+            <MemoryPane
+                data={sampleData}
+                loading={false}
+                error={null}
+                selectedId={MEMORY_ROOT_ID}
+                onSelect={() => {}}
+                onSaveMemory={async () => ({ ok: true })}
+                onDeleteTopic={async () => {}}
+                onRefresh={() => {}}
+                saving={false}
+                onDirtyChange={onDirtyChange}
+            />,
+        );
+        const ui = within(container);
+        fireEvent.click(ui.getByText("memory.edit"));
+        fireEvent.change(ui.getByRole("textbox"), { target: { value: "my draft" } });
+
+        const dirtyReport = onDirtyChange.mock.calls.at(-1)?.[0];
+        assert.equal(dirtyReport?.dirty, true);
+
+        act(() => dirtyReport?.discard());
+        expect(screen.queryByRole("textbox")).toBeNull();
+        expect(onDirtyChange).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }));
+    });
+
     it("shows conflict dialog on MemoryConflictPayload and overwrite retries with new hash", async () => {
         const onSaveMemory = vi
             .fn()
@@ -270,6 +332,7 @@ describe("MemoryPane", () => {
                             type: "project" as const,
                             content: "fresh content",
                             createdAt: now,
+                            memoryLayer: "current" as const,
                         },
                         {
                             id: "old_user",
@@ -278,6 +341,7 @@ describe("MemoryPane", () => {
                             type: "user" as const,
                             content: "old content",
                             createdAt: "2026-01-01T00:00:00.000Z",
+                            memoryLayer: "current" as const,
                         },
                     ],
                 }}
@@ -325,6 +389,7 @@ describe("MemoryPane", () => {
                             type: "project" as const,
                             content: "one content",
                             createdAt: now,
+                            memoryLayer: "current" as const,
                         },
                         {
                             id: "recent_two",
@@ -333,6 +398,7 @@ describe("MemoryPane", () => {
                             type: "reference" as const,
                             content: "two content",
                             createdAt: now,
+                            memoryLayer: "current" as const,
                         },
                     ],
                 }}
@@ -433,8 +499,14 @@ describe("MemoryPane", () => {
                             content: "User said pnpm.",
                             createdAt: "2026-07-29T00:00:00.000Z",
                             updatedAt: "2026-07-30T00:00:00.000Z",
+                            memoryLayer: "current" as const,
                         },
                     ],
+                    memorySources: {
+                        target: "workspace" as const,
+                        associatedWorkspaces: [],
+                        managedGlobal: { enabled: false },
+                    },
                 }}
                 loading={false}
                 error={null}
@@ -464,8 +536,14 @@ describe("MemoryPane", () => {
                             type: "user" as const,
                             content: "User said pnpm.",
                             createdAt: "2026-07-29T00:00:00.000Z",
+                            memoryLayer: "current" as const,
                         },
                     ],
+                    memorySources: {
+                        target: "workspace" as const,
+                        associatedWorkspaces: [],
+                        managedGlobal: { enabled: false },
+                    },
                 }}
                 loading={false}
                 error={null}
@@ -531,7 +609,7 @@ describe("MemoryPane", () => {
         expect(screen.getByText("memory.managedDisabled")).toBeTruthy();
     });
 
-    it.each([undefined, "current"] as const)(
+    it.each(["current"] as const)(
         "uses the writable topic name in dream previews when its layer is %s and inherited ids collide",
         (memoryLayer) => {
             render(

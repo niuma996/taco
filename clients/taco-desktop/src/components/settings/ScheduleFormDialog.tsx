@@ -4,9 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useT } from "../../i18n/useI18n.ts";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
 import { FormField } from "../ui/FormField.tsx";
 import { Modal } from "../ui/Modal.tsx";
 import { Select } from "../ui/Select.tsx";
+import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { Textarea } from "../ui/Textarea.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
@@ -316,51 +318,56 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
                 </FormField>
             ) : null}
 
-            <div className="schedules-modal-toggles">
-                <label className="schedules-modal-toggle" htmlFor={enabledId}>
-                    <Controller
-                        control={control}
-                        name="enabled"
-                        render={({ field }) => (
-                            <Switch
-                                id={enabledId}
-                                checked={field.value}
-                                onChange={field.onChange}
-                                onBlur={field.onBlur}
-                                label={t("schedules.fieldEnabled", "Enabled")}
-                            />
-                        )}
-                    />
-                    <span>{t("schedules.fieldEnabled", "Enabled")}</span>
-                </label>
-                {!isBuiltinDream ? (
-                    <label className="schedules-modal-toggle" htmlFor={runOnStartupId}>
+            <SettingsSection title={t("schedules.fieldOptions", "Options")}>
+                <SettingsRow
+                    title={t("schedules.fieldEnabled", "Enabled")}
+                    labelFor={enabledId}
+                    description={t("schedules.fieldEnabledHint")}
+                    control={
                         <Controller
                             control={control}
-                            name="run_on_startup"
+                            name="enabled"
                             render={({ field }) => (
                                 <Switch
-                                    id={runOnStartupId}
+                                    id={enabledId}
                                     checked={field.value}
                                     onChange={field.onChange}
                                     onBlur={field.onBlur}
-                                    label={t("schedules.fieldRunOnStartup", "Run on startup")}
+                                    label={t("schedules.fieldEnabled", "Enabled")}
                                 />
                             )}
                         />
-                        <span>{t("schedules.fieldRunOnStartup", "Run on startup")}</span>
-                    </label>
+                    }
+                />
+                {!isBuiltinDream ? (
+                    <SettingsRow
+                        title={t("schedules.fieldRunOnStartup", "Run on startup")}
+                        labelFor={runOnStartupId}
+                        control={
+                            <Controller
+                                control={control}
+                                name="run_on_startup"
+                                render={({ field }) => (
+                                    <Switch
+                                        id={runOnStartupId}
+                                        checked={field.value}
+                                        onChange={field.onChange}
+                                        onBlur={field.onBlur}
+                                        label={t("schedules.fieldRunOnStartup", "Run on startup")}
+                                    />
+                                )}
+                            />
+                        }
+                    />
                 ) : null}
-            </div>
+            </SettingsSection>
 
-            {isBuiltinDream ? (
-                <p className="schedules-builtin-note">{t("schedules.builtinNote")}</p>
-            ) : null}
+            {isBuiltinDream ? <Callout tone="neutral">{t("schedules.builtinNote")}</Callout> : null}
 
             {errorMessage ? (
-                <p className="schedules-error" role="alert">
+                <Callout tone="warn" role="alert">
                     {errorMessage}
-                </p>
+                </Callout>
             ) : null}
         </Modal>
     );

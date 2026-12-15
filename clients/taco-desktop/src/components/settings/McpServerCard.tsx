@@ -6,9 +6,11 @@
 import type { McpServerConfigView, McpServerView } from "@taco-ai/protocol";
 import { Pencil, Trash } from "lucide-react";
 import { useT } from "../../i18n/useI18n.ts";
+import { Badge } from "../ui/Badge.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
+import { SettingsRow } from "../ui/SettingsSection.tsx";
+import { StatusDot, type StatusTone } from "../ui/StatusDot.tsx";
 import { Switch } from "../ui/Switch.tsx";
-import { Tag } from "../ui/Tag.tsx";
 
 export interface McpServerCardProps {
     /** Masked server summary — never carries command/args/env/headers/url. */
@@ -24,53 +26,61 @@ export interface McpServerCardProps {
     onDelete: (id: string) => void;
 }
 
+/** Probe outcome → the shared status tone. */
+function statusTone(status: McpServerView["status"] | undefined): StatusTone {
+    if (status === "ok") return "ok";
+    if (status === "error") return "bad";
+    return "muted";
+}
+
 export function McpServerCard(props: McpServerCardProps) {
     const { t } = useT();
     const { cfg, view, tools, disabled } = props;
 
     const status = view?.status;
-    const ok = status === "ok";
     const skipped = status === "skipped";
     const errorMsg = status === "error" ? view?.connectError : undefined;
     const isEnabled = cfg.enabled !== false;
 
+    const statusText =
+        status === "ok"
+            ? t("settings.mcpServerStatusOk", { count: view?.toolCount ?? tools.length })
+            : status === "error"
+              ? t("settings.mcpServerStatusError")
+              : skipped
+                ? t("settings.mcpServerStatusSkipped")
+                : t("settings.mcpServerStatusUnknown");
+    const statusTitle =
+        status === "error"
+            ? errorMsg
+            : skipped
+              ? t("settings.mcpServerStatusSkippedHint")
+              : undefined;
+
     return (
-        <div
+        <SettingsRow
             className={`mcp-server-card${isEnabled ? "" : " mcp-server-card--disabled"}`}
-            title={isEnabled ? undefined : t("settings.mcpServerDisabledHint")}
-        >
-            <div className="mcp-server-card-head">
-                <div className="mcp-server-card-info">
+            align="start"
+            title={
+                <span className="mcp-server-card-title">
                     <span className="mcp-server-name">{cfg.id}</span>
-                    <Tag>{cfg.transport}</Tag>
-                    {!isEnabled && <Tag tone="strong">{t("settings.mcpServerDisabled")}</Tag>}
-                    {ok ? (
-                        <span className="mcp-server-status mcp-server-status--ok">
-                            {t("settings.mcpServerStatusOk", {
-                                count: view?.toolCount ?? tools.length,
-                            })}
-                        </span>
-                    ) : status === "error" ? (
-                        <span
-                            className="mcp-server-status mcp-server-status--error"
-                            title={errorMsg}
-                        >
-                            {t("settings.mcpServerStatusError")}
-                        </span>
-                    ) : skipped ? (
-                        <span
-                            className="mcp-server-status"
-                            title={t("settings.mcpServerStatusSkippedHint")}
-                        >
-                            {t("settings.mcpServerStatusSkipped")}
-                        </span>
-                    ) : (
-                        <span className="mcp-server-status">
-                            {t("settings.mcpServerStatusUnknown")}
-                        </span>
+                    <Badge tone="neutral" size="xs">
+                        {cfg.transport}
+                    </Badge>
+                    {!isEnabled && (
+                        <Badge tone="warn" size="xs" title={t("settings.mcpServerDisabledHint")}>
+                            {t("settings.mcpServerDisabled")}
+                        </Badge>
                     )}
-                </div>
-                <div className="mcp-server-card-actions">
+                </span>
+            }
+            description={
+                <StatusDot tone={statusTone(status)} title={statusTitle}>
+                    {statusText}
+                </StatusDot>
+            }
+            control={
+                <>
                     <Switch
                         checked={cfg.enabled !== false}
                         disabled={disabled}
@@ -98,14 +108,15 @@ export function McpServerCard(props: McpServerCardProps) {
                     >
                         <Trash size={14} aria-hidden="true" />
                     </IconButton>
-                </div>
-            </div>
+                </>
+            }
+        >
             {errorMsg && (
                 <p className="mcp-server-error" role="status">
                     {errorMsg}
                 </p>
             )}
             {tools.length > 0 && <p className="mcp-server-tools">{tools.join(", ")}</p>}
-        </div>
+        </SettingsRow>
     );
 }

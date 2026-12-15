@@ -1,5 +1,5 @@
 import { BUILTIN_READ_ONLY_COMMANDS } from "@taco-ai/protocol";
-import { CircleCheck, ShieldCheck, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useState } from "react";
 import { useGlobalConfig } from "../../hooks/primitives/useGlobalConfig.ts";
 import { useSaveConfigPatch } from "../../hooks/primitives/useSaveConfigPatch.ts";
@@ -8,10 +8,15 @@ import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import type { ClientRuleValidationError } from "../../lib/commandPermissionRuleClient.ts";
 import { validatePermissionRuleClient } from "../../lib/commandPermissionRuleClient.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { Callout } from "../ui/Callout";
+import { EmptyState } from "../ui/EmptyState";
 import { IconButton } from "../ui/IconButton.tsx";
-import { OptionCardGroup } from "../ui/OptionCardGroup.tsx";
+import { RuleChip } from "../ui/RuleChip.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
+import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 
 export interface PermissionsTabProps {
@@ -69,15 +74,15 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
 
     return (
         <section className="settings-tab">
-            <h3>{t("settings.permissionsTitle")}</h3>
-            <p className="settings-tab-desc">{t("settings.permissionsDesc")}</p>
-            <div className="settings-row-block">
-                <div className="settings-row-label permissions-mode-label">
-                    {t("settings.permissionsMode")}
-                </div>
-                <OptionCardGroup<"ask" | "auto">
+            <SettingsSection title={t("settings.permissionsMode")}>
+                <p className="settings-tab-desc">{t("settings.permissionsDesc")}</p>
+                <SegmentedControl
+                    label={t("settings.permissionsMode")}
                     value={safeMode}
-                    disabled={saving}
+                    options={[
+                        { value: "ask", label: t("settings.permissionsAsk"), disabled: saving },
+                        { value: "auto", label: t("settings.permissionsAuto"), disabled: saving },
+                    ]}
                     onValueChange={(mode) =>
                         void save({
                             kind: "global",
@@ -86,105 +91,100 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
                             },
                         }).catch(() => {})
                     }
-                    items={[
-                        {
-                            value: "ask",
-                            label: t("settings.permissionsAsk"),
-                            description: t("settings.permissionsAskDesc"),
-                            icon: <ShieldCheck size={18} />,
-                        },
-                        {
-                            value: "auto",
-                            label: t("settings.permissionsAuto"),
-                            description: t("settings.permissionsAutoDesc"),
-                            icon: <CircleCheck size={18} />,
-                        },
-                    ]}
-                    label={t("settings.permissionsMode")}
                 />
-            </div>
-            <p className="settings-tab-desc">{t("settings.permissionsRules")}</p>
-            <details className="permission-builtin">
-                <summary>{t("settings.permissionsBuiltinAllowList")}</summary>
-                <p className="settings-tab-desc">{t("settings.permissionsBuiltinAllowListDesc")}</p>
-                <ul className="permission-builtin-list">
-                    {BUILTIN_READ_ONLY_COMMANDS.map((command) => (
-                        <li key={command}>
-                            <code>{command}</code>
-                        </li>
-                    ))}
-                </ul>
-            </details>
-            <div className="settings-row">
-                <Select
-                    value={list}
-                    disabled={saving}
-                    onValueChange={(v) => setList(v as "allow" | "deny")}
-                    options={[
-                        { value: "allow", label: t("settings.permissionsAllowList") },
-                        { value: "deny", label: t("settings.permissionsDenyList") },
-                    ]}
-                    label={t("settings.permissionsRuleType")}
+                <p className="settings-tab-desc">
+                    {safeMode === "auto"
+                        ? t("settings.permissionsAutoDesc")
+                        : t("settings.permissionsAskDesc")}
+                </p>
+            </SettingsSection>
+            <SettingsSection title={t("settings.permissionsRulesSection")}>
+                <p className="settings-tab-desc">{t("settings.permissionsRules")}</p>
+                <SettingsRow
+                    title={t("settings.permissionsRuleType")}
+                    control={
+                        <Select
+                            value={list}
+                            disabled={saving}
+                            onValueChange={(v) => setList(v as "allow" | "deny")}
+                            options={[
+                                { value: "allow", label: t("settings.permissionsAllowList") },
+                                { value: "deny", label: t("settings.permissionsDenyList") },
+                            ]}
+                            label={t("settings.permissionsRuleType")}
+                        />
+                    }
                 />
-            </div>
-            <div className="settings-row">
-                <TextInput
-                    type="text"
-                    value={newRule}
-                    disabled={saving}
-                    placeholder={t("settings.permissionsRulePlaceholder")}
-                    onChange={(e) => {
-                        setNewRule(e.target.value);
-                        if (ruleError) setRuleError(null);
-                    }}
-                    onKeyDown={(e) => {
-                        if (e.key === "Enter") addRule();
-                    }}
-                />
-                <Button
-                    type="button"
-                    disabled={saving || newRule.trim().length === 0}
-                    onClick={addRule}
-                >
-                    {t("settings.permissionsAddRule")}
-                </Button>
-            </div>
-            {ruleError && (
-                <div className="error-banner" role="alert">
-                    {ruleError.kind === "empty"
-                        ? t("settings.permissionsRuleErrorEmpty")
-                        : t("settings.permissionsRuleErrorShellWrapper", {
-                              shell: ruleError.shell,
-                          })}
+                <div className="permission-rule-composer">
+                    <TextInput
+                        type="text"
+                        value={newRule}
+                        disabled={saving}
+                        placeholder={t("settings.permissionsRulePlaceholder")}
+                        onChange={(e) => {
+                            setNewRule(e.target.value);
+                            if (ruleError) setRuleError(null);
+                        }}
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter") addRule();
+                        }}
+                    />
+                    <Button
+                        type="button"
+                        disabled={saving || newRule.trim().length === 0}
+                        onClick={addRule}
+                    >
+                        {t("settings.permissionsAddRule")}
+                    </Button>
                 </div>
-            )}
-            {(list === "allow" ? allow : deny).length === 0 ? (
-                <p className="settings-tab-desc">{t("settings.permissionsNoRules")}</p>
-            ) : (
-                <ul className="permission-rule-list" key={list}>
-                    {(list === "allow" ? allow : deny).map((rule: string) => (
-                        <li key={rule}>
-                            <span className="permission-rule-text">
-                                <code>{rule}</code>
-                            </span>
-                            <IconButton
-                                tone="danger"
-                                disabled={saving}
-                                title={t("settings.permissionsRemoveRule")}
-                                aria-label={t("settings.permissionsRemoveRule")}
-                                onClick={() => setPendingRemove(rule)}
-                            >
-                                <X size={12} aria-hidden="true" />
-                            </IconButton>
-                        </li>
-                    ))}
-                </ul>
-            )}
+                {ruleError && (
+                    <Callout tone="warn" role="alert">
+                        {ruleError.kind === "empty"
+                            ? t("settings.permissionsRuleErrorEmpty")
+                            : t("settings.permissionsRuleErrorShellWrapper", {
+                                  shell: ruleError.shell,
+                              })}
+                    </Callout>
+                )}
+                {(list === "allow" ? allow : deny).length === 0 ? (
+                    <EmptyState title={t("settings.permissionsNoRules")} />
+                ) : (
+                    <ul className="permission-rule-list" key={list}>
+                        {(list === "allow" ? allow : deny).map((rule: string) => (
+                            <li key={rule}>
+                                <RuleChip>{rule}</RuleChip>
+                                <IconButton
+                                    tone="danger"
+                                    disabled={saving}
+                                    title={t("settings.permissionsRemoveRule")}
+                                    aria-label={t("settings.permissionsRemoveRule")}
+                                    onClick={() => setPendingRemove(rule)}
+                                >
+                                    <X size={12} aria-hidden="true" />
+                                </IconButton>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <details className="permission-builtin">
+                    <summary>{t("settings.permissionsBuiltinAllowList")}</summary>
+                    <p className="settings-tab-desc">
+                        {t("settings.permissionsBuiltinAllowListDesc")}
+                    </p>
+                    <div className="permission-builtin-badges">
+                        {BUILTIN_READ_ONLY_COMMANDS.map((command) => (
+                            <Badge key={command} tone="neutral" size="xs">
+                                {command}
+                            </Badge>
+                        ))}
+                    </div>
+                </details>
+            </SettingsSection>
             {saving && <span className="settings-saving">{t("app.saving")}</span>}
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
             <ConfirmModal
                 open={pendingRemove !== null}

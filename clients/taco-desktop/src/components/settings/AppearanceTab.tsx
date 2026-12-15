@@ -12,8 +12,16 @@
  */
 
 import type { WorkspaceId } from "@taco-ai/protocol";
-import { Folder, Languages, MessagesSquare, Monitor, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+    Bot,
+    Folder,
+    Languages,
+    type LucideIcon,
+    MessagesSquare,
+    Monitor,
+    Moon,
+    Sun,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useGlobalConfig } from "../../hooks/primitives/useGlobalConfig.ts";
 import { useSaveConfigPatch } from "../../hooks/primitives/useSaveConfigPatch.ts";
@@ -24,7 +32,9 @@ import type { ThemePreference } from "../../lib/clientSettings.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import type { WorkspaceMode } from "../../lib/conversationMode.ts";
 import { readDesktopConfig, writeDesktopConfig } from "../../lib/desktopConfig.ts";
+import { Callout } from "../ui/Callout.tsx";
 import { OptionCardGroup } from "../ui/OptionCardGroup.tsx";
+import { SettingsSection } from "../ui/SettingsSection.tsx";
 
 export interface AppearanceTabProps {
     client: TacoClient;
@@ -38,11 +48,11 @@ const OPTIONS: ReadonlyArray<{
         | "settings.themeOptionLight"
         | "settings.themeOptionDark"
         | "settings.themeOptionSystem";
-    icon: ReactNode;
+    icon: LucideIcon;
 }> = [
-    { value: "light", labelKey: "settings.themeOptionLight", icon: <Sun size={18} /> },
-    { value: "dark", labelKey: "settings.themeOptionDark", icon: <Moon size={18} /> },
-    { value: "system", labelKey: "settings.themeOptionSystem", icon: <Monitor size={18} /> },
+    { value: "light", labelKey: "settings.themeOptionLight", icon: Sun },
+    { value: "dark", labelKey: "settings.themeOptionDark", icon: Moon },
+    { value: "system", labelKey: "settings.themeOptionSystem", icon: Monitor },
 ];
 
 export function AppearanceTab(props: AppearanceTabProps) {
@@ -93,83 +103,80 @@ export function AppearanceTab(props: AppearanceTabProps) {
 
     return (
         <section className="settings-tab">
-            <h3>{t("settings.appearanceTitle")}</h3>
-            <p className="settings-tab-desc">{t("settings.appearanceDesc")}</p>
-            <div className="settings-row">
+            <SettingsSection title={t("settings.appearanceTitle")}>
+                <p className="settings-tab-desc">{t("settings.appearanceDesc")}</p>
                 <OptionCardGroup<ThemePreference>
+                    label={t("app.theme")}
                     value={current}
-                    items={OPTIONS.map((option) => ({
-                        value: option.value,
-                        label: t(option.labelKey),
-                        icon: option.icon,
-                    }))}
+                    items={OPTIONS.map((option) => {
+                        const Icon = option.icon;
+                        return {
+                            value: option.value,
+                            label: t(option.labelKey),
+                            icon: <Icon size={18} />,
+                        };
+                    })}
                     onValueChange={(next) => void save({ kind: "client", patch: { theme: next } })}
                     disabled={saving}
-                    label={t("app.theme")}
                 />
-            </div>
-            <section className="settings-tab-subsection">
-                <h3>{t("settings.languageTitle")}</h3>
+            </SettingsSection>
+            <SettingsSection title={t("settings.languageTitle")}>
                 <p className="settings-tab-desc">{t("settings.languageDesc")}</p>
-                <div className="settings-row">
-                    <OptionCardGroup<SupportedUiLanguage>
-                        value={uiLanguage}
-                        items={SUPPORTED_UI_LANGUAGES.map((language) => ({
-                            value: language,
-                            label:
-                                language === "zh"
-                                    ? t("settings.languageOptionZh")
-                                    : t("settings.languageOptionEn"),
-                            icon: <Languages size={18} />,
-                        }))}
-                        onValueChange={(next) => void saveLanguage(next)}
-                        disabled={saving}
-                        label={t("app.language")}
-                    />
-                </div>
-            </section>
-            <section className="settings-tab-subsection">
-                <h3>{t("settings.startupModeTitle")}</h3>
+                <OptionCardGroup<SupportedUiLanguage>
+                    value={uiLanguage}
+                    items={SUPPORTED_UI_LANGUAGES.map((language) => ({
+                        value: language,
+                        label:
+                            language === "zh"
+                                ? t("settings.languageOptionZh")
+                                : t("settings.languageOptionEn"),
+                        icon: <Languages size={18} />,
+                    }))}
+                    onValueChange={(next) => void saveLanguage(next)}
+                    disabled={saving}
+                    label={t("app.language")}
+                />
+            </SettingsSection>
+            <SettingsSection title={t("settings.startupModeTitle")}>
                 <p className="settings-tab-desc">{t("settings.startupModeDesc")}</p>
-                <div className="settings-row">
-                    <OptionCardGroup<WorkspaceMode>
-                        value={startupMode ?? "workspace"}
-                        items={[
-                            {
-                                value: "workspace",
-                                label: t("settings.startupOptionWorkspace"),
-                                icon: <Folder size={18} />,
-                            },
-                            {
-                                value: "im",
-                                label: t("settings.startupOptionChannels"),
-                                icon: <MessagesSquare size={18} />,
-                                description: channelsUnavailable
-                                    ? t("settings.startupChannelsUnavailable")
-                                    : undefined,
-                                disabled: channelsUnavailable,
-                            },
-                        ]}
-                        onValueChange={(next) => void saveStartupMode(next)}
-                        disabled={!startupLoaded || startupSaving}
-                        label={t("settings.startupModeTitle")}
-                    />
-                </div>
+                <OptionCardGroup<WorkspaceMode>
+                    value={startupMode ?? "workspace"}
+                    items={[
+                        {
+                            value: "workspace",
+                            label: t("settings.startupOptionWorkspace"),
+                            icon: <Folder size={18} />,
+                        },
+                        {
+                            value: "im",
+                            label: t("settings.startupOptionChannels"),
+                            icon: <MessagesSquare size={18} />,
+                            description: channelsUnavailable
+                                ? t("settings.startupChannelsUnavailable")
+                                : undefined,
+                            disabled: channelsUnavailable,
+                        },
+                        {
+                            value: "bot",
+                            label: t("settings.startupOptionBots"),
+                            icon: <Bot size={18} />,
+                        },
+                    ]}
+                    onValueChange={(next) => void saveStartupMode(next)}
+                    disabled={!startupLoaded || startupSaving}
+                    label={t("settings.startupModeTitle")}
+                />
                 {startupError && (
-                    <div className="error-banner" role="alert">
+                    <Callout tone="warn" role="alert">
                         {startupError}
-                    </div>
+                    </Callout>
                 )}
-            </section>
-            {saving && (
-                <div className="settings-row">
-                    <span className="settings-saving">{t("app.saving")}</span>
-                </div>
-            )}
+            </SettingsSection>
+            {saving && <span className="settings-saving">{t("app.saving")}</span>}
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
         </section>
     );

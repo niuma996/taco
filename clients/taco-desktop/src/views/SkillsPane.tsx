@@ -7,8 +7,8 @@
  */
 
 import type {
-    AgentScope,
     CatalogScope,
+    EditableLayerRef,
     LayerRef,
     SkillDiagnosticEntry,
     SkillEntry,
@@ -17,11 +17,20 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+    CatalogDetailMetadata,
+    ShadowedBadge,
+} from "../components/configuration/CatalogDetailMetadata";
+import { CatalogLayerBadge } from "../components/configuration/CatalogLayerBadge";
 import { PaneHeader } from "../components/PaneHeader";
 import { SkillForm, type SkillFormValue } from "../components/skills/SkillForm";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
+import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
 import { useT } from "../i18n/useI18n";
-import { editorLocation, entryLayer } from "../lib/configurationScope";
+import { catalogEntryKey, editableLayer, entryLayer } from "../lib/configurationScope";
 import { stripFrontmatter } from "../lib/markdownHelpers";
 
 export interface SkillsPaneProps {
@@ -32,7 +41,8 @@ export interface SkillsPaneProps {
     onQueryChange: (q: string) => void;
     diagnostics: SkillDiagnosticEntry[];
     selectedName: string | null;
-    onSelect: (name: string) => void;
+    selectedSkillKey?: string | null;
+    onSelect: (name: string, key?: string) => void;
     content: string;
     /** The selected skill's parsed frontmatter, from `skills.content`. */
     frontmatter: Record<string, unknown>;
@@ -46,9 +56,11 @@ export interface SkillsPaneProps {
     editorScope?: CatalogScope;
     /** The associated directories the user granted the skills layer to. */
     associatedDirs?: ReadonlyArray<string>;
+    /** Main checkout used as the read-only fallback for a linked worktree. */
+    worktreeFallbackPath?: string;
     saving?: boolean;
     onSaveSkill?: (value: SkillFormValue) => Promise<void>;
-    onDeleteSkill?: (name: string, scope?: AgentScope, dir?: string) => Promise<void>;
+    onDeleteSkill?: (name: string, layer?: EditableLayerRef) => Promise<void>;
 }
 
 export function SkillsPane({
@@ -59,6 +71,7 @@ export function SkillsPane({
     onQueryChange,
     diagnostics,
     selectedName,
+    selectedSkillKey,
     onSelect,
     content,
     frontmatter,
@@ -69,13 +82,17 @@ export function SkillsPane({
     contentError,
     editorScope,
     associatedDirs,
+    worktreeFallbackPath,
     saving,
     onSaveSkill,
     onDeleteSkill,
 }: SkillsPaneProps) {
     const { t } = useT();
-    const selected = selectedName ?? skills[0]?.name ?? null;
-    const selectedSkill = skills.find((s) => s.name === selected) ?? null;
+    const selectedSkill = selectedSkillKey
+        ? (skills.find((skill) => catalogEntryKey(skill, skill.name) === selectedSkillKey) ??
+          skills[0] ??
+          null)
+        : (skills.find((skill) => skill.name === selectedName) ?? skills[0] ?? null);
     // Editing is driven from the pane; the form's state lives in the
     // component that owns the mutation.
     const [form, setForm] = useState<
@@ -90,8 +107,8 @@ export function SkillsPane({
     const overrideDiagnostics = diagnostics.filter((d) => d.code === "duplicate_name");
     const problemDiagnostics = diagnostics.filter((d) => d.code !== "duplicate_name");
 
-    const listedLocation = editorLocation(entryLayer(selectedSkill ?? undefined));
-    const editLocation = layer ? editorLocation(layer) : listedLocation;
+    const listedLocation = editableLayer(entryLayer(selectedSkill ?? undefined));
+    const editLocation = layer ? editableLayer(layer) : listedLocation;
 
     const saveForm = async (value: SkillFormValue) => {
         if (!onSaveSkill) return;
@@ -116,7 +133,7 @@ export function SkillsPane({
         if (!selectedSkill || !onDeleteSkill || !listedLocation) return;
         setActionError(null);
         try {
-            await onDeleteSkill(selectedSkill.name, listedLocation.scope, listedLocation.dir);
+            await onDeleteSkill(selectedSkill.name, listedLocation);
             setConfirmDelete(false);
         } catch (e) {
             setActionError(e instanceof Error ? e.message : String(e));
@@ -152,11 +169,12 @@ export function SkillsPane({
                         </IconButton>
                     )}
                 </PaneHeader>
-                {skillsError && (
-                    <div className="error-banner" role="alert">
-                        {skillsError}
-                    </div>
+                {worktreeFallbackPath && (
+                    <Callout tone="info">
+                        {t("configModal.worktreeFallbackNotice", { path: worktreeFallbackPath })}
+                    </Callout>
                 )}
+                {skillsError && <Callout tone="danger">{skillsError}</Callout>}
                 <div className="skills-list-body">
                     {problemDiagnostics.length > 0 && (
                         <div className="skills-diagnostics" role="status">
@@ -175,53 +193,53 @@ export function SkillsPane({
                         </div>
                     )}
                     {skills.length === 0 ? (
-                        <div className="ui-empty">
-                            {query ? (
-                                t("activity.skillsNoMatch")
-                            ) : (
-                                <>
-                                    {t("activity.skillsEmptyState")}
-                                    <br />
-                                    {t("activity.skillsEmptyHint")}
-                                </>
-                            )}
-                        </div>
+                        <EmptyState
+                            title={
+                                query ? t("activity.skillsNoMatch") : t("activity.skillsEmptyState")
+                            }
+                            description={query ? undefined : t("activity.skillsEmptyHint")}
+                        />
                     ) : (
                         <div className="skills-card-grid catalog-grid">
                             {skills.map((skill) => {
+                                const key = catalogEntryKey(skill, skill.name);
                                 const ref = entryLayer(skill);
                                 const dir =
                                     ref?.layer === "associated" ? ref.associatedDir : undefined;
+                                const isActive = selectedSkill === skill;
                                 return (
                                     <button
-                                        key={skill.name}
+                                        key={key}
                                         type="button"
-                                        className={`skills-list-item${selected === skill.name ? " active" : ""}`}
-                                        aria-current={selected === skill.name ? "true" : undefined}
-                                        onClick={() => onSelect(skill.name)}
+                                        className={`ui-list-row skills-list-item${isActive ? " active is-active" : ""}${skill.shadowed ? " ui-list-row--shadowed" : ""}`}
+                                        aria-current={isActive ? "true" : undefined}
+                                        onClick={() => onSelect(skill.name, key)}
                                     >
-                                        <span className="skills-list-item-name">{skill.name}</span>
-                                        <span className="skills-list-item-description">
+                                        <span className="ui-list-row__head">
+                                            <span
+                                                className="ui-list-row__name skills-list-item-name"
+                                                title={skill.name}
+                                            >
+                                                {skill.name}
+                                            </span>
+                                            {skill.shadowed && (
+                                                <ShadowedBadge shadowedBy={skill.shadowedBy} />
+                                            )}
+                                        </span>
+                                        <span className="ui-list-row__desc skills-list-item-description">
                                             {skill.description || t("tools.noDescription")}
                                         </span>
-                                        <span className="skills-list-item-meta">
-                                            <span className="skills-list-item-source">
-                                                {skill.source === "builtin"
+                                        <span className="ui-list-row__meta skills-list-item-meta">
+                                            <Badge tone="neutral" size="xs">
+                                                {ref?.layer === "builtin"
                                                     ? t("activity.skillsSourceBuiltin")
                                                     : t("activity.skillsSourceUser")}
-                                            </span>
-                                            {ref && ref.layer !== "builtin" && (
-                                                <span className="skills-list-item-source">
-                                                    {t(`configScope.${ref.layer}`)}
-                                                </span>
-                                            )}
+                                            </Badge>
+                                            <CatalogLayerBadge layer={ref} />
                                             {dir && (
-                                                <span
-                                                    className="skills-list-item-source"
-                                                    title={dir}
-                                                >
+                                                <Badge tone="inherit" size="xs" title={dir}>
                                                     {dir}
-                                                </span>
+                                                </Badge>
                                             )}
                                         </span>
                                     </button>
@@ -235,9 +253,9 @@ export function SkillsPane({
                 {selectedSkill !== null && editable && (
                     <div className="skills-detail-actions">
                         {canEdit && (
-                            <button
-                                type="button"
-                                className="skills-detail-action"
+                            <Button
+                                size="sm"
+                                variant="ghost"
                                 disabled={contentLoading || contentError !== null}
                                 onClick={() => {
                                     if (!editLocation) return;
@@ -245,7 +263,7 @@ export function SkillsPane({
                                     setForm({
                                         mode: "edit",
                                         existing: {
-                                            ...editLocation,
+                                            layer: editLocation,
                                             name: selectedSkill.name,
                                             description:
                                                 typeof fm.description === "string"
@@ -270,16 +288,16 @@ export function SkillsPane({
                                 }}
                             >
                                 {t("skills.form.editTitle")}
-                            </button>
+                            </Button>
                         )}
                         {onDeleteSkill && (
-                            <button
-                                type="button"
-                                className="skills-detail-action"
+                            <Button
+                                size="sm"
+                                variant="danger"
                                 onClick={() => setConfirmDelete(true)}
                             >
                                 {t("skills.form.delete")}
-                            </button>
+                            </Button>
                         )}
                     </div>
                 )}
@@ -289,26 +307,30 @@ export function SkillsPane({
                     </p>
                 )}
                 {!selectedSkill ? (
-                    <div className="skills-detail-placeholder">{t("tools.skillsSelectToView")}</div>
+                    <EmptyState title={t("tools.skillsSelectToView")} />
                 ) : (
-                    <>
+                    <div className="ui-detail-card">
                         <h2 className="skills-detail-name">{selectedSkill.name}</h2>
-                        {selectedSkill.disableModelInvocation && (
-                            <p className="skills-detail-meta">
-                                <span className="skills-detail-tag">
-                                    {t("activity.contentNotEditable")}
-                                </span>
-                            </p>
+                        {(selectedSkill.disableModelInvocation || selectedSkill.shadowed) && (
+                            <div className="skills-detail-meta">
+                                {selectedSkill.disableModelInvocation && (
+                                    <Badge tone="neutral" size="xs">
+                                        {t("activity.contentNotEditable")}
+                                    </Badge>
+                                )}
+                                {selectedSkill.shadowed && (
+                                    <ShadowedBadge shadowedBy={selectedSkill.shadowedBy} />
+                                )}
+                            </div>
                         )}
                         <p className="skills-detail-description">
                             {selectedSkill.description || t("tools.noDescription")}
                         </p>
-                        <div className="skills-detail-path-label">
-                            {t("activity.contentPathLabel")}
-                        </div>
-                        <p className="skills-detail-path">
-                            <code>{selectedSkill.filePath}</code>
-                        </p>
+                        <CatalogDetailMetadata
+                            layer={entryLayer(selectedSkill)}
+                            filePath={selectedSkill.filePath}
+                            shadowedBy={selectedSkill.shadowedBy}
+                        />
                         <div className="skills-detail-content-label">
                             {t("activity.contentLabel")}
                         </div>
@@ -323,11 +345,11 @@ export function SkillsPane({
                                shown above, and `---` under text is setext syntax
                                that renders them as a stray heading. */
                             <AssistantMarkdown
-                                className="skills-detail-content"
+                                className="skills-detail-content ui-code-preview"
                                 text={stripFrontmatter(content)}
                             />
                         ) : null}
-                    </>
+                    </div>
                 )}
             </div>
             {onSaveSkill && form && (

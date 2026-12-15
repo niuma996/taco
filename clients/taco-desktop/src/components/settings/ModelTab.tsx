@@ -17,6 +17,8 @@ import {
     getGlobalConfig,
     subscribeGlobalConfig,
 } from "../../lib/globalConfig.ts";
+import { Callout } from "../ui/Callout";
+import { SettingsSection } from "../ui/SettingsSection";
 import { TextInput } from "../ui/TextInput";
 import { ModelMenu } from "./ModelMenu";
 import type { ModelOption, ModelSelection } from "./ModelPicker";
@@ -153,13 +155,13 @@ export function ModelTab(props: ModelTabProps) {
 
     return (
         <section className="settings-tab model-settings-tab">
-            <h3>{t("settings.tabModel")}</h3>
-
             {/* Section ① Providers — list all built-in providers, fill keys inline. */}
             <ProviderSection client={props.client} workspace={props.workspace} />
 
-            <fieldset className="model-config-card" aria-labelledby="main-model-title">
-                <h3 id="main-model-title">{t("settings.defaultModelTitle")}</h3>
+            <SettingsSection
+                title={t("settings.defaultModelTitle")}
+                group={t("settings.defaultModelTitle")}
+            >
                 <p className="settings-tab-desc">{t("settings.defaultModelDesc")}</p>
                 {props.options.length > 0 || selection ? (
                     <div className="settings-row">
@@ -177,9 +179,9 @@ export function ModelTab(props: ModelTabProps) {
                     <p className="settings-tab-desc">{t("settings.providerFirst")}</p>
                 )}
                 {error && (
-                    <div className="error-banner" role="alert">
+                    <Callout tone="warn" role="alert">
                         {error}
-                    </div>
+                    </Callout>
                 )}
                 {selection && (
                     <div className="model-config-thinking">
@@ -194,16 +196,18 @@ export function ModelTab(props: ModelTabProps) {
                             <span className="settings-saving">{t("app.saving")}</span>
                         )}
                         {thinkingError && (
-                            <div className="error-banner" role="alert">
+                            <Callout tone="warn" role="alert">
                                 {thinkingError}
-                            </div>
+                            </Callout>
                         )}
                     </div>
                 )}
-            </fieldset>
+            </SettingsSection>
 
-            <fieldset className="model-config-card" aria-labelledby="lite-model-title">
-                <h3 id="lite-model-title">{t("settings.liteModelTitle")}</h3>
+            <SettingsSection
+                title={t("settings.liteModelTitle")}
+                group={t("settings.liteModelTitle")}
+            >
                 <p className="settings-tab-desc">{t("settings.liteModelDesc")}</p>
                 <div className="settings-row">
                     <ModelMenu
@@ -219,9 +223,9 @@ export function ModelTab(props: ModelTabProps) {
                     {savingLite && <span className="settings-saving">{t("app.saving")}</span>}
                 </div>
                 {liteError && (
-                    <div className="error-banner" role="alert">
+                    <Callout tone="warn" role="alert">
                         {liteError}
-                    </div>
+                    </Callout>
                 )}
                 {configuredLite && (
                     <div className="model-config-thinking">
@@ -247,16 +251,18 @@ export function ModelTab(props: ModelTabProps) {
                             <span className="settings-saving">{t("app.saving")}</span>
                         )}
                         {liteThinkingError && (
-                            <div className="error-banner" role="alert">
+                            <Callout tone="warn" role="alert">
                                 {liteThinkingError}
-                            </div>
+                            </Callout>
                         )}
                     </div>
                 )}
-            </fieldset>
+            </SettingsSection>
 
-            <fieldset className="model-config-card" aria-labelledby="request-identity-title">
-                <h3 id="request-identity-title">{t("settings.requestIdentityTitle")}</h3>
+            <SettingsSection
+                title={t("settings.requestIdentityTitle")}
+                group={t("settings.requestIdentityTitle")}
+            >
                 <p className="settings-tab-desc">{t("settings.requestIdentityDesc")}</p>
                 <div className="settings-row">
                     <TextInput
@@ -276,12 +282,12 @@ export function ModelTab(props: ModelTabProps) {
                     {savingUserAgent && <span className="settings-saving">{t("app.saving")}</span>}
                 </div>
                 {(userAgentError || userAgentSaveError) && (
-                    <div className="error-banner" role="alert">
+                    <Callout tone="warn" role="alert">
                         {userAgentError ?? userAgentSaveError}
-                    </div>
+                    </Callout>
                 )}
                 <p className="settings-tab-desc">{t("settings.userAgentHint")}</p>
-            </fieldset>
+            </SettingsSection>
         </section>
     );
 }

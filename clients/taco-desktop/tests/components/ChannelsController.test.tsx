@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelBindDialogProps } from "../../src/components/ChannelBindDialog";
-import { ConfigurationChannelsController } from "../../src/components/configuration/ConfigurationChannelsController";
+import { ConfigurationChannelsController } from "../../src/components/configuration/ConfigurationControllers";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { applyChannelStatusToCache } from "../../src/lib/queries/queryClient";
 import type { ChannelsPaneProps } from "../../src/views/ChannelsPane";
@@ -151,6 +151,42 @@ describe("ChannelBindDialog", () => {
         await user.type(screen.getByLabelText("WeCom secret"), "secret");
         await user.click(button);
         expect(onBindCreds).toHaveBeenCalledWith({ botId: "bot", secret: "secret" });
+    });
+
+    it("labels the credential fields with the shared form field", () => {
+        setupBindDialog(
+            {
+                channelId: "wecom",
+                name: "wecom",
+                state: "unbound",
+                configured: false,
+            },
+            wecomType,
+        );
+        const field = screen.getByLabelText("WeCom botId").closest(".ui-form-field");
+        expect(field).toBeTruthy();
+    });
+
+    it("shows a bind failure as an alert callout", () => {
+        render(
+            <RealChannelBindDialog
+                open
+                channel={{
+                    channelId: "wechat",
+                    name: "wechat",
+                    state: "awaiting_verify_code",
+                    configured: false,
+                    requestId: "request-1",
+                }}
+                error="bind failed"
+                onSubmitVerifyCode={vi.fn(async () => true)}
+                onBindCreds={vi.fn()}
+                onCancel={vi.fn()}
+            />,
+        );
+        const alert = screen.getByRole("alert");
+        expect(alert.className).toContain("ui-callout--warn");
+        expect(alert.textContent).toContain("bind failed");
     });
 });
 

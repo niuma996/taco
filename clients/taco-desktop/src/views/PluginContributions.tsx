@@ -5,6 +5,7 @@ import type {
     ExtensionWorkspaceStatus,
 } from "@taco-ai/protocol";
 import { type ReactElement, useState } from "react";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import type { useT } from "../i18n/useI18n";
 import { type PluginSettingsAccess, PluginSettingsDialog } from "./PluginSettingsDialog";
@@ -162,7 +163,11 @@ function RegistrationRows({
                 <div key={key} className="plugins-registration-row">
                     <dt>
                         {t(`plugins.registration${key}`)}
-                        {count > 0 && <span className="plugins-registration-count">{count}</span>}
+                        {count > 0 && (
+                            <Badge size="xs" tabular>
+                                {count}
+                            </Badge>
+                        )}
                     </dt>
                     {names && (
                         <dd className="plugins-registration-names">

@@ -181,11 +181,11 @@ describe("ProviderSection — brand marks", () => {
         render(<ProviderSection client={makeIconClient()} workspace={WS} />);
         await screen.findByLabelText("Anthropic — settings.providerConfigured");
         const card = screen.getByLabelText("Anthropic — settings.providerConfigured");
-        const dot = card.querySelector(".provider-row-dot");
+        const dot = card.querySelector(".provider-card__status");
         expect(dot).toBeTruthy();
         // The dot is a direct child of the card, not of the title line.
         expect(dot?.parentElement).toBe(card);
-        expect(card.querySelector(".provider-row-title .provider-row-dot")).toBeNull();
+        expect(card.querySelector(".provider-card__name .provider-card__status")).toBeNull();
     });
 });
 
@@ -234,5 +234,15 @@ describe("ProviderSection — unchanged built-in configuration", () => {
         await user.click(saveButton);
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(settingsWrite).not.toHaveBeenCalled();
+    });
+});
+
+describe("ProviderSection — provider card grid", () => {
+    it("renders one flat card per provider", async () => {
+        applyGlobalConfig({ customProviders: [] } as never);
+        const { container } = render(<ProviderSection client={makeIconClient()} workspace={WS} />);
+        await screen.findByLabelText("Anthropic — settings.providerConfigured");
+        expect(container.querySelector(".provider-grid")).toBeTruthy();
+        expect(container.querySelectorAll(".provider-card")).toHaveLength(2);
     });
 });

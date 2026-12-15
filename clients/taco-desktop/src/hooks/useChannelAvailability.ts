@@ -22,7 +22,7 @@ export interface ChannelAvailability {
  * Channel availability for the whole app.
  *
  * Shares the "channels" query with the channels pane, so this costs no extra
- * RPC and the `channel.status_changed` push keeps both observers in sync.
+ * RPC and the `channels.status_changed` push keeps both observers in sync.
  * A handshake that lands later refetches the cached list through the
  * app-wide query invalidation.
  */

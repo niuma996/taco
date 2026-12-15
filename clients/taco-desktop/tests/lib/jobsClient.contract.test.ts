@@ -30,7 +30,9 @@ test("jobs client carries actor and id-free create through real server schemas",
     } as unknown as NonNullable<typeof server.jobs>);
     const client = {
         callProcess: async <P, R>(method: string, params: P): Promise<R> => {
-            const request = JSON.parse(JSON.stringify({ id: "jobs", method, params }));
+            const request = JSON.parse(
+                JSON.stringify({ jsonrpc: "2.0", id: "jobs", method, params }),
+            );
             const response = await server.dispatchRpc(request);
             if (!response.ok) throw new Error(response.error.code);
             return JSON.parse(JSON.stringify(response.result)) as R;

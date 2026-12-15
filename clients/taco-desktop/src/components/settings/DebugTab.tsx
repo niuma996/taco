@@ -23,7 +23,9 @@ import {
     subscribeGlobalConfig,
     writeClientSettings,
 } from "../../lib/globalConfig.ts";
+import { Callout } from "../ui/Callout.tsx";
 import { RestartButton } from "../ui/RestartButton.tsx";
+import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
 import { Switch } from "../ui/Switch.tsx";
 
 export interface DebugTabProps {
@@ -102,46 +104,39 @@ export function DebugTab(props: DebugTabProps) {
 
     return (
         <section className="settings-tab">
-            <h3>{t("settings.tabDebug")}</h3>
-            <p className="settings-tab-desc">{t("settings.debugModeDesc")}</p>
-            <div className="settings-row compaction-toggle-row">
-                <div className="compaction-toggle-text">
-                    <span className="compaction-toggle-label">
-                        {t("settings.debugModeEnabled")}
-                    </span>
-                    <span className="compaction-toggle-desc">
-                        {t("settings.debugModeToggleDesc")}
-                    </span>
-                </div>
-                <Switch
-                    checked={diskDebug}
-                    disabled={saving}
-                    onChange={(next) => void setDebug(next)}
-                    label={t("settings.debugModeEnabled")}
+            <SettingsSection title={t("settings.tabDebug")}>
+                <p className="settings-tab-desc">{t("settings.debugModeDesc")}</p>
+                <SettingsRow
+                    title={t("settings.debugModeEnabled")}
+                    description={t("settings.debugModeToggleDesc")}
+                    control={
+                        <Switch
+                            checked={diskDebug}
+                            disabled={saving}
+                            onChange={(next) => void setDebug(next)}
+                            label={t("settings.debugModeEnabled")}
+                        />
+                    }
                 />
-            </div>
-            {diskDebug && (
-                <div className="settings-row compaction-toggle-row">
-                    <div className="compaction-toggle-text">
-                        <span className="compaction-toggle-label">
-                            {t("settings.llmDumpToFileEnabled")}
-                        </span>
-                        <span className="compaction-toggle-desc">
-                            {t("settings.llmDumpToFileDesc")}
-                        </span>
-                    </div>
-                    <Switch
-                        checked={diskLlmDump}
-                        disabled={saving}
-                        onChange={(next) => void setLlmDump(next)}
-                        label={t("settings.llmDumpToFileEnabled")}
+                {diskDebug && (
+                    <SettingsRow
+                        title={t("settings.llmDumpToFileEnabled")}
+                        description={t("settings.llmDumpToFileDesc")}
+                        control={
+                            <Switch
+                                checked={diskLlmDump}
+                                disabled={saving}
+                                onChange={(next) => void setLlmDump(next)}
+                                label={t("settings.llmDumpToFileEnabled")}
+                            />
+                        }
                     />
-                </div>
-            )}
+                )}
+            </SettingsSection>
             {saving && <span className="settings-saving">{t("app.saving")}</span>}
-            <p className="settings-tab-desc debug-restart-hint">{t("settings.restartHint")}</p>
+            <Callout tone="warn">{t("settings.restartHint")}</Callout>
             {!restarted && (
-                <div className="settings-row">
+                <div className="settings-tab-actions">
                     <RestartButton
                         label={t("settings.applyAndRestart")}
                         restartingLabel={t("settings.restarting")}
@@ -151,9 +146,9 @@ export function DebugTab(props: DebugTabProps) {
                 </div>
             )}
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
         </section>
     );

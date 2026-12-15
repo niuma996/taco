@@ -1,15 +1,26 @@
-import type { AgentScope, LayerRef, SkillDiagnosticEntry, SkillEntry } from "@taco-ai/protocol";
+import type {
+    EditableLayerRef,
+    LayerRef,
+    SkillDiagnosticEntry,
+    SkillEntry,
+} from "@taco-ai/protocol";
 import { asWorkspaceId } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient";
-import { type ConfigurationScope, filterSkillScope } from "../lib/configurationScope";
+import {
+    type ConfigurationScope,
+    catalogEntryKey,
+    catalogLayerCounts,
+    entryInScope,
+    filterSkillScope,
+    layerFilterFor,
+} from "../lib/configurationScope";
 import { queryError, resourceQueryKey } from "../lib/queries/queryClient";
 
 interface SkillSaveInput {
-    scope: AgentScope;
-    /** `associated` only: the granted directory the skill lives in. */
-    dir?: string;
+    /** The layer the write targets; the associated variant pins its directory. */
+    layer: EditableLayerRef;
     name: string;
     description: string;
     whenToUse?: string;
@@ -25,13 +36,16 @@ export interface UseSkillsPaneResult {
     skills: SkillEntry[];
     /** Total loaded before filtering — the pane shows `shown/total` next to the search box. */
     totalCount: number;
+    layerCounts: Record<ConfigurationScope, number>;
     /** The latest list failure, cleared by a successful refetch. */
     skillsError: string | null;
     query: string;
     setQuery: (q: string) => void;
     diagnostics: SkillDiagnosticEntry[];
     selectedSkillName: string | null;
+    selectedSkillKey: string | null;
     setSelectedSkillName: (name: string | null) => void;
+    setSelectedSkillKey: (key: string | null) => void;
     skillContent: string;
     /** The selected skill's parsed frontmatter — the editor prefills from it. */
     skillFrontmatter: Record<string, unknown>;
@@ -45,7 +59,7 @@ export interface UseSkillsPaneResult {
     associatedDirs: string[];
     saving: boolean;
     saveSkill: (input: SkillSaveInput) => Promise<void>;
-    deleteSkill: (name: string, scope?: AgentScope, dir?: string) => Promise<void>;
+    deleteSkill: (name: string, layer?: EditableLayerRef) => Promise<void>;
 }
 
 /** Cached remote data is independent from this pane's filter and selection. */
@@ -66,20 +80,39 @@ export function useSkillsPane(
         activeCwd,
         viewScope,
         associatedDir,
+        key: null as string | null,
         name: null as string | null,
+        /** The layer a write targeted, so a same-name entry keeps its identity. */
+        layer: undefined as LayerRef | undefined,
     });
-    const list = useQuery({
-        retry: false,
-        queryKey: resourceQueryKey(client, "skills", activeCwd, viewScope, associatedDir),
-        enabled: active && Boolean(activeCwd),
-        queryFn: ({ signal }) => {
-            signal.throwIfAborted();
-            return client.skillsList({
-                workspace: asWorkspaceId(activeCwd as string),
-                ...(viewScope === "effective" ? {} : { scope: viewScope }),
-                ...(viewScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
-            });
-        },
+    const listQuery = (scope: ConfigurationScope) => {
+        // The compatibility directories are not a server-side layer, so that
+        // view reads the effective catalog and filters it here.
+        const serverScope = scope === "compat" ? "effective" : scope;
+        return {
+            retry: false,
+            queryKey: resourceQueryKey(
+                client,
+                "skills",
+                activeCwd,
+                serverScope,
+                serverScope === "associated" ? associatedDir : undefined,
+            ),
+            enabled: active && Boolean(activeCwd),
+            queryFn: ({ signal }: { signal: AbortSignal }) => {
+                signal.throwIfAborted();
+                const layer = layerFilterFor(serverScope, associatedDir);
+                return client.skillsList({
+                    workspace: asWorkspaceId(activeCwd as string),
+                    ...(layer ? { layer } : {}),
+                });
+            },
+        };
+    };
+    const list = useQuery(listQuery(viewScope));
+    const effectiveList = useQuery({
+        ...listQuery("effective"),
+        enabled: active && Boolean(activeCwd) && viewScope !== "effective",
     });
     const scopedSkills = useMemo(
         () => filterSkillScope(list.data?.skills ?? [], viewScope, associatedDir),
@@ -90,13 +123,24 @@ export function useSkillsPane(
         selection.activeCwd === activeCwd &&
         selection.viewScope === viewScope &&
         selection.associatedDir === associatedDir
-            ? selection.name
+            ? selection
             : null;
-    const selectedSkillName =
-        currentSelection && scopedSkills.some((skill) => skill.name === currentSelection)
-            ? currentSelection
-            : (scopedSkills[0]?.name ?? null);
-    const known = scopedSkills.find((skill) => skill.name === selectedSkillName);
+    // Two layers can hold a skill of the same name; the layer a write
+    // targeted decides which one the selection means.
+    const selectedLayer = currentSelection?.layer;
+    const named = scopedSkills.filter((skill) => skill.name === currentSelection?.name);
+    const inLayer =
+        selectedLayer === undefined
+            ? undefined
+            : named.find((skill) => entryInScope(skill, selectedLayer));
+    const known =
+        scopedSkills.find(
+            (skill) => catalogEntryKey(skill, skill.name) === currentSelection?.key,
+        ) ??
+        inLayer ??
+        named[0] ??
+        scopedSkills[0];
+    const selectedSkillName = known?.name ?? null;
     const content = useQuery({
         retry: false,
         queryKey: resourceQueryKey(
@@ -112,12 +156,12 @@ export function useSkillsPane(
         enabled: active && Boolean(activeCwd && known),
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
+            // The compatibility view reads the effective catalog, so it asks
+            // for the definition without naming a layer.
             return client.skillContent({
                 workspace: asWorkspaceId(activeCwd as string),
                 filePath: known?.filePath ?? "",
                 ...(known?.layer ? { layer: known.layer } : {}),
-                ...(viewScope === "effective" ? {} : { scope: viewScope }),
-                ...(viewScope === "associated" && associatedDir ? { dir: associatedDir } : {}),
             });
         },
     });
@@ -170,12 +214,16 @@ export function useSkillsPane(
                 });
                 await reload(generation);
                 if (generation === paneGeneration.current)
+                    // Re-select by the layer the write targeted: the catalog can
+                    // hold the same skill name in more than one layer.
                     setSelection({
                         client,
                         activeCwd,
                         viewScope,
                         associatedDir,
+                        key: null,
                         name: input.name,
+                        layer: input.layer,
                     });
             } finally {
                 if (generation === paneGeneration.current) setSaving(false);
@@ -185,7 +233,7 @@ export function useSkillsPane(
     );
 
     const deleteSkill = useCallback(
-        async (name: string, scope?: AgentScope, dir?: string) => {
+        async (name: string, layer?: EditableLayerRef) => {
             if (!activeCwd) return;
             const generation = paneGeneration.current;
             setSaving(true);
@@ -193,8 +241,7 @@ export function useSkillsPane(
                 await client.skillsDelete({
                     workspace: asWorkspaceId(activeCwd),
                     name,
-                    ...(scope ? { scope } : {}),
-                    ...(dir ? { dir } : {}),
+                    ...(layer ? { layer } : {}),
                 });
                 await reload(generation);
             } finally {
@@ -207,13 +254,37 @@ export function useSkillsPane(
     return {
         skills,
         totalCount: scopedSkills.length,
+        layerCounts: catalogLayerCounts(
+            (viewScope === "effective" ? list.data : effectiveList.data)?.skills ?? [],
+        ),
         query,
         setQuery,
         diagnostics: list.data?.diagnostics ?? [],
         skillsError: queryError(list.error)?.message ?? null,
         selectedSkillName,
+        selectedSkillKey: known ? catalogEntryKey(known, known.name) : null,
         setSelectedSkillName: (name) =>
-            setSelection({ client, activeCwd, viewScope, associatedDir, name }),
+            setSelection({
+                client,
+                activeCwd,
+                viewScope,
+                associatedDir,
+                key: null,
+                name,
+                layer: undefined,
+            }),
+        setSelectedSkillKey: (key) => {
+            const next = scopedSkills.find((skill) => catalogEntryKey(skill, skill.name) === key);
+            setSelection({
+                client,
+                activeCwd,
+                viewScope,
+                associatedDir,
+                key,
+                name: next?.name ?? null,
+                layer: undefined,
+            });
+        },
         skillContent: known ? (content.data?.content ?? "") : "",
         skillFrontmatter: known ? (content.data?.frontmatter ?? {}) : {},
         skillBody: known ? (content.data?.body ?? "") : "",

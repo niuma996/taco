@@ -11,11 +11,43 @@ import { type KeyboardEvent, useMemo, useState } from "react";
 
 import { HighlightedCode } from "../components/HighlightedCode";
 import { PaneHeader } from "../components/PaneHeader";
+import { Badge } from "../components/ui/Badge";
+import { Callout } from "../components/ui/Callout";
+import { EmptyState } from "../components/ui/EmptyState";
 import { useT } from "../i18n/useI18n";
 
 export interface ToolsPaneProps {
     tools: ToolEntry[];
     error: string | null;
+    onSelect?: (toolName: string) => void;
+}
+
+function blockedReasonKey(reason: string | undefined): string {
+    switch (reason) {
+        case "policy:fs-denied":
+            return "configModal.toolsBlockedFsDenied";
+        case "policy:fs-read-only":
+            return "configModal.toolsBlockedFsReadOnly";
+        case "policy:shell-denied":
+            return "configModal.toolsBlockedShellDenied";
+        case "policy:subagents-denied":
+            return "configModal.toolsBlockedSubagentsDenied";
+        default:
+            return "configModal.toolsBlockedGeneric";
+    }
+}
+
+function dimensionNoteKey(note: ToolEntry["dimensionNote"]): string | null {
+    switch (note) {
+        case "workspace-only":
+            return "configModal.toolsDimensionWorkspaceOnly";
+        case "bot-only":
+            return "configModal.toolsDimensionBotOnly";
+        case "im-unregistered":
+            return "configModal.toolsDimensionImUnregistered";
+        default:
+            return null;
+    }
 }
 
 interface SubagentTagProps {
@@ -26,8 +58,9 @@ interface SubagentTagProps {
 function SubagentTag({ available, label }: SubagentTagProps) {
     if (available === undefined) return null;
     return (
-        <span
-            className={`tools-list-tag ${available ? "tag-subagent-ok" : "tag-subagent-no"}`}
+        <Badge
+            tone={available ? "ok" : "warn"}
+            size="xs"
             title={
                 available
                     ? label("tools.subagentAvailableHint")
@@ -35,7 +68,7 @@ function SubagentTag({ available, label }: SubagentTagProps) {
             }
         >
             {available ? label("tools.subagentAvailable") : label("tools.subagentUnavailable")}
-        </span>
+        </Badge>
     );
 }
 
@@ -44,19 +77,17 @@ interface LoadingTagProps {
     label: (key: string) => string;
 }
 
-// Renders only when the tool has a `loading` flag — i.e. it came from the
-// deferred-tool registry (MCP) or is a session meta-tool. Static tools leave
-// this slot empty so the detail header isn't visually noisier than before.
 function LoadingTag({ loading, label }: LoadingTagProps) {
     if (loading === undefined) return null;
     const isAlways = loading === "always";
     return (
-        <span
-            className={`tools-list-tag ${isAlways ? "tag-loading-always" : "tag-loading-deferred"}`}
+        <Badge
+            tone={isAlways ? "ok" : "info"}
+            size="xs"
             title={isAlways ? label("tools.loadingAlwaysHint") : label("tools.loadingDeferredHint")}
         >
             {isAlways ? label("tools.loadingAlways") : label("tools.loadingDeferred")}
-        </span>
+        </Badge>
     );
 }
 
@@ -65,11 +96,11 @@ interface CategoryTagProps {
     label: (key: string) => string;
 }
 
-function categoryTagClass(category: ToolEntry["category"]): string {
-    if (category === "builtin") return "tag-builtin";
-    if (category === "external") return "tag-external";
-    if (category === "mcp") return "tag-mcp";
-    return "tag-session";
+function categoryTone(category: ToolEntry["category"]): "accent" | "inherit" | "info" | "neutral" {
+    if (category === "builtin") return "accent";
+    if (category === "external") return "inherit";
+    if (category === "mcp") return "info";
+    return "neutral";
 }
 
 function categoryLabelKey(category: ToolEntry["category"]): string {
@@ -81,9 +112,9 @@ function categoryLabelKey(category: ToolEntry["category"]): string {
 
 function CategoryTag({ category, label }: CategoryTagProps) {
     return (
-        <span className={`tools-list-tag ${categoryTagClass(category)}`}>
+        <Badge tone={categoryTone(category)} size="xs">
             {label(categoryLabelKey(category))}
-        </span>
+        </Badge>
     );
 }
 
@@ -154,7 +185,7 @@ function FilterChips<T extends string>({
     );
 }
 
-export function ToolsPane({ tools, error }: ToolsPaneProps) {
+export function ToolsPane({ tools, error, onSelect }: ToolsPaneProps) {
     const { t } = useT();
     // `userPick` tracks the user's explicit selection. When unset (or pointing
     // at a tool no longer in the list) we fall back to the first tool so the
@@ -185,6 +216,10 @@ export function ToolsPane({ tools, error }: ToolsPaneProps) {
 
     const selected = userPick ?? filtered[0]?.name ?? null;
     const selectedTool = tools.find((tool) => tool.name === selected) ?? null;
+    const selectTool = (toolName: string) => {
+        setUserPick(toolName);
+        onSelect?.(toolName);
+    };
 
     return (
         <div className="tools-pane catalog-pane">
@@ -197,9 +232,9 @@ export function ToolsPane({ tools, error }: ToolsPaneProps) {
                     onQueryChange={setQuery}
                 />
                 {error && (
-                    <div className="error-banner" role="alert">
+                    <Callout tone="warn" role="alert">
                         {error}
-                    </div>
+                    </Callout>
                 )}
                 <div className="tools-list-controls">
                     <div className="tools-filters">
@@ -239,47 +274,111 @@ export function ToolsPane({ tools, error }: ToolsPaneProps) {
                 </div>
                 <div className="tools-list-body">
                     {filtered.length === 0 ? (
-                        <div className="ui-empty">{t("tools.noMatch")}</div>
+                        <EmptyState title={t("tools.noMatch")} />
                     ) : (
-                        <div className="tools-rows">
-                            {filtered.map((tool) => (
-                                <button
-                                    key={tool.name}
-                                    type="button"
-                                    className={`tools-list-item${selected === tool.name ? " active" : ""}`}
-                                    aria-current={selected === tool.name ? "true" : undefined}
-                                    onClick={() => setUserPick(tool.name)}
-                                    title={tool.name}
-                                >
-                                    <span className="tools-list-label">{tool.label}</span>
-                                    <span className="tools-list-item-description">
-                                        {tool.description || t("tools.noDescription")}
-                                    </span>
-                                    <span className="tools-list-item-meta">
-                                        <CategoryTag category={tool.category} label={t} />
-                                        <LoadingTag loading={tool.loading} label={t} />
-                                        <SubagentTag
-                                            available={tool.availableInSubagent}
-                                            label={t}
-                                        />
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
+                        <table className="tools-table">
+                            <thead>
+                                <tr>
+                                    <th className="tools-table__col-name">
+                                        {t("configModal.toolsColName")}
+                                    </th>
+                                    <th className="tools-table__col-source">
+                                        {t("configModal.toolsColSource")}
+                                    </th>
+                                    <th className="tools-table__col-status">
+                                        {t("configModal.toolsColStatus")}
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filtered.map((tool) => {
+                                    const active = selected === tool.name;
+                                    const dimKey = dimensionNoteKey(tool.dimensionNote);
+                                    const desc = tool.description || t("tools.noDescription");
+                                    return (
+                                        <tr
+                                            key={tool.name}
+                                            className={`tools-row${active ? " is-active" : ""}${tool.blocked ? " tools-row--blocked" : ""}`}
+                                            onClick={() => selectTool(tool.name)}
+                                        >
+                                            <td>
+                                                <button
+                                                    type="button"
+                                                    className="tools-row__name-btn"
+                                                    aria-current={active ? "true" : undefined}
+                                                    title={tool.name}
+                                                >
+                                                    {tool.label}
+                                                </button>
+                                                <div className="tools-row__desc" title={desc}>
+                                                    {desc}
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div className="tools-row__badges">
+                                                    <CategoryTag
+                                                        category={tool.category}
+                                                        label={t}
+                                                    />
+                                                    <LoadingTag loading={tool.loading} label={t} />
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div className="tools-row__badges">
+                                                    <SubagentTag
+                                                        available={tool.availableInSubagent}
+                                                        label={t}
+                                                    />
+                                                    {dimKey && (
+                                                        <Badge tone="inherit" size="xs">
+                                                            {t(dimKey)}
+                                                        </Badge>
+                                                    )}
+                                                    {tool.blocked && (
+                                                        <Badge
+                                                            tone="danger"
+                                                            size="xs"
+                                                            title={tool.blockedReason}
+                                                        >
+                                                            {t(
+                                                                blockedReasonKey(
+                                                                    tool.blockedReason,
+                                                                ),
+                                                            )}
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     )}
                 </div>
             </div>
             <div className="tools-detail catalog-detail">
                 {!selectedTool ? (
-                    <div className="tools-detail-placeholder">{t("tools.selectToView")}</div>
+                    <EmptyState title={t("tools.selectToView")} />
                 ) : (
-                    <>
+                    <div className="ui-detail-card">
                         <h2 className="tools-detail-name">{selectedTool.name}</h2>
-                        <p className="tools-detail-meta">
+                        <div className="tools-detail-meta">
                             <CategoryTag category={selectedTool.category} label={t} />
                             <LoadingTag loading={selectedTool.loading} label={t} />
                             <SubagentTag available={selectedTool.availableInSubagent} label={t} />
-                        </p>
+                            {selectedTool.dimensionNote &&
+                                dimensionNoteKey(selectedTool.dimensionNote) && (
+                                    <Badge tone="inherit" size="xs">
+                                        {t(dimensionNoteKey(selectedTool.dimensionNote) as string)}
+                                    </Badge>
+                                )}
+                            {selectedTool.blocked && (
+                                <Badge tone="danger" size="xs">
+                                    {t(blockedReasonKey(selectedTool.blockedReason))}
+                                </Badge>
+                            )}
+                        </div>
                         <p className="tools-detail-description" title={selectedTool.description}>
                             {selectedTool.description || t("tools.noDescription")}
                         </p>
@@ -288,7 +387,7 @@ export function ToolsPane({ tools, error }: ToolsPaneProps) {
                                 <div className="tools-detail-schema-label">
                                     {t("tools.schemaLabel")}
                                 </div>
-                                <div className="tools-detail-schema tools-detail-schema--fill md-code-block">
+                                <div className="tools-detail-schema tools-detail-schema--fill ui-code-preview">
                                     <HighlightedCode
                                         code={JSON.stringify(selectedTool.inputSchema, null, 2)}
                                         lang="json"
@@ -298,7 +397,7 @@ export function ToolsPane({ tools, error }: ToolsPaneProps) {
                         ) : (
                             <p className="tools-detail-empty">{t("tools.noSchema")}</p>
                         )}
-                    </>
+                    </div>
                 )}
             </div>
         </div>

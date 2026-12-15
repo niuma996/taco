@@ -13,6 +13,7 @@ import type {
     AgentScope,
     AgentsContentResult,
     AgentsRuntimeStatusResult,
+    EditableLayerRef,
 } from "@taco-ai/protocol";
 import { type ReactElement, useMemo, useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
@@ -20,26 +21,41 @@ import { AddAgentMenu } from "../components/agents/AddAgentMenu";
 import { AgentForm, type AgentFormValue, defaultMaxTurns } from "../components/agents/AgentForm";
 import { CodexRuntimeNotice } from "../components/agents/CodexRuntimeNotice";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+    CatalogDetailMetadata,
+    ShadowedBadge,
+} from "../components/configuration/CatalogDetailMetadata";
+import { CatalogLayerBadge } from "../components/configuration/CatalogLayerBadge";
 import { PaneHeader } from "../components/PaneHeader";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
+import { EmptyState } from "../components/ui/EmptyState";
 import type { AgentSaveInput } from "../hooks/useAgentsPane";
 import { useT } from "../i18n/useI18n";
-import { editorLocation, entryLayer } from "../lib/configurationScope";
+import { catalogEntryKey, editableLayer, entryLayer } from "../lib/configurationScope";
 
 export interface AgentsPaneProps {
     agents: AgentEntry[];
     globalAgentTypes?: string[];
     /** Direct-layer views fix writes to that layer; aggregate views hide creation. */
     editorScope?: AgentScope;
+    /** Switches the pane to the global layer when ACP is picked outside it. */
+    onGoToGlobalConfig?: () => void;
     error: string | null;
     selectedAgentType: string | null;
-    onSelect: (agentType: string) => void;
+    selectedAgentKey?: string | null;
+    onSelect: (agentType: string, key?: string) => void;
     content: AgentsContentResult | null;
     contentLoading: boolean;
     contentError: string | null;
     saving: boolean;
     /** False for IM conversations: they have no project directory to hold a workspace-scoped agent. */
     hasProjectDir: boolean;
+    /** True when viewing an IM conversation's workspace scope (creation disabled). */
+    imWorkspaceBlocked?: boolean;
+    /** Main checkout used as the read-only fallback for a linked worktree. */
+    worktreeFallbackPath?: string;
     /** Directories a Claude Code agent may run in; the first is the default. */
     cwdChoices: ReadonlyArray<string>;
     /** The associated directories the user granted the `agents` layer to. */
@@ -53,24 +69,27 @@ export interface AgentsPaneProps {
     onSaveAgent: (
         input: AgentSaveInput,
         previousAgentType?: string,
-        previousScope?: AgentScope,
-        previousDir?: string,
+        previousLayer?: EditableLayerRef,
     ) => Promise<void>;
-    onDeleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
+    onDeleteAgent: (agentType: string, layer?: EditableLayerRef) => Promise<void>;
 }
 
 export function AgentsPane({
     agents,
     globalAgentTypes,
     editorScope,
+    onGoToGlobalConfig,
     error,
     selectedAgentType,
+    selectedAgentKey,
     onSelect,
     content,
     contentLoading,
     contentError,
     saving,
     hasProjectDir,
+    imWorkspaceBlocked = false,
+    worktreeFallbackPath,
     cwdChoices,
     associatedDirs,
     codexRuntimeStatus = null,
@@ -102,21 +121,24 @@ export function AgentsPane({
             return terms.every((term) => haystack.includes(term));
         });
     }, [agents, query]);
-    const selected = selectedAgentType ?? filtered[0]?.agentType ?? null;
-    const selectedAgent = agents.find((a) => a.agentType === selected) ?? null;
+    const selectedAgent = selectedAgentKey
+        ? (agents.find((agent) => catalogEntryKey(agent, agent.agentType) === selectedAgentKey) ??
+          filtered[0] ??
+          null)
+        : (agents.find((agent) => agent.agentType === selectedAgentType) ?? filtered[0] ?? null);
     const selectedEditable = selectedAgent?.editable === true;
     const listedLayer = entryLayer(selectedAgent ?? undefined);
-    const listedLocation = editorLocation(listedLayer);
+    const listedLocation = editableLayer(listedLayer);
     const editLocation =
         content?.editable && content.agentType === selectedAgent?.agentType
-            ? editorLocation(content.layer ?? listedLayer)
+            ? editableLayer(content.layer ?? listedLayer)
             : undefined;
 
     const saveForm = async (value: AgentFormValue) => {
         setFormError(null);
         const original = formOpen && formOpen.mode === "edit" ? formOpen.existing : undefined;
         try {
-            await onSaveAgent(value, original?.agentType, original?.scope, original?.dir);
+            await onSaveAgent(value, original?.agentType, original?.layer);
             setFormOpen(false);
         } catch (e) {
             setFormError(e instanceof Error ? e.message : String(e));
@@ -127,11 +149,7 @@ export function AgentsPane({
         if (!selectedAgent) return;
         setActionError(null);
         try {
-            await onDeleteAgent(
-                selectedAgent.agentType,
-                listedLocation?.scope,
-                listedLocation?.dir,
-            );
+            await onDeleteAgent(selectedAgent.agentType, listedLocation);
             setConfirmDelete(false);
         } catch (e) {
             setActionError(e instanceof Error ? e.message : String(e));
@@ -150,6 +168,8 @@ export function AgentsPane({
                 >
                     {editorScope && (
                         <AddAgentMenu
+                            allowAcp={editorScope === "global"}
+                            onGoToGlobalConfig={onGoToGlobalConfig}
                             onPick={(runtime) => {
                                 setFormError(null);
                                 if (runtime === "codex") onRefreshCodexRuntime();
@@ -158,11 +178,15 @@ export function AgentsPane({
                         />
                     )}
                 </PaneHeader>
-                {error && (
-                    <div className="error-banner" role="alert">
-                        {error}
-                    </div>
+                {imWorkspaceBlocked && (
+                    <Callout tone="warn">{t("configModal.agentsImWorkspaceNotice")}</Callout>
                 )}
+                {worktreeFallbackPath && (
+                    <Callout tone="info">
+                        {t("configModal.worktreeFallbackNotice", { path: worktreeFallbackPath })}
+                    </Callout>
+                )}
+                {error && <Callout tone="danger">{error}</Callout>}
                 {agents.some((agent) => agent.runtime === "codex") &&
                     selectedAgent?.runtime !== "codex" &&
                     (codexStatusLoading ||
@@ -182,48 +206,54 @@ export function AgentsPane({
                     )}
                 <div className="agents-list-body">
                     {filtered.length === 0 ? (
-                        <div className="ui-empty">
-                            {query ? t("pane.noMatch") : t("activity.noAgents")}
-                        </div>
+                        <EmptyState title={query ? t("pane.noMatch") : t("activity.noAgents")} />
                     ) : (
                         <div className="agents-card-grid catalog-grid">
                             {filtered.map((a) => {
+                                const key = catalogEntryKey(a, a.agentType);
                                 const ref = entryLayer(a);
                                 const dir =
                                     ref?.layer === "associated" ? ref.associatedDir : undefined;
+                                const isActive = selectedAgent === a;
                                 return (
                                     <button
-                                        key={a.agentType}
+                                        key={key}
                                         type="button"
-                                        className={`agents-list-item${selected === a.agentType ? " active" : ""}`}
-                                        onClick={() => onSelect(a.agentType)}
+                                        className={`ui-list-row agents-list-item${isActive ? " active is-active" : ""}${a.shadowed ? " ui-list-row--shadowed" : ""}`}
+                                        aria-current={isActive ? "true" : undefined}
+                                        onClick={() => onSelect(a.agentType, key)}
                                     >
-                                        <span className="agents-list-item-name">{a.agentType}</span>
+                                        <span className="ui-list-row__head">
+                                            <span
+                                                className="ui-list-row__name agents-list-item-name"
+                                                title={a.agentType}
+                                            >
+                                                {a.agentType}
+                                            </span>
+                                            {a.shadowed && (
+                                                <ShadowedBadge shadowedBy={a.shadowedBy} />
+                                            )}
+                                        </span>
                                         {a.description && (
-                                            <span className="agents-list-item-description">
+                                            <span className="ui-list-row__desc agents-list-item-description">
                                                 {a.description}
                                             </span>
                                         )}
-                                        <span className="agents-list-item-meta">
-                                            <span className="agents-list-item-source">
+                                        <span className="ui-list-row__meta agents-list-item-meta">
+                                            <Badge tone="neutral" size="xs">
                                                 {a.runtime === "claude-code"
                                                     ? t("agents.runtimeCc")
                                                     : a.runtime === "codex"
                                                       ? t("agents.runtimeCodex")
-                                                      : a.source}
-                                            </span>
-                                            {ref && ref.layer !== "builtin" && (
-                                                <span className="agents-list-item-source">
-                                                    {t(`configScope.${ref.layer}`)}
-                                                </span>
-                                            )}
+                                                      : a.runtime === "acp"
+                                                        ? t("agents.runtimeAcp")
+                                                        : t("agents.runtimeStandard")}
+                                            </Badge>
+                                            <CatalogLayerBadge layer={ref} />
                                             {dir && (
-                                                <span
-                                                    className="agents-list-item-source"
-                                                    title={dir}
-                                                >
+                                                <Badge tone="inherit" size="xs" title={dir}>
                                                     {dir}
-                                                </span>
+                                                </Badge>
                                             )}
                                         </span>
                                     </button>
@@ -235,7 +265,7 @@ export function AgentsPane({
             </div>
             <div className="agents-detail catalog-detail">
                 {selectedAgent ? (
-                    <>
+                    <div className="ui-detail-card">
                         <div className="agents-detail-header">
                             <div className="agents-detail-title-row">
                                 <h2 className="agents-detail-name">{selectedAgent.agentType}</h2>
@@ -259,7 +289,7 @@ export function AgentsPane({
                                                 setFormOpen({
                                                     mode: "edit",
                                                     existing: {
-                                                        ...editLocation,
+                                                        layer: editLocation,
                                                         agentType: content.agentType,
                                                         description: content.description,
                                                         whenToUse: content.whenToUse,
@@ -272,6 +302,7 @@ export function AgentsPane({
                                                         permissionMode: content.permissionMode,
                                                         cwd: content.cwd,
                                                         codex: content.codex,
+                                                        acp: content.acp,
                                                     },
                                                 });
                                             }}
@@ -293,38 +324,71 @@ export function AgentsPane({
                                 )}
                             </div>
                             <div className="agents-detail-meta">
-                                <span className="agents-detail-tag">
+                                <Badge tone="neutral" size="xs">
                                     {selectedAgent.runtime === "claude-code"
                                         ? t("agents.runtimeCc")
                                         : selectedAgent.runtime === "codex"
                                           ? t("agents.runtimeCodex")
-                                          : t("agents.runtimeStandard")}
-                                </span>
-                                <span className="agents-detail-tag">
-                                    {listedLocation !== undefined
-                                        ? t(`agents.scope.${listedLocation.scope}`)
-                                        : selectedAgent.source}
-                                </span>
+                                          : selectedAgent.runtime === "acp"
+                                            ? t("agents.runtimeAcp")
+                                            : t("agents.runtimeStandard")}
+                                </Badge>
+                                <Badge
+                                    tone={
+                                        listedLayer?.layer === "associated" ? "inherit" : "accent"
+                                    }
+                                    size="xs"
+                                >
+                                    {listedLayer === undefined
+                                        ? t("configScope.compat")
+                                        : listedLayer.layer === "builtin"
+                                          ? t("configScope.builtin")
+                                          : t(`agents.scope.${listedLayer.layer}`)}
+                                </Badge>
+                                {selectedAgent.shadowed && (
+                                    <ShadowedBadge shadowedBy={selectedAgent.shadowedBy} />
+                                )}
                                 {selectedAgent.runtime === "claude-code" &&
                                     content?.agentType === selectedAgent.agentType && (
-                                        <span className="agents-detail-tag">
+                                        <Badge tone="info" size="xs">
                                             {t(
                                                 `agents.form.ccMode.${content.permissionMode ?? "auto"}`,
                                             )}
-                                        </span>
+                                        </Badge>
                                     )}
-                                {content?.agentType === selectedAgent.agentType &&
+                                {selectedAgent.runtime === "acp" &&
+                                    content?.agentType === selectedAgent.agentType &&
+                                    content.acp && (
+                                        <>
+                                            <Badge tone="info" size="xs">
+                                                {content.acp.command}
+                                            </Badge>
+                                            {content.acp.model && (
+                                                <Badge tone="neutral" size="xs">
+                                                    {content.acp.model}
+                                                </Badge>
+                                            )}
+                                            {content.acp.permissions && (
+                                                <Badge tone="neutral" size="xs">
+                                                    {content.acp.permissions}
+                                                </Badge>
+                                            )}
+                                        </>
+                                    )}
+                                {selectedAgent.runtime !== "acp" &&
+                                    selectedAgent.runtime !== "codex" &&
+                                    content?.agentType === selectedAgent.agentType &&
                                     content.maxTurns !== undefined && (
-                                        <span className="agents-detail-tag">
+                                        <Badge tone="neutral" size="xs" tabular>
                                             {t("agents.form.maxTurns")} {content.maxTurns}
-                                        </span>
+                                        </Badge>
                                     )}
                                 {content?.agentType === selectedAgent.agentType &&
                                     content.timeoutMinutes !== undefined && (
-                                        <span className="agents-detail-tag">
+                                        <Badge tone="neutral" size="xs" tabular>
                                             {t("agents.form.timeoutMinutes")}{" "}
                                             {content.timeoutMinutes}
-                                        </span>
+                                        </Badge>
                                     )}
                             </div>
                             {selectedAgent.runtime === "codex" && (
@@ -344,6 +408,11 @@ export function AgentsPane({
                                 </p>
                             )}
                         </div>
+                        <CatalogDetailMetadata
+                            layer={listedLayer}
+                            filePath={selectedAgent.filePath}
+                            shadowedBy={selectedAgent.shadowedBy}
+                        />
                         <div className="agents-detail-content-label">
                             {t("activity.systemPromptLabel")}
                         </div>
@@ -360,14 +429,14 @@ export function AgentsPane({
                                 </p>
                             ) : (
                                 <AssistantMarkdown
-                                    className="agents-detail-content"
+                                    className="agents-detail-content ui-code-preview"
                                     text={content.systemPrompt}
                                 />
                             )
                         ) : null}
-                    </>
+                    </div>
                 ) : (
-                    <div className="agents-empty">{t("activity.selectAgentPrompt")}</div>
+                    <EmptyState title={t("activity.selectAgentPrompt")} />
                 )}
             </div>
             {formOpen !== false && (

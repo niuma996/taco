@@ -1,4 +1,11 @@
-import { type ImConversationEntry, makeImCwd, parseImCwd } from "@taco-ai/protocol";
+import {
+    type BotProfile,
+    type ImConversationEntry,
+    makeBotCwd,
+    makeImCwd,
+    parseBotCwd,
+    parseImCwd,
+} from "@taco-ai/protocol";
 import { useMemo, useRef, useState } from "react";
 import type { ConfigurationScope } from "../lib/configurationScope";
 import type { WorkspaceMode } from "../lib/conversationMode";
@@ -8,8 +15,9 @@ export interface ConfigurationTargetOption {
     value: string;
     label: string;
     detail: string;
-    kind: "workspace" | "channel";
+    kind: "workspace" | "channel" | "bot";
     channelId?: string;
+    badge?: string;
 }
 
 export interface UseConfigurationScopeInput {
@@ -18,6 +26,7 @@ export interface UseConfigurationScopeInput {
     activeCwd: string | undefined;
     workspaces: Record<string, unknown>;
     conversations: readonly ImConversationEntry[] | null;
+    bots?: readonly BotProfile[];
     /**
      * A scope the caller wants this pane to show.
      *
@@ -32,6 +41,66 @@ export interface UseConfigurationScopeInput {
     requestedDir?: string;
 }
 
+/** Pure target-option builder shared by useConfigurationScope and useConfigModalState. */
+export function buildConfigurationTargetOptions({
+    mode,
+    activeCwd,
+    workspaces,
+    conversations,
+    bots,
+}: {
+    mode: WorkspaceMode;
+    activeCwd: string | undefined;
+    workspaces: Record<string, unknown>;
+    conversations: readonly ImConversationEntry[] | null;
+    bots?: readonly BotProfile[];
+}): ConfigurationTargetOption[] {
+    const options = new Map<string, ConfigurationTargetOption>();
+    for (const cwd of [...Object.keys(workspaces), ...(activeCwd ? [activeCwd] : [])]) {
+        const route = parseImCwd(cwd);
+        const botRoute = parseBotCwd(cwd);
+        if (botRoute) {
+            options.set(cwd, {
+                value: cwd,
+                label: botRoute.botId,
+                detail: cwd,
+                kind: "bot",
+                badge: `@${botRoute.botId}`,
+            });
+            continue;
+        }
+        options.set(cwd, {
+            value: cwd,
+            label: route ? route.chatId : lastSegment(cwd),
+            detail: cwd,
+            kind: route ? "channel" : "workspace",
+            ...(route ? { channelId: route.channelId } : {}),
+        });
+    }
+    for (const conversation of conversations ?? []) {
+        const cwd = makeImCwd(conversation.channelId, conversation.peerId, conversation.chatId);
+        options.set(cwd, {
+            value: cwd,
+            label: conversation.name || conversation.chatId,
+            detail: cwd,
+            kind: "channel",
+            channelId: conversation.channelId,
+        });
+    }
+    for (const bot of bots ?? []) {
+        const cwd = makeBotCwd(bot.id);
+        options.set(cwd, {
+            value: cwd,
+            label: bot.name,
+            detail: `@${bot.handle}`,
+            kind: "bot",
+            badge: `@${bot.handle}`,
+        });
+    }
+    const expectedKind = mode === "im" ? "channel" : mode === "bot" ? "bot" : "workspace";
+    return [...options.values()].filter((option) => option.kind === expectedKind);
+}
+
 /** Starts on the main chat target; manual configuration choices never switch chats. */
 export function useConfigurationScope({
     active,
@@ -39,36 +108,22 @@ export function useConfigurationScope({
     activeCwd,
     workspaces,
     conversations,
+    bots,
     requestedScope,
     requestedScopeKey,
     requestedDir,
 }: UseConfigurationScopeInput) {
-    const targetOptions = useMemo<ConfigurationTargetOption[]>(() => {
-        const options = new Map<string, ConfigurationTargetOption>();
-        for (const cwd of [...Object.keys(workspaces), ...(activeCwd ? [activeCwd] : [])]) {
-            const route = parseImCwd(cwd);
-            options.set(cwd, {
-                value: cwd,
-                label: route ? route.chatId : lastSegment(cwd),
-                detail: cwd,
-                kind: route ? "channel" : "workspace",
-                ...(route ? { channelId: route.channelId } : {}),
-            });
-        }
-        for (const conversation of conversations ?? []) {
-            const cwd = makeImCwd(conversation.channelId, conversation.peerId, conversation.chatId);
-            options.set(cwd, {
-                value: cwd,
-                label: conversation.name || conversation.chatId,
-                detail: cwd,
-                kind: "channel",
-                channelId: conversation.channelId,
-            });
-        }
-        return [...options.values()].filter(
-            (option) => option.kind === (mode === "im" ? "channel" : "workspace"),
-        );
-    }, [activeCwd, workspaces, conversations, mode]);
+    const targetOptions = useMemo<ConfigurationTargetOption[]>(
+        () =>
+            buildConfigurationTargetOptions({
+                mode,
+                activeCwd,
+                workspaces,
+                conversations,
+                bots,
+            }),
+        [activeCwd, workspaces, conversations, bots, mode],
+    );
     const chatTarget = targetOptions.find((option) => option.value === activeCwd)?.value;
     const initialTarget = chatTarget ?? targetOptions[0]?.value;
     const [selection, setSelection] = useState({

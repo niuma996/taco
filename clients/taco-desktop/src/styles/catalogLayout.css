@@ -16,8 +16,8 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-right: 1px solid var(--divider-panel);
-    background: var(--pane-list-bg);
+    border-right: 1px solid var(--border-soft);
+    background: var(--bg-modal-nav);
 }
 
 .catalog-detail {
@@ -42,7 +42,7 @@
 
     .catalog-list {
         border-right: none;
-        border-bottom: 1px solid var(--divider-panel);
+        border-bottom: 1px solid var(--border-soft);
     }
 }
 
@@ -55,6 +55,6 @@
 
     .catalog-list {
         border-right: none;
-        border-bottom: 1px solid var(--divider-panel);
+        border-bottom: 1px solid var(--border-soft);
     }
 }

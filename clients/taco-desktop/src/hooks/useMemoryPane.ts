@@ -165,7 +165,7 @@ export function useMemoryPane(
                 return { ok: true };
             } catch (e: unknown) {
                 const err = e as { code?: string; data?: unknown };
-                if (err?.code === "memory.conflict") {
+                if (err?.code === "memory_conflict") {
                     const data = err.data as MemoryConflict;
                     return { ok: false, conflict: data };
                 }

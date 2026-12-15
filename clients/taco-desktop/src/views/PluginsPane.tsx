@@ -9,9 +9,13 @@ import type {
 } from "@taco-ai/protocol";
 import { type ReactElement, useState } from "react";
 import { ContentHeader } from "../components/ContentHeader";
+import { Badge } from "../components/ui/Badge.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { Callout } from "../components/ui/Callout.tsx";
+import { EmptyState } from "../components/ui/EmptyState.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
-import { RestartButton } from "../components/ui/RestartButton.tsx";
+import { RestartNotice } from "../components/ui/RestartNotice.tsx";
+import { SettingsSection } from "../components/ui/SettingsSection.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { pendingDetails } from "../hooks/usePluginsPane";
 import { useT } from "../i18n/useI18n";
@@ -99,23 +103,25 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                         data-visible={hasPendingRestart}
                         aria-hidden={!hasPendingRestart}
                     >
-                        <Button
+                        <RestartNotice
                             size="sm"
-                            variant="ghost"
-                            className="plugins-apply-count"
-                            onClick={() => setShowPending(true)}
-                        >
-                            <span role="status">
-                                {t("plugins.pendingCount", { count: pendingRestartCount })}
-                            </span>
-                        </Button>
-                        <RestartButton
-                            size="sm"
-                            label={t("plugins.restartNow")}
+                            leading={
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="plugins-apply-count"
+                                    onClick={() => setShowPending(true)}
+                                >
+                                    <span role="status">
+                                        {t("plugins.pendingCount", { count: pendingRestartCount })}
+                                    </span>
+                                </Button>
+                            }
+                            restartLabel={t("plugins.restartNow")}
                             restartingLabel={t("plugins.restarting")}
                             restarting={restarting}
                             disabled={!hasPendingRestart || Boolean(saving)}
-                            onClick={() =>
+                            onRestart={() =>
                                 props.hasRunningTasks ? setConfirmRestart(true) : onRestart()
                             }
                         />
@@ -123,10 +129,12 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                 }
             />
 
-            <div className="pane-config-hint">
-                <span className="plugins-config-hint-label">taco.json</span>
+            <Callout tone="neutral">
+                <Badge size="xs" className="plugins-config-hint-label">
+                    taco.json
+                </Badge>
                 <span>{t("plugins.configHint")}</span>
-            </div>
+            </Callout>
 
             {showPending && (
                 <PendingRestartDialog
@@ -162,11 +170,11 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
             )}
 
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
-            {loading && !status && <div className="pane-loading">{t("plugins.loading")}</div>}
+            {loading && !status && <EmptyState description={t("plugins.loading")} />}
 
             {status && (
                 <div className="plugins-sections">
@@ -222,9 +230,9 @@ export function PluginsPane(props: PluginsPaneProps): ReactElement {
                                 <div className="pane-card-header">
                                     <span className="pane-card-name">{f.name}</span>
                                     {status.pendingRestart?.failed?.includes(f.name) && (
-                                        <span className="plugins-perm-chip">
+                                        <Badge tone="warn" size="xs">
                                             {t("plugins.pendingLoad")}
-                                        </span>
+                                        </Badge>
                                     )}
                                 </div>
                                 <p className="plugins-card-reason">
@@ -289,7 +297,7 @@ function PendingRestartDialog(props: {
             }
         >
             {entries.length === 0 ? (
-                <p className="pane-empty">{t("plugins.pendingEmpty")}</p>
+                <EmptyState title={t("plugins.pendingEmpty")} />
             ) : (
                 <ul className="plugins-pending-list">
                     {entries.map((entry) => (
@@ -297,9 +305,9 @@ function PendingRestartDialog(props: {
                             <span className="plugins-pending-name">{entry.name}</span>
                             <span className="plugins-pending-reasons">
                                 {entry.reasons.map((reason) => (
-                                    <span key={reason} className="plugins-perm-chip">
+                                    <Badge key={reason} tone="neutral" size="xs">
                                         {t(RESTART_REASON_KEY[reason])}
-                                    </span>
+                                    </Badge>
                                 ))}
                             </span>
                         </li>
@@ -340,14 +348,13 @@ function PluginSection(props: {
     children: React.ReactNode;
 }): ReactElement {
     return (
-        <section className="plugins-section">
-            <h3 className="pane-section-title">{props.title}</h3>
+        <SettingsSection title={props.title} variant="bare">
             {props.empty ? (
-                <p className="pane-empty">{props.emptyText}</p>
+                <EmptyState title={props.emptyText} />
             ) : (
                 <div className="plugins-grid">{props.children}</div>
             )}
-        </section>
+        </SettingsSection>
     );
 }
 
@@ -365,7 +372,9 @@ function DisabledCard(props: {
                 <span className="pane-card-name">{name}</span>
                 {entry?.version && <span className="pane-card-version">v{entry.version}</span>}
                 {entry?.configSchema && (
-                    <span className="plugins-perm-chip">{t("plugins.configSchema")}</span>
+                    <Badge tone="info" size="xs">
+                        {t("plugins.configSchema")}
+                    </Badge>
                 )}
                 <PluginSwitch {...control} />
             </div>
@@ -393,11 +402,13 @@ function EnabledCard(props: {
             <div className="pane-card-header">
                 <span className="pane-card-name">{entry.name}</span>
                 <span className="pane-card-version">v{entry.version}</span>
-                <span className="plugins-card-source">
+                <Badge tone={isBuiltin ? "accent" : "inherit"} size="xs">
                     {isBuiltin ? t("plugins.sourceBuiltin") : t("plugins.sourceExternal")}
-                </span>
+                </Badge>
                 {entry.configSchema && (
-                    <span className="plugins-perm-chip">{t("plugins.configSchema")}</span>
+                    <Badge tone="info" size="xs">
+                        {t("plugins.configSchema")}
+                    </Badge>
                 )}
                 <PluginSwitch {...control} />
             </div>
@@ -420,18 +431,18 @@ function EnabledCard(props: {
             {entry.permissions.length > 0 && (
                 <div className="plugins-perm-chips">
                     {entry.permissions.map((p) => (
-                        <span key={p} className="plugins-perm-chip" title={permLabel(p)}>
+                        <Badge key={p} tone="neutral" size="xs" title={permLabel(p)}>
                             {p}
-                        </span>
+                        </Badge>
                     ))}
                 </div>
             )}
             {entry.tags && entry.tags.length > 0 && (
                 <div className="plugins-perm-chips">
                     {entry.tags.map((tag) => (
-                        <span key={tag} className="plugins-perm-chip">
+                        <Badge key={tag} tone="inherit" size="xs">
                             &lt;{tag}&gt;
-                        </span>
+                        </Badge>
                     ))}
                 </div>
             )}

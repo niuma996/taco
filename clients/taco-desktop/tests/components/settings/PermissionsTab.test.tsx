@@ -242,3 +242,95 @@ describe("PermissionsTab — empty rule lists", () => {
         );
     });
 });
+
+describe("PermissionsTab — shared primitives", () => {
+    it("picks the default approval mode with a segmented control", async () => {
+        const settingsWrite = vi.fn(async () => ({
+            global: { commandPermissions: { mode: "ask", allow: [], deny: [] } },
+        }));
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+        render(<PermissionsTab client={client} />);
+
+        const group = screen.getByRole("radiogroup", { name: "settings.permissionsMode" });
+        expect(group).toBeTruthy();
+        expect(within(group).getByRole("radio", { name: "settings.permissionsAuto" })).toBeTruthy();
+
+        await userEvent
+            .setup({ delay: null })
+            .click(screen.getByRole("radio", { name: "settings.permissionsAsk" }));
+
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: { commandPermissionsEdit: { mode: "ask" } },
+            }),
+        );
+    });
+
+    it("shows every rule as a rule chip", async () => {
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: ["git diff"], deny: [] } },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+        const { container } = render(<PermissionsTab client={client} />);
+
+        await waitFor(() => {
+            expect(container.querySelectorAll(".ui-rule-chip")).toHaveLength(1);
+        });
+        expect(container.querySelector(".ui-rule-chip")?.textContent).toBe("git diff");
+    });
+
+    it("groups the built-in read-only commands as badges", async () => {
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+        const { container } = render(<PermissionsTab client={client} />);
+
+        const badges = Array.from(container.querySelectorAll(".ui-badge"));
+        const commands = badges.map((badge) => badge.textContent);
+        expect(commands).toContain("git status");
+        expect(commands).toContain("git diff");
+    });
+});
+
+describe("PermissionsTab — approval mode while saving", () => {
+    it("locks the approval picker while a save is in flight", async () => {
+        // A settings write that never settles keeps the tab in its saving
+        // state — the picker must not accept another mode meanwhile.
+        const settingsWrite = vi.fn(() => new Promise(() => {}));
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        const user = userEvent.setup({ delay: null });
+        render(<PermissionsTab client={client} />);
+        await user.click(screen.getByRole("radio", { name: "settings.permissionsAsk" }));
+
+        await waitFor(() => {
+            const ask = screen.getByRole("radio", {
+                name: "settings.permissionsAsk",
+            }) as HTMLButtonElement;
+            expect(ask.disabled).toBe(true);
+        });
+    });
+});

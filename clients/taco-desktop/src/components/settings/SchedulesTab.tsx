@@ -23,10 +23,12 @@ import { jobsListQuery, publishJob, refreshJobs } from "../../lib/queries/jobsQu
 import { queryError } from "../../lib/queries/queryClient";
 import { formatRelativeTime } from "../../lib/relativeTime.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
+import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
+import { EmptyState } from "../ui/EmptyState.tsx";
 import { IconButton, type IconButtonTone } from "../ui/IconButton.tsx";
 import { Switch } from "../ui/Switch.tsx";
-import { Tag } from "../ui/Tag.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { ScheduleFormDialog, type ScheduleSubmit } from "./ScheduleFormDialog.tsx";
 import { ScheduleHistoryDialog } from "./ScheduleHistoryDialog.tsx";
@@ -186,112 +188,121 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
             </div>
 
             {jobs.listError ? (
-                <p className="schedules-error" role="alert">
+                <Callout tone="warn" role="alert">
                     {jobs.listError}
-                </p>
+                </Callout>
             ) : null}
             {jobs.actionError ? (
-                <p className="schedules-error schedules-error--action" role="alert">
-                    <span>{jobs.actionError}</span>
-                    <button
-                        type="button"
-                        className="schedules-error-dismiss"
-                        aria-label={t("schedules.actionDismiss")}
-                        onClick={() => jobs.setActionError(null)}
-                    >
-                        ×
-                    </button>
-                </p>
+                <Callout
+                    tone="warn"
+                    role="alert"
+                    action={
+                        <button
+                            type="button"
+                            className="schedules-error-dismiss"
+                            aria-label={t("schedules.actionDismiss")}
+                            onClick={() => jobs.setActionError(null)}
+                        >
+                            ×
+                        </button>
+                    }
+                >
+                    {jobs.actionError}
+                </Callout>
             ) : null}
 
-            <table className="schedules-table">
-                <colgroup>
-                    <col className="schedules-col-name" />
-                    <col className="schedules-col-schedule" />
-                    <col className="schedules-col-command" />
-                    <col className="schedules-col-lastrun" />
-                    <col className="schedules-col-enabled" />
-                    <col className="schedules-col-actions" />
-                </colgroup>
-                <thead>
-                    <tr>
-                        <th>{t("schedules.columnName")}</th>
-                        <th>{t("schedules.columnSchedule")}</th>
-                        <th>{t("schedules.columnCommand")}</th>
-                        <th>{t("schedules.columnLastRun")}</th>
-                        <th>{t("schedules.columnEnabled")}</th>
-                        <th className="schedules-cell-actions">{t("schedules.columnActions")}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {sorted.length === 0 ? (
+            <div className="schedules-table-scroll">
+                <table className="schedules-table">
+                    <colgroup>
+                        <col className="schedules-col-name" />
+                        <col className="schedules-col-schedule" />
+                        <col className="schedules-col-command" />
+                        <col className="schedules-col-lastrun" />
+                        <col className="schedules-col-enabled" />
+                        <col className="schedules-col-actions" />
+                    </colgroup>
+                    <thead>
                         <tr>
-                            <td colSpan={6} className="ui-empty schedules-empty">
-                                {t("schedules.empty")}
-                            </td>
+                            <th>{t("schedules.columnName")}</th>
+                            <th>{t("schedules.columnSchedule")}</th>
+                            <th>{t("schedules.columnCommand")}</th>
+                            <th>{t("schedules.columnLastRun")}</th>
+                            <th>{t("schedules.columnEnabled")}</th>
+                            <th className="schedules-cell-actions">
+                                {t("schedules.columnActions")}
+                            </th>
                         </tr>
-                    ) : null}
-                    {sorted.map((job) => (
-                        <ScheduleRow
-                            key={job.id}
-                            job={job}
-                            nowMs={nowMs}
-                            lng={lng}
-                            isRunning={runningId === job.id}
-                            onToggle={(enabled) => {
-                                void jobs
-                                    .update({ ...job, enabled })
-                                    .then(() => jobs.refresh())
-                                    .catch((err: unknown) =>
-                                        jobs.setActionError(
-                                            err instanceof Error ? err.message : String(err),
-                                        ),
-                                    );
-                            }}
-                            onRunNow={async () => {
-                                // Reflect the click instantly in the UI —
-                                // runNow returns immediately even when the
-                                // underlying fire will take minutes, so
-                                // without flipping the button text the
-                                // click looks like nothing happened. Set
-                                // runningId first so the disabled / label
-                                // change commits before the awaited RPC,
-                                // and clear it in the same finally so we
-                                // never get stuck showing "运行中…" if the
-                                // call rejects.
-                                setRunningId(job.id);
-                                try {
-                                    const result = await jobs.runNow(job.id);
-                                    if (result.status === "skipped") {
-                                        jobs.setActionError(
-                                            t(
-                                                "schedules.busy",
-                                                "Previous run still in progress, please wait",
+                    </thead>
+                    <tbody>
+                        {sorted.length === 0 ? (
+                            <tr>
+                                <td colSpan={6}>
+                                    <EmptyState title={t("schedules.empty")} />
+                                </td>
+                            </tr>
+                        ) : null}
+                        {sorted.map((job) => (
+                            <ScheduleRow
+                                key={job.id}
+                                job={job}
+                                nowMs={nowMs}
+                                lng={lng}
+                                isRunning={runningId === job.id}
+                                onToggle={(enabled) => {
+                                    void jobs
+                                        .update({ ...job, enabled })
+                                        .then(() => jobs.refresh())
+                                        .catch((err: unknown) =>
+                                            jobs.setActionError(
+                                                err instanceof Error ? err.message : String(err),
                                             ),
                                         );
-                                    } else if (result.status === "failed") {
+                                }}
+                                onRunNow={async () => {
+                                    // Reflect the click instantly in the UI —
+                                    // runNow returns immediately even when the
+                                    // underlying fire will take minutes, so
+                                    // without flipping the button text the
+                                    // click looks like nothing happened. Set
+                                    // runningId first so the disabled / label
+                                    // change commits before the awaited RPC,
+                                    // and clear it in the same finally so we
+                                    // never get stuck showing "运行中…" if the
+                                    // call rejects.
+                                    setRunningId(job.id);
+                                    try {
+                                        const result = await jobs.runNow(job.id);
+                                        if (result.status === "skipped") {
+                                            jobs.setActionError(
+                                                t(
+                                                    "schedules.busy",
+                                                    "Previous run still in progress, please wait",
+                                                ),
+                                            );
+                                        } else if (result.status === "failed") {
+                                            jobs.setActionError(
+                                                result.error ?? t("schedules.runFailed"),
+                                            );
+                                        } else {
+                                            jobs.setActionError(null);
+                                        }
+                                    } catch (err) {
                                         jobs.setActionError(
-                                            result.error ?? t("schedules.runFailed"),
+                                            err instanceof Error ? err.message : String(err),
                                         );
-                                    } else {
-                                        jobs.setActionError(null);
+                                    } finally {
+                                        await jobs.refresh();
+                                        setRunningId((prev) => (prev === job.id ? null : prev));
                                     }
-                                } catch (err) {
-                                    jobs.setActionError(
-                                        err instanceof Error ? err.message : String(err),
-                                    );
-                                } finally {
-                                    await jobs.refresh();
-                                    setRunningId((prev) => (prev === job.id ? null : prev));
-                                }
-                            }}
-                            onDelete={() => setPendingDelete(job)}
-                            onEdit={() => openEdit(job)}
-                            onHistory={() => setHistoryJob(job)}
-                        />
-                    ))}
-                </tbody>
-            </table>
+                                }}
+                                onDelete={() => setPendingDelete(job)}
+                                onEdit={() => openEdit(job)}
+                                onHistory={() => setHistoryJob(job)}
+                            />
+                        ))}
+                    </tbody>
+                </table>
+            </div>
 
             <ScheduleFormDialog
                 open={dialog.kind !== "closed"}
@@ -444,9 +455,9 @@ function ScheduleRow({
                         {job.name}
                     </span>
                     {job.builtin ? (
-                        <Tag size="sm" className="schedules-builtin-badge">
+                        <Badge tone="neutral" size="xs" className="schedules-builtin-badge">
                             {t("schedules.builtin")}
-                        </Tag>
+                        </Badge>
                     ) : null}
                 </div>
             </td>

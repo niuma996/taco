@@ -1,7 +1,7 @@
 import type { ExtensionsStatusResult } from "@taco-ai/protocol";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConfigurationPluginsController } from "../../src/components/configuration/ConfigurationPluginsController";
+import { ConfigurationPluginsController } from "../../src/components/configuration/ConfigurationControllers";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { applyGlobalConfig } from "../../src/lib/globalConfig";
 import { PluginsPane } from "../../src/views/PluginsPane";
@@ -588,5 +588,129 @@ describe("PluginsPane", () => {
         fireEvent.click(screen.getByRole("button", { name: "plugins.showRegistrations" }));
         expect(screen.getByText("officecli *")).toBeTruthy();
         expect(screen.getByText("extensions/office/skills")).toBeTruthy();
+    });
+
+    it("renders the plugin groups as settings sections with empty states", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: [],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: [],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={0}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        expect(document.querySelector(".ui-settings-section")).not.toBeNull();
+        expect(document.querySelector(".ui-empty-box")).not.toBeNull();
+        expect(screen.getByText("plugins.emptyEnabled")).toBeTruthy();
+    });
+
+    it("places plugin cards directly in bare sections without a tonal tray", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [
+                        {
+                            name: "demo",
+                            version: "1",
+                            source: "external",
+                            permissions: [],
+                            contributions: {
+                                tools: [],
+                                deferredTools: [],
+                                tags: [],
+                                skillDirs: [],
+                                commandPermissionRules: [],
+                                contextHooks: 0,
+                                toolCallHooks: 0,
+                                toolResultHooks: 0,
+                                systemPrompts: 0,
+                                workspaceActivators: 0,
+                                sessionActivators: 0,
+                            },
+                        },
+                    ],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: [],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: [],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={0}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        expect(document.querySelector(".plugins-grid")).not.toBeNull();
+        expect(document.querySelector(".ui-settings-section__body .plugins-grid")).toBeNull();
+    });
+
+    it("tags a plugin's permissions with the shared badge", () => {
+        render(
+            <PluginsPane
+                status={{
+                    loaded: [
+                        {
+                            name: "demo",
+                            version: "1",
+                            source: "external",
+                            permissions: ["toolCall"],
+                            contributions: {
+                                tools: [],
+                                deferredTools: [],
+                                tags: [],
+                                skillDirs: [],
+                                commandPermissionRules: [],
+                                contextHooks: 0,
+                                toolCallHooks: 0,
+                                toolResultHooks: 0,
+                                systemPrompts: 0,
+                                workspaceActivators: 0,
+                                sessionActivators: 0,
+                            },
+                        },
+                    ],
+                    disabled: [],
+                    disabledEntries: [],
+                    failed: [],
+                    unauthorized: [],
+                    pendingRestart: {
+                        loadedButDisabled: [],
+                        disabledButEnabled: [],
+                        failed: [],
+                        configuration: [],
+                    },
+                }}
+                loading={false}
+                error={null}
+                onToggle={() => {}}
+                pendingRestartCount={0}
+                restarting={false}
+                onRestart={() => {}}
+            />,
+        );
+        expect(screen.getByText("toolCall").className).toContain("ui-badge");
     });
 });

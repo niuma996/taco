@@ -343,3 +343,42 @@ describe("ScheduleFormDialog async submit", () => {
         expect(input("Name")).toHaveProperty("value", "New opening");
     });
 });
+
+describe("ScheduleFormDialog — shared primitive layout", () => {
+    it("renders the enabled toggles as settings rows", async () => {
+        render(<ScheduleFormDialog open onSave={vi.fn()} onCancel={vi.fn()} />);
+        await screen.findByText("schedules.errorArgsJson");
+        expect(document.querySelector(".ui-settings-section")).not.toBeNull();
+        const toggle = screen.getByRole("switch", { name: "schedules.fieldEnabled" });
+        expect(toggle.closest(".ui-settings-row")).toBeTruthy();
+    });
+
+    it("surfaces the parent error as an alert callout", () => {
+        render(
+            <ScheduleFormDialog
+                open
+                errorMessage="daemon rejected"
+                onSave={vi.fn()}
+                onCancel={vi.fn()}
+            />,
+        );
+        const alert = screen.getByRole("alert");
+        expect(alert.className).toContain("ui-callout--warn");
+        expect(alert.textContent).toContain("daemon rejected");
+    });
+
+    it("toggles the switches when the row title is clicked", async () => {
+        render(<ScheduleFormDialog open onSave={vi.fn()} onCancel={vi.fn()} />);
+        await screen.findByText("schedules.errorArgsJson");
+
+        const enabled = screen.getByRole("switch", { name: "schedules.fieldEnabled" });
+        expect(enabled.getAttribute("aria-checked")).toBe("true");
+        fireEvent.click(screen.getByText("schedules.fieldEnabled"));
+        expect(enabled.getAttribute("aria-checked")).toBe("false");
+
+        const onStartup = screen.getByRole("switch", { name: "schedules.fieldRunOnStartup" });
+        expect(onStartup.getAttribute("aria-checked")).toBe("false");
+        fireEvent.click(screen.getByText("schedules.fieldRunOnStartup"));
+        expect(onStartup.getAttribute("aria-checked")).toBe("true");
+    });
+});

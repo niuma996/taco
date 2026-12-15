@@ -10,14 +10,12 @@
     width: 100%;
     min-width: 0;
 }
+/* The filename chip inside the config Callout: the shared Badge owns the pill,
+   this only keeps the diagnostic monospace and the gap to the hint text. */
 .plugins-config-hint-label {
-    padding: var(--space-px) var(--space-1-5);
-    border-radius: var(--radius-sm);
-    background: var(--input-bg);
-    color: var(--fg);
-    font-family: var(--mono);
-    font-size: var(--text-2xs);
+    font-family: var(--font-mono);
     flex-shrink: 0;
+    margin-right: var(--space-1-5);
 }
 .plugins-sections {
     display: flex;
@@ -29,32 +27,22 @@
     border-color: var(--danger);
 }
 .plugins-card-disabled .pane-card-name {
-    color: var(--fg-dim);
-}
-.plugins-card-source {
-    font-size: var(--text-2xs);
-    padding: var(--space-px) var(--space-1-5);
-    border-radius: var(--radius-sm);
-    background: var(--surface-tint);
-    color: var(--fg-dim);
-    /* Metadata never gives way to the name — only the name truncates. */
-    flex-shrink: 0;
-    white-space: nowrap;
+    color: var(--text-muted);
 }
 .plugins-card-desc {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .plugins-card-reason {
     font-size: var(--text-base);
     margin: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 /* Clamp the usage note so cards in a row keep one height; the full text
    stays reachable through the hover tooltip. */
 .plugins-card-when {
     font-size: var(--text-base);
     margin: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -66,14 +54,6 @@
     flex-wrap: wrap;
     gap: var(--space-1-5);
     margin-top: var(--space-1);
-}
-.plugins-perm-chip {
-    font-size: var(--text-2xs);
-    padding: var(--space-0-5) var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--accent-bg-hover);
-    color: var(--accent);
-    cursor: help;
 }
 
 /* ── Section grid — the column count follows the pane width so the cards
@@ -95,16 +75,10 @@
     margin-inline: auto;
 }
 
-.plugins-section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-}
-
 .plugins-contributions {
     margin-top: auto;
     padding-top: var(--space-2);
-    border-top: var(--space-px) solid var(--border-subtle);
+    border-top: var(--space-px) solid var(--border-soft);
     font-size: var(--text-xs);
 }
 .plugins-contributions-summary {
@@ -121,7 +95,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .plugins-capabilities li {
     display: inline-flex;
@@ -132,16 +106,16 @@
     content: "";
     width: var(--space-px);
     height: 1em;
-    background: var(--border);
+    background: var(--border-soft);
 }
 .plugins-contributions-toggle {
     flex-shrink: 0;
     margin-left: auto;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .plugins-registration-hint {
     margin: var(--space-2) 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-2xs);
 }
 .plugins-capability-group + .plugins-capability-group {
@@ -152,7 +126,7 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
     line-height: var(--leading-normal);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .plugins-registration-list {
     margin: 0;
@@ -166,31 +140,17 @@
     padding-block: var(--space-2-5);
 }
 .plugins-registration-row + .plugins-registration-row {
-    border-top: var(--space-px) solid var(--border-subtle);
+    border-top: var(--space-px) solid var(--border-soft);
 }
 .plugins-registration-row dt {
     display: flex;
     align-items: center;
     gap: var(--space-1-5);
-    color: var(--fg);
+    color: var(--text-primary);
     font-weight: var(--weight-medium);
 }
 .plugins-registration-row dd {
     margin: 0;
-}
-.plugins-registration-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--control-height-xs);
-    padding-inline: var(--space-1);
-    border-radius: var(--radius-sm);
-    background: var(--surface-tint);
-    line-height: var(--leading-normal);
-    font-weight: var(--weight-medium);
-    color: var(--fg-dim);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
 }
 .plugins-registration-names {
     grid-column: 1 / -1;
@@ -207,8 +167,8 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--fg-dim);
-    font-family: var(--mono);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
     line-height: var(--leading-relaxed);
     white-space: normal;
@@ -219,7 +179,7 @@
 }
 
 .plugins-activation {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-2xs);
 }
 .plugins-activation--failed {
@@ -234,16 +194,9 @@
 .plugins-settings-dialog .ui-modal-title {
     overflow-wrap: anywhere;
 }
-.plugins-settings-section + .plugins-settings-section {
-    border-top: var(--space-px) solid var(--border-subtle);
-    margin-top: var(--space-5);
-    padding-top: var(--space-4);
-}
-.plugins-settings-section h3 {
-    margin: 0 0 var(--space-3);
-    color: var(--fg);
-    font-size: var(--text-md);
-    font-weight: var(--weight-title);
+/* The dialog stacks two settings sections; the modal body has no gap of its own. */
+.plugins-settings-dialog .ui-settings-section + .ui-settings-section {
+    margin-top: var(--space-4);
 }
 .plugins-config-fields {
     display: flex;
@@ -254,15 +207,12 @@
 .plugins-config-feedback {
     font-size: var(--text-xs);
 }
+/* The callout carries the surface; the marker keeps the state readable. */
 .plugins-config-feedback--success {
-    color: var(--success);
+    color: var(--ok);
 }
 .plugins-config-feedback--pending {
-    color: var(--accent-fg);
-}
-.plugins-config-error {
-    color: var(--danger);
-    font-size: var(--text-xs);
+    color: var(--brand-blue);
 }
 
 .plugins-pane .pane-content-header {
@@ -274,7 +224,7 @@
     justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     max-width: 100%;
 }
@@ -284,11 +234,11 @@
 /* The count opens the change list; it reads as text until hovered. */
 .plugins-apply-count {
     padding-inline: var(--space-1);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
 }
 .plugins-apply-count:hover {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .plugins-pending-list {
     display: flex;
@@ -325,7 +275,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-2);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .plugins-session-id {
     font-family: var(--font-mono);
@@ -338,7 +288,7 @@
     min-height: 1.4em;
     font-size: var(--text-xs);
     line-height: 1.4;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

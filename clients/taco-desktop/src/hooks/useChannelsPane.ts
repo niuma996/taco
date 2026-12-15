@@ -97,7 +97,7 @@ export function useChannelsPane(
             clearError();
             try {
                 // Resolves as soon as the flow starts; the QR code and every
-                // later transition arrive via channel.status_changed. The
+                // later transition arrive via channels.status_changed. The
                 // returned state is deliberately discarded — an awaiting_scan
                 // push can land before this resolves, and writing the stale
                 // `connecting` back would drop the QR code that just arrived.

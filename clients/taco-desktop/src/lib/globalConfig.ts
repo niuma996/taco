@@ -26,7 +26,7 @@ import type { TacoClient } from "./clients/tacoClient.ts";
 export interface GlobalConfigState {
     /**
      * Sidecar's masked view — key fields are `{ configured, mask }`, not raw
-     * strings. Reading `global.anthropicApiKey` returns
+     * strings. Reading `global.apiKeys?.anthropic` returns
      * `{ configured: true, mask: "sk-ant-…AbCd" }` — never leaks plaintext.
      */
     global: TacoGlobalConfigView;

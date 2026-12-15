@@ -32,6 +32,7 @@ const topic = (id: string, name = id, extras: Record<string, unknown> = {}): Mem
     type: "project",
     content: `content of ${id}`,
     createdAt: "2026-10-01T00:00:00.000Z",
+    memoryLayer: "current",
     ...extras,
 });
 
@@ -62,6 +63,11 @@ const dreamData: MemoryListResult = {
     memoryHash: "hash",
     topics: [topic("live")],
     dreamScheduled: true,
+    memorySources: {
+        target: "workspace",
+        associatedWorkspaces: [],
+        managedGlobal: { enabled: false },
+    },
     dream: {
         pending: preview,
         confirmed: false,
@@ -456,6 +462,20 @@ describe("MemoryPane dream controls", () => {
         expect(dream.onApply).toHaveBeenCalledWith("preview-1");
         await user.click(screen.getByRole("button", { name: "memory.dream.discard" }));
         expect(dream.onDiscard).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps one last-run status and only the real Apply action", () => {
+        renderPane();
+
+        expect(screen.getAllByText(/memory\.dream\.lastRun/)).toHaveLength(1);
+        expect(screen.getAllByText("memory.dream.apply")).toHaveLength(1);
+        expect(screen.getByRole("button", { name: "memory.dream.apply" })).toBeTruthy();
+        expect(
+            screen.getByRole("heading", { name: "configModal.dreamSectionRunTitle" }),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole("heading", { name: "configModal.dreamSectionScheduleTitle" }),
+        ).toBeTruthy();
     });
 
     it("opens run history and undoes the selected report", async () => {

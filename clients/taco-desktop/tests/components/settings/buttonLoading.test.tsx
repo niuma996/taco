@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DebugTab } from "../../../src/components/settings/DebugTab";
 import { UpdatesTab } from "../../../src/components/settings/UpdatesTab";
+import type { TacoClient } from "../../../src/lib/clients/tacoClient.ts";
 import * as desktopConfig from "../../../src/lib/desktopConfig";
 import * as globalConfig from "../../../src/lib/globalConfig";
 
@@ -36,6 +37,9 @@ afterEach(cleanup);
 function renderUpdates(overrides: { checking?: boolean; onRestart?: () => Promise<void> } = {}) {
     return render(
         <UpdatesTab
+            client={
+                { settingsGet: vi.fn().mockResolvedValue({ global: {} }) } as unknown as TacoClient
+            }
             updateAvailable={null}
             checking={overrides.checking ?? false}
             lastError={null}

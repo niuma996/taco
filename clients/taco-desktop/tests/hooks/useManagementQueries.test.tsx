@@ -17,12 +17,11 @@ function deferred<T>() {
     });
     return { promise, resolve };
 }
-const skill = (workspace: string, scope = "global"): SkillEntry => ({
+const skill = (workspace: string, layerName: "global" | "workspace" = "global"): SkillEntry => ({
     name: "demo",
-    description: `${workspace}:${scope}`,
-    filePath: `${workspace}/${scope}/SKILL.md`,
-    source: "user",
-    scope: scope as SkillEntry["scope"],
+    description: `${workspace}:${layerName}`,
+    filePath: `${workspace}/${layerName}/SKILL.md`,
+    layer: { layer: layerName },
 });
 
 describe("management queries", () => {
@@ -45,14 +44,20 @@ describe("management queries", () => {
         const two = renderHook(() => useSkillsPane(client, true, "/a", "global"), options);
         await waitFor(() => expect(two.result.current.skillContent).toBe("instructions"));
         expect(one.result.current.skillContent).toBe("instructions");
-        expect(skillsList).toHaveBeenCalledTimes(1);
+        // Each reader shares the direct layer and effective layer-count catalogs.
+        expect(skillsList).toHaveBeenCalledTimes(2);
         expect(skillContent).toHaveBeenCalledTimes(1);
     });
 
     it("isolates scope and file identity when a previous skill detail arrives late", async () => {
         const pending = deferred<{ content: string }>();
         const skillsList = vi.fn(async (params: SkillsListParams) => ({
-            skills: [skill(params.workspace, params.scope)],
+            skills: [
+                skill(
+                    params.workspace,
+                    params.layer?.layer === "workspace" ? "workspace" : "global",
+                ),
+            ],
             diagnostics: [],
         }));
         const skillContent = vi
@@ -75,7 +80,7 @@ describe("management queries", () => {
         expect(view.result.current.skillContent).toBe("workspace content");
         expect(skillContent).toHaveBeenLastCalledWith({
             workspace: "/a",
-            scope: "workspace",
+            layer: { layer: "workspace" },
             filePath: "/a/workspace/SKILL.md",
         });
     });

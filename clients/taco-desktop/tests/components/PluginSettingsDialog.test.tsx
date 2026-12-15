@@ -179,4 +179,29 @@ describe("PluginSettingsDialog", () => {
         fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
         expect(close).toHaveBeenCalledTimes(1);
     });
+
+    it("renders the configuration as a settings section", async () => {
+        mount();
+        await screen.findByRole("spinbutton", { name: "提交数量" });
+        expect(document.querySelector(".ui-settings-section")).not.toBeNull();
+        expect(screen.getByText("plugins.configuration")).toBeTruthy();
+    });
+
+    it("shows a load failure as an alert callout", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const client = {
+            extensionsConfigGet: vi.fn().mockRejectedValue(new Error("connection refused")),
+        } as unknown as TacoClient;
+        render(
+            <PluginSettingsDialog
+                entry={{ name: "example", configSchema: result.schema }}
+                onClose={vi.fn()}
+                client={client}
+                onSaved={async () => {}}
+            />,
+        );
+        const error = await screen.findByText("plugins.configLoadFailed");
+        expect(error.closest(".ui-callout")?.className).toContain("ui-callout--warn");
+        consoleError.mockRestore();
+    });
 });

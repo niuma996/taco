@@ -11,18 +11,35 @@
 
 import type {
     ArtifactDeliveryPrerequisite,
+    BotChannelBinding,
+    BotGroupProfile,
+    BotProfile,
     ChannelState,
     ChannelStatusEntry,
     ChannelsListResult,
     ChannelTypeEntry,
     ImConversationEntry,
 } from "@taco-ai/protocol";
-import { deriveImChatType, makeImCwd } from "@taco-ai/protocol";
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { makeImCwd, PushMethods, RPC } from "@taco-ai/protocol";
+import {
+    type ReactElement,
+    type ReactNode,
+    useCallback,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+} from "react";
+import { ChannelBotRoutingRow } from "../components/bots/ChannelBotRoutingRow.tsx";
 import { ContentHeader } from "../components/ContentHeader";
 import { ImPolicyDialog } from "../components/ImPolicyDialog.tsx";
+import { Badge } from "../components/ui/Badge.tsx";
 import { Button } from "../components/ui/Button.tsx";
-import { RestartButton } from "../components/ui/RestartButton.tsx";
+import { Callout } from "../components/ui/Callout.tsx";
+import { EmptyState } from "../components/ui/EmptyState.tsx";
+import { RestartNotice } from "../components/ui/RestartNotice.tsx";
+import { SettingsRow, SettingsSection } from "../components/ui/SettingsSection.tsx";
+import { StatusDot } from "../components/ui/StatusDot.tsx";
 import { Switch } from "../components/ui/Switch.tsx";
 import { TabList } from "../components/ui/TabList";
 import { useNow } from "../hooks/useNow.ts";
@@ -151,6 +168,39 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
     // An instance already declared cannot be added twice.
     const configuredNames = new Set(status?.configured.map((c) => c.name) ?? []);
 
+    const supportsBotRouting =
+        client.getServerCapabilities?.()?.methods.includes(RPC.botChannelsListBindings) === true;
+    const [botBindings, setBotBindings] = useState<readonly BotChannelBinding[]>([]);
+    const [bots, setBots] = useState<readonly BotProfile[]>([]);
+    const [botGroups, setBotGroups] = useState<readonly BotGroupProfile[]>([]);
+    const refreshBotRouting = useCallback(() => {
+        if (!supportsBotRouting) return;
+        void Promise.all([
+            client.botChannelsListBindings({}).catch(() => ({ bindings: [] })),
+            client.botsList({}).catch(() => ({ bots: [] })),
+            client.botGroupsList().catch(() => ({ groups: [] })),
+        ]).then(([bRes, botsRes, groupsRes]) => {
+            setBotBindings(bRes.bindings);
+            setBots(botsRes.bots);
+            setBotGroups(groupsRes.groups);
+        });
+    }, [client, supportsBotRouting]);
+    useEffect(() => {
+        refreshBotRouting();
+    }, [refreshBotRouting]);
+    useEffect(() => {
+        if (!supportsBotRouting || !client.onPush) return;
+        return client.onPush((push) => {
+            if (
+                push.method === PushMethods.BotChannelBindingsUpdated ||
+                push.method === PushMethods.BotsUpdated ||
+                push.method === PushMethods.BotGroupUpdated
+            ) {
+                refreshBotRouting();
+            }
+        });
+    }, [client, supportsBotRouting, refreshBotRouting]);
+
     return (
         <div className="channels-pane">
             <ContentHeader title={t("channels.title")} description={t("channels.subtitle")} />
@@ -174,14 +224,16 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
                         panelId: "channels-panel-conversations",
                         trailing:
                             conversationsUnread > 0 ? (
-                                <span
-                                    className="channels-tab-badge"
+                                <Badge
+                                    size="xs"
+                                    tone="warn"
+                                    tabular
                                     aria-label={t("channels.unreadAria", {
                                         count: conversationsUnread,
                                     })}
                                 >
                                     {conversationsUnread}
-                                </span>
+                                </Badge>
                             ) : undefined,
                     },
                 ]}
@@ -212,6 +264,17 @@ export function ChannelsPane(props: ChannelsPaneProps): ReactElement {
                         onEnableArtifactPrerequisites={onEnableArtifactPrerequisites}
                         configuredNames={configuredNames}
                         onOpenPolicy={(channelId) => setPolicyScope({ channelId })}
+                        botRouting={
+                            supportsBotRouting
+                                ? {
+                                      client,
+                                      bots,
+                                      groups: botGroups,
+                                      bindings: botBindings,
+                                      onChanged: refreshBotRouting,
+                                  }
+                                : undefined
+                        }
                         t={t}
                     />
                 </div>
@@ -271,6 +334,13 @@ function BindingsTab(props: {
     ) => void;
     onOpenPolicy: (channelId: string) => void;
     configuredNames: Set<string>;
+    botRouting?: {
+        client: TacoClient;
+        bots: readonly BotProfile[];
+        groups: readonly BotGroupProfile[];
+        bindings: readonly BotChannelBinding[];
+        onChanged: () => void;
+    };
     t: (k: string) => string;
 }): ReactElement {
     const {
@@ -292,32 +362,31 @@ function BindingsTab(props: {
         onEnableArtifactPrerequisites,
         onOpenPolicy,
         configuredNames,
+        botRouting,
         t,
     } = props;
     return (
         <>
-            <div className="pane-config-hint">{t("channels.configHint")}</div>
+            <Callout tone="neutral">{t("channels.configHint")}</Callout>
 
             {pendingRestart && (
-                <div className="pane-restart-banner">
-                    <span>{t("channels.pendingRestart")}</span>
-                    <RestartButton
-                        size="sm"
-                        label={t("channels.restart")}
-                        restartingLabel={t("channels.restarting")}
-                        restarting={restarting}
-                        disabled={installingId !== null}
-                        onClick={onRestart}
-                    />
-                </div>
+                <RestartNotice
+                    message={t("channels.pendingRestart")}
+                    size="sm"
+                    restartLabel={t("channels.restart")}
+                    restartingLabel={t("channels.restarting")}
+                    restarting={restarting}
+                    disabled={installingId !== null}
+                    onRestart={onRestart}
+                />
             )}
 
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
-            {loading && <div className="pane-loading">{t("channels.loading")}</div>}
+            {loading && <EmptyState description={t("channels.loading")} />}
 
             {status && (
                 <div className="channels-sections">
@@ -356,6 +425,7 @@ function BindingsTab(props: {
                                         : undefined
                                 }
                                 onOpenPolicy={() => onOpenPolicy(entry.channelId)}
+                                botRouting={botRouting}
                                 t={t}
                             />
                         ))}
@@ -389,9 +459,9 @@ function BindingsTab(props: {
                             {status.failed.map((f) => (
                                 <div key={f.channelId} className="pane-card channels-card-bad">
                                     <span className="pane-card-name">{f.channelId}</span>
-                                    <span className="channels-card-error" role="status">
+                                    <Callout tone="warn" role="status">
                                         {f.error}
-                                    </span>
+                                    </Callout>
                                     <div className="channels-card-actions">
                                         {status.available.some(
                                             (type) =>
@@ -451,19 +521,19 @@ function ConversationsTab(props: {
 
     if (error) {
         return (
-            <div className="error-banner" role="alert">
+            <Callout tone="warn" role="alert">
                 {error}
-            </div>
+            </Callout>
         );
     }
     if (loading && !conversations) {
-        return <div className="pane-loading">{t("channels.loading")}</div>;
+        return <EmptyState description={t("channels.loading")} />;
     }
     if (!conversations || conversations.length === 0) {
         return (
-            <div className="channels-section">
-                <p className="pane-empty">{t("channels.emptyConversations")}</p>
-            </div>
+            <SettingsSection title={t("channels.sectionConversations")}>
+                <EmptyState title={t("channels.emptyConversations")} />
+            </SettingsSection>
         );
     }
 
@@ -501,10 +571,9 @@ function ChannelSection(props: {
 }): ReactElement {
     const { title, empty, emptyText, children } = props;
     return (
-        <section className="channels-section">
-            <h3 className="pane-section-title">{title}</h3>
-            {empty ? <p className="pane-empty">{emptyText}</p> : children}
-        </section>
+        <SettingsSection title={title}>
+            {empty ? <EmptyState title={emptyText} /> : children}
+        </SettingsSection>
     );
 }
 
@@ -519,6 +588,13 @@ function ConfiguredCard(props: {
     onSetArtifactsEnabled: (enabled: boolean) => void;
     onEnableArtifactPrerequisites?: (missing: readonly ArtifactDeliveryPrerequisite[]) => void;
     onOpenPolicy: () => void;
+    botRouting?: {
+        client: TacoClient;
+        bots: readonly BotProfile[];
+        groups: readonly BotGroupProfile[];
+        bindings: readonly BotChannelBinding[];
+        onChanged: () => void;
+    };
     t: (k: string) => string;
 }): ReactElement {
     const {
@@ -532,11 +608,14 @@ function ConfiguredCard(props: {
         onSetArtifactsEnabled,
         onEnableArtifactPrerequisites,
         onOpenPolicy,
+        botRouting,
         t,
     } = props;
     const tone = STATE_TONE[entry.state];
     const isConnected = entry.state === "connected";
     const showRetry = entry.state === "error" && supportsRetry;
+    /** The artifact switch is labelled by the row title, so it needs an id. */
+    const artifactSwitchId = useId();
     const missingPrereqs = entry.artifactDelivery?.missingPrerequisites ?? [];
     const showPrereqWarning = Boolean(entry.artifactDelivery?.enabled && missingPrereqs.length > 0);
     const hasChatOverride = Boolean(entry.artifactDelivery?.hasReadyChatOverride);
@@ -556,15 +635,9 @@ function ConfiguredCard(props: {
         <div className="pane-card">
             <div className="pane-card-header">
                 <span className="pane-card-name">{entry.name}</span>
-                <span
-                    className={`channels-status channels-status--${tone}`}
-                    // Binding transitions arrive as pushes rather than from a
-                    // user action, so announce them.
-                    aria-live="polite"
-                >
-                    <span className="channels-status-dot" aria-hidden="true" />
+                <StatusDot tone={tone} live="polite" className="channels-status">
                     {t(STATE_LABEL_KEY[entry.state])}
-                </span>
+                </StatusDot>
                 <div className="channels-card-actions">
                     <Button
                         size="sm"
@@ -613,60 +686,75 @@ function ConfiguredCard(props: {
             </div>
             {entry.artifactDelivery && (
                 <>
-                    <div className="channel-artifact-setting">
-                        <div>
-                            <label
-                                id={`artifact-label-${entry.channelId}`}
-                                htmlFor={`artifact-switch-${entry.channelId}`}
-                            >
-                                {t("channels.artifactsEnabled")}
-                            </label>
-                            <p>{t("channels.artifactsHint")}</p>
-                        </div>
-                        <Switch
-                            id={`artifact-switch-${entry.channelId}`}
-                            labelledBy={`artifact-label-${entry.channelId}`}
-                            checked={entry.artifactDelivery.enabled}
-                            disabled={saving}
-                            onChange={onSetArtifactsEnabled}
-                        />
-                    </div>
+                    <SettingsRow
+                        className="channel-card-row"
+                        title={t("channels.artifactsEnabled")}
+                        labelFor={artifactSwitchId}
+                        description={t("channels.artifactsHint")}
+                        control={
+                            <Switch
+                                id={artifactSwitchId}
+                                checked={entry.artifactDelivery.enabled}
+                                disabled={saving}
+                                onChange={onSetArtifactsEnabled}
+                                label={t("channels.artifactsEnabled")}
+                            />
+                        }
+                    />
                     {showPrereqWarning && (
-                        <div className="channel-artifact-warning" role="status">
+                        <Callout
+                            tone="warn"
+                            role="status"
+                            action={
+                                <>
+                                    {onEnableArtifactPrerequisites && (
+                                        <Button
+                                            size="sm"
+                                            variant="primary"
+                                            disabled={saving}
+                                            onClick={() =>
+                                                onEnableArtifactPrerequisites(missingPrereqs)
+                                            }
+                                        >
+                                            {t(
+                                                missingPrereqs.length === 2
+                                                    ? "channels.artifactsEnableBoth"
+                                                    : missingPrereqs.includes("fsTools")
+                                                      ? "channels.artifactsEnableFsTools"
+                                                      : "channels.artifactsEnablePerChat",
+                                            )}
+                                        </Button>
+                                    )}
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={saving || !entry.configured}
+                                        onClick={onOpenPolicy}
+                                    >
+                                        {t("imPolicy.openChannel")}
+                                    </Button>
+                                </>
+                            }
+                        >
                             <span>
                                 {t(prereqMessageKey)} {t("channels.artifactsChannelScope")}
                             </span>
-                            <div className="channel-artifact-warning-actions">
-                                {onEnableArtifactPrerequisites && (
-                                    <Button
-                                        size="sm"
-                                        variant="primary"
-                                        disabled={saving}
-                                        onClick={() =>
-                                            onEnableArtifactPrerequisites(missingPrereqs)
-                                        }
-                                    >
-                                        {t(
-                                            missingPrereqs.length === 2
-                                                ? "channels.artifactsEnableBoth"
-                                                : missingPrereqs.includes("fsTools")
-                                                  ? "channels.artifactsEnableFsTools"
-                                                  : "channels.artifactsEnablePerChat",
-                                        )}
-                                    </Button>
-                                )}
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={saving || !entry.configured}
-                                    onClick={onOpenPolicy}
-                                >
-                                    {t("imPolicy.openChannel")}
-                                </Button>
-                            </div>
-                        </div>
+                        </Callout>
                     )}
                 </>
+            )}
+            {entry.configured && botRouting && (
+                <ChannelBotRoutingRow
+                    channelId={entry.channelId}
+                    disabled={saving}
+                    client={botRouting.client}
+                    bots={botRouting.bots}
+                    groups={botRouting.groups}
+                    binding={botRouting.bindings.find(
+                        (b) => b.channelId === entry.channelId && b.chatId === undefined,
+                    )}
+                    onChanged={botRouting.onChanged}
+                />
             )}
             {entry.message && <p className="pane-card-message">{entry.message}</p>}
         </div>
@@ -688,7 +776,9 @@ function AvailableCard(props: {
                 <span className="pane-card-version">v{type.version}</span>
                 <div className="channels-card-actions">
                     {added ? (
-                        <span className="channels-card-added">{t("channels.added")}</span>
+                        <Badge tone="ok" size="xs">
+                            {t("channels.added")}
+                        </Badge>
                     ) : (
                         <Button size="sm" variant="primary" disabled={saving} onClick={onCreate}>
                             {t("channels.add")}
@@ -723,7 +813,7 @@ function ConversationRow(props: {
                     {entry.peerId}
                 </span>
                 <span className="channels-conv-row-channel">
-                    {(entry.chatType ?? deriveImChatType(entry)) === "group"
+                    {entry.chatType === "group"
                         ? `${entry.channelId} · ${t("conversationNav.groupBadge")}`
                         : entry.channelId}
                 </span>

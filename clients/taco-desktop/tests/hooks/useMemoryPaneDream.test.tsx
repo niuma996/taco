@@ -12,6 +12,11 @@ const listResult: MemoryListResult = {
     memoryHash: "hash",
     topics: [],
     dreamScheduled: true,
+    memorySources: {
+        target: "workspace",
+        associatedWorkspaces: [],
+        managedGlobal: { enabled: false },
+    },
 };
 
 const dreamJob: Job = {

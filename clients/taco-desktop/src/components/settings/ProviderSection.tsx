@@ -24,8 +24,11 @@ import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { getGlobalConfig } from "../../lib/globalConfig.ts";
 import { invalidateCatalogQueries } from "../../lib/queries/queryClient";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
-import { Tag } from "../ui/Tag.tsx";
+import { Callout } from "../ui/Callout";
+import { SettingsSection } from "../ui/SettingsSection";
+import { StatusDot } from "../ui/StatusDot.tsx";
 import { ProviderDetailModal } from "./ProviderDetailModal.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
 
@@ -51,16 +54,8 @@ export function ProviderSection(props: ProviderSectionProps) {
 
     // Masked key for a provider — the sidecar view already masks
     // (`sk-ant-…AbCd`), so plaintext never reaches the client. Writes land in
-    // `apiKeys[id]`; the dedicated anthropic/openai view fields cover configs
-    // written before this unified path.
-    const maskFor = (id: string): string | undefined => {
-        const view = globalState.global;
-        const fromMap = view.apiKeys?.[id]?.mask;
-        if (fromMap) return fromMap;
-        if (id === "anthropic") return view.anthropicApiKey?.mask;
-        if (id === "openai") return view.openaiApiKey?.mask;
-        return undefined;
-    };
+    // `apiKeys[id]`.
+    const maskFor = (id: string): string | undefined => globalState.global.apiKeys?.[id]?.mask;
     /** Full customProviders list — read from globalConfig (needed for settings.write patch). */
     const [customProviders, setCustomProviders] = useState<CustomProviderConfig[]>(
         () => getGlobalConfig().global.customProviders ?? [],
@@ -151,15 +146,16 @@ export function ProviderSection(props: ProviderSectionProps) {
     };
 
     return (
-        <section className="settings-tab-subsection">
-            <div className="provider-section-head">
-                <h3>{t("settings.providersTitle")}</h3>
+        <SettingsSection
+            title={t("settings.providersTitle")}
+            action={
                 <Button type="button" disabled={saving} onClick={() => setDetail({ kind: "add" })}>
                     {t("settings.customProviderAddBtn")}
                 </Button>
-            </div>
+            }
+        >
             <p className="settings-tab-desc">{t("settings.providersDesc")}</p>
-            <div className="provider-list">
+            <div className="provider-grid">
                 {providers.map((p) => {
                     const cfg = p.custom
                         ? (customProviders.find((c) => c.id === p.id) ?? {
@@ -174,7 +170,7 @@ export function ProviderSection(props: ProviderSectionProps) {
                         <button
                             key={p.id}
                             type="button"
-                            className="provider-row"
+                            className="provider-card"
                             disabled={saving}
                             aria-label={`${p.name} — ${
                                 p.configured
@@ -189,20 +185,16 @@ export function ProviderSection(props: ProviderSectionProps) {
                                 )
                             }
                         >
-                            <span className="provider-icon-frame">
+                            <span className="provider-card__icon">
                                 <ProviderIcon providerId={p.id} name={p.name} />
                             </span>
-                            <span className="provider-row-title">
-                                <span className="provider-row-name">{p.name}</span>
-                            </span>
-                            <span
-                                className={`provider-row-dot${
-                                    p.configured ? " provider-row-dot--ok" : ""
-                                }`}
-                                aria-hidden="true"
+                            <span className="provider-card__name">{p.name}</span>
+                            <StatusDot
+                                tone={p.configured ? "ok" : "muted"}
+                                className="provider-card__status"
                             />
-                            <span className="provider-row-meta">
-                                <span className="provider-row-count">
+                            <span className="provider-card__meta">
+                                <span className="provider-card__count">
                                     {t("settings.providerModelCount", {
                                         // Hidden statics ride along in the view for restore,
                                         // but they are not selectable — don't count them.
@@ -210,10 +202,10 @@ export function ProviderSection(props: ProviderSectionProps) {
                                     })}
                                 </span>
                                 {p.custom && cfg && (
-                                    <Tag className="provider-row-badge">
+                                    <Badge tone="neutral" size="xs">
                                         {t("settings.customBadge")} ·{" "}
                                         {t(`settings.providerApiShort_${cfg.api}`)}
-                                    </Tag>
+                                    </Badge>
                                 )}
                             </span>
                         </button>
@@ -259,10 +251,10 @@ export function ProviderSection(props: ProviderSectionProps) {
                 />
             )}
             {detail === null && error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
-        </section>
+        </SettingsSection>
     );
 }

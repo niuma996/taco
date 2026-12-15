@@ -44,7 +44,7 @@ function deferred() {
 
 describe("AgentForm", () => {
     const validExisting: AgentFormValue = {
-        scope: "global",
+        layer: { layer: "global" },
         agentType: "reviewer",
         description: "Reviews changes",
         runtime: "standard",
@@ -421,7 +421,7 @@ describe("AgentForm", () => {
         assert.equal(screen.queryByRole("combobox", { name: "agents.form.scope" }), null);
         const user = await fillRequired("local");
         await user.click(screen.getByText("agents.form.save"));
-        assert.equal(onSave.mock.calls[0]?.[0].scope, "workspace");
+        assert.deepEqual(onSave.mock.calls[0]?.[0].layer, { layer: "workspace" });
     });
 
     it("taco dialog: no Claude Code rules or fields, saves no Claude Code settings", async () => {
@@ -499,7 +499,7 @@ describe("AgentForm", () => {
                     {...base}
                     runtime="codex"
                     existing={{
-                        scope: "global",
+                        layer: { layer: "global" },
                         agentType: "restricted-codex",
                         description: "original",
                         runtime: "codex",
@@ -585,7 +585,7 @@ describe("AgentForm", () => {
                 {...base}
                 runtime="codex"
                 existing={{
-                    scope: "global",
+                    layer: { layer: "global" },
                     agentType: "codex-reviewer",
                     description: "d",
                     runtime: "codex",
@@ -714,7 +714,7 @@ describe("AgentForm", () => {
                 {...base}
                 runtime="claude-code"
                 existing={{
-                    scope: "global",
+                    layer: { layer: "global" },
                     agentType: "coder",
                     description: "d",
                     runtime: "claude-code",
@@ -799,7 +799,7 @@ describe("AgentForm", () => {
                     {...base}
                     runtime="standard"
                     existing={{
-                        scope: "global",
+                        layer: { layer: "global" },
                         agentType: "roamer",
                         description: "d",
                         runtime: "standard",
@@ -822,7 +822,7 @@ describe("AgentForm", () => {
             render(<AgentForm {...base} runtime="standard" onSave={onSave} onCancel={() => {}} />);
             const user = await fillRequired("plain");
             await user.click(screen.getByText("agents.form.save"));
-            assert.equal(onSave.mock.calls[0]?.[0].scope, "global");
+            assert.deepEqual(onSave.mock.calls[0]?.[0].layer, { layer: "global" });
         });
 
         it("saves a workspace scope picked in the dropdown", async () => {
@@ -832,7 +832,7 @@ describe("AgentForm", () => {
             await user.click(scopeTrigger());
             await user.click(await screen.findByRole("option", { name: "agents.scope.workspace" }));
             await user.click(screen.getByText("agents.form.save"));
-            assert.equal(onSave.mock.calls[0]?.[0].scope, "workspace");
+            assert.deepEqual(onSave.mock.calls[0]?.[0].layer, { layer: "workspace" });
         });
 
         it("disables the picker when there is no project directory", () => {
@@ -871,7 +871,7 @@ describe("AgentForm", () => {
     describe("Claude Code run directory", () => {
         const cwdTrigger = () => screen.getByRole("combobox", { name: "agents.form.ccCwd" });
         const ccExisting = (cwd?: string): AgentFormValue => ({
-            scope: "global",
+            layer: { layer: "global" },
             agentType: "coder",
             description: "d",
             runtime: "claude-code",

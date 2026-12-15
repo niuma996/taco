@@ -6,6 +6,7 @@
  */
 import { strict as assert } from "node:assert";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, vi } from "vitest";
 
 import * as useI18n from "../../src/i18n/useI18n";
@@ -23,7 +24,6 @@ afterEach(cleanup);
 const agent = {
     agentType: "my-agent",
     description: "does things",
-    source: "user" as const,
     editable: true,
 };
 
@@ -119,14 +119,12 @@ describe("AgentsPane — 浏览布局", () => {
                     {
                         agentType: "reviewer",
                         description: "reviews changes",
-                        source: "user",
                         editable: true,
                     },
                 ]}
                 content={{
                     agentType: "my-agent",
                     description: agent.description,
-                    source: agent.source,
                     editable: agent.editable,
                     systemPrompt: "## Role\n\nReview work carefully.",
                 }}
@@ -139,6 +137,107 @@ describe("AgentsPane — 浏览布局", () => {
         assert.ok(container.querySelector(".agents-detail-content"));
         assert.ok(screen.getByRole("heading", { name: "Role", level: 2 }));
     });
+
+    it("shows the winning shadow source and file path in structured detail metadata", () => {
+        render(
+            <AgentsPane
+                {...paneProps(async () => {}, false)}
+                agents={[
+                    {
+                        ...agent,
+                        filePath: "/global/.taco/agents/my-agent.md",
+                        shadowed: true,
+                        shadowedBy: {
+                            layer: "workspace",
+                            filePath: "/repo/.taco/agents/my-agent.md",
+                        },
+                    },
+                ]}
+            />,
+        );
+        assert.ok(document.querySelector(".agents-detail .ui-detail-kv"));
+        assert.ok(screen.getByText("/repo/.taco/agents/my-agent.md"));
+    });
+
+    it("shows the existing main-checkout fallback metadata for linked worktrees", () => {
+        render(
+            <AgentsPane {...paneProps(async () => {}, false)} worktreeFallbackPath="/repo/main" />,
+        );
+        assert.ok(screen.getByText("configModal.worktreeFallbackNotice"));
+    });
+    it("keeps same-name winner and loser selection, detail, edit, and delete identities separate", async () => {
+        const onSelect = vi.fn();
+        const onSave = vi.fn(async (..._args: unknown[]) => {});
+        const onDelete = vi.fn(async () => {});
+        render(
+            <AgentsPane
+                {...paneProps(onDelete, false)}
+                agents={[
+                    {
+                        agentType: "review",
+                        description: "workspace winner",
+                        layer: { layer: "workspace" },
+                        filePath: "/repo/.taco/agents/review.md",
+                        editable: true,
+                    },
+                    {
+                        agentType: "review",
+                        description: "global loser",
+                        layer: { layer: "global" },
+                        filePath: "/global/.taco/agents/review.md",
+                        editable: true,
+                        shadowed: true,
+                        shadowedBy: {
+                            layer: "workspace",
+                            filePath: "/repo/.taco/agents/review.md",
+                        },
+                    },
+                ]}
+                selectedAgentType="review"
+                selectedAgentKey="global:/global/.taco/agents/review.md"
+                onSelect={onSelect}
+                content={{
+                    agentType: "review",
+                    description: "global loser",
+                    layer: { layer: "global" },
+                    editable: true,
+                    systemPrompt: "Global prompt",
+                }}
+                onSaveAgent={onSave}
+            />,
+        );
+
+        assert.ok(
+            document
+                .querySelector(".agents-detail-description")
+                ?.textContent?.includes("global loser"),
+        );
+        assert.equal(document.querySelectorAll(".agents-list-item[aria-current=true]").length, 1);
+        assert.ok(screen.getByText("/repo/.taco/agents/review.md"));
+        fireEvent.click(screen.getByRole("button", { name: /review workspace winner/ }));
+        assert.deepEqual(onSelect.mock.calls[0], [
+            "review",
+            "workspace:/repo/.taco/agents/review.md",
+        ]);
+
+        fireEvent.click(screen.getByText("agents.edit"));
+        fireEvent.change(screen.getByRole("textbox", { name: "agents.form.description" }), {
+            target: { value: "Updated global loser" },
+        });
+        const save = screen.getByRole("button", { name: "agents.form.save" }) as HTMLButtonElement;
+        await waitFor(() => assert.equal(save.disabled, false));
+        await userEvent.setup({ delay: null }).click(save);
+        await waitFor(() => assert.equal(onSave.mock.calls.length, 1));
+        assert.equal(onSave.mock.calls[0]?.[1], "review");
+        assert.deepEqual(onSave.mock.calls[0]?.[2], { layer: "global" });
+
+        fireEvent.click(screen.getByText("agents.delete"));
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.click(dialog.querySelector(".ui-modal-actions button:last-child") as Element);
+        await waitFor(() =>
+            assert.deepEqual(onDelete.mock.calls, [["review", { layer: "global" }]]),
+        );
+    });
 });
 
 describe("AgentsPane — Codex setup", () => {
@@ -149,7 +248,6 @@ describe("AgentsPane — Codex setup", () => {
                     {
                         agentType: "codex-reviewer",
                         description: "reviews",
-                        source: "user",
                         editable: true,
                         runtime: "codex",
                     },

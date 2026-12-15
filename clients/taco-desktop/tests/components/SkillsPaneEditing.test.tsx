@@ -14,16 +14,14 @@ const base: SkillsPaneProps = {
         {
             name: "review",
             description: "Review changes carefully",
-            source: "user",
-            scope: "associated",
-            associatedDir: "/shared",
+            layer: { layer: "associated", associatedDir: "/shared" },
             filePath: "/shared/.taco/skills/review/SKILL.md",
             editable: true,
         },
         {
             name: "builtin-skill",
             description: "Shipped with Taco",
-            source: "builtin",
+            layer: { layer: "builtin" },
             filePath: "/builtin/skills/builtin-skill/SKILL.md",
         },
     ],
@@ -163,9 +161,8 @@ describe("SkillsPane editing", () => {
         fireEvent.click(screen.getByText("skills.form.save"));
 
         assert.equal(saved.length, 1);
-        const value = saved[0] as { scope: string; dir?: string; description: string };
-        assert.equal(value.scope, "associated");
-        assert.equal(value.dir, "/server-root");
+        const value = saved[0] as { layer?: unknown; description: string };
+        assert.deepEqual(value.layer, { layer: "associated", associatedDir: "/server-root" });
         assert.equal(value.description, "Updated description");
     });
 

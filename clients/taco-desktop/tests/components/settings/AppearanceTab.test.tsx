@@ -1,9 +1,10 @@
 import { asWorkspaceId, type ChannelStatusEntry } from "@taco-ai/protocol";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppearanceTab } from "../../../src/components/settings/AppearanceTab";
 import type { TacoClient } from "../../../src/lib/clients/tacoClient.ts";
+import * as globalConfig from "../../../src/lib/globalConfig.ts";
 import { queryWrapper } from "../../helpers/queryWrapper";
 
 const mocks = vi.hoisted(() => ({
@@ -87,5 +88,39 @@ describe("AppearanceTab", () => {
         await waitFor(() => expect((channelCard as HTMLButtonElement).disabled).toBe(true));
         expect(channelCard.getAttribute("tabindex")).toBe("-1");
         expect(workspaceCard.getAttribute("tabindex")).toBe("0");
+    });
+});
+
+describe("AppearanceTab — shared primitives", () => {
+    it("picks the theme with option cards", async () => {
+        renderTab([]);
+        const group = screen.getByRole("radiogroup", { name: "app.theme" });
+        expect(group).toBeTruthy();
+        expect(within(group).getByRole("radio", { name: "settings.themeOptionDark" })).toBeTruthy();
+    });
+
+    it("groups theme, language and startup into settings sections", () => {
+        const { container } = renderTab([]);
+        expect(container.querySelectorAll(".ui-settings-section").length).toBeGreaterThanOrEqual(3);
+    });
+});
+
+describe("AppearanceTab — theme while saving", () => {
+    it("locks the theme picker while a save is in flight", async () => {
+        // The theme is a client setting; a write that never settles keeps the
+        // tab in its saving state.
+        vi.spyOn(globalConfig, "writeClientSettings").mockReturnValue(new Promise<void>(() => {}));
+        const client = {} as TacoClient;
+        const user = userEvent.setup({ delay: null });
+        render(<AppearanceTab client={client} />, queryWrapper());
+
+        await user.click(screen.getByRole("radio", { name: "settings.themeOptionDark" }));
+
+        await waitFor(() => {
+            const dark = screen.getByRole("radio", {
+                name: "settings.themeOptionDark",
+            }) as HTMLButtonElement;
+            expect(dark.disabled).toBe(true);
+        });
     });
 });

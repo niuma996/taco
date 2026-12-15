@@ -297,3 +297,14 @@ describe("ModelTab model groups", () => {
         expect(await screen.findByRole("slider", { name: "modelMenu.thinkingLevel" })).toBeTruthy();
     });
 });
+
+describe("ModelTab — shared primitives", () => {
+    it("puts the model groups in settings sections", () => {
+        applyGlobalConfig({});
+        const { container } = render(
+            <ModelTab client={{} as TacoClient} workspace={null} options={OPTIONS} />,
+        );
+        // Default model, auxiliary model and request identity.
+        expect(container.querySelectorAll(".ui-settings-section").length).toBeGreaterThanOrEqual(3);
+    });
+});

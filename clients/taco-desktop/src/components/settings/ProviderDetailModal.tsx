@@ -25,6 +25,7 @@ import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
 import { Button } from "../ui/Button.tsx";
+import { Callout } from "../ui/Callout.tsx";
 import { FormField } from "../ui/FormField.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Modal } from "../ui/Modal.tsx";
@@ -154,13 +155,13 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
         setTestResult(null);
         try {
             const result = isCreate
-                ? await props.client.providerTestConnection({
+                ? await props.client.providersTestConnection({
                       baseUrl: trimmedBaseUrl,
                       api,
                       apiKey: typedKey,
                       modelId: testModel,
                   })
-                : await props.client.providerTestConnection({
+                : await props.client.providersTestConnection({
                       providerId: provider?.id ?? "",
                       modelId: testModel,
                       ...(typedKey ? { apiKey: typedKey } : {}),
@@ -596,11 +597,7 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
                 </div>
             )}
 
-            {props.saveError && (
-                <div className="error-banner" role="alert">
-                    {props.saveError}
-                </div>
-            )}
+            {props.saveError && <Callout tone="danger">{props.saveError}</Callout>}
 
             {isCustom && !isCreate && (
                 <ConfirmModal

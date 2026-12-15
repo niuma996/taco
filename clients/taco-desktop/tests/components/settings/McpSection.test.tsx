@@ -381,3 +381,56 @@ describe("McpSection", () => {
         expect(screen.getByText(/settings.mcpServerStatusOk/)).toBeTruthy();
     });
 });
+
+describe("McpSection — shared primitive layout", () => {
+    it("lists the servers as settings rows with the shared connection status dot", async () => {
+        const client = makeClient({
+            settingsGet: () => Promise.resolve({ global: { mcpServers: [ECHO_VIEW] } }),
+            mcpListServers: () =>
+                Promise.resolve({
+                    servers: [
+                        {
+                            id: "echo",
+                            transport: "stdio",
+                            status: "ok",
+                            toolCount: 2,
+                            tools: ["live"],
+                        },
+                    ],
+                }),
+        });
+        await loadGlobalConfig(client);
+        render(<McpSection client={client} onRestart={vi.fn().mockResolvedValue(undefined)} />);
+
+        await screen.findByText(/settings.mcpServerStatusOk/);
+        expect(document.querySelector(".ui-settings-section")).not.toBeNull();
+        const status = document.querySelector(".ui-status");
+        expect(status?.getAttribute("data-tone")).toBe("ok");
+        // The transport reads as a badge, not a hand-rolled tag.
+        expect(document.querySelector(".ui-badge")).not.toBeNull();
+    });
+
+    it("shows an empty state when no server is configured", async () => {
+        const client = makeClient({
+            settingsGet: () => Promise.resolve({ global: { mcpServers: [] } }),
+        });
+        await loadGlobalConfig(client);
+        render(<McpSection client={client} onRestart={vi.fn().mockResolvedValue(undefined)} />);
+
+        expect(document.querySelector(".ui-empty-box")).not.toBeNull();
+        expect(screen.getByText("settings.mcpServersEmpty")).toBeTruthy();
+    });
+
+    it("offers the restart-to-apply action inline under the server list", async () => {
+        const client = makeClient({
+            settingsGet: () => Promise.resolve({ global: { mcpServers: [ECHO_VIEW] } }),
+        });
+        await loadGlobalConfig(client);
+        render(<McpSection client={client} onRestart={vi.fn().mockResolvedValue(undefined)} />);
+
+        expect(document.querySelector(".ui-restart-notice")).not.toBeNull();
+        expect(
+            screen.getByRole("button", { name: "settings.mcpServersApplyAndRestart" }),
+        ).toBeTruthy();
+    });
+});

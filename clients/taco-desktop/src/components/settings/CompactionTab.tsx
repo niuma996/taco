@@ -18,6 +18,8 @@ import { useGlobalConfig } from "../../hooks/primitives/useGlobalConfig.ts";
 import { useSaveConfigPatch } from "../../hooks/primitives/useSaveConfigPatch.ts";
 import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
+import { Callout } from "../ui/Callout.tsx";
+import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
 import { Slider } from "../ui/Slider.tsx";
 import { Switch } from "../ui/Switch.tsx";
 
@@ -77,54 +79,47 @@ export function CompactionTab(props: CompactionTabProps) {
 
     return (
         <section className="settings-tab">
-            <h3>{t("settings.compactionTitle")}</h3>
-            <p className="settings-tab-desc">{t("settings.compactionDesc")}</p>
-            <div className="settings-row compaction-toggle-row">
-                <div className="compaction-toggle-text">
-                    <span className="compaction-toggle-label">
-                        {t("settings.compactionEnabled")}
-                    </span>
-                    <span className="compaction-toggle-desc">
-                        {t("settings.compactionEnabledDesc")}
-                    </span>
-                </div>
-                <Switch
-                    checked={enabled}
-                    disabled={saving}
-                    onChange={(next) => void savePatch({ enabled: next })}
-                    label={t("settings.compactionEnabled")}
+            <SettingsSection title={t("settings.compactionTitle")}>
+                <p className="settings-tab-desc">{t("settings.compactionDesc")}</p>
+                <SettingsRow
+                    title={t("settings.compactionEnabled")}
+                    description={t("settings.compactionEnabledDesc")}
+                    control={
+                        <Switch
+                            checked={enabled}
+                            disabled={saving}
+                            onChange={(next) => void savePatch({ enabled: next })}
+                            label={t("settings.compactionEnabled")}
+                        />
+                    }
                 />
-            </div>
-            <div
-                className={`settings-row compaction-threshold${enabled ? "" : " off"}`}
-                aria-disabled={!enabled || saving}
-            >
-                <div className="compaction-threshold-labels">
-                    <span>
-                        {t("settings.compactionThreshold", {
-                            percent: `${thresholdPercent}%`,
-                        })}
-                    </span>
-                    <Slider
-                        value={displayThreshold}
-                        min={COMPACTION_THRESHOLD_MIN}
-                        max={COMPACTION_THRESHOLD_MAX}
-                        step={THRESHOLD_STEP}
-                        disabled={!enabled || saving}
-                        ariaLabel={t("settings.compactionThreshold")}
-                        ariaValueText={`${thresholdPercent}%`}
-                        onValueChange={(v) => setDraftThreshold(v)}
-                        onValueCommit={commitThreshold}
-                    />
-                </div>
-            </div>
-            <p className="settings-tab-desc">{t("settings.compactionThresholdHint")}</p>
+                <SettingsRow
+                    title={t("settings.compactionThreshold", {
+                        percent: `${thresholdPercent}%`,
+                    })}
+                    description={t("settings.compactionThresholdHint")}
+                    layout="stack"
+                    control={
+                        <Slider
+                            value={displayThreshold}
+                            min={COMPACTION_THRESHOLD_MIN}
+                            max={COMPACTION_THRESHOLD_MAX}
+                            step={THRESHOLD_STEP}
+                            disabled={!enabled || saving}
+                            ariaLabel={t("settings.compactionThreshold")}
+                            ariaValueText={`${thresholdPercent}%`}
+                            onValueChange={(v) => setDraftThreshold(v)}
+                            onValueCommit={commitThreshold}
+                        />
+                    }
+                />
+            </SettingsSection>
             <p className="settings-tab-desc">{t("settings.compactionManualHint")}</p>
             {saving && <span className="settings-saving">{t("app.saving")}</span>}
             {error && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </div>
+                </Callout>
             )}
         </section>
     );

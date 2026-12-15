@@ -9,6 +9,7 @@ const conversation: ImConversationEntry = {
     peerId: "Product",
     chatId: "chat-1",
     sessionId: "session-1" as ImConversationEntry["sessionId"],
+    chatType: "group",
     name: "Product support",
     lastUsedAt: 1,
 };

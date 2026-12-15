@@ -1,92 +1,7 @@
-/* agentsPane.css — agents pane (list + detail, excludes tool cards); split from panes.css */
+/* agentsPane.css — agents pane (list + detail, excludes tool cards). */
 
 /* ── Agents pane ─────────────────────────────────────────────── */
-
-/* The list rows scroll; the PaneHeader above stays pinned. */
-.agents-list-body {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: var(--space-2) var(--space-3) var(--space-3);
-}
-
-.agents-list-item {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-1);
-    width: 100%;
-    min-height: 126px;
-    padding: var(--space-2-5);
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    color: var(--fg);
-    font-size: var(--text-base);
-    cursor: pointer;
-    text-align: left;
-    border-radius: var(--radius-md);
-    transition:
-        background-color var(--motion-duration-fast) var(--motion-ease-standard),
-        border-color var(--motion-duration-fast) var(--motion-ease-standard),
-        color var(--motion-duration-fast) var(--motion-ease-standard);
-    font-family: inherit;
-}
-
-.agents-list-item:hover {
-    border-color: var(--accent-rail);
-    background: var(--hover-overlay);
-}
-
-.agents-list-item.active {
-    background: var(--accent-bg-active);
-    color: var(--accent);
-    border-color: var(--accent);
-}
-
-.agents-list-item-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    text-align: left;
-    font-weight: var(--weight-title);
-    line-height: var(--leading-tight);
-    word-break: break-word;
-}
-
-.agents-list-item-description {
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    color: var(--fg-dim);
-    font-size: var(--text-xs);
-    line-height: var(--leading-normal);
-    word-break: break-word;
-}
-
-.agents-list-item-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    margin-top: auto;
-}
-
-.agents-list-item-source {
-    flex: 0 0 auto;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-2xs);
-    padding: var(--space-px) var(--space-1-5);
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border);
-    color: var(--fg-dim);
-    line-height: var(--leading-tight);
-}
+/* List body, card shell, source pill, and shared detail typography live in paneShared.css. */
 
 .agents-detail-title-row {
     display: flex;
@@ -99,9 +14,6 @@
     flex: 1;
     min-width: 0;
     margin: 0;
-    font-size: var(--text-lg);
-    font-weight: var(--weight-title);
-    overflow-wrap: anywhere;
 }
 
 .agents-detail-meta {
@@ -111,25 +23,14 @@
     margin: 0 0 var(--space-3) 0;
 }
 
-.agents-detail-tag {
-    padding: var(--space-0-5) var(--space-2);
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border);
-    font-size: var(--text-2xs);
-    color: var(--fg-dim);
-}
-
 .agents-detail-description {
     margin: 0;
-    font-size: var(--text-base);
-    color: var(--fg-dim);
-    line-height: var(--leading-normal);
 }
 
 .agents-detail-when-to-use {
     margin: var(--space-2) 0 0 0;
     font-size: var(--text-base);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-style: italic;
     line-height: var(--leading-normal);
 }
@@ -139,29 +40,11 @@
 .agents-detail-header {
     padding-bottom: var(--space-4);
     margin-bottom: var(--space-4);
-    border-bottom: 1px solid var(--divider-section);
+    border-bottom: 1px solid var(--border-soft);
 }
 
 .agents-detail-content-label {
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--fg-dim);
-    margin: 0 0 var(--space-2) 0;
-    font-weight: var(--weight-title);
-}
-
-.agents-detail-loading {
-    color: var(--fg-dim);
-    font-size: var(--text-sm);
-    font-style: italic;
-    margin: 0;
-}
-
-.agents-detail-content-error {
-    color: var(--error);
-    font-size: var(--text-sm);
-    margin: 0;
+    margin-bottom: var(--space-2);
 }
 
 .agents-detail-content {
@@ -169,18 +52,10 @@
 }
 
 .agents-detail-content-empty {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-base);
     font-style: italic;
     margin: 0;
-}
-
-.agents-empty {
-    padding: var(--space-3);
-    color: var(--fg-dim);
-    font-size: var(--text-base);
-    font-style: italic;
-    text-align: center;
 }
 
 .agents-detail-actions {
@@ -203,6 +78,9 @@
 
 .agent-form-modal .ui-textarea {
     font-family: var(--font-mono);
+}
+
+.agent-form-modal .agent-form-prompt-textarea {
     min-height: 16rem;
 }
 
@@ -214,11 +92,11 @@
     align-items: center;
     gap: var(--space-1-5);
     font-size: var(--text-sm);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
-/* Add-agent menu: two-line items (kind + one-line hint). Chrome comes from
-   .topbar-quick-menu; the items are taller than the topbar's one-liners. */
+/* Add-agent menu: two-line items (kind + one-line hint). Surface chrome comes
+   from .ui-menu; the items are taller than the shared one-line default. */
 .agent-add-menu {
     min-width: 240px;
     max-width: 320px;
@@ -227,6 +105,7 @@
 .agent-add-item {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--space-0-5);
     padding: var(--space-2) var(--space-3);
     cursor: pointer;
@@ -236,27 +115,39 @@
 
 .agent-add-item-label {
     font-size: var(--text-base);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .agent-add-item-hint {
     font-size: var(--text-xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .agent-add-item[data-highlighted] {
-    background: var(--accent-bg-hover);
+    background: var(--bg-tonal);
+}
+
+.agent-add-item[data-disabled] {
+    opacity: 0.72;
+}
+
+.agent-add-item[data-disabled] .agent-add-item-label {
+    color: var(--text-muted);
+}
+
+.agent-add-item[data-disabled] .agent-add-item-hint {
+    color: var(--text-faint);
 }
 
 /* Claude Code dialog: short rules shown above the fields. */
 .agent-form-rules {
     margin: 0 0 var(--space-4) 0;
     padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-6);
-    background: var(--surface-tint);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    background: var(--bg-tonal);
+    border: none;
+    border-radius: var(--r-md);
     font-size: var(--text-sm);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     line-height: var(--leading-normal);
 }
 
@@ -268,16 +159,17 @@
 .agent-form-notice {
     margin: 0 0 var(--space-3) 0;
     padding: var(--space-2) var(--space-3);
-    background: var(--surface-tint);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    background: var(--bg-tonal);
+    border: none;
+    border-radius: var(--r-md);
     font-size: var(--text-sm);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     line-height: var(--leading-normal);
 }
 
 .agent-form-notice--warn {
-    border-color: var(--warning);
+    background: var(--warn-soft);
+    color: var(--text-primary);
 }
 
 /* ── Engine settings block ────────────────────────────────────────
@@ -287,9 +179,9 @@
 .agent-form-section {
     margin: 0 0 var(--space-4) 0;
     padding: var(--space-3) var(--space-4);
-    background: var(--surface-tint);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    background: var(--bg-tonal);
+    border: none;
+    border-radius: var(--r-md);
 }
 
 .agent-form-section-head {
@@ -300,13 +192,13 @@
     margin: 0;
     font-size: var(--text-sm);
     font-weight: var(--weight-title);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .agent-form-section-hint {
     margin: var(--space-1) 0 0;
     font-size: var(--text-xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     line-height: var(--leading-normal);
 }
 
@@ -358,18 +250,17 @@
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
-    background: var(--surface-tint);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    background: var(--bg-tonal);
+    border: none;
+    border-radius: var(--r-md);
 }
 
 .codex-setup-card--warn {
-    border-color: color-mix(in srgb, var(--warning) 40%, transparent);
-    background: color-mix(in srgb, var(--warning) 6%, transparent);
+    background: var(--warn-soft);
 }
 
 .codex-setup-card--ok {
-    border-color: color-mix(in srgb, var(--success) 35%, transparent);
+    background: var(--ok-soft);
 }
 
 .codex-setup-head {
@@ -382,7 +273,7 @@
 .codex-setup-title {
     font-size: var(--text-sm);
     font-weight: var(--weight-title);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .codex-setup-chip {
@@ -390,28 +281,26 @@
     padding: 1px var(--space-2);
     font-size: var(--text-xs);
     line-height: var(--leading-normal);
-    color: var(--fg-dim);
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-pill);
 }
 
 .codex-setup-chip--ok {
-    color: var(--success);
-    background: var(--success-bg);
-    border-color: color-mix(in srgb, var(--success) 35%, transparent);
+    color: var(--ok);
+    background: var(--ok-soft);
 }
 
 .codex-setup-chip--warn {
-    color: var(--warning);
-    background: color-mix(in srgb, var(--warning) 12%, transparent);
-    border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+    color: var(--warn);
+    background: var(--warn-soft);
 }
 
 .codex-setup-text {
     margin: 0;
     font-size: var(--text-sm);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     line-height: var(--leading-normal);
 }
 
@@ -421,7 +310,7 @@
     margin: 0;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* The action row sits below the sentence and the command, so the button
@@ -451,10 +340,10 @@
        on a line of its own — a mid-word break reads as a typo. */
     white-space: pre-wrap;
     overflow-wrap: break-word;
-    color: var(--fg);
-    background: var(--input-bg);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-sm);
 }
 
 .agent-form-command .ui-btn {

@@ -24,10 +24,10 @@ afterEach(cleanup);
 
 const WS = "/tmp/ws" as WorkspaceId;
 
-type ListModels = TacoClient["providerListModels"];
+type ListModels = TacoClient["providersListModels"];
 
 function renderCreate(listModels: ListModels) {
-    const client = { providerListModels: listModels } as unknown as TacoClient;
+    const client = { providersListModels: listModels } as unknown as TacoClient;
     render(
         <ProviderDetailModal
             client={client}
@@ -669,7 +669,7 @@ describe("ProviderDetailModal — built-in provider", () => {
         const listModels = vi.fn().mockResolvedValue({ ok: true, models: ["brand-new"] });
         const client = {
             providersRevealKey: vi.fn(),
-            providerListModels: listModels,
+            providersListModels: listModels,
         } as unknown as TacoClient;
         render(
             <ProviderDetailModal
@@ -775,10 +775,10 @@ describe("ProviderDetailModal — test connection", () => {
         ],
     };
 
-    function renderSaved(testConnection: TacoClient["providerTestConnection"]) {
+    function renderSaved(testConnection: TacoClient["providersTestConnection"]) {
         const client = {
             providersRevealKey: vi.fn(),
-            providerTestConnection: testConnection,
+            providersTestConnection: testConnection,
         } as unknown as TacoClient;
         render(
             <ProviderDetailModal
@@ -805,7 +805,7 @@ describe("ProviderDetailModal — test connection", () => {
             model: "MiniMax-M2",
             reply: "pong",
         });
-        renderSaved(testConnection as unknown as TacoClient["providerTestConnection"]);
+        renderSaved(testConnection as unknown as TacoClient["providersTestConnection"]);
         await user.click(testButton());
 
         // No apiKey field: the stored key stays server-side.
@@ -822,7 +822,7 @@ describe("ProviderDetailModal — test connection", () => {
         const testConnection = vi
             .fn()
             .mockResolvedValue({ ok: true, latencyMs: 1, model: "MiniMax-M2", reply: "" });
-        renderSaved(testConnection as unknown as TacoClient["providerTestConnection"]);
+        renderSaved(testConnection as unknown as TacoClient["providersTestConnection"]);
         await user.click(screen.getByRole("button", { name: "settings.providerReplaceKey" }));
         await user.type(screen.getByPlaceholderText("settings.providerKeyPlaceholder"), "sk-new");
         await user.click(testButton());
@@ -842,7 +842,7 @@ describe("ProviderDetailModal — test connection", () => {
             message: "401: invalid api key",
             latencyMs: 90,
         });
-        renderSaved(testConnection as unknown as TacoClient["providerTestConnection"]);
+        renderSaved(testConnection as unknown as TacoClient["providersTestConnection"]);
         await user.click(testButton());
 
         await waitFor(() =>
@@ -855,12 +855,12 @@ describe("ProviderDetailModal — test connection", () => {
         const user = userEvent.setup({ delay: null });
         const testConnection = vi
             .fn()
-            .mockRejectedValue(new Error("unknown method: provider.testConnection"));
-        renderSaved(testConnection as unknown as TacoClient["providerTestConnection"]);
+            .mockRejectedValue(new Error("unknown method: providers.testConnection"));
+        renderSaved(testConnection as unknown as TacoClient["providersTestConnection"]);
         await user.click(testButton());
 
         await waitFor(() =>
-            expect(screen.getByText("unknown method: provider.testConnection")).toBeTruthy(),
+            expect(screen.getByText("unknown method: providers.testConnection")).toBeTruthy(),
         );
         expect(screen.getByText("settings.providerTestFail_error")).toBeTruthy();
     });
@@ -871,8 +871,8 @@ describe("ProviderDetailModal — test connection", () => {
             .fn()
             .mockResolvedValue({ ok: true, latencyMs: 5, model: "m-1", reply: "pong" });
         const client = {
-            providerListModels: vi.fn(),
-            providerTestConnection: testConnection,
+            providersListModels: vi.fn(),
+            providersTestConnection: testConnection,
         } as unknown as TacoClient;
         render(
             <ProviderDetailModal

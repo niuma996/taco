@@ -22,7 +22,9 @@ import { useT, useUiLanguage } from "../../i18n/useI18n";
 import { formatRelativeTime } from "../../lib/relativeTime";
 import { AssistantMarkdown } from "../AssistantMarkdown";
 import { Button } from "../ui/Button";
+import { Callout } from "../ui/Callout";
 import { IconButton } from "../ui/IconButton";
+import { SettingsRow, SettingsSection } from "../ui/SettingsSection";
 import { Switch } from "../ui/Switch";
 import { DreamSettings } from "./DreamSettings";
 
@@ -287,41 +289,18 @@ export function MemoryDreamPanel({
             <div className="memory-dream-header">
                 <div>
                     <h2>{t("memory.dream.title")}</h2>
-                    <p className="memory-dream-subtitle">
-                        {state?.lastRunAt
-                            ? `${t("memory.dream.lastRun")} ${formatRelativeTime(
-                                  state.lastRunAt,
-                                  lng,
-                                  nowMs,
-                              )}`
-                            : t("memory.dream.neverRun")}
-                    </p>
                 </div>
                 <IconButton aria-label={t("memory.dream.close")} onClick={onClose}>
                     <X size={14} aria-hidden="true" />
                 </IconButton>
             </div>
 
-            <div className="memory-dream-toolbar">
-                <div className="memory-dream-schedule">
-                    <Switch
-                        label={t("memory.dream.schedule")}
-                        checked={scheduled ?? false}
-                        disabled={scheduled === undefined || busy !== null}
-                        onChange={onScheduleToggle}
-                    />
-                    <span>{t("memory.dream.schedule")}</span>
-                </div>
-                <div className="memory-dream-toolbar-actions">
-                    <IconButton
-                        aria-label={t("memory.dream.settings")}
-                        title={t("memory.dream.settings")}
-                        aria-expanded={settingsOpen}
-                        onClick={() => setSettingsOpen((open) => !open)}
-                    >
-                        <Settings2 size={14} aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
+            <SettingsSection
+                title={t("configModal.dreamSectionRunTitle")}
+                action={
+                    <Button
+                        size="sm"
+                        variant="primary"
                         aria-label={
                             busy === "run" ? t("memory.dream.running") : t("memory.dream.run")
                         }
@@ -331,13 +310,57 @@ export function MemoryDreamPanel({
                         onClick={onRun}
                     >
                         {busy === "run" ? (
-                            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                            <LoaderCircle size={13} className="spin" aria-hidden="true" />
                         ) : (
-                            <Sparkles size={14} aria-hidden="true" />
+                            <Sparkles size={13} aria-hidden="true" />
                         )}
-                    </IconButton>
-                </div>
-            </div>
+                        {busy === "run" ? t("memory.dream.running") : t("memory.dream.run")}
+                    </Button>
+                }
+            >
+                <SettingsRow
+                    title={t("memory.dream.lastRun")}
+                    description={
+                        state?.lastRunAt
+                            ? formatRelativeTime(state.lastRunAt, lng, nowMs)
+                            : t("memory.dream.neverRun")
+                    }
+                />
+            </SettingsSection>
+
+            <SettingsSection
+                title={t("configModal.dreamSectionScheduleTitle")}
+                action={
+                    dreamConfig ? (
+                        <IconButton
+                            aria-label={t("memory.dream.settings")}
+                            title={t("memory.dream.settings")}
+                            aria-expanded={settingsOpen}
+                            onClick={() => setSettingsOpen((open) => !open)}
+                        >
+                            <Settings2 size={14} aria-hidden="true" />
+                        </IconButton>
+                    ) : undefined
+                }
+            >
+                <SettingsRow
+                    title={t("memory.dream.schedule")}
+                    description={
+                        scheduled === undefined
+                            ? t("memory.dream.scheduleUnavailable")
+                            : t("memory.dream.scheduleNote")
+                    }
+                    control={
+                        <Switch
+                            label={t("memory.dream.schedule")}
+                            checked={scheduled ?? false}
+                            disabled={scheduled === undefined || busy !== null}
+                            onChange={onScheduleToggle}
+                        />
+                    }
+                />
+            </SettingsSection>
+
             {dreamConfig ? (
                 <DreamSettings
                     config={dreamConfig}
@@ -349,15 +372,10 @@ export function MemoryDreamPanel({
             {pausedReason ? (
                 // Turned off by the failure breaker, not by the user: the
                 // switch alone would look like a choice they made.
-                <p className="memory-dream-note memory-dream-note-warning" role="status">
+                <Callout tone="warn" role="status">
                     {t("memory.dream.pausedReason")}: {pausedReason}
-                </p>
+                </Callout>
             ) : null}
-            <p className="memory-dream-note">
-                {scheduled === undefined
-                    ? t("memory.dream.scheduleUnavailable")
-                    : t("memory.dream.scheduleNote")}
-            </p>
 
             {state?.pending ? (
                 <PendingPreview

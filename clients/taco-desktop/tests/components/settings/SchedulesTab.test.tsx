@@ -789,4 +789,50 @@ describe("SchedulesTab — built-in jobs", () => {
         expect(screen.getByLabelText("schedules.autoDisabledFailures")).toBeTruthy();
         expect(screen.getByLabelText("schedules.autoDisabledMaxRuns")).toBeTruthy();
     });
+
+    describe("SchedulesTab — shared primitive layout", () => {
+        it("shows the empty state when no schedule is registered", async () => {
+            render(<SchedulesTab client={makeClient()} onOpenSession={noop} />);
+            await waitFor(() => {
+                expect(screen.getByText("schedules.empty")).toBeTruthy();
+            });
+            expect(document.querySelector(".ui-empty-box")).not.toBeNull();
+        });
+
+        it("contains the wide table in its own horizontal scroller", async () => {
+            const { container } = render(
+                <SchedulesTab client={makeClient()} onOpenSession={noop} />,
+            );
+            await waitFor(() => {
+                expect(screen.getByText("schedules.empty")).toBeTruthy();
+            });
+            expect(
+                container.querySelector(".schedules-table-scroll > table.schedules-table"),
+            ).not.toBeNull();
+        });
+
+        it("shows the list failure as an alert callout", async () => {
+            const client = makeClient({
+                list: () => Promise.reject(new Error("daemon unreachable")),
+            });
+            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            const alert = await screen.findByRole("alert");
+            expect(alert.className).toContain("ui-callout--warn");
+            expect(alert.textContent).toContain("daemon unreachable");
+        });
+
+        it("tags a built-in schedule with the shared badge", async () => {
+            const client = makeClient({
+                list: () =>
+                    Promise.resolve({
+                        jobs: [{ ...sampleJob("builtin-1"), builtin: true }],
+                    }),
+            });
+            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            await waitFor(() => {
+                expect(screen.getByText("schedules.builtin")).toBeTruthy();
+            });
+            expect(screen.getByText("schedules.builtin").className).toContain("ui-badge");
+        });
+    });
 });

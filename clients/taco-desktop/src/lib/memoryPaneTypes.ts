@@ -11,14 +11,23 @@ export const MEMORY_ARCHIVE_PREFIX = "archive:";
 export function memoryTopicRowId(
     topic: Pick<MemoryTopicEntry, "id" | "memoryLayer" | "memoryLayerKey">,
 ): string {
-    if (!topic.memoryLayer || topic.memoryLayer === "current") return topic.id;
+    if (topic.memoryLayer === "current") return topic.id;
     return `${topic.memoryLayer}:${topic.memoryLayerKey ?? ""}:${topic.id}`;
 }
 
-/** Shape of the `data` field after unwrapping RpcHandlerError("memory.conflict"). */
+/** Shape of the `data` field after unwrapping RpcHandlerError("memory_conflict"). */
 export interface MemoryConflictPayload {
     currentContent: string;
     currentHash: string;
+}
+
+/** The memory pane's unsaved-edit state. A host that guards its own close path
+ *  needs both halves: it must ask before closing, and the owner of the draft
+ *  has to be the one that drops it — clearing a mirror of the flag is not a
+ *  discard. */
+export interface MemoryEditState {
+    dirty: boolean;
+    discard: () => void;
 }
 
 export type { MemoryListResult, MemoryTopicEntry };

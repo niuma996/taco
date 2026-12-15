@@ -19,16 +19,19 @@ import {
     Layers3,
     Pencil,
     RefreshCw,
+    RotateCcw,
     Save,
     Sparkles,
     Trash,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { type MemoryDreamActions, MemoryDreamPanel } from "../components/memory/MemoryDreamPanel";
 import { PaneHeader } from "../components/PaneHeader";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
 import { Modal } from "../components/ui/Modal";
 import { SourceTabsBar } from "../components/ui/SourceTabsBar";
@@ -36,6 +39,7 @@ import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import type {
     MemoryConflictPayload,
+    MemoryEditState,
     MemoryListResult,
     MemoryTopicEntry,
 } from "../lib/memoryPaneTypes";
@@ -47,7 +51,45 @@ type TopicType = (typeof TOPIC_TYPES)[number];
 type TypeFilter = "all" | TopicType;
 const FILTERS: readonly TypeFilter[] = ["all", ...TOPIC_TYPES];
 
+/** Mirrors `packages/sidecar/src/memory/contextBlock.ts` shared topic budget constants. */
+const MAX_TOPIC_NOTES = 100;
+const MAX_TOPIC_BYTES = 32 * 1024;
+const TOPIC_NAME_MAX_CHARS = 160;
+const TOPIC_DESCRIPTION_MAX_CHARS = 80;
+const UTF8_ENCODER = new TextEncoder();
+
+function estimateMemoryTopicBudget(topics: readonly MemoryTopicEntry[]): {
+    count: number;
+    bytes: number;
+    ratio: number;
+    overBudget: boolean;
+} {
+    let bytes = 0;
+    for (const topic of topics) {
+        const name = topic.name
+            .replace(/[\r\n]+/g, " ")
+            .trim()
+            .slice(0, TOPIC_NAME_MAX_CHARS);
+        const description = topic.description
+            .replace(/[\r\n]+/g, " ")
+            .trim()
+            .slice(0, TOPIC_DESCRIPTION_MAX_CHARS);
+        const line = `- [${topic.type}] ${name} — ${description} — ${topic.id}\n`;
+        bytes += UTF8_ENCODER.encode(line).length;
+    }
+    const count = topics.length;
+    const rawRatio = Math.max((count / MAX_TOPIC_NOTES) * 100, (bytes / MAX_TOPIC_BYTES) * 100);
+    return {
+        count,
+        bytes,
+        ratio: Math.min(100, rawRatio),
+        overBudget: count > MAX_TOPIC_NOTES || bytes > MAX_TOPIC_BYTES,
+    };
+}
+
 type MemoryTab = "effective" | "human" | "current" | "associated" | "managed-global";
+
+const CLEAN_EDIT_STATE: MemoryEditState = { dirty: false, discard: () => {} };
 
 export interface MemoryPaneProps {
     data: MemoryListResult | null;
@@ -71,6 +113,9 @@ export interface MemoryPaneProps {
     saving: boolean;
     /** Current target identity; changing it resets pane-local source selection. */
     target?: string;
+    /** Notifies the hosting shell (e.g. ConfigModal) about MEMORY.md edits, and
+     *  hands it the handle that drops them. */
+    onDirtyChange?: (state: MemoryEditState) => void;
     /** Consolidation controls; absent in hosts that do not expose dream RPCs. */
     dream?: MemoryDreamActions & {
         dreamConfig: import("../hooks/useMemoryPane").MemoryDreamConfig | null;
@@ -141,6 +186,7 @@ export function MemoryPane(props: MemoryPaneProps) {
         saving,
         dream,
         target,
+        onDirtyChange,
     } = props;
     const { t } = useT();
     const lng = useUiLanguage();
@@ -151,6 +197,7 @@ export function MemoryPane(props: MemoryPaneProps) {
     const [conflict, setConflict] = useState<MemoryConflictPayload | null>(null);
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [confirmDiscard, setConfirmDiscard] = useState(false);
+    const [pendingDiscardAction, setPendingDiscardAction] = useState<(() => void) | null>(null);
     const [query, setQuery] = useState("");
     const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
     const [memoryTab, setMemoryTab] = useState<MemoryTab>("effective");
@@ -182,6 +229,11 @@ export function MemoryPane(props: MemoryPaneProps) {
         setMemoryTab("effective");
         setArchivedExpanded(false);
         setQuery("");
+        setIsEditing(false);
+        setDraft("");
+        setConfirmDiscard(false);
+        setPendingDiscardAction(null);
+        setConflict(null);
     }, [target]);
 
     const isMemorySelected = selectedId === MEMORY_ROOT_ID;
@@ -201,7 +253,7 @@ export function MemoryPane(props: MemoryPaneProps) {
             .filter((topic) => {
                 if (memoryTab === "effective") return true;
                 if (memoryTab === "current") {
-                    return topic.memoryLayer === undefined || topic.memoryLayer === "current";
+                    return topic.memoryLayer === "current";
                 }
                 if (memoryTab === "associated") return topic.memoryLayer === "workspace";
                 if (memoryTab === "managed-global") return topic.memoryLayer === "managed-global";
@@ -226,13 +278,13 @@ export function MemoryPane(props: MemoryPaneProps) {
             string,
             {
                 key: string;
-                layer: NonNullable<MemoryTopicEntry["memoryLayer"]>;
+                layer: MemoryTopicEntry["memoryLayer"];
                 layerKey?: string;
                 topics: MemoryTopicEntry[];
             }
         >();
         for (const topic of visibleTopics) {
-            const layer = topic.memoryLayer ?? "current";
+            const layer = topic.memoryLayer;
             const key = `${layer}:${topic.memoryLayerKey ?? ""}`;
             const group = groups.get(key) ?? {
                 key,
@@ -252,13 +304,37 @@ export function MemoryPane(props: MemoryPaneProps) {
         setDraft(data?.memoryContent ?? "");
     }, [data?.memoryContent, isEditing]);
 
+    const isDirty = isEditing && data !== null && draft !== data.memoryContent;
+
+    // The pane owns the draft, so dropping it is the pane's job: the host
+    // asks for it instead of clearing a mirror of the dirty flag and hoping
+    // the draft follows.
+    const savedContent = data?.memoryContent;
+    const discardDraft = useCallback(() => {
+        setDraft(savedContent ?? "");
+        setIsEditing(false);
+    }, [savedContent]);
+
+    useEffect(() => {
+        onDirtyChange?.({ dirty: isDirty, discard: discardDraft });
+    }, [isDirty, discardDraft, onDirtyChange]);
+
+    // The draft dies with the pane, so an unmount has to clear the host's flag.
+    // The ref keeps this cleanup mount-only: re-running it whenever the
+    // callback identity changed would report "clean" over a live draft.
+    const onDirtyChangeRef = useRef(onDirtyChange);
+    useEffect(() => {
+        onDirtyChangeRef.current = onDirtyChange;
+    }, [onDirtyChange]);
+    useEffect(() => () => onDirtyChangeRef.current?.(CLEAN_EDIT_STATE), []);
+
     if (!data) {
         if (loading) {
             return (
                 <div className="memory-pane catalog-pane">
                     <div className="memory-list catalog-list">
                         <div className="pane-header">{t("memory.title")}</div>
-                        <div className="ui-empty">{t("memory.loading")}</div>
+                        <EmptyState description={t("memory.loading")} />
                     </div>
                     <div className="memory-detail catalog-detail memory-detail-placeholder">
                         {t("memory.loading")}
@@ -292,7 +368,8 @@ export function MemoryPane(props: MemoryPaneProps) {
         );
     }
 
-    const targetKind = data.memorySources?.target ?? "workspace";
+    const targetKind = data.memorySources.target;
+    const isBotTarget = Boolean(target?.startsWith("bot://"));
     const memoryTabs: MemoryTab[] = [
         "effective",
         "human",
@@ -302,27 +379,54 @@ export function MemoryPane(props: MemoryPaneProps) {
     const tabLabel = (tab: MemoryTab): string =>
         tab === "current"
             ? t(
-                  targetKind === "channel"
-                      ? "memory.layer.currentChannel"
-                      : "memory.layer.currentWorkspace",
+                  isBotTarget
+                      ? "configModal.memoryLayerCurrentBot"
+                      : targetKind === "channel"
+                        ? "memory.layer.currentChannel"
+                        : "memory.layer.currentWorkspace",
               )
             : tab === "managed-global"
               ? t("memory.layer.managedGlobal")
               : t(`memory.layer.${tab}`);
     const tabHint = (tab: MemoryTab): string =>
         tab === "current"
-            ? targetKind === "channel"
-                ? "memory.layer.currentChannelHint"
-                : "memory.layer.currentWorkspaceHint"
+            ? isBotTarget
+                ? "configModal.memoryLayerCurrentBotHint"
+                : targetKind === "channel"
+                  ? "memory.layer.currentChannelHint"
+                  : "memory.layer.currentWorkspaceHint"
             : tab === "managed-global"
               ? "memory.layer.managedGlobalHint"
               : `memory.layer.${tab}Hint`;
+
+    // Sidecar `buildMemoryContextBlock` shares one 100-topic / 32 KB UTF-8
+    // summary-index budget across all active topic layers (excluding MEMORY.md).
+    const topicBudget = estimateMemoryTopicBudget(data.topics);
+    const topicKb = (topicBudget.bytes / 1024).toFixed(1);
+    const draftKb = (UTF8_ENCODER.encode(draft).length / 1024).toFixed(1);
     const showArchived =
         archivedExpanded || terms.length > 0 || selectedArchivedTopic !== undefined;
 
+    const guardUnsaved = (action: () => void) => {
+        if (isDirty) {
+            setPendingDiscardAction(() => action);
+            setConfirmDiscard(true);
+            return;
+        }
+        action();
+    };
+
     const handleSelect = (id: string) => {
-        setDreamOpen(false);
-        onSelect(id);
+        if (id === selectedId) {
+            setDreamOpen(false);
+            onSelect(id);
+            return;
+        }
+        guardUnsaved(() => {
+            setIsEditing(false);
+            setDreamOpen(false);
+            onSelect(id);
+        });
     };
 
     const handleStartEdit = () => {
@@ -477,8 +581,12 @@ export function MemoryPane(props: MemoryPaneProps) {
                 label={t("memory.layer.label")}
                 value={memoryTab}
                 onValueChange={(tab) => {
-                    setMemoryTab(tab);
-                    onSelect(MEMORY_ROOT_ID);
+                    if (tab === memoryTab) return;
+                    guardUnsaved(() => {
+                        setIsEditing(false);
+                        setMemoryTab(tab);
+                        onSelect(MEMORY_ROOT_ID);
+                    });
                 }}
                 items={memoryTabs.map((value) => {
                     const Icon =
@@ -511,6 +619,40 @@ export function MemoryPane(props: MemoryPaneProps) {
                     </Button>
                 ) : null}
             </SourceTabsBar>
+            {(memoryTab === "effective" || memoryTab === "current") && (
+                <div
+                    className={`memory-budget-bar${topicBudget.overBudget ? " memory-budget-bar--over" : ""}`}
+                >
+                    <div className="memory-budget-bar__row">
+                        <span className="memory-budget-bar__title">
+                            {t("configModal.memoryBudgetLabel")}
+                        </span>
+                        <span className="memory-budget-bar__stats ui-tabular">
+                            {topicBudget.overBudget && (
+                                <Badge tone="danger" size="xs">
+                                    {t("configModal.memoryBudgetOver")}
+                                </Badge>
+                            )}
+                            <span>
+                                {t("configModal.memoryBudgetTopics", {
+                                    count: topicBudget.count,
+                                    max: MAX_TOPIC_NOTES,
+                                })}
+                            </span>
+                            <span>{topicKb} KB / 32 KB</span>
+                        </span>
+                    </div>
+                    <div className="memory-budget-bar__track" aria-hidden="true">
+                        <div
+                            className="memory-budget-bar__fill"
+                            style={{ width: `${topicBudget.ratio}%` }}
+                        />
+                    </div>
+                    <span className="memory-budget-bar__note">
+                        {t("configModal.memoryBudgetNote")}
+                    </span>
+                </div>
+            )}
             <div className="memory-pane catalog-pane">
                 <div className="memory-list catalog-list">
                     {/* Counts cover topics only. The global MEMORY.md row is pinned and
@@ -593,34 +735,40 @@ export function MemoryPane(props: MemoryPaneProps) {
                         )}
 
                         {memoryTab === "associated" &&
-                        data.memorySources?.associatedWorkspaces.length === 0 ? (
-                            <div className="ui-empty memory-layer-empty">
-                                {t("memory.noAssociated")}
-                            </div>
+                        data.memorySources.associatedWorkspaces.length === 0 ? (
+                            <EmptyState
+                                className="memory-layer-empty"
+                                description={t("memory.noAssociated")}
+                            />
                         ) : memoryTab === "managed-global" &&
-                          data.memorySources?.managedGlobal.enabled === false ? (
-                            <div className="ui-empty memory-layer-empty">
-                                {t("memory.managedDisabled")}
-                            </div>
+                          data.memorySources.managedGlobal.enabled === false ? (
+                            <EmptyState
+                                className="memory-layer-empty"
+                                description={t("memory.managedDisabled")}
+                            />
                         ) : visibleTopics.length === 0 && memoryTab !== "human" ? (
-                            <div className="ui-empty">
-                                {terms.length > 0
-                                    ? t("pane.noMatch")
-                                    : memoryTab === "associated"
-                                      ? t("memory.associatedEmpty")
-                                      : memoryTab === "managed-global"
-                                        ? t("memory.managedEmpty")
-                                        : data.topics.length > 0
-                                          ? t("memory.noMatchFilter")
-                                          : t("memory.noTopics")}
-                            </div>
+                            <EmptyState
+                                description={
+                                    terms.length > 0
+                                        ? t("pane.noMatch")
+                                        : memoryTab === "associated"
+                                          ? t("memory.associatedEmpty")
+                                          : memoryTab === "managed-global"
+                                            ? t("memory.managedEmpty")
+                                            : data.topics.length > 0
+                                              ? t("memory.noMatchFilter")
+                                              : t("memory.noTopics")
+                                }
+                            />
                         ) : (
                             layerGroups.map((group) => {
                                 const sectionLabel =
                                     group.layer === "current"
-                                        ? targetKind === "channel"
-                                            ? t("memory.layer.currentChannel")
-                                            : t("memory.layer.currentWorkspace")
+                                        ? isBotTarget
+                                            ? t("configModal.memoryLayerCurrentBot")
+                                            : targetKind === "channel"
+                                              ? t("memory.layer.currentChannel")
+                                              : t("memory.layer.currentWorkspace")
                                         : group.layer === "workspace"
                                           ? t("memory.layer.associatedItem", {
                                                 workspace: lastSegment(group.layerKey ?? ""),
@@ -679,11 +827,36 @@ export function MemoryPane(props: MemoryPaneProps) {
                             <div className="memory-edit">
                                 <textarea
                                     className="memory-edit-textarea"
+                                    aria-label={t("memory.rootTitle")}
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
                                     disabled={saving}
                                 />
                                 <div className="memory-edit-actions">
+                                    <div className="memory-editor-meta ui-tabular">
+                                        <span>
+                                            {t("configModal.memoryChars", {
+                                                count: draft.length,
+                                                kb: draftKb,
+                                            })}
+                                        </span>
+                                        {draft !== data.memoryContent && (
+                                            <Badge tone="warn" size="xs">
+                                                {t("configModal.memoryUnsaved")}
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    {draft !== data.memoryContent && (
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => setDraft(data.memoryContent)}
+                                            disabled={saving}
+                                        >
+                                            <RotateCcw size={13} aria-hidden="true" />
+                                            {t("configModal.memoryRevert")}
+                                        </Button>
+                                    )}
                                     <Button
                                         size="sm"
                                         variant="ghost"
@@ -858,10 +1031,7 @@ export function MemoryPane(props: MemoryPaneProps) {
                         scheduled={data.dreamScheduled}
                         pausedReason={data.dreamPausedReason}
                         topics={data.topics.filter(
-                            (topic) =>
-                                (topic.memoryLayer === undefined ||
-                                    topic.memoryLayer === "current") &&
-                                !topic.readOnly,
+                            (topic) => topic.memoryLayer === "current" && !topic.readOnly,
                         )}
                         busy={dream.busy}
                         onRun={dream.onRun}
@@ -896,34 +1066,43 @@ export function MemoryPane(props: MemoryPaneProps) {
                 confirmLabel={t("memory.discard")}
                 cancelLabel={t("memory.cancel")}
                 onConfirm={() => {
+                    const action = pendingDiscardAction;
+                    setPendingDiscardAction(null);
                     setConfirmDiscard(false);
                     setIsEditing(false);
+                    action?.();
                 }}
-                onCancel={() => setConfirmDiscard(false)}
+                onCancel={() => {
+                    setPendingDiscardAction(null);
+                    setConfirmDiscard(false);
+                }}
             />
 
-            <ConfirmModal
+            <Modal
                 open={conflict !== null}
+                onClose={handleConflictCancel}
                 title={t("memory.conflictTitle")}
-                message={t("memory.conflictBody")}
-                confirmLabel={t("memory.overwriteMine")}
-                cancelLabel={t("memory.cancel")}
-                onConfirm={() => {
-                    void handleConflictOverwrite();
-                }}
-                onCancel={handleConflictCancel}
-            />
-            {conflict && (
-                <div className="memory-conflict-extra">
-                    <button
-                        type="button"
-                        className="memory-conflict-discard"
-                        onClick={handleConflictDiscard}
-                    >
-                        {t("memory.discardMine")}
-                    </button>
-                </div>
-            )}
+                size="sm"
+                actions={
+                    <>
+                        <Button variant="ghost" onClick={handleConflictCancel} disabled={saving}>
+                            {t("memory.cancel")}
+                        </Button>
+                        <Button variant="default" onClick={handleConflictDiscard} disabled={saving}>
+                            {t("memory.discardMine")}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onClick={() => void handleConflictOverwrite()}
+                            disabled={saving}
+                        >
+                            {t("memory.overwriteMine")}
+                        </Button>
+                    </>
+                }
+            >
+                <p className="confirm-message">{t("memory.conflictBody")}</p>
+            </Modal>
         </div>
     );
 }

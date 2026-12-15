@@ -26,7 +26,10 @@ import { applyGlobalConfig, getGlobalConfig } from "../../lib/globalConfig.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
 import { ContentHeader } from "../ContentHeader.tsx";
 import { Button } from "../ui/Button";
-import { RestartButton } from "../ui/RestartButton";
+import { Callout } from "../ui/Callout";
+import { EmptyState } from "../ui/EmptyState";
+import { RestartNotice } from "../ui/RestartNotice";
+import { SettingsSection } from "../ui/SettingsSection";
 import { McpServerCard } from "./McpServerCard.tsx";
 import { McpServerForm } from "./McpServerForm.tsx";
 
@@ -246,37 +249,44 @@ export function McpSection(props: McpSectionProps) {
                 />
             </div>
 
-            <div className="mcp-list-toolbar">
-                <Button
-                    type="button"
-                    onClick={(e) => void refresh(e.shiftKey)}
-                    disabled={refreshing || mutating || restarting}
-                    title={t("settings.mcpServersRefreshHint")}
-                >
-                    <RefreshCw size={14} aria-hidden="true" className={refreshing ? "spin" : ""} />
-                    {t("settings.mcpServersRefresh")}
-                </Button>
-            </div>
-
             {probeError && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {t("settings.mcpServersProbeError", { error: probeError })}
-                </div>
+                </Callout>
             )}
             {restartError && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {restartError}
-                </div>
+                </Callout>
             )}
             {restarted && servers.length > 0 && (
-                <div className="mcp-info-banner">{t("settings.mcpServersRestarted")}</div>
+                <Callout tone="ok">{t("settings.mcpServersRestarted")}</Callout>
             )}
 
-            {servers.length === 0 ? (
-                <p className="settings-tab-desc">{t("settings.mcpServersEmpty")}</p>
-            ) : (
-                <div className="mcp-server-list">
-                    {servers.map((cfg) => (
+            <SettingsSection
+                title={t("settings.mcpServersListTitle")}
+                action={
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={(e) => void refresh(e.shiftKey)}
+                        disabled={refreshing || mutating || restarting}
+                        title={t("settings.mcpServersRefreshHint")}
+                    >
+                        <RefreshCw
+                            size={14}
+                            aria-hidden="true"
+                            className={refreshing ? "spin" : ""}
+                        />
+                        {t("settings.mcpServersRefresh")}
+                    </Button>
+                }
+            >
+                {servers.length === 0 ? (
+                    <EmptyState title={t("settings.mcpServersEmpty")} />
+                ) : (
+                    servers.map((cfg) => (
                         <McpServerCard
                             key={cfg.id}
                             cfg={cfg}
@@ -287,23 +297,21 @@ export function McpSection(props: McpSectionProps) {
                             onEdit={(c) => void handleEdit(c)}
                             onDelete={(id) => setPendingDelete(id)}
                         />
-                    ))}
-                </div>
-            )}
+                    ))
+                )}
+            </SettingsSection>
 
-            <footer className="mcp-commit-actions">
-                <p className="settings-tab-desc mcp-restart-hint">
-                    {t("settings.mcpServersRestartHint")}
-                </p>
-                <RestartButton
-                    label={t("settings.mcpServersApplyAndRestart")}
+            <div className="mcp-commit-actions">
+                <RestartNotice
+                    message={t("settings.mcpServersRestartHint")}
+                    restartLabel={t("settings.mcpServersApplyAndRestart")}
                     restartingLabel={t("settings.mcpServersRestarting")}
                     restarting={restarting}
                     disabled={mutating}
-                    onClick={() => void applyAndRestart()}
                     title={t("settings.mcpServersApplyAndRestartHint")}
+                    onRestart={() => void applyAndRestart()}
                 />
-            </footer>
+            </div>
 
             {panel.kind === "add" && (
                 <McpServerForm
@@ -324,9 +332,9 @@ export function McpSection(props: McpSectionProps) {
             )}
 
             {mutationError && (
-                <div className="error-banner" role="alert">
+                <Callout tone="warn" role="alert">
                     {mutationError}
-                </div>
+                </Callout>
             )}
             <ConfirmModal
                 open={pendingDelete !== null}

@@ -1,8 +1,10 @@
 import type { ExtensionsStatusResult, MemoryListResult } from "@taco-ai/protocol";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConfigurationMemoryController } from "../../src/components/configuration/ConfigurationMemoryController";
-import { ConfigurationPluginsController } from "../../src/components/configuration/ConfigurationPluginsController";
+import {
+    ConfigurationMemoryController,
+    ConfigurationPluginsController,
+} from "../../src/components/configuration/ConfigurationControllers";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { applyGlobalConfig } from "../../src/lib/globalConfig";
 import { invalidateMemoryQueries } from "../../src/lib/queries/queryClient";
@@ -42,6 +44,11 @@ const memoryResult: MemoryListResult = {
     memoryHash: "hash",
     topics: [],
     dreamScheduled: true,
+    memorySources: {
+        target: "workspace",
+        associatedWorkspaces: [],
+        managedGlobal: { enabled: false },
+    },
 };
 
 function memoryProps(client: TacoClient, active: boolean) {

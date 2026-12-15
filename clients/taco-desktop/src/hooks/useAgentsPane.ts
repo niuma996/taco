@@ -1,22 +1,33 @@
 import {
+    type AcpAgentConfig,
     type AgentEntry,
     type AgentRuntime,
-    type AgentScope,
     type AgentsContentResult,
     type AgentsRuntimeStatusResult,
     asWorkspaceId,
     type ClaudeCodePermissionMode,
     type CodexAgentConfig,
+    type EditableLayerRef,
+    type LayerRef,
 } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
-import { type ConfigurationScope, entryLayer, filterAgentScope } from "../lib/configurationScope";
+import {
+    type ConfigurationScope,
+    catalogEntryKey,
+    catalogLayerCounts,
+    entryInScope,
+    entryLayer,
+    filterAgentScope,
+    layerFilterFor,
+} from "../lib/configurationScope";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
 export interface AgentSaveInput {
-    scope: AgentScope;
+    /** The layer the write targets; the associated variant pins its directory. */
+    layer: EditableLayerRef;
     agentType: string;
     description: string;
     whenToUse?: string;
@@ -28,19 +39,21 @@ export interface AgentSaveInput {
     permissionMode?: ClaudeCodePermissionMode;
     cwd?: string;
     codex?: CodexAgentConfig;
-    /** `associated` only: the granted directory the definition lives in. */
-    dir?: string;
+    acp?: AcpAgentConfig;
 }
 
 export interface UseAgentsPaneResult {
     agents: AgentEntry[];
+    layerCounts: Record<ConfigurationScope, number>;
     globalAgentTypes: string[];
     cwdChoices: string[];
     /** The associated directories the user granted the `agents` layer to. */
     associatedDirs: string[];
     agentsError: string | null;
     selectedAgentType: string | null;
+    selectedAgentKey: string | null;
     setSelectedAgentType: (type: string | null) => void;
+    setSelectedAgentKey: (key: string | null) => void;
     agentContent: AgentsContentResult | null;
     agentContentLoading: boolean;
     agentContentError: string | null;
@@ -54,10 +67,9 @@ export interface UseAgentsPaneResult {
     saveAgent: (
         input: AgentSaveInput,
         previousAgentType?: string,
-        previousScope?: AgentScope,
-        previousDir?: string,
+        previousLayer?: EditableLayerRef,
     ) => Promise<void>;
-    deleteAgent: (agentType: string, scope?: AgentScope, dir?: string) => Promise<void>;
+    deleteAgent: (agentType: string, layer?: EditableLayerRef) => Promise<void>;
 }
 
 /** Loads the selected target/layer and owns scope-correct agent mutations. */
@@ -70,7 +82,12 @@ export function useAgentsPane(
 ): UseAgentsPaneResult {
     const queryClient = useQueryClient();
     const enabled = active && !!activeCwd;
-    const [selectedAgentType, setSelectedAgentType] = useState<string | null>(null);
+    const [selection, setSelection] = useState<{
+        key: string | null;
+        type: string | null;
+        /** The layer a write targeted, so a same-name entry keeps its identity. */
+        layer?: LayerRef;
+    }>({ key: null, type: null });
     const [agentSaving, setAgentSaving] = useState(false);
     const [codexInstalling, setCodexInstalling] = useState(false);
     const [codexInstallError, setCodexInstallError] = useState<string | null>(null);
@@ -85,37 +102,52 @@ export function useAgentsPane(
         scope: ConfigurationScope,
         enabled: boolean,
         dir: string | undefined = undefined,
-    ) => ({
-        queryKey: resourceQueryKey(
-            client,
-            "agents",
-            activeCwd,
-            scope,
-            ...(dir === undefined ? [] : [dir]),
-        ),
-        enabled,
-        retry: false,
-        queryFn: ({ signal }: { signal: AbortSignal }) => {
-            signal.throwIfAborted();
-            return client.agentsList({
-                workspace: asWorkspaceId(activeCwd as string),
-                ...(scope === "effective" ? {} : { scope }),
-                ...(scope === "associated" && dir ? { dir } : {}),
-            });
-        },
-    });
+    ) => {
+        // The compatibility directories are not a server-side layer, so that
+        // view reads the effective catalog and filters it here.
+        const serverScope = scope === "compat" ? "effective" : scope;
+        return {
+            queryKey: resourceQueryKey(
+                client,
+                "agents",
+                activeCwd,
+                serverScope,
+                ...(dir === undefined ? [] : [dir]),
+            ),
+            enabled,
+            retry: false,
+            queryFn: ({ signal }: { signal: AbortSignal }) => {
+                signal.throwIfAborted();
+                const layer = layerFilterFor(serverScope, dir);
+                return client.agentsList({
+                    workspace: asWorkspaceId(activeCwd as string),
+                    ...(layer ? { layer } : {}),
+                });
+            },
+        };
+    };
     const catalog = useQuery(
         listQuery(viewScope, enabled, viewScope === "associated" ? associatedDir : undefined),
     );
+    const effectiveCatalog = useQuery(listQuery("effective", enabled && viewScope !== "effective"));
     const global = useQuery(listQuery("global", enabled && viewScope === "workspace"));
     const agents = useMemo(
         () => filterAgentScope(catalog.data?.agents ?? [], viewScope, associatedDir),
         [catalog.data, viewScope, associatedDir],
     );
-    const selected = agents.find((agent) => agent.agentType === selectedAgentType);
+    // Two layers can hold an agent of the same name; the layer a write
+    // targeted decides which one the selection means.
+    const selectedLayer = selection.layer;
+    const named = agents.filter((agent) => agent.agentType === selection.type);
+    const inLayer =
+        selectedLayer === undefined
+            ? undefined
+            : named.find((agent) => entryInScope(agent, selectedLayer));
+    const selected =
+        agents.find((agent) => catalogEntryKey(agent, agent.agentType) === selection.key) ??
+        inLayer ??
+        named[0];
     const layer = entryLayer(selected);
-    const contentScope = layer?.layer ?? selected?.scope;
-    const contentDir = layer?.layer === "associated" ? layer.associatedDir : associatedDir;
     const content = useQuery({
         queryKey: resourceQueryKey(
             client,
@@ -123,9 +155,9 @@ export function useAgentsPane(
             activeCwd,
             viewScope,
             selected?.agentType,
-            contentScope,
-            selected?.source,
-            contentDir,
+            layer?.layer,
+            layer?.layer === "associated" ? layer.associatedDir : undefined,
+            selected?.filePath,
         ),
         enabled: enabled && !!selected,
         retry: false,
@@ -135,8 +167,6 @@ export function useAgentsPane(
                 workspace: asWorkspaceId(activeCwd as string),
                 agentType: selected?.agentType as string,
                 ...(selected?.layer ? { layer: selected.layer } : {}),
-                ...(contentScope ? { scope: contentScope } : {}),
-                ...(contentScope === "associated" && contentDir ? { dir: contentDir } : {}),
             });
         },
     });
@@ -154,7 +184,7 @@ export function useAgentsPane(
     useEffect(() => {
         paneGeneration.current += 1;
         setAgentSaving(false);
-        setSelectedAgentType(null);
+        setSelection({ key: null, type: null });
         clearAgentsError();
         return () => {
             paneGeneration.current += 1;
@@ -163,11 +193,28 @@ export function useAgentsPane(
 
     useEffect(() => {
         if (!enabled) return;
-        setSelectedAgentType((previous) =>
-            previous !== null && agents.some((agent) => agent.agentType === previous)
-                ? previous
-                : (agents[0]?.agentType ?? null),
-        );
+        setSelection((previous) => {
+            if (
+                previous.key !== null &&
+                agents.some((agent) => catalogEntryKey(agent, agent.agentType) === previous.key)
+            ) {
+                return previous;
+            }
+            const layer = previous.layer;
+            const named = agents.filter((agent) => agent.agentType === previous.type);
+            const inLayer =
+                layer === undefined ? undefined : named.find((agent) => entryInScope(agent, layer));
+            const next = inLayer ?? named[0] ?? agents[0];
+            if (!next)
+                return previous.key === null && previous.type === null
+                    ? previous
+                    : { key: null, type: null };
+            return {
+                key: catalogEntryKey(next, next.agentType),
+                type: next.agentType,
+                ...(layer ? { layer } : {}),
+            };
+        });
     }, [enabled, agents]);
 
     useEffect(() => {
@@ -222,8 +269,7 @@ export function useAgentsPane(
         async (
             input: AgentSaveInput,
             previousAgentType?: string,
-            previousScope?: AgentScope,
-            previousDir?: string,
+            previousLayer?: EditableLayerRef,
         ) => {
             if (!activeCwd) return;
             const generation = paneGeneration.current;
@@ -233,15 +279,22 @@ export function useAgentsPane(
                     workspace: asWorkspaceId(activeCwd),
                     ...input,
                     ...(previousAgentType !== undefined ? { previousAgentType } : {}),
-                    ...(previousScope !== undefined ? { previousScope } : {}),
-                    ...(previousDir !== undefined ? { previousDir } : {}),
+                    ...(previousLayer !== undefined ? { previousLayer } : {}),
                 });
                 await reload(
                     generation,
                     [input.agentType, previousAgentType ?? input.agentType],
-                    input.scope === "global" || previousScope === "global",
+                    input.layer.layer === "global" || previousLayer?.layer === "global",
                 );
-                if (generation === paneGeneration.current) setSelectedAgentType(input.agentType);
+                if (generation === paneGeneration.current) {
+                    // Re-select by the layer the write targeted: the catalog can
+                    // hold the same agent type in more than one layer.
+                    setSelection({
+                        key: null,
+                        type: input.agentType,
+                        layer: input.layer,
+                    });
+                }
             } finally {
                 if (generation === paneGeneration.current) setAgentSaving(false);
             }
@@ -250,7 +303,7 @@ export function useAgentsPane(
     );
 
     const deleteAgent = useCallback(
-        async (agentType: string, scope?: AgentScope, dir?: string) => {
+        async (agentType: string, layer?: EditableLayerRef) => {
             if (!activeCwd) return;
             const generation = paneGeneration.current;
             setAgentSaving(true);
@@ -258,10 +311,9 @@ export function useAgentsPane(
                 await client.agentsDelete({
                     workspace: asWorkspaceId(activeCwd),
                     agentType,
-                    ...(scope ? { scope } : {}),
-                    ...(dir ? { dir } : {}),
+                    ...(layer ? { layer } : {}),
                 });
-                await reload(generation, [agentType], scope !== "workspace");
+                await reload(generation, [agentType], layer?.layer !== "workspace");
             } finally {
                 if (generation === paneGeneration.current) setAgentSaving(false);
             }
@@ -271,14 +323,22 @@ export function useAgentsPane(
 
     return {
         agents,
+        layerCounts: catalogLayerCounts(
+            (viewScope === "effective" ? catalog.data : effectiveCatalog.data)?.agents ?? [],
+        ),
         globalAgentTypes: ((viewScope === "workspace" ? global.data : catalog.data)?.agents ?? [])
             .filter((agent) => entryLayer(agent)?.layer === "global")
             .map((agent) => agent.agentType),
         cwdChoices: catalog.data?.cwdChoices ?? [],
         associatedDirs: catalog.data?.associatedDirs ?? [],
         agentsError,
-        selectedAgentType,
-        setSelectedAgentType,
+        selectedAgentType: selected?.agentType ?? null,
+        selectedAgentKey: selected ? catalogEntryKey(selected, selected.agentType) : null,
+        setSelectedAgentType: (type) => setSelection({ key: null, type }),
+        setSelectedAgentKey: (key) => {
+            const next = agents.find((agent) => catalogEntryKey(agent, agent.agentType) === key);
+            setSelection({ key, type: next?.agentType ?? null });
+        },
         agentContent: content.data ?? null,
         agentContentLoading: content.isFetching,
         agentContentError: queryError(content.error)?.message ?? null,

@@ -26,9 +26,11 @@ import { useWorkDetail } from "../../hooks/useWorkDetail";
 import { useT, useUiLanguage } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { formatRelativeTime } from "../../lib/relativeTime";
+import { Badge, type BadgeTone } from "../ui/Badge.tsx";
+import { Callout } from "../ui/Callout.tsx";
+import { EmptyState } from "../ui/EmptyState.tsx";
 import { IconButton } from "../ui/IconButton.tsx";
 import { Modal } from "../ui/Modal.tsx";
-import { Tag } from "../ui/Tag.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
 export interface ScheduleHistoryDialogProps {
@@ -52,15 +54,15 @@ export type RunState =
     /** The fire stopped waiting, but its turn is still going. */
     | "timedOutRunning";
 
-const RUN_TONE: Record<RunState, string> = {
-    running: "work-status--muted",
-    waiting: "work-status--warn",
-    completed: "work-status--ok",
-    merged: "work-status--muted",
-    failed: "work-status--bad",
-    interrupted: "work-status--bad",
-    cancelled: "work-status--muted",
-    timedOutRunning: "work-status--warn",
+const RUN_TONE: Record<RunState, BadgeTone> = {
+    running: "neutral",
+    waiting: "warn",
+    completed: "ok",
+    merged: "neutral",
+    failed: "danger",
+    interrupted: "danger",
+    cancelled: "neutral",
+    timedOutRunning: "warn",
 };
 
 /**
@@ -201,13 +203,13 @@ export function ScheduleHistoryDialog({
                     ) : null}
                     <div className="work-item-badges">
                         {work?.completeness === "partial" && (
-                            <Tag size="sm" className="work-status--warn">
+                            <Badge size="xs" tone="warn">
                                 {t("work.partial")}
-                            </Tag>
+                            </Badge>
                         )}
-                        <Tag size="sm" className={RUN_TONE[state]}>
+                        <Badge size="xs" tone={RUN_TONE[state]}>
                             {t(`schedules.history.state.${state}`)}
-                        </Tag>
+                        </Badge>
                     </div>
                 </div>
 
@@ -245,13 +247,13 @@ export function ScheduleHistoryDialog({
             className="schedule-history-modal"
         >
             {error ? (
-                <p className="schedules-error" role="alert">
+                <Callout tone="warn" role="alert">
                     {error}
-                </p>
+                </Callout>
             ) : history === null ? (
                 <p className="work-item-summary">{t("schedules.history.loading")}</p>
             ) : history.length === 0 ? (
-                <p className="work-item-summary">{t("schedules.history.empty")}</p>
+                <EmptyState title={t("schedules.history.empty")} />
             ) : (
                 <ul className="work-list">{history.map(renderEntry)}</ul>
             )}
