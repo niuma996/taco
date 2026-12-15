@@ -1,4 +1,10 @@
-import type { CommandPermissionRequest, SessionSnapshot } from "@taco-ai/protocol";
+import type {
+    CommandPermissionRequest,
+    SessionSnapshot,
+    TaskItem,
+    TaskListMeta,
+    TasksUpdatedParams,
+} from "@taco-ai/protocol";
 import type { QueuedUiItem, UiMessage } from "./chatUtils";
 
 export type SessionExecution = "unknown" | "idle" | "running";
@@ -8,6 +14,19 @@ export interface SubagentSpawnedEntry {
     subSessionId: string;
     agentType: string;
     parentToolCallId: string;
+}
+interface SessionTaskSnapshot {
+    active: TasksUpdatedParams["active"];
+    history: TaskListMeta[];
+    updatedAt: number;
+}
+interface SessionPlanState {
+    active: boolean;
+    currentSlug: string | null;
+}
+interface SessionHistoryDetail {
+    tasks: TaskItem[];
+    loadedAt: number;
 }
 export interface SessionState {
     messages: UiMessage[];
@@ -27,12 +46,21 @@ export interface SessionState {
     operation?: NonNullable<SessionSnapshot["runtime"]>["operation"];
     historyRequestRevision?: number;
     messageVersions: Record<string, number>;
+    /** A turn is in flight for this session (mirrors `execution === "running"`). */
+    pending: boolean;
+    /** Server-authoritative follow-up queue rows for this session. */
+    queued: QueuedUiItem[];
+    /** Latest task-list snapshot pushed or hydrated for this session. */
+    taskSnapshot?: SessionTaskSnapshot;
+    /** Latest plan-mode state pushed or hydrated for this session. */
+    planState?: SessionPlanState;
+    /** Lazily fetched task details per history list id. */
+    historyDetails: Record<string, SessionHistoryDetail>;
 }
 
 interface SessionWorkspace {
     activeSession?: string;
     sessionStatesById: Record<string, SessionState>;
-    queuedBySessionId: Record<string, QueuedUiItem[]>;
     pendingCommandPermissions: Record<string, CommandPermissionRequest>;
 }
 
@@ -58,6 +86,9 @@ export function createSessionState(): SessionState {
         lastAccess: 0,
         revision: 0,
         messageVersions: {},
+        pending: false,
+        queued: [],
+        historyDetails: {},
     };
 }
 
@@ -213,12 +244,13 @@ export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
     };
     const protectedSession = (sid: string, s: SessionState) =>
         sid === ws.activeSession ||
+        s.pending ||
         s.execution !== "idle" ||
         s.sync !== "current" ||
         Object.keys(s.askUserPending).length > 0 ||
         Object.keys(s.agentToolPending).length > 0 ||
         Object.values(s.backgroundSubagents).includes("running") ||
-        !!ws.queuedBySessionId[sid]?.length ||
+        s.queued.length > 0 ||
         Object.values(ws.pendingCommandPermissions).some(
             (r) => r.sessionId === sid || r.displaySessionId === sid,
         );
@@ -233,8 +265,10 @@ export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
         bytes -= s.cacheBytes;
     }
     // Protected sessions share the total budget; loss remains visible to recovery.
-    const protectedCount = Object.entries(sessions).filter(([sid, session]) =>
-        protectedSession(sid, session),
+    // Only sessions that actually hold cached bytes divide the budget so metadata-only
+    // entries cannot shrink active transcripts.
+    const protectedCount = Object.entries(sessions).filter(
+        ([sid, session]) => session.cacheBytes > 0 && protectedSession(sid, session),
     ).length;
     const tailBudget = Math.min(
         SESSION_CACHE_ACTIVE_BYTE_BUDGET,

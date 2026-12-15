@@ -27,8 +27,8 @@ import {
     toastsOnArrival,
 } from "../lib/notifications.ts";
 import { formatRelativeTime } from "../lib/relativeTime.ts";
+import { BAR_ICON } from "./ui/IconButton";
 import { IconButton } from "./ui/IconButton.tsx";
-import { BAR_ICON } from "./ui/iconSize.ts";
 import { PopoverPanel } from "./ui/PopoverPanel.tsx";
 
 export interface NotificationBellProps {
@@ -109,7 +109,8 @@ export function NotificationBell({
                 }
                 trigger={
                     <IconButton
-                        size="lg"
+                        size="xl"
+                        className="topbar-utility-btn"
                         aria-label={
                             unreadLabel
                                 ? `${t("app.notifications")} — ${unreadLabel}`

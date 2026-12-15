@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asSessionId, type UserMessageSegment } from "@taco-ai/protocol";
+import { type AgentMessage, asSessionId, type UserMessageSegment } from "@taco-ai/protocol";
 import { applyEventToMessages } from "../../../src/lib/chat/applyEventToMessages";
 import {
     findQuotedMessageIndex,
@@ -31,7 +31,7 @@ for (const [label, content, userSegments, attachments] of [
     ["quote-only", "", quoteOnly, []],
 ] as const) {
     test(`live, history and snapshot preserve a ${label} message`, () => {
-        const payload = {
+        const payload: AgentMessage = {
             role: "user",
             timestamp: 123,
             content,
@@ -73,7 +73,12 @@ test("an inbound quote cannot replace unrelated same-text optimistic input", () 
         text: "before\nafter",
         ts: 122,
     };
-    const message = { role: "user", content: local.text, timestamp: 123, userSegments: mixed };
+    const message: AgentMessage = {
+        role: "user",
+        content: local.text,
+        timestamp: 123,
+        userSegments: mixed,
+    };
     const rows = applyEventToMessages([local], { type: "message_end", message }, opts).messages;
     assert.equal(rows.length, 2);
     assert.equal(rows[0], local);
@@ -91,7 +96,7 @@ test("replaces an optimistic desktop message in place when its quotes match the 
         ts: 122,
         userSegments: quoteSegments,
     };
-    const message = {
+    const message: AgentMessage = {
         role: "user",
         content: "explain",
         timestamp: 123,
@@ -131,6 +136,7 @@ test("queuedItemsFromEvent falls back to quote preview text for quote-only queue
                 message: {
                     role: "user",
                     content: "",
+                    timestamp: 1,
                     userSegments: [
                         { type: "quote", kind: "text", role: "assistant", text: "line 1\nline 2" },
                     ],
@@ -142,6 +148,7 @@ test("queuedItemsFromEvent falls back to quote preview text for quote-only queue
                 message: {
                     role: "user",
                     content: "author follow-up",
+                    timestamp: 2,
                     userSegments: [
                         { type: "quote", kind: "text", role: "assistant", text: "ignored" },
                         { type: "text", text: "author follow-up" },

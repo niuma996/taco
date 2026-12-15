@@ -13,5 +13,5 @@ export function useTaskSnapshot(
 ): { active: TasksUpdatedParams["active"]; history: TasksUpdatedParams["history"] } {
     const ws: WorkspaceState | undefined = workspaces[cwd];
     if (!sid) return { active: null, history: [] };
-    return ws?.taskSnapshotsBySessionId[sid] ?? { active: null, history: [] };
+    return ws?.sessionStatesById[sid]?.taskSnapshot ?? { active: null, history: [] };
 }

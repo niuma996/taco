@@ -28,13 +28,13 @@ import {
     UNBOUNDED_RPC_METHODS,
 } from "@taco-ai/shared";
 import { type EpochTransition, SessionEpochs } from "../sessionEpoch";
+import { SidecarEpochs } from "../sessionSync";
 import {
     defaultSidecarClient,
     type SidecarClient,
     type SidecarExit,
     type SidecarFrame,
 } from "../sidecar";
-import { SidecarEpochs } from "../sidecarEpoch";
 
 /** Payload delivered to `onSessionEpochChanged` listeners.
  *  Fires per (workspace, sessionId) transition; "replaced" is the
@@ -404,7 +404,7 @@ export class TacoClient extends TacoClientBase {
         params: TParams,
     ): Promise<TResult> {
         const id = `${this.requestPrefix}_r${++this.rpcSeq}`;
-        const req: RpcRequest<TParams> = { id, commandId: id, method, params };
+        const req: RpcRequest<TParams> = { jsonrpc: "2.0", id, commandId: id, method, params };
         // Register pending before send: if the server responds very fast, the
         // response frame could arrive before registerPending and be dropped as
         // unknownFrame. Push frames don't clear pending; this order only guards
@@ -674,8 +674,7 @@ export class TacoClient extends TacoClientBase {
      *
      * Events we care about:
      *   - session.attached → observe (workspace, sessionId, currentInstanceId)
-     *   - session.detached → forget (session no longer live on this daemon)
-     *   - session.deleted  → forget (same as detached)
+     *   - session.deleted  → forget (session no longer exists on this daemon)
      * All other push methods are ignored: tool_call_start, session.event, etc. carry
      * sessionId but their lifecycle is owned by SessionCursor / the reducer. SessionEpochs
      * only cares about "is this session still attached on this daemon instance?"
@@ -687,7 +686,6 @@ export class TacoClient extends TacoClientBase {
         // responses and streaming pushes skip the redundant JSON.parse.
         if (
             !frame.line.includes(PushMethods.Attached) &&
-            !frame.line.includes(PushMethods.Detached) &&
             !frame.line.includes(PushMethods.SessionDeleted)
         ) {
             return;
@@ -718,7 +716,7 @@ export class TacoClient extends TacoClientBase {
             }
             return;
         }
-        if (method === PushMethods.Detached || method === PushMethods.SessionDeleted) {
+        if (method === PushMethods.SessionDeleted) {
             this.sessionEpochs.forget(workspace, session);
         }
     }
@@ -779,6 +777,7 @@ export class TacoClient extends TacoClientBase {
         // exactly once before any await.
         const id = `${this.requestPrefix}_init_${++this.rpcSeq}`;
         const req: RpcRequest = {
+            jsonrpc: "2.0",
             id,
             commandId: id,
             method: RPC.initialize,
@@ -787,7 +786,7 @@ export class TacoClient extends TacoClientBase {
                     major: SIDECAR_PROTOCOL_VERSION.major,
                     minor: SIDECAR_PROTOCOL_VERSION.minor,
                 },
-                clientCapabilities: { workWaiting: true, workInbound: true, memoryLayers: true },
+                clientCapabilities: {},
             },
         };
         const promise = this.dispatcher.registerPending(id, fallback) as Promise<{

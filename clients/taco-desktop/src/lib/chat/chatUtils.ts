@@ -16,6 +16,11 @@ import type {
     ImageInput,
     MessageAttachment,
     MessageQuoteInput,
+    SessionEventPayload,
+    SessionRuntimeQueueEntry,
+    ToolCallEndParams,
+    ToolCallStartParams,
+    ToolCallUpdateParams,
     UserMessageSegment,
 } from "@taco-ai/protocol";
 
@@ -47,108 +52,19 @@ export function checkpointForMessage(
     return checkpoints.find((checkpoint) => checkpoint.anchorEntryId === messageId);
 }
 
-/** Sub-event shape inside message_update — protocol doesn't expose this field,
- * so applyEventToMessages treats it as an opaque tagged payload. */
-export interface AssistantSubEvent {
-    type?: string;
-    contentIndex?: number;
-    delta?: string;
-    content?: string;
-    partial?: { content?: Array<{ type?: string; redacted?: boolean }> };
-}
-
-/** One item of a queue_update event's `queues` list — pi LaneQueuedItem,
- * message-kind entries only (custom write entries carry no message). */
-export interface QueuedMessageLike {
-    entryId?: string;
-    kind?: string;
-    message?: MessageLike;
-}
-
 /**
- * Discriminated union of session events the UI consumes.
- *
- * Each branch declares the fields the renderer actually reads, so the type
- * system enforces per-branch invariants instead of requiring runtime casts
- * downstream. `assistantMessageEvent` lives on `message_update` (not on
- * `ev.message`) — the harness emits it as a sibling field; reading from the
- * wrong place silently breaks streaming dedup. See applyEventToMessages
- * header for the wire detail.
+ * A named tool-call push re-tagged with the event type the reducer dispatches
+ * on. Tool events never arrive on `session.event` — the sidecar splits them
+ * into `session.tool_call_*` — so the tag is added client-side. `ts` is dropped:
+ * the renderer stamps its own clock.
  */
-export type SessionEventLike =
-    | {
-          type: "message_start";
-          message?: MessageLike & { role: "assistant" };
-      }
-    | {
-          type: "message_update";
-          message?: MessageLike & { role: "assistant" };
-          /** Streamed sub-event (text_delta / thinking_* / toolcall_*) — sibling of `message`, not under it. */
-          assistantMessageEvent?: AssistantSubEvent;
-      }
-    | {
-          type: "message_end";
-          message?: MessageLike;
-      }
-    | {
-          type: "tool_start";
-          toolCallId?: string;
-          toolName?: string;
-          args?: unknown;
-      }
-    | {
-          type: "tool_update";
-          toolCallId?: string;
-          /**
-           * pi's partial is an `AgentToolResult` — the same `{ content, details }`
-           * shape `tool_end.result` carries. Typed like `result` below (rather
-           * than `unknown`) so the update handler can read `details` without a
-           * cast; a bare string is still tolerated for older frames.
-           */
-          partialResult?:
-              | string
-              | {
-                    content?: Array<{ type?: string; text?: string }>;
-                    details?: unknown;
-                };
-      }
-    | {
-          type: "tool_end";
-          toolCallId?: string;
-          toolName?: string;
-          args?: unknown;
-          partialResult?: unknown;
-          result?: {
-              content?: Array<{ type?: string; text?: string }>;
-              details?: unknown;
-          };
-          isError?: boolean;
-      }
-    | { type: "turn_end" }
-    | { type: "run_start" }
-    | {
-          type: "run_end";
-          status?: "completed" | "aborted" | "failed";
-      }
-    | {
-          type: "queue_update";
-          /** Flat LaneQueuedItem list (pi QueueSnapshot): steer/followUp/nextRun inbox items. */
-          queues?: QueuedMessageLike[];
-      }
-    | {
-          type: "operation_abort";
-          queuePreserved?: true;
-          /** Messages drained from the queues by the abort (pi reports them, clients use them to restore drafts). */
-          steer?: MessageLike[];
-          followUp?: MessageLike[];
-      }
-    | { type: "navigation_start" }
-    | { type: "navigation_end" };
+type ToolPushEvent =
+    | ({ type: "tool_start" } & Omit<ToolCallStartParams, "ts">)
+    | ({ type: "tool_update" } & Omit<ToolCallUpdateParams, "ts">)
+    | ({ type: "tool_end" } & Omit<ToolCallEndParams, "ts">);
 
-/** Shape of session.event.params from server push. */
-export interface SessionEventParams {
-    event?: SessionEventLike;
-}
+/** Every event the chat reducer applies: the wire union plus re-tagged tool pushes. */
+export type SessionEventLike = SessionEventPayload | ToolPushEvent;
 
 /** Display long paths in a shortened form (avoid widening the sidebar). */
 export function shortPath(p: string): string {
@@ -393,14 +309,16 @@ export function findQuotedMessageIndex(messages: readonly UiMessage[], messageId
  * entry without an `entryId`. pi always sets one; a row without it could not be
  * cancelled, so rendering a dead cancel button is worse than omitting the row.
  */
-export function queuedItemsFromEvent(ev: { queues?: QueuedMessageLike[] }): QueuedUiItem[] {
+export function queuedItemsFromEvent(ev: { queues?: SessionRuntimeQueueEntry[] }): QueuedUiItem[] {
     if (!Array.isArray(ev.queues)) return [];
     const out: QueuedUiItem[] = [];
     for (const item of ev.queues) {
         if (!item || typeof item !== "object") continue;
         if (!item.kind || !QUEUED_UI_KINDS.has(item.kind)) continue;
         if (!item.message || !item.entryId) continue;
-        const segments = extractUserSegments(item.message.userSegments);
+        const segments = extractUserSegments(
+            item.message.role === "user" ? item.message.userSegments : undefined,
+        );
         const quotes = segments?.filter((s) => s.type === "quote");
         out.push({
             id: item.entryId,

@@ -1,5 +1,6 @@
 import {
-    deriveImChatType,
+    BOT_CWD_PREFIX,
+    IM_CWD_PREFIX,
     type ImChatType,
     type ImConversationEntry,
     makeImCwd,
@@ -51,7 +52,11 @@ export function buildWorkspaceGroups(
     hiddenWorkspaceCwds: ReadonlySet<string> = new Set(),
 ): WorkspaceConversationGroup[] {
     return Object.values(workspaces)
-        .filter((workspace) => !workspace.cwd.startsWith("im://"))
+        .filter(
+            (workspace) =>
+                !workspace.cwd.startsWith(IM_CWD_PREFIX) &&
+                !workspace.cwd.startsWith(BOT_CWD_PREFIX),
+        )
         .filter((workspace) => !hiddenWorkspaceCwds.has(workspace.cwd))
         .map<WorkspaceConversationGroup>((workspace) => ({
             key: `workspace:${workspace.cwd}`,
@@ -110,7 +115,7 @@ export function buildChannelConversationItems(
                 channelId: conversation.channelId,
                 peerId: conversation.peerId,
                 chatId: conversation.chatId,
-                chatType: conversation.chatType ?? deriveImChatType(conversation),
+                chatType: conversation.chatType,
                 label: known?.name || conversation.name || conversation.chatId,
                 updatedAt:
                     known?.updatedAt ??

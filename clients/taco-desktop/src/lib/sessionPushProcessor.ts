@@ -1,6 +1,5 @@
 import type { ServerPush, SessionEventsGetResult } from "@taco-ai/protocol";
-import { SessionCursor } from "./sessionCursor";
-import { SessionQueue } from "./sessionQueue";
+import { SessionCursor, SessionQueue } from "./sessionSync";
 
 export type SnapshotRecovery = { recovered: true; snapshotSeq: number } | { recovered: false };
 

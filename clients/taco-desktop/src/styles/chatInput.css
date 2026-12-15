@@ -1,4 +1,4 @@
-/* chatInput.css — input footer, status bar, textarea, controls, send/stop/attach buttons; split from chat.css */
+/* chatInput.css — input footer, status bar, textarea, controls, send/stop/attach buttons. */
 
 footer.input {
     /* Last child of <main> (the scroll container) and sticky to its bottom
@@ -40,7 +40,7 @@ footer.input::after {
     bottom: 0;
     left: 0;
     height: var(--space-3);
-    background: var(--chat-panel-bg);
+    background: var(--bg-canvas);
     content: "";
     pointer-events: none;
 }
@@ -55,24 +55,24 @@ footer.input::after {
     padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-2-5);
     /* Shadow line: the bubble's own surface (--bg-card) is what separates it
        from the panel, the line only closes the shape. */
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    font-size: 0.82rem;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-lg);
+    font-size: var(--text-body-sm);
 }
 
 /* The output element supplies role=status for composer notices. */
 .input-status {
     width: 100%;
-    border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
-    color: var(--warning);
-    background: color-mix(in srgb, var(--warning) 8%, var(--bg-card));
+    border-color: color-mix(in srgb, var(--warn) 30%, var(--border-soft));
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 8%, var(--bg-tonal));
     margin-bottom: var(--space-2);
-    animation: ui-enter var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-enter var(--duration-press) var(--ease-out);
 }
 
 .input-status--neutral {
-    border-color: var(--border);
-    color: var(--fg-dim);
+    border-color: var(--border-soft);
+    color: var(--text-muted);
     background: transparent;
 }
 
@@ -91,8 +91,8 @@ footer.input::after {
     display: inline-block;
     width: 0.5rem;
     height: 0.5rem;
-    border-radius: var(--radius-circle);
-    background: var(--warning);
+    border-radius: 50%;
+    background: var(--warn);
     animation: input-status-pulse 1.4s ease-in-out infinite;
 }
 
@@ -121,8 +121,8 @@ footer.input::after {
         to bottom,
         transparent 0,
         transparent calc(100% - var(--composer-controls-row-height)),
-        var(--chat-panel-bg) calc(100% - var(--composer-controls-row-height)),
-        var(--chat-panel-bg) 100%
+        var(--bg-canvas) calc(100% - var(--composer-controls-row-height)),
+        var(--bg-canvas) 100%
     );
     isolation: isolate;
     position: relative;
@@ -134,27 +134,35 @@ footer.input::after {
 }
 
 .input-card {
-    /* Shadow line — see .input-status above. The card's own surface (the
-       textarea band) is what tells it apart from the chat panel. */
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    /* DESIGN.md composer-box: tonal surface + --r-lg, no resting frame. */
+    border: 1px solid transparent;
+    border-radius: var(--r-lg);
     /* Solid backing for the section rounds: the controls row paints its own
        surface, but content must not show through the antialiased outer corners. */
-    background: var(--input-bg);
+    background: var(--bg-tonal);
     display: flex;
     flex-direction: column;
     isolation: isolate;
     position: relative;
-    transition:
-        border-color var(--motion-duration-fast) var(--motion-ease-standard),
-        box-shadow var(--motion-duration-fast) var(--motion-ease-standard);
 }
 
-/* Focus lands on the borderless textarea inside, so the ring goes on the
-   card — same border-color + --focus-ring treatment as .ui-input. */
-.input-card:focus-within {
-    border-color: var(--accent);
-    box-shadow: var(--focus-ring);
+/* Focus lands on the borderless textarea inside, so the ring goes on the card.
+   It must paint above the card's children: the textarea and controls row fill
+   the card edge-to-edge with opaque surfaces, so an inset box-shadow on the
+   card itself only survives at the rounded corners. */
+.input-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1.5px var(--border-focus);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-press) var(--ease-out);
+}
+
+.input-card:focus-within::after {
+    opacity: 1;
 }
 
 footer.input textarea {
@@ -164,16 +172,16 @@ footer.input textarea {
     /* Top half: its own raised surface, brighter than the controls row, so the
        typing area reads as a field even without a bright outline; top corners
        match the card's outer radius. */
-    background: var(--composer-input-bg);
+    background: var(--bg-tonal);
     border: none;
-    border-top-left-radius: var(--radius-lg);
-    border-top-right-radius: var(--radius-lg);
-    color: var(--fg);
+    border-top-left-radius: var(--r-lg);
+    border-top-right-radius: var(--r-lg);
+    color: var(--text-primary);
     /* Increased vertical padding so a single-line textarea height (~21px + text ~19.6px ≈ 41px)
        approaches the controls row height (~44px). */
     padding: 0.65rem 0.75rem;
     font-family: inherit;
-    font-size: 0.875rem;
+    font-size: var(--text-body);
     min-height: 1.9rem;
     max-height: 6.6rem;
     overflow-y: auto;
@@ -189,22 +197,22 @@ footer.input textarea:focus {
 /* The UA placeholder color (#757575 in WebKit) falls below AA on the dark
    panel. --fg-dim is tuned for the theme's surfaces. */
 footer.input textarea::placeholder {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     opacity: 1;
 }
 
 /* Controls row: attachments + model + send/stop. Bottom half uses --input-bg (slightly darker than the
    textarea panel color); top has a divider line. Bottom corners carry the card's outer radius. */
 .input-controls {
-    background: var(--input-bg);
+    background: var(--bg-tonal);
     /* Right padding matches top/bottom: the send toggle is always the rightmost
        item, and its negative margin then leaves an equal gap to the card edge
        on all three sides. */
     padding: 0.4rem 0.4rem 0.4rem 0.5rem;
-    border-top: 1px solid var(--divider-panel);
+    border-top: 1px solid var(--border-soft);
     /* Bottom corners carry the card's outer radius (container no longer clips). */
-    border-bottom-left-radius: var(--radius-lg);
-    border-bottom-right-radius: var(--radius-lg);
+    border-bottom-left-radius: var(--r-lg);
+    border-bottom-right-radius: var(--r-lg);
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -220,8 +228,8 @@ footer.input textarea::placeholder {
     gap: 0.35rem;
     min-width: 5rem;
     /* button UA default font-size (~13.3px) is smaller than icon 16px — setting it prevents the icon looking bigger than the text. */
-    font-size: 0.85rem;
-    transition: background var(--motion-duration-fast) var(--motion-ease-standard);
+    font-size: var(--text-body-sm);
+    transition: background var(--duration-press) var(--ease-out);
 }
 
 /* Every control in the row shares one height so chips, icon and send line up. */
@@ -252,8 +260,8 @@ footer.input textarea::placeholder {
     padding: 0.4rem 0.55rem;
     background: transparent;
     border: none !important;
-    font-size: 0.85rem;
-    border-radius: var(--radius-sm) !important;
+    font-size: var(--text-body-sm);
+    border-radius: var(--r-sm) !important;
 }
 
 /* Model trigger button — same tier as attach (no min-width, has border).
@@ -264,10 +272,12 @@ footer.input textarea::placeholder {
     max-width: 100%;
     overflow: hidden;
     padding: 0.4rem 0.55rem;
-    background: var(--pane-list-bg);
-    border: 1px solid var(--border);
-    color: var(--fg-dim);
-    font-size: 0.85rem;
+    /* DESIGN.md composer chip: pill on its own surface, no frame. */
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-pill);
+    color: var(--text-muted);
+    font-size: var(--text-body-sm);
     gap: 0.25rem;
 }
 /* Chat-input variant: flat borderless pill, only as wide as name + provider.
@@ -278,21 +288,22 @@ footer.input textarea::placeholder {
     min-width: 0;
     gap: var(--space-1);
     padding: 0 var(--space-3);
-    background: var(--composer-chip-bg);
+    background: var(--bg-surface);
     border: none;
-    border-radius: var(--radius-pill);
-    font-size: var(--text-xs);
+    border-radius: var(--r-pill);
+    font-size: var(--text-caption);
 }
 .model-trigger--compact .model-trigger-provider {
-    font-size: var(--text-2xs);
+    font-size: var(--text-micro);
 }
 .prompt-button.model-trigger.model-trigger--compact:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring);
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+    box-shadow: none;
 }
 .prompt-button.model-trigger:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--fg);
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
 }
 .prompt-button.model-trigger:disabled {
     opacity: 0.45;
@@ -310,11 +321,27 @@ footer.input textarea::placeholder {
     height: calc(var(--composer-control-height) + 0.25rem);
     margin: -0.125rem -0.125rem -0.125rem 0;
     padding: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--r-pill);
     transition:
-        background 0.15s ease,
-        color 0.15s ease,
-        transform 0.1s ease;
+        background-color var(--duration-control) var(--ease-out),
+        color var(--duration-control) var(--ease-out),
+        transform var(--duration-press) var(--ease-out);
+}
+
+/* Send face — DESIGN.md composer-send: accent-control pill with the on-accent
+   ink, so the primary action is the one filled control in the row. */
+.input-controls .prompt-button.send-toggle.send {
+    background: var(--accent-control);
+    color: var(--on-accent-control);
+}
+
+.input-controls .prompt-button.send-toggle.send:hover:not(:disabled) {
+    background: var(--accent-control-hover);
+}
+
+.input-controls .prompt-button.send-toggle:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
 }
 
 .input-controls .prompt-button.send-toggle:active:not(:disabled) {
@@ -330,19 +357,19 @@ footer.input textarea::placeholder {
    brand orange, which elsewhere means "act on the app", not "interrupt". */
 .input-controls .prompt-button.send-toggle.stop {
     background: var(--danger);
-    color: var(--bg);
+    color: var(--on-danger);
 }
 
 .input-controls .prompt-button.send-toggle.stop:hover:not(:disabled) {
     background: var(--danger-hover);
-    color: var(--bg);
+    color: var(--on-danger);
 }
 
 /* Icon swap: the span is remounted via React key on every state change, so
    this pop runs once per swap. */
 .send-toggle-icon {
     display: inline-flex;
-    animation: send-toggle-pop var(--motion-duration-base) var(--motion-ease-out);
+    animation: send-toggle-pop var(--duration-hover) var(--ease-out);
 }
 
 @keyframes send-toggle-pop {
@@ -365,15 +392,19 @@ footer.input textarea::placeholder {
     min-width: 0;
     width: var(--composer-control-height);
     padding: 0;
-    background: var(--composer-chip-bg);
+    background: var(--bg-surface);
     border: none;
-    border-radius: var(--radius-circle);
-    color: var(--fg-dim);
+    border-radius: 50%;
+    color: var(--text-muted);
 }
 
 .prompt-button.attach:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--fg);
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
+}
+.prompt-button.attach:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
 }
 
 .prompt-button.attach:disabled {
@@ -404,22 +435,22 @@ footer.input > .ui-collapse[data-open="true"] {
 }
 
 .queue-bar__row {
-    background: var(--bg-card);
+    background: var(--bg-tonal);
 }
 
 .queue-bar__kind {
     flex-shrink: 0;
     padding: 0.05rem 0.4rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    color: var(--fg-dim);
-    font-size: 0.75rem;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
+    color: var(--text-muted);
+    font-size: var(--text-caption);
 }
 
 .queue-bar__kind[data-kind="steer"] {
-    border-color: var(--accent-border);
-    background: var(--accent-bg-hover);
-    color: var(--fg);
+    border-color: var(--border-focus);
+    background: var(--accent-soft);
+    color: var(--text-primary);
     font-weight: var(--weight-medium);
 }
 
@@ -429,7 +460,7 @@ footer.input > .ui-collapse[data-open="true"] {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .input-steer-actions {
@@ -443,7 +474,7 @@ footer.input > .ui-collapse[data-open="true"] {
 }
 
 .input-steer-button {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-weight: var(--weight-normal);
 }
 
@@ -451,7 +482,7 @@ footer.input > .ui-collapse[data-open="true"] {
     flex: 1;
     min-width: 0;
     margin: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: var(--leading-normal);
 }
@@ -469,18 +500,19 @@ footer.input > .ui-collapse[data-open="true"] {
     max-width: 100%;
     gap: var(--space-1);
     padding: 0 var(--space-3);
-    background: var(--composer-chip-bg);
+    background: var(--bg-surface);
     border: none;
-    border-radius: var(--radius-pill);
-    color: var(--fg-dim);
+    border-radius: var(--r-pill);
+    color: var(--text-muted);
     font-size: var(--text-xs);
 }
 .input-permission-mode .ui-select-trigger:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--fg);
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
 }
 .input-permission-mode .ui-select-trigger:focus-visible {
-    box-shadow: var(--focus-ring);
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--focus-ring-strong);
 }
 
 .workspace-git-status {
@@ -491,8 +523,8 @@ footer.input > .ui-collapse[data-open="true"] {
     min-width: 0;
     margin-top: 0;
     padding: var(--space-1-5) var(--space-3) 0;
-    background: var(--chat-panel-bg);
-    color: var(--fg-dim);
+    background: var(--bg-canvas);
+    color: var(--text-muted);
     font-size: var(--text-xs);
 }
 .workspace-git-status__summary {
@@ -530,9 +562,9 @@ footer.input > .ui-collapse[data-open="true"] {
     max-width: min(46%, 220px);
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: transparent;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font: inherit;
     line-height: inherit;
     white-space: nowrap;
@@ -553,9 +585,9 @@ footer.input > .ui-collapse[data-open="true"] {
 .workspace-worktree-picker:hover,
 .workspace-worktree-picker[data-state="open"] {
     background: transparent;
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .workspace-worktree-picker:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 2px;
 }

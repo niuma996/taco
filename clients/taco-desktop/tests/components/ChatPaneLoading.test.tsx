@@ -96,8 +96,6 @@ function renderPane(
         queuedItems: [],
         onCancelQueued: () => {},
         onInterruptAndSendQueued: async () => {},
-        sidebarCollapsed: false,
-        onToggleSidebar: () => {},
         compacting: false,
         contextIndicator: { info: null, loading: false },
         onInputChange: () => {},

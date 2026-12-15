@@ -1,6 +1,6 @@
 /** Shared session rows for filesystem workspaces and flat IM conversations. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Ellipsis, EyeOff, Link2, Pencil, Trash } from "lucide-react";
+import { Ellipsis, EyeOff, Link2, Pencil, SlidersHorizontal, Trash } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -79,6 +79,9 @@ export interface SessionListProps {
     onHide?: (item: SessionListItem) => void;
     deleteLabel?: string;
     onManageAssociations?: (item: SessionListItem) => void;
+    /** Optional hover shortcut to open scoped configuration for this target (e.g. IM chat policy). */
+    onConfigure?: (item: SessionListItem) => void;
+    configureLabel?: (item: SessionListItem) => string;
     /** Search empty states and pagination remain owned by the caller. */
     children?: ReactNode;
 }
@@ -171,6 +174,22 @@ export function SessionList(props: SessionListProps) {
                             </span>
                         </button>
                         <div className="session-actions">
+                            {props.onConfigure && (
+                                <IconButton
+                                    className="session-action"
+                                    title={
+                                        props.configureLabel?.(item) ??
+                                        t("shell.configureTarget", { name: item.label })
+                                    }
+                                    aria-label={
+                                        props.configureLabel?.(item) ??
+                                        t("shell.configureTarget", { name: item.label })
+                                    }
+                                    onClick={() => props.onConfigure?.(item)}
+                                >
+                                    <SlidersHorizontal size={13} aria-hidden="true" />
+                                </IconButton>
+                            )}
                             <DropdownMenu.Root>
                                 <DropdownMenu.Trigger asChild>
                                     <IconButton

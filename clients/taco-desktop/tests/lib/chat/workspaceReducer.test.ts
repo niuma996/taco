@@ -569,30 +569,33 @@ describe("workspacesReducer — sessions", () => {
         );
     });
 
-    it("REMOVE_SESSION drops the removed sid's pending slot but keeps others", () => {
+    it("REMOVE_SESSION drops the removed sid's session state but keeps others", () => {
         const state = {
             "/ws": baseWs({
                 sessions: [
                     { id: "drop", createdAt: "2026-01-01T00:00:00Z" },
                     { id: "keep", createdAt: "2026-01-01T00:00:00Z" },
                 ],
-                pendingBySessionId: { drop: true, keep: true },
+                sessionStatesById: {
+                    drop: { ...createSessionState(), pending: true },
+                    keep: { ...createSessionState(), pending: true },
+                },
             }),
         };
         const next = workspacesReducer(state, { type: "REMOVE_SESSION", cwd: "/ws", sid: "drop" });
-        assert.equal(next["/ws"]?.pendingBySessionId.drop, undefined);
-        assert.equal(next["/ws"]?.pendingBySessionId.keep, true);
+        assert.equal(next["/ws"]?.sessionStatesById.drop, undefined);
+        assert.equal(next["/ws"]?.sessionStatesById.keep?.pending, true);
     });
 
-    it("REMOVE_SESSION preserves the pending map when the sid has no pending slot", () => {
+    it("REMOVE_SESSION preserves unrelated session state", () => {
         const state = {
             "/ws": baseWs({
                 sessions: [{ id: "drop", createdAt: "2026-01-01T00:00:00Z" }],
-                pendingBySessionId: { other: true },
+                sessionStatesById: { other: { ...createSessionState(), pending: true } },
             }),
         };
         const next = workspacesReducer(state, { type: "REMOVE_SESSION", cwd: "/ws", sid: "drop" });
-        assert.deepEqual(next["/ws"]?.pendingBySessionId, { other: true });
+        assert.equal(next["/ws"]?.sessionStatesById.other?.pending, true);
     });
 });
 
@@ -626,6 +629,7 @@ describe("workspacesReducer — session loading", () => {
             cwd: "/ws",
             sid: "b",
             messages: newMsgs,
+            makeActive: true,
         });
         assert.equal(next["/ws"]?.activeSession, "b");
         assert.equal(next["/ws"]?.loadingSessionId, undefined);
@@ -645,9 +649,10 @@ describe("workspacesReducer — session loading", () => {
             sid: "b",
             messages: newMsgs,
             execution: "running",
+            makeActive: true,
         });
         assert.equal(getSessionState(state["/ws"], "b")?.execution, "running");
-        assert.equal(state["/ws"]?.pendingBySessionId.b, true);
+        assert.equal(getSessionState(state["/ws"], "b")?.pending, true);
 
         state = workspacesReducer(state, {
             type: "ATTACH",
@@ -655,9 +660,10 @@ describe("workspacesReducer — session loading", () => {
             sid: "b",
             messages: newMsgs,
             execution: "idle",
+            makeActive: true,
         });
         assert.equal(getSessionState(state["/ws"], "b")?.execution, "idle");
-        assert.equal(state["/ws"]?.pendingBySessionId.b, undefined);
+        assert.equal(getSessionState(state["/ws"], "b")?.pending, false);
     });
 
     it("ADD_SESSION advances the workspace total when pagination is known", () => {
@@ -672,7 +678,7 @@ describe("workspacesReducer — session loading", () => {
         assert.equal(next["/ws"]?.listTotal, 41);
     });
 
-    it("drops an ATTACH that lost the race to a later open", () => {
+    it("keeps the later session selected when an ATTACH loses the race", () => {
         // Click b, then c; b's history returns last and must not overwrite c.
         let state: Record<string, WorkspaceState> = { "/ws": baseWs({ activeSession: "a" }) };
         state = workspacesReducer(state, { type: "ATTACH_START", cwd: "/ws", sid: "b" });
@@ -682,20 +688,22 @@ describe("workspacesReducer — session loading", () => {
             cwd: "/ws",
             sid: "c",
             messages: newMsgs,
+            makeActive: true,
         });
-        const settled = state;
         state = workspacesReducer(state, {
             type: "ATTACH",
             cwd: "/ws",
             sid: "b",
             messages: oldMsgs,
+            makeActive: false,
         });
-        assert.equal(state, settled);
         assert.equal(state["/ws"]?.activeSession, "c");
         assert.equal(
             state["/ws"]?.sessionStatesById[state["/ws"]?.activeSession ?? ""]?.messages,
             newMsgs,
         );
+        // The superseded session still gets its history, just not the selection.
+        assert.equal(state["/ws"]?.sessionStatesById.b?.messages, oldMsgs);
     });
 
     it("re-clicking the shown session while another loads cancels the load", () => {
@@ -710,6 +718,7 @@ describe("workspacesReducer — session loading", () => {
             cwd: "/ws",
             sid: "b",
             messages: newMsgs,
+            makeActive: false,
         });
         assert.equal(state["/ws"]?.activeSession, "a");
         assert.equal(
@@ -759,14 +768,15 @@ describe("workspacesReducer — session loading", () => {
         };
         state = workspacesReducer(state, { type: "BEGIN_PENDING_NEW_SESSION", cwd: "/ws" });
         assert.equal(state["/ws"]?.loadingSessionId, undefined);
-        const settled = state;
         state = workspacesReducer(state, {
             type: "ATTACH",
             cwd: "/ws",
             sid: "b",
             messages: newMsgs,
+            makeActive: false,
         });
-        assert.equal(state, settled);
+        // The abandoned load still installs its history, but not the new chat.
+        assert.equal(state["/ws"]?.activeSession, undefined);
     });
 });
 
@@ -812,7 +822,10 @@ describe("workspacesReducer — guards", () => {
             sid: "a",
             suppressedThinking: false,
             now: 2,
-            ev: { type: "message_start", message: { role: "assistant", timestamp: 2 } },
+            ev: {
+                type: "message_start",
+                message: { role: "assistant", timestamp: 2, content: [] },
+            },
         });
         assert.equal(
             next["/ws"]?.sessionStatesById[next["/ws"]?.activeSession ?? ""]?.messages,
@@ -833,7 +846,10 @@ describe("workspacesReducer — guards", () => {
             sid: "a",
             suppressedThinking: false,
             now: 2,
-            ev: { type: "message_start", message: { role: "assistant", timestamp: 2 } },
+            ev: {
+                type: "message_start",
+                message: { role: "assistant", timestamp: 2, content: [] },
+            },
         });
         assert.equal(
             next["/ws"]?.sessionStatesById[next["/ws"]?.activeSession ?? ""]?.messages.length,
@@ -847,7 +863,7 @@ describe("workspacesReducer — APPEND_ASSISTANT_FINAL", () => {
         const state = {
             "/ws": baseWs({
                 activeSession: "s2",
-                pendingBySessionId: { s1: true },
+                sessionStatesById: { s1: { ...createSessionState(), pending: true } },
             }),
         };
         const next = workspacesReducer(state, {
@@ -860,7 +876,7 @@ describe("workspacesReducer — APPEND_ASSISTANT_FINAL", () => {
             next["/ws"]?.sessionStatesById[next["/ws"]?.activeSession ?? ""]?.messages,
             state["/ws"]?.sessionStatesById[state["/ws"]?.activeSession ?? ""]?.messages,
         );
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, false);
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.pending, false);
     });
 
     it("renders an empty stopReason=error reply as a single error row, no empty bubble", () => {
@@ -882,7 +898,7 @@ describe("workspacesReducer — APPEND_ASSISTANT_FINAL", () => {
         assert.equal(msgs.length, 1);
         assert.equal(msgs[0]?.kind, "system");
         assert.match((msgs[0] as Extract<UiMessage, { kind: "system" }>).text, /API key missing/);
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, false);
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.pending, false);
     });
 
     it("overwrites the pre-created live bubble instead of appending", () => {
@@ -1024,7 +1040,7 @@ describe("subagent actions", () => {
                 suppressedThinking: false,
                 ev: {
                     type: "tool_end",
-                    toolCallId: "send-1",
+                    toolCallId: asToolCallId("send-1"),
                     toolName: "chatToAgent",
                     isError: false,
                     result: {
@@ -1088,6 +1104,7 @@ describe("subagent actions", () => {
                 messages,
                 inFlightAgentToolCallIds: ["send-started"],
                 settledBackgroundSubSessionIds: ["sub-1"],
+                makeActive: true,
             },
         );
         assert.deepEqual(
@@ -1112,7 +1129,12 @@ describe("subagent actions", () => {
             sid: "main-1",
             suppressedThinking: false,
             now: 3,
-            ev: { type: "tool_end" as const, toolCallId, toolName, isError },
+            ev: {
+                type: "tool_end" as const,
+                toolCallId: asToolCallId(toolCallId),
+                toolName,
+                isError,
+            },
         };
     }
 
@@ -1151,7 +1173,7 @@ describe("subagent actions", () => {
             now: 3,
             ev: {
                 type: "tool_end" as const,
-                toolCallId: "tc-bg",
+                toolCallId: asToolCallId("tc-bg"),
                 toolName: "agent",
                 isError: false,
                 result: { details: { status: "launched", agentType: "explorer" } },
@@ -1258,6 +1280,7 @@ describe("subagent actions", () => {
                 messages,
                 inFlightAgentToolCallIds: ["tc-live"],
                 settledBackgroundSubSessionIds: ["sub-done"],
+                makeActive: true,
             },
         );
         assert.deepEqual(
@@ -1419,7 +1442,10 @@ describe("subagent actions", () => {
             subSessionId: "sub-1",
             suppressedThinking: false,
             now: 2,
-            ev: { type: "message_start", message: { role: "assistant", timestamp: 2 } },
+            ev: {
+                type: "message_start",
+                message: { role: "assistant", timestamp: 2, content: [] },
+            },
         });
         assert.equal(next["/ws"]?.sessionStatesById["sub-1"]?.messages?.length, 2);
     });
@@ -1432,7 +1458,10 @@ describe("subagent actions", () => {
             subSessionId: "sub-new",
             suppressedThinking: false,
             now: 5,
-            ev: { type: "message_start", message: { role: "assistant", timestamp: 5 } },
+            ev: {
+                type: "message_start",
+                message: { role: "assistant", timestamp: 5, content: [] },
+            },
         });
         assert.equal(next["/ws"]?.sessionStatesById["sub-new"]?.messages?.length, 1);
     });
@@ -1487,10 +1516,7 @@ describe("subagent actions", () => {
         // Re-attaching to a chat whose turn is still in flight (a subagent that
         // takes minutes) must not flip the stop button back on.
         const state = {
-            "/ws": baseWs({
-                activeSession: "main-1",
-                pendingBySessionId: { "main-1": true },
-            }),
+            "/ws": baseWs({ activeSession: "main-1" }, { pending: true }),
         };
 
         const next = workspacesReducer(state, {
@@ -1502,8 +1528,7 @@ describe("subagent actions", () => {
             pendingAskUserIds: [],
         });
 
-        assert.equal(next["/ws"]?.pendingBySessionId["main-1"], true);
-        assert.equal(next["/ws"]?.pendingBySessionId, state["/ws"].pendingBySessionId);
+        assert.equal(getSessionState(next["/ws"], "main-1")?.pending, true);
         assert.equal(getSessionState(next["/ws"], "main-1")?.execution, "unknown");
     });
 
@@ -1519,7 +1544,7 @@ describe("subagent actions", () => {
             pendingAskUserIds: [],
         });
 
-        assert.equal(next["/ws"]?.pendingBySessionId["main-1"], undefined);
+        assert.equal(getSessionState(next["/ws"], "main-1")?.pending, false);
         assert.equal(next["/ws"]?.sessionStatesById?.["main-1"]?.execution, "unknown");
     });
 
@@ -1527,19 +1552,15 @@ describe("subagent actions", () => {
         // Repro: a run is in flight, the user clicks "new chat", then goes back.
         // The run is still going on the server, and run_start fired long ago, so
         // nothing would re-mark it running — clearing the map made it read idle.
-        const queued = [{ id: "q1", text: "next" }] as WorkspaceState["queuedBySessionId"][string];
+        const queued = [{ id: "q1", text: "next" }] as SessionState["queued"];
         const state = {
-            "/ws": baseWs({
-                activeSession: "main-1",
-                pendingBySessionId: { "main-1": true },
-                queuedBySessionId: { "main-1": queued },
-            }),
+            "/ws": baseWs({ activeSession: "main-1" }, { pending: true, queued }),
         };
 
         let next = workspacesReducer(state, { type: "BEGIN_PENDING_NEW_SESSION", cwd: "/ws" });
         assert.equal(next["/ws"]?.activeSession, undefined);
-        assert.equal(next["/ws"]?.pendingBySessionId["main-1"], true);
-        assert.deepEqual(next["/ws"]?.queuedBySessionId["main-1"], queued);
+        assert.equal(getSessionState(next["/ws"], "main-1")?.pending, true);
+        assert.deepEqual(getSessionState(next["/ws"], "main-1")?.queued, queued);
 
         // Switching back restores the snapshot; the mark must survive that too.
         const afterNew = next["/ws"];
@@ -1555,7 +1576,7 @@ describe("subagent actions", () => {
                 pendingAskUserIds: [],
             },
         );
-        assert.equal(next["/ws"]?.pendingBySessionId["main-1"], true);
+        assert.equal(getSessionState(next["/ws"], "main-1")?.pending, true);
 
         // And the run's own end still clears it.
         next = workspacesReducer(next, {
@@ -1564,9 +1585,16 @@ describe("subagent actions", () => {
             sid: "main-1",
             suppressedThinking: false,
             now: 3,
-            ev: { type: "run_end" },
+            ev: {
+                type: "run_end",
+                runId: "r1",
+                fromTipId: null,
+                tipId: null,
+                endedAt: 3,
+                status: "completed",
+            },
         });
-        assert.equal(next["/ws"]?.pendingBySessionId["main-1"], false);
+        assert.equal(getSessionState(next["/ws"], "main-1")?.pending, false);
     });
 
     it("RESTORE_SESSION_SNAPSHOT replaces a subagent stream without changing the main view", () => {
@@ -1634,6 +1662,7 @@ describe("subagent actions", () => {
             cwd: "/ws",
             sid: "main-1",
             messages: [{ id: "m2", kind: "user", text: "y", ts: 2 } as UiMessage],
+            makeActive: true,
         });
         // Same session re-attach: returns unchanged, live stream is not lost.
         assert.equal(next, state);
@@ -1682,6 +1711,7 @@ describe("subagent actions", () => {
             messages,
             inFlightAgentToolCallIds: [],
             settledBackgroundSubSessionIds: ["sub-stale", "sub-err"],
+            makeActive: true,
         });
         assert.deepEqual(
             next["/ws"]?.sessionStatesById[next["/ws"]?.activeSession ?? ""]?.backgroundSubagents,
@@ -1728,6 +1758,7 @@ describe("subagent actions", () => {
             cwd: "/ws",
             sid: "main-2",
             messages: [],
+            makeActive: true,
         });
         assert.equal(next["/ws"]?.activeSession, "main-2");
         assert.equal(next["/ws"]?.subagentSpawned["main-1:tc-1"]?.subSessionId, "sub-1");
@@ -1751,7 +1782,7 @@ describe("workspacesReducer — askUser pending lifecycle", () => {
             ev: {
                 type: "tool_end",
                 toolName: "askUser",
-                toolCallId,
+                toolCallId: asToolCallId(toolCallId),
                 isError: false,
                 result: { details: { waiting, questions } },
             } satisfies SessionEventLike,
@@ -1784,13 +1815,13 @@ describe("workspacesReducer — askUser pending lifecycle", () => {
         // Key invariant: previously the reducer assigned `action.ev.result.details = {...}`
         // directly in the waiting !== true branch, contaminating the input —
         // StrictMode's double-call / time-travel debugging would break.
-        const ev: SessionEventLike = {
+        const ev = {
             type: "tool_end",
             toolName: "askUser",
-            toolCallId: "tc-1",
+            toolCallId: asToolCallId("tc-1"),
             isError: false,
             result: { details: { waiting: true, questions: [{ question: "q" }] } },
-        };
+        } satisfies SessionEventLike;
         const action = {
             type: "APPLY_EVENT" as const,
             cwd: "/ws",
@@ -1876,6 +1907,7 @@ describe("workspacesReducer — command permission pending lifecycle", () => {
             sessionId: asSessionId("s1"),
             toolCallId: asToolCallId("tc-root"),
             command: "rm -rf build",
+            kind: "command",
             evaluation: { behavior: "ask", risk: "destructive", reason: "deletes a directory" },
             ...overrides,
         };
@@ -1961,6 +1993,7 @@ describe("workspacesReducer — command permission pending lifecycle", () => {
             cwd: "/ws",
             sid: "s2",
             messages: [],
+            makeActive: true,
         });
         assert.deepEqual(Object.keys(next["/ws"]?.pendingCommandPermissions ?? {}), ["req-1"]);
     });
@@ -2029,13 +2062,21 @@ describe("workspacesReducer — per-session task snapshots", () => {
             active,
             history: [],
         });
-        assert.equal(next["/ws"]?.taskSnapshotsBySessionId.s1?.active?.id, "l1");
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.taskSnapshot?.active?.id, "l1");
         // other session untouched
-        assert.equal(next["/ws"]?.taskSnapshotsBySessionId.s2, undefined);
+        assert.equal(next["/ws"]?.sessionStatesById.s2, undefined);
     });
 
     it("two sessions keep independent snapshots", () => {
-        let state: Record<string, WorkspaceState> = { "/ws": baseWs({ activeSession: "s1" }) };
+        let state: Record<string, WorkspaceState> = {
+            "/ws": baseWs({
+                activeSession: "s1",
+                sessions: [
+                    { id: "s1", createdAt: "2026-01-01" },
+                    { id: "s2", createdAt: "2026-01-02" },
+                ],
+            }),
+        };
         state = workspacesReducer(state, {
             type: "TASKS_UPDATED",
             cwd: "/ws",
@@ -2050,8 +2091,28 @@ describe("workspacesReducer — per-session task snapshots", () => {
             active: { id: "l2", name: "B", tasks: [] },
             history: [],
         });
-        assert.equal(state["/ws"]?.taskSnapshotsBySessionId.s1?.active?.id, "l1");
-        assert.equal(state["/ws"]?.taskSnapshotsBySessionId.s2?.active?.id, "l2");
+        assert.equal(state["/ws"]?.sessionStatesById.s1?.taskSnapshot?.active?.id, "l1");
+        assert.equal(state["/ws"]?.sessionStatesById.s2?.taskSnapshot?.active?.id, "l2");
+    });
+
+    it("ignores TASKS_UPDATED and PLAN_STATE_UPDATED for unknown session IDs", () => {
+        let state: Record<string, WorkspaceState> = { "/ws": baseWs({ activeSession: "s1" }) };
+        state = workspacesReducer(state, {
+            type: "TASKS_UPDATED",
+            cwd: "/ws",
+            sid: "unknown-subagent-sid",
+            active: { id: "l1", name: "Sub", tasks: [] },
+            history: [],
+        });
+        state = workspacesReducer(state, {
+            type: "PLAN_STATE_UPDATED",
+            cwd: "/ws",
+            sid: "unknown-evicted-sid",
+            active: true,
+            currentSlug: "slug-x",
+        });
+        assert.equal(state["/ws"]?.sessionStatesById["unknown-subagent-sid"], undefined);
+        assert.equal(state["/ws"]?.sessionStatesById["unknown-evicted-sid"], undefined);
     });
 });
 
@@ -2065,8 +2126,8 @@ describe("workspacesReducer — plan state", () => {
             active: true,
             currentSlug: "slug-1",
         });
-        assert.equal(next["/ws"]?.planStatesBySessionId.s1?.active, true);
-        assert.equal(next["/ws"]?.planStatesBySessionId.s1?.currentSlug, "slug-1");
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.planState?.active, true);
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.planState?.currentSlug, "slug-1");
     });
 });
 
@@ -2084,13 +2145,13 @@ describe("workspacesReducer — history detail (lazy-loaded on expand)", () => {
             listId: "L-1",
             tasks,
         });
-        const slot = next["/ws"]?.historyDetailsBySessionId.s1?.["L-1"];
+        const slot = next["/ws"]?.sessionStatesById.s1?.historyDetails["L-1"];
         assert.equal(slot?.tasks.length, 2);
         assert.equal(slot?.tasks[0]?.status, "completed");
         assert.equal(slot?.tasks[1]?.status, "failed");
         // Other listId / other sessions are untouched
-        assert.equal(next["/ws"]?.historyDetailsBySessionId.s1?.["L-2"], undefined);
-        assert.equal(next["/ws"]?.historyDetailsBySessionId.s2, undefined);
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.historyDetails["L-2"], undefined);
+        assert.equal(next["/ws"]?.sessionStatesById.s2, undefined);
     });
 
     it("多个 listId 在同一 session 下并存,互不覆盖", () => {
@@ -2111,8 +2172,8 @@ describe("workspacesReducer — history detail (lazy-loaded on expand)", () => {
             listId: "L-b",
             tasks: b,
         });
-        assert.equal(next["/ws"]?.historyDetailsBySessionId.s1?.["L-a"]?.tasks[0]?.id, "ta");
-        assert.equal(next["/ws"]?.historyDetailsBySessionId.s1?.["L-b"]?.tasks[0]?.id, "tb");
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.historyDetails["L-a"]?.tasks[0]?.id, "ta");
+        assert.equal(next["/ws"]?.sessionStatesById.s1?.historyDetails["L-b"]?.tasks[0]?.id, "tb");
     });
 
     it("unknown cwd 时 action 是 no-op,不抛错", () => {
@@ -2133,8 +2194,8 @@ describe("workspacesReducer — per-session pending", () => {
             sid: "s1",
             pending: true,
         });
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, true);
-        assert.equal(next["/ws"]?.pendingBySessionId.s2, undefined);
+        assert.equal(getSessionState(next["/ws"], "s1")?.pending, true);
+        assert.equal(getSessionState(next["/ws"], "s2"), undefined);
     });
 
     it("two sessions keep independent pending state", () => {
@@ -2151,58 +2212,50 @@ describe("workspacesReducer — per-session pending", () => {
             sid: "s2",
             pending: false,
         });
-        assert.equal(state["/ws"]?.pendingBySessionId.s1, true);
-        assert.equal(state["/ws"]?.pendingBySessionId.s2, false);
+        assert.equal(getSessionState(state["/ws"], "s1")?.pending, true);
+        assert.equal(getSessionState(state["/ws"], "s2")?.pending, false);
     });
 
-    it("ATTACH to another session preserves the running session's slot", () => {
+    it("ATTACH to another session preserves the running session's state", () => {
         const state = {
-            "/ws": baseWs({
-                activeSession: "s1",
-                loadingSessionId: "s2",
-                pendingBySessionId: { s1: true },
-            }),
+            "/ws": baseWs({ activeSession: "s1", loadingSessionId: "s2" }, { pending: true }),
         };
         const next = workspacesReducer(state, {
             type: "ATTACH",
             cwd: "/ws",
             sid: "s2",
             messages: [],
+            makeActive: true,
         });
         assert.equal(next["/ws"]?.activeSession, "s2");
         // Switching to an idle session: s2 has no running state → button shows "Send"
-        assert.equal(next["/ws"]?.pendingBySessionId.s2, undefined);
+        assert.equal(getSessionState(next["/ws"], "s2")?.pending, false);
         // Switching back can still restore "Stop"
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, true);
+        assert.equal(getSessionState(next["/ws"], "s1")?.pending, true);
     });
 
     it("APPEND_SYSTEM does not infer execution completion from a diagnostic message", () => {
         const state = {
-            "/ws": baseWs({
-                activeSession: "s1",
-                pendingBySessionId: { s1: true, s2: true },
-            }),
+            "/ws": baseWs({ activeSession: "s1" }, { pending: true }),
         };
+        state["/ws"].sessionStatesById.s2 = { ...createSessionState(), pending: true };
         const next = workspacesReducer(state, {
             type: "APPEND_SYSTEM",
             cwd: "/ws",
             sid: "s1",
             msg: { id: "sys", kind: "system", text: "x", ts: 1 } as UiMessage,
         });
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, true);
-        assert.equal(next["/ws"]?.pendingBySessionId.s2, true);
-        assert.equal(next["/ws"]?.pendingBySessionId, state["/ws"].pendingBySessionId);
+        assert.equal(getSessionState(next["/ws"], "s1")?.pending, true);
+        assert.equal(getSessionState(next["/ws"], "s2")?.pending, true);
         assert.equal(getSessionState(next["/ws"], "s1")?.execution, "unknown");
     });
 
     it("SET_PENDING clears pending for background session by its own sid, without affecting active session", () => {
         // Both completion paths settle the captured session independently of navigation.
         const state = {
-            "/ws": baseWs({
-                activeSession: "s2",
-                pendingBySessionId: { s1: true, s2: false },
-            }),
+            "/ws": baseWs({ activeSession: "s2" }, { pending: false }),
         };
+        state["/ws"].sessionStatesById.s1 = { ...createSessionState(), pending: true };
         // The final response settles s1 while s2 remains selected.
         const afterAppend = workspacesReducer(state, {
             type: "APPEND_ASSISTANT_FINAL",
@@ -2216,9 +2269,9 @@ describe("workspacesReducer — per-session pending", () => {
                 timestamp: 0,
             } as never,
         });
-        assert.equal(afterAppend["/ws"]?.pendingBySessionId.s1, false);
+        assert.equal(getSessionState(afterAppend["/ws"], "s1")?.pending, false);
         // active session untouched
-        assert.equal(afterAppend["/ws"]?.pendingBySessionId.s2, false);
+        assert.equal(getSessionState(afterAppend["/ws"], "s2")?.pending, false);
 
         // Step 2: SET_PENDING with captured promptSid clears background session's slot
         // (this is what useWorkspaces must dispatch in the non-empty reply branch)
@@ -2228,14 +2281,14 @@ describe("workspacesReducer — per-session pending", () => {
             sid: "s1",
             pending: false,
         });
-        assert.equal(afterClear["/ws"]?.pendingBySessionId.s1, false);
+        assert.equal(getSessionState(afterClear["/ws"], "s1")?.pending, false);
         // active session s2 still unaffected
-        assert.equal(afterClear["/ws"]?.pendingBySessionId.s2, false);
+        assert.equal(getSessionState(afterClear["/ws"], "s2")?.pending, false);
     });
 });
 
 describe("workspacesReducer — run events drive pending", () => {
-    it("run_start sets the session's pending slot", () => {
+    it("run_start sets the session's pending state", () => {
         const state = { "/ws": baseWs({ activeSession: "s1" }) };
         const next = workspacesReducer(state, {
             type: "APPLY_EVENT",
@@ -2245,12 +2298,12 @@ describe("workspacesReducer — run events drive pending", () => {
             now: 1,
             ev: { type: "run_start" } as SessionEventLike,
         });
-        assert.equal(next["/ws"]?.pendingBySessionId.s1, true);
+        assert.equal(getSessionState(next["/ws"], "s1")?.pending, true);
     });
 
     it("run_end clears pending; mid-run turn_end does not", () => {
         let state: Record<string, WorkspaceState> = {
-            "/ws": baseWs({ activeSession: "s1", pendingBySessionId: { s1: true } }),
+            "/ws": baseWs({ activeSession: "s1" }, { pending: true, execution: "running" }),
         };
         state = workspacesReducer(state, {
             type: "APPLY_EVENT",
@@ -2260,7 +2313,7 @@ describe("workspacesReducer — run events drive pending", () => {
             now: 1,
             ev: { type: "turn_end" } as SessionEventLike,
         });
-        assert.equal(state["/ws"]?.pendingBySessionId.s1, true, "turn_end must not clear");
+        assert.equal(getSessionState(state["/ws"], "s1")?.pending, true, "turn_end must not clear");
         state = workspacesReducer(state, {
             type: "APPLY_EVENT",
             cwd: "/ws",
@@ -2269,13 +2322,13 @@ describe("workspacesReducer — run events drive pending", () => {
             now: 1,
             ev: { type: "run_end", status: "completed" } as SessionEventLike,
         });
-        assert.equal(state["/ws"]?.pendingBySessionId.s1, false);
+        assert.equal(getSessionState(state["/ws"], "s1")?.pending, false);
     });
 
-    it("background-session run events still drive that session's pending slot", () => {
-        // The sidebar status dot reads pendingBySessionId[sid] for every session,
-        // so run events must apply even when the sid is not activeSession (e.g.
-        // an IM-channel turn running while the user views another chat).
+    it("background-session run events still drive that session's pending state", () => {
+        // The sidebar status dot reads session state's pending flag for every
+        // session, so run events must apply even when the sid is not activeSession
+        // (e.g. an IM-channel turn running while the user views another chat).
         let state: Record<string, WorkspaceState> = {
             "/ws": baseWs(
                 { activeSession: "active" },
@@ -2290,7 +2343,7 @@ describe("workspacesReducer — run events drive pending", () => {
             now: 1,
             ev: { type: "run_start" } as SessionEventLike,
         });
-        assert.equal(state["/ws"]?.pendingBySessionId.bg, true);
+        assert.equal(getSessionState(state["/ws"], "bg")?.pending, true);
         assert.equal(
             state["/ws"]?.sessionStatesById[state["/ws"]?.activeSession ?? ""]?.messages.length,
             1,
@@ -2304,7 +2357,7 @@ describe("workspacesReducer — run events drive pending", () => {
             now: 2,
             ev: { type: "run_end", status: "completed" } as SessionEventLike,
         });
-        assert.equal(state["/ws"]?.pendingBySessionId.bg, false);
+        assert.equal(getSessionState(state["/ws"], "bg")?.pending, false);
     });
 });
 
@@ -2333,7 +2386,7 @@ describe("workspacesReducer — steering queue", () => {
                 { entryId: "e2", text: "and Y" },
             ]),
         });
-        const queue = next["/ws"]?.queuedBySessionId.s1 ?? [];
+        const queue = getSessionState(next["/ws"], "s1")?.queued ?? [];
         assert.equal(queue.length, 2);
         assert.equal(queue[0]?.id, "e1");
         assert.equal(queue[0]?.kind, "steer");
@@ -2347,10 +2400,10 @@ describe("workspacesReducer — steering queue", () => {
         // them (two identical steers would conflate); the enqueue caller retires
         // its own optimistic row via REMOVE_QUEUED once the RPC settles.
         const state = {
-            "/ws": baseWs({
-                activeSession: "s1",
-                queuedBySessionId: {
-                    s1: [
+            "/ws": baseWs(
+                { activeSession: "s1" },
+                {
+                    queued: [
                         {
                             id: "optimistic-queued-1",
                             kind: "steer" as const,
@@ -2365,7 +2418,7 @@ describe("workspacesReducer — steering queue", () => {
                         },
                     ],
                 },
-            }),
+            ),
         };
         const next = workspacesReducer(state, {
             type: "APPLY_EVENT",
@@ -2375,7 +2428,7 @@ describe("workspacesReducer — steering queue", () => {
             now: 1,
             ev: steerEvent([{ entryId: "e1", text: "echo me" }]),
         });
-        const queue = next["/ws"]?.queuedBySessionId.s1 ?? [];
+        const queue = getSessionState(next["/ws"], "s1")?.queued ?? [];
         // Optimistic rows keep their slots ahead of the server list, even the
         // one the server just echoed.
         assert.deepEqual(
@@ -2390,10 +2443,10 @@ describe("workspacesReducer — steering queue", () => {
 
     it("queue_update replaces only the server rows, wholesale", () => {
         const state = {
-            "/ws": baseWs({
-                activeSession: "s1",
-                queuedBySessionId: {
-                    s1: [
+            "/ws": baseWs(
+                { activeSession: "s1" },
+                {
+                    queued: [
                         { id: "e-old", kind: "steer" as const, text: "stale server row" },
                         {
                             id: "optimistic-queued-1",
@@ -2403,7 +2456,7 @@ describe("workspacesReducer — steering queue", () => {
                         },
                     ],
                 },
-            }),
+            ),
         };
         const next = workspacesReducer(state, {
             type: "APPLY_EVENT",
@@ -2413,7 +2466,7 @@ describe("workspacesReducer — steering queue", () => {
             now: 1,
             ev: steerEvent([{ entryId: "e-new", text: "fresh server row" }]),
         });
-        const queue = next["/ws"]?.queuedBySessionId.s1 ?? [];
+        const queue = getSessionState(next["/ws"], "s1")?.queued ?? [];
         assert.deepEqual(
             queue.map((q) => q.id),
             ["optimistic-queued-1", "e-new"],
@@ -2422,13 +2475,14 @@ describe("workspacesReducer — steering queue", () => {
 
     it("operation_abort drains the queue for that session", () => {
         const state = {
-            "/ws": baseWs({
-                activeSession: "s1",
-                queuedBySessionId: {
-                    s1: [{ id: "e1", kind: "steer" as const, text: "x" }],
-                    s2: [{ id: "e2", kind: "steer" as const, text: "y" }],
-                },
-            }),
+            "/ws": baseWs(
+                { activeSession: "s1" },
+                { queued: [{ id: "e1", kind: "steer" as const, text: "x" }] },
+            ),
+        };
+        state["/ws"].sessionStatesById.s2 = {
+            ...createSessionState(),
+            queued: [{ id: "e2", kind: "steer" as const, text: "y" }],
         };
         const next = workspacesReducer(state, {
             type: "APPLY_EVENT",
@@ -2436,10 +2490,14 @@ describe("workspacesReducer — steering queue", () => {
             sid: "s1",
             suppressedThinking: false,
             now: 1,
-            ev: { type: "operation_abort", steer: [], followUp: [] } as SessionEventLike,
+            ev: { type: "operation_abort", operationId: "op-1", steer: [], followUp: [] },
         });
-        assert.equal(next["/ws"]?.queuedBySessionId.s1, undefined);
-        assert.equal(next["/ws"]?.queuedBySessionId.s2?.length, 1, "other session untouched");
+        assert.deepEqual(getSessionState(next["/ws"], "s1")?.queued, []);
+        assert.equal(
+            getSessionState(next["/ws"], "s2")?.queued.length,
+            1,
+            "other session untouched",
+        );
     });
 
     it("keeps queued messages during a batch interrupt until queue_update arrives", () => {
@@ -2448,7 +2506,7 @@ describe("workspacesReducer — steering queue", () => {
             { id: "later", kind: "followUp" as const, text: "y" },
         ];
         const state = {
-            "/ws": baseWs({ activeSession: "s1", queuedBySessionId: { s1: items } }),
+            "/ws": baseWs({ activeSession: "s1" }, { queued: items }),
         };
         const action = {
             type: "APPLY_EVENT" as const,
@@ -2459,19 +2517,29 @@ describe("workspacesReducer — steering queue", () => {
         };
         const interrupted = workspacesReducer(state, {
             ...action,
-            ev: { type: "operation_abort", steer: [], followUp: [], queuePreserved: true },
+            ev: {
+                type: "operation_abort",
+                operationId: "op-1",
+                steer: [],
+                followUp: [],
+                queuePreserved: true,
+            },
         });
-        assert.deepEqual(interrupted["/ws"]?.queuedBySessionId.s1, items);
+        assert.deepEqual(getSessionState(interrupted["/ws"], "s1")?.queued, items);
         const admitted = workspacesReducer(interrupted, {
             ...action,
             ev: {
                 type: "queue_update",
                 queues: [
-                    { entryId: "later", kind: "followUp", message: { role: "user", content: "y" } },
+                    {
+                        entryId: "later",
+                        kind: "followUp",
+                        message: { role: "user", content: "y", timestamp: 1 },
+                    },
                 ],
             },
         });
-        assert.deepEqual(admitted["/ws"]?.queuedBySessionId.s1, [items[1]]);
+        assert.deepEqual(getSessionState(admitted["/ws"], "s1")?.queued, [items[1]]);
     });
 
     it("APPEND_QUEUED / REMOVE_QUEUED manage optimistic rows", () => {
@@ -2487,14 +2555,14 @@ describe("workspacesReducer — steering queue", () => {
                 optimistic: true,
             },
         });
-        assert.equal(state["/ws"]?.queuedBySessionId.s1?.length, 1);
+        assert.equal(getSessionState(state["/ws"], "s1")?.queued.length, 1);
         const removed = workspacesReducer(state, {
             type: "REMOVE_QUEUED",
             cwd: "/ws",
             sid: "s1",
             id: "optimistic-queued-9",
         });
-        assert.equal(removed["/ws"]?.queuedBySessionId.s1, undefined);
+        assert.deepEqual(getSessionState(removed["/ws"], "s1")?.queued, []);
         // Removing an unknown id is a no-op (identity preserved).
         const noop = workspacesReducer(state, {
             type: "REMOVE_QUEUED",
@@ -2513,9 +2581,15 @@ describe("workspacesReducer — steering queue", () => {
                     { id: "s1", createdAt: "2024-01-01" },
                     { id: "s2", createdAt: "2024-01-02" },
                 ],
-                queuedBySessionId: {
-                    s1: [{ id: "e1", kind: "steer" as const, text: "x" }],
-                    s2: [{ id: "e2", kind: "steer" as const, text: "y" }],
+                sessionStatesById: {
+                    s1: {
+                        ...createSessionState(),
+                        queued: [{ id: "e1", kind: "steer" as const, text: "x" }],
+                    },
+                    s2: {
+                        ...createSessionState(),
+                        queued: [{ id: "e2", kind: "steer" as const, text: "y" }],
+                    },
                 },
             }),
         };
@@ -2524,8 +2598,8 @@ describe("workspacesReducer — steering queue", () => {
             cwd: "/ws",
             sid: "s1",
         });
-        assert.equal(next["/ws"]?.queuedBySessionId.s1, undefined);
-        assert.equal(next["/ws"]?.queuedBySessionId.s2?.length, 1);
+        assert.equal(next["/ws"]?.sessionStatesById.s1, undefined);
+        assert.equal(next["/ws"]?.sessionStatesById.s2?.queued.length, 1);
     });
 
     it("background-session queue_update tracks that session without touching messages", () => {
@@ -2545,8 +2619,8 @@ describe("workspacesReducer — steering queue", () => {
             now: 1,
             ev: steerEvent([{ entryId: "e1", text: "bg steer" }]),
         });
-        assert.equal(next["/ws"]?.queuedBySessionId.bg?.length, 1);
-        assert.equal(next["/ws"]?.queuedBySessionId.bg?.[0]?.id, "e1");
+        assert.equal(getSessionState(next["/ws"], "bg")?.queued.length, 1);
+        assert.equal(getSessionState(next["/ws"], "bg")?.queued[0]?.id, "e1");
         assert.equal(
             next["/ws"]?.sessionStatesById[next["/ws"]?.activeSession ?? ""]?.messages.length,
             1,

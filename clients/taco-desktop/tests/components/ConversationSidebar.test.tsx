@@ -59,6 +59,7 @@ function props(overrides: Partial<SidebarProps> = {}): SidebarProps {
                 peerId: "alice",
                 chatId: "chat-1",
                 sessionId: "im-1",
+                chatType: "group",
                 lastUsedAt: 1,
             },
             {
@@ -66,6 +67,7 @@ function props(overrides: Partial<SidebarProps> = {}): SidebarProps {
                 peerId: "bob",
                 chatId: "chat-2",
                 sessionId: "im-2",
+                chatType: "group",
                 lastUsedAt: 2,
             },
         ],
@@ -189,6 +191,7 @@ describe("Sidebar conversation groups", () => {
                     peerId: "alice",
                     chatId: "chat-3",
                     sessionId: "im-3",
+                    chatType: "group",
                     lastUsedAt: 3,
                 },
             ],
@@ -219,6 +222,7 @@ describe("Sidebar conversation groups", () => {
                     peerId: "alice",
                     chatId: "chat-1",
                     sessionId: "im-1",
+                    chatType: "group",
                     lastUsedAt: 1,
                     name: "Renamed chat",
                 },
@@ -273,7 +277,7 @@ describe("Sidebar conversation groups", () => {
         const imCwd = makeImCwd("wecom", "alice", "chat-1");
         const base = props();
         const chatWorkspace = createEmptyWorkspace(imCwd);
-        chatWorkspace.pendingBySessionId = { "im-1": true };
+        chatWorkspace.sessionStatesById["im-1"] = { ...createSessionState(), pending: true };
         const input = props({
             mode: "im",
             activeCwd: imCwd,

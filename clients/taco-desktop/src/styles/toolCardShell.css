@@ -1,4 +1,4 @@
-/* toolCardShell.css — shell tool command + terminal output + spin animation; split from chat.css */
+/* toolCardShell.css — shell tool command + terminal output + spin animation. */
 
 /* Shell tool (bash/powershell): command line + terminal-style output.
    Reuses .tool-card-result padding/font-size; darker bg distinguishes "this is a terminal". */
@@ -8,10 +8,9 @@
     margin-top: 0.4rem;
     padding: 0.3rem 0.5rem;
     background: var(--terminal-bg);
-    border: 1px solid var(--code-block-border);
-    border-bottom: none;
-    border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-    font-family: var(--mono);
+    border: none;
+    border-radius: var(--r-xs) var(--r-xs) 0 0;
+    font-family: var(--font-mono);
     font-size: 0.85em;
     color: var(--terminal-fg);
     white-space: pre-wrap;
@@ -19,7 +18,7 @@
 }
 .tool-card-shell-prompt {
     user-select: none;
-    color: var(--tool);
+    color: var(--accent);
     font-weight: 700;
 }
 .tool-card-shell-cmd-text {
@@ -34,25 +33,19 @@
     padding: 0.3rem 0.5rem;
     background: var(--terminal-bg);
     color: var(--terminal-fg);
-    border: 1px solid var(--code-block-border);
-    border-top: none;
-    border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+    border: none;
+    border-radius: 0 0 var(--r-xs) var(--r-xs);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: 0.85em;
 }
 
-/* Light theme: command block / generic fallback card share --tool-result-bg (same as input-bg / activity-rail). */
-:root[data-theme="light"] .tool-card-shell-cmd,
-:root[data-theme="light"] .tool-card-result {
-    --tool-result-bg: var(--input-bg);
-}
 /* When command is absent (rare, command is a schema-required field), the result block
    is the only child — all four corners are rounded. */
 .tool-card-shell-result:first-child {
     margin-top: 0.4rem;
-    border-radius: var(--radius-xs);
+    border-radius: var(--r-xs);
 }
 .tool-card-shell-result.streaming {
     /* Streaming output is slightly brighter than completed (#d4d4d4). */
@@ -60,7 +53,7 @@
 }
 .tool-card-shell-empty {
     margin: 0.3rem 0 0 1.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
     font-style: italic;
 }

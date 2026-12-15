@@ -13,6 +13,7 @@ import { normalizePushFrame, type SidecarAction } from "../../src/hooks/useSidec
 
 function settledFrame(outcome: unknown): ServerPush {
     return {
+        jsonrpc: "2.0",
         method: PushMethods.SubagentSettled,
         workspace: asWorkspaceId("/workspace"),
         session: asSessionId("parent-session"),
@@ -54,6 +55,7 @@ describe("normalizePushFrame — subagent.settled", () => {
 describe("normalizePushFrame — command_permission.resolved", () => {
     function resolvedFrame(params: unknown): ServerPush {
         return {
+            jsonrpc: "2.0",
             method: PushMethods.CommandPermissionResolved,
             workspace: asWorkspaceId("/workspace"),
             session: asSessionId("parent-session"),

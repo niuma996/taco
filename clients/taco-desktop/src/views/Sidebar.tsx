@@ -20,8 +20,6 @@ import { useT } from "../i18n/useI18n";
 import { conversationActivityKey, getConversationActivity } from "../lib/chat/conversationActivity";
 
 export interface SidebarProps {
-    /** Embed the session list in a workspace group with a shared outer scroll area. */
-    embedded?: boolean;
     showHeader?: boolean;
     /** Override the highlighted session when the list is embedded in a multi-workspace view. */
     activeSessionId?: string | null;
@@ -59,10 +57,8 @@ export function Sidebar(props: SidebarProps) {
     // The hook refuses to page while the typed query is still debouncing.
     const moreDisabled = searching ? search.loading || search.pending : isLoadingMore;
     const loadMore = searching ? search.loadMore : onLoadMore;
-    const Container = props.embedded ? "section" : "aside";
-
     return (
-        <Container className={props.embedded ? "session-list-panel" : "sidebar"}>
+        <section className="session-list-panel">
             {/* Pinned header — outside .sidebar-list so it stays put while the
                 list scrolls. The new-chat button stays mounted and collapses
                 with the same max-width/opacity slide as PaneSearch's input
@@ -159,6 +155,6 @@ export function Sidebar(props: SidebarProps) {
                     </li>
                 )}
             </SessionList>
-        </Container>
+        </section>
     );
 }

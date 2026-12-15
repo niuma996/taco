@@ -52,7 +52,7 @@ for (const { source, outcome } of cases) {
             ...(outcome === "complete"
                 ? {}
                 : { stopReason: "error", errorMessage: "Request failed" }),
-        };
+        } as AgentMessage;
         if (source === "optimistic") {
             dispatch({
                 type: "APPEND_USER",
@@ -75,7 +75,7 @@ for (const { source, outcome } of cases) {
                 suppressedThinking: false,
                 ev: {
                     type: "message_start",
-                    message: { role: "assistant", timestamp: messageTimestamp },
+                    message: { role: "assistant", content: [], timestamp: messageTimestamp },
                 },
             });
         }

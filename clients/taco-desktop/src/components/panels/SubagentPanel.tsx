@@ -18,6 +18,7 @@ import { deriveSubagents, filterSubagents, type SubagentEntry } from "../../lib/
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Message } from "../Message";
 import { PaneSearch } from "../PaneSearch";
+import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Clamp } from "../ui/Clamp";
 import { RightPanel } from "./RightPanel";
@@ -78,11 +79,11 @@ export function SubagentPanel({
                 searchOpen ? null : (
                     <span className="right-panel-heading">
                         {t("subagents.title")}
-                        <span className="pane-count-badge">
+                        <Badge size="xs" tone="accent" tabular>
                             {query.trim() !== ""
                                 ? `${shown.length}/${entries.length}`
                                 : entries.length}
-                        </span>
+                        </Badge>
                     </span>
                 )
             }
@@ -91,7 +92,7 @@ export function SubagentPanel({
             }
             onClose={onClose}
             closeLabel={t("app.dismiss")}
-            className="subagent-panel"
+            className="subagent-panel right-panel-shell"
             resizeHandleProps={resizeHandleProps}
             resizeLabel={resizeLabel}
         >

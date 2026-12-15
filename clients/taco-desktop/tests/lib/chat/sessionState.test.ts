@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { asToolCallId } from "@taco-ai/protocol";
 import { applyEventToMessages } from "../../../src/lib/chat/applyEventToMessages";
 import type { SessionEventLike, UiMessage } from "../../../src/lib/chat/chatUtils";
 import {
@@ -56,6 +57,7 @@ for (const includeMetadata of [false, true]) {
             cwd: "/w",
             sid: "a",
             messages: [user("history")],
+            makeActive: true,
             ...(includeMetadata
                 ? { execution: "idle" as const, inFlightAgentToolCallIds: [] }
                 : {}),
@@ -136,7 +138,14 @@ test("navigation_end clears only the recovered navigation operation", () => {
         sid: "a",
         suppressedThinking: false,
         now: 2,
-        ev: { type: "navigation_end" },
+        ev: {
+            type: "navigation_end",
+            runId: "r1",
+            fromTipId: null,
+            tipId: "tip-1",
+            endedAt: 2,
+            status: "completed",
+        },
     });
     assert.equal(getSessionState(state["/w"], "a")?.operation, null);
 });
@@ -200,8 +209,9 @@ test("waiting, running, incomplete and current sessions are protected from idle 
             suppressedThinking: false,
             ev: {
                 type: "tool_end",
-                toolCallId: "q",
+                toolCallId: asToolCallId("q"),
                 toolName: "askUser",
+                isError: false,
                 result: { details: { waiting: true } },
             },
         },
@@ -254,7 +264,7 @@ test("reattaching the active session hydrates a truncated cache even when its st
     state = reduce(
         state,
         { type: "ATTACH_START", cwd: "/w", sid: "a" },
-        { type: "ATTACH", cwd: "/w", sid: "a", messages: [restored] },
+        { type: "ATTACH", cwd: "/w", sid: "a", messages: [restored], makeActive: true },
     );
     const session = getSessionState(state["/w"], "a");
     assert.equal(session?.messages[0], restored);
@@ -309,7 +319,7 @@ test("restart makes all sessions unknown and recovery snapshots cannot infer idl
         messages: [user("recovered")],
     });
     assert.equal(getSessionState(state["/w"], "a")?.execution, "unknown");
-    assert.equal(state["/w"]?.pendingBySessionId.a, undefined);
+    assert.equal(getSessionState(state["/w"], "a")?.pending, false);
 });
 
 test("draft identity survives unrelated events and created background sessions", () => {
@@ -389,7 +399,12 @@ test("stale history pending ids cannot revive an answer received during the hist
             sid: "a",
             now: 1,
             suppressedThinking: false,
-            ev: { type: "tool_start", toolName: "askUser", toolCallId: "q", args: {} },
+            ev: {
+                type: "tool_start",
+                toolName: "askUser",
+                toolCallId: asToolCallId("q"),
+                args: {},
+            },
         },
         {
             type: "APPLY_EVENT",
@@ -400,12 +415,26 @@ test("stale history pending ids cannot revive an answer received during the hist
             ev: {
                 type: "tool_end",
                 toolName: "askUser",
-                toolCallId: "q",
+                toolCallId: asToolCallId("q"),
+                isError: false,
                 result: { details: { waiting: true, questions: [{ question: "q" }] } },
             },
         },
-        { type: "ASKUSER_ANSWERED", cwd: "/w", sid: "a", toolCallId: "q", answers: { q: "yes" } },
-        { type: "ATTACH", cwd: "/w", sid: "a", messages: history, pendingAskUserIds: ["q"] },
+        {
+            type: "ASKUSER_ANSWERED",
+            cwd: "/w",
+            sid: "a",
+            toolCallId: asToolCallId("q"),
+            answers: { q: "yes" },
+        },
+        {
+            type: "ATTACH",
+            cwd: "/w",
+            sid: "a",
+            messages: history,
+            pendingAskUserIds: ["q"],
+            makeActive: true,
+        },
     );
     assert.deepEqual(getSessionState(state["/w"], "a")?.askUserPending, {});
 });
@@ -444,8 +473,9 @@ test("settled background children update the named parent when tool ids collide"
             suppressedThinking: false,
             ev: {
                 type: "tool_end",
-                toolCallId: "same",
+                toolCallId: asToolCallId("same"),
                 toolName: "agent",
+                isError: false,
                 result: { details: { status: "launched" } },
             },
         });
@@ -470,7 +500,7 @@ test("transport uncertainty marks only its target unknown and incomplete", () =>
     assert.equal(getSessionState(state["/w"], "a")?.sync, "incomplete");
     assert.equal(getSessionState(state["/w"], "a")?.messages, messages);
     assert.equal(getSessionState(state["/w"], "b"), b);
-    assert.equal(state["/w"]?.pendingBySessionId.a, undefined);
+    assert.equal(getSessionState(state["/w"], "a")?.pending, false);
 });
 
 test("history that omits a truncated live tail cannot certify a complete cache", () => {
@@ -507,7 +537,7 @@ test("same-session attach after daemon replacement actually installs fresh histo
         { type: "ATTACH_START", cwd: "/w", sid: "a" },
         { type: "SIDECAR_RESTARTED", cwd: "/w" },
         { type: "ATTACH_START", cwd: "/w", sid: "a" },
-        { type: "ATTACH", cwd: "/w", sid: "a", messages: [user("fresh")] },
+        { type: "ATTACH", cwd: "/w", sid: "a", messages: [user("fresh")], makeActive: true },
     );
     assert.equal(getSessionState(state["/w"], "a")?.messages[0]?.text, "fresh");
     assert.equal(getSessionState(state["/w"], "a")?.execution, "unknown");
@@ -714,12 +744,18 @@ const waiting = (sid: string): WorkspaceAction => ({
     ev: {
         type: "tool_end",
         toolName: "askUser",
-        toolCallId: "same",
+        toolCallId: asToolCallId("same"),
         isError: false,
         result: { details: { waiting: true, questions: [{ question: sid }] } },
     },
 });
-const attach = (sid: string): WorkspaceAction => ({ type: "ATTACH", cwd: "/w", sid, messages: [] });
+const attach = (sid: string): WorkspaceAction => ({
+    type: "ATTACH",
+    cwd: "/w",
+    sid,
+    messages: [],
+    makeActive: true,
+});
 
 test("background main-session interactions survive switching and answers remain session-owned", () => {
     let state = { "/w": { ...createEmptyWorkspace("/w"), activeSession: "a" } };
@@ -741,7 +777,12 @@ test("background main-session interactions survive switching and answers remain 
             sid,
             now: 1,
             suppressedThinking: false,
-            ev: { type: "tool_start", toolCallId: "same", toolName: "askUser", args: {} },
+            ev: {
+                type: "tool_start",
+                toolCallId: asToolCallId("same"),
+                toolName: "askUser",
+                args: {},
+            },
         }) as typeof state;
     }
     state = workspacesReducer(state, waiting("a")) as typeof state;
@@ -756,7 +797,7 @@ test("background main-session interactions survive switching and answers remain 
         type: "ASKUSER_ANSWERED",
         cwd: "/w",
         sid: "a",
-        toolCallId: "same",
+        toolCallId: asToolCallId("same"),
         answers: { a: "yes" },
     }) as typeof state;
     assert.deepEqual(
@@ -871,6 +912,7 @@ test("fresh answered history cannot be made waiting again by an older session ca
         sid: "a",
         messages: questionMessages(false, { q: "yes" }),
         pendingAskUserIds: [],
+        makeActive: true,
     })["/w"];
     assert.deepEqual(ws?.sessionStatesById.a?.askUserPending, {});
     const m = ws?.sessionStatesById.a?.messages[0];
@@ -901,6 +943,7 @@ test("a waiting tool arriving after the history read survives attach", () => {
         sid: "a",
         messages: [{ kind: "user", id: "old", ts: 0, text: "before waiting" }],
         pendingAskUserIds: [],
+        makeActive: true,
     })["/w"];
     assert.deepEqual(ws?.sessionStatesById.a?.askUserPending, { same: true });
     assert.equal(
@@ -957,6 +1000,7 @@ test("late attach history retains live non-interactive messages", () => {
         cwd: "/w",
         sid: "a",
         messages: [{ kind: "user", id: "history", ts: 1, text: "old" }],
+        makeActive: true,
     }) as typeof state;
     assert.deepEqual(
         state["/w"].sessionStatesById[state["/w"].activeSession ?? ""]?.messages.map(
@@ -971,19 +1015,27 @@ test("restart clears operational state instead of retaining a running pending fl
         "/w": {
             ...createEmptyWorkspace("/w"),
             activeSession: "a",
-            pendingBySessionId: { a: true },
-            queuedBySessionId: {
-                a: [{ id: "q", text: "do not rerun", kind: "nextRun" as const, optimistic: true }],
-            },
             sessionStatesById: {
-                a: { ...createSessionState(), askUserPending: { same: true as const } },
+                a: {
+                    ...createSessionState(),
+                    pending: true,
+                    queued: [
+                        {
+                            id: "q",
+                            text: "do not rerun",
+                            kind: "nextRun" as const,
+                            optimistic: true,
+                        },
+                    ],
+                    askUserPending: { same: true as const },
+                },
             },
         },
     };
     const ws = workspacesReducer(state, { type: "SIDECAR_RESTARTED", cwd: "/w" })["/w"];
     assert.ok(ws);
-    assert.deepEqual(ws.pendingBySessionId, {});
-    assert.deepEqual(ws.queuedBySessionId, {});
+    assert.equal(ws.sessionStatesById.a.pending, false);
+    assert.deepEqual(ws.sessionStatesById.a.queued, []);
     assert.deepEqual(ws.sessionStatesById.a.askUserPending, {});
 });
 
@@ -1071,7 +1123,8 @@ test("streaming deltas serialize only each changed tail and preserve exact total
             before,
             {
                 type: "message_update",
-                message: { role: "assistant", timestamp: 2 },
+                runId: "r1",
+                message: { role: "assistant", timestamp: 2, content: [] },
                 assistantMessageEvent: { type: "text_delta", delta: '🌮\n"' },
             },
             { now: 3, suppressedThinking: false },
@@ -1089,12 +1142,13 @@ test("thinking, tool updates, completion and answer patches replace measured mes
     const events: SessionEventLike[] = [
         {
             type: "message_update",
-            message: { role: "assistant", timestamp: 2 },
+            runId: "r1",
+            message: { role: "assistant", timestamp: 2, content: [] },
             assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "思考😀" },
         },
         {
             type: "tool_update",
-            toolCallId: "tool",
+            toolCallId: asToolCallId("tool"),
             partialResult: {
                 content: [{ type: "text", text: "更多输出" }],
                 details: { waiting: true },
@@ -1102,8 +1156,9 @@ test("thinking, tool updates, completion and answer patches replace measured mes
         },
         {
             type: "tool_end",
-            toolCallId: "tool",
+            toolCallId: asToolCallId("tool"),
             toolName: "askUser",
+            isError: false,
             result: { content: [{ type: "text", text: "完成" }], details: { waiting: true } },
         },
         {

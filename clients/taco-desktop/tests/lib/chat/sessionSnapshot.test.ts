@@ -36,7 +36,8 @@ test("restores the partial assistant with a stable live identity and continues s
         messages,
         {
             type: "message_update",
-            message: { role: "assistant", timestamp: 12 },
+            runId: "r1",
+            message: { role: "assistant", timestamp: 12, content: [] },
             assistantMessageEvent: { type: "text_delta", delta: " world", contentIndex: 0 },
         },
         { now: 15, suppressedThinking: false },
@@ -59,7 +60,8 @@ test("restored thinking retains its original content index when text precedes it
         snapshotToUiMessages(value),
         {
             type: "message_update",
-            message: { role: "assistant", timestamp: 12 },
+            runId: "r1",
+            message: { role: "assistant", timestamp: 12, content: [] },
             assistantMessageEvent: { type: "thinking_delta", delta: "ing", contentIndex: 1 },
         },
         { now: 15, suppressedThinking: false },

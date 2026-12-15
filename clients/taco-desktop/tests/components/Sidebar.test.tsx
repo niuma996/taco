@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UseSessionSearchResult } from "../../src/hooks/useSessionSearch";
 import * as useI18n from "../../src/i18n/useI18n";
+import { createSessionState } from "../../src/lib/chat/sessionState";
 import { createEmptyWorkspace } from "../../src/lib/chat/workspaceReducer";
 import { Sidebar } from "../../src/views/Sidebar";
 import "../../src/styles.css";
@@ -79,7 +80,7 @@ describe("Sidebar session actions", () => {
                         { id: "session-1", name: "Session", createdAt: "1970-01-01T00:00:00Z" },
                     ],
                     // A turn in flight: the session cannot be deleted.
-                    pendingBySessionId: { "session-1": true },
+                    sessionStatesById: { "session-1": { ...createSessionState(), pending: true } },
                 }}
                 onAttach={() => {}}
                 onDelete={onDelete}

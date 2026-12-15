@@ -326,7 +326,7 @@ it("renders a directory artifact with htmlEntry inline via taco-artifact protoco
     );
 });
 
-it("falls back to HTML iframe preview in modal for legacy directories without htmlEntry in summary", async () => {
+it("does not render a directory without htmlEntry as an HTML directory", async () => {
     const scope = "9".repeat(64);
     const artifactInspect = vi.fn(async () => ({
         artifact,
@@ -359,11 +359,9 @@ it("falls back to HTML iframe preview in modal for legacy directories without ht
     );
     expect(artifactInspect).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "artifact.open" }));
-    await waitFor(() => expect(document.querySelector("iframe.artifact-modal-html")).toBeTruthy());
-    const frame = document.querySelector("iframe.artifact-modal-html");
-    expect(frame?.getAttribute("src")).toBe(
-        `taco-artifact://localhost/${scope}/${artifact.id}/index.html`,
-    );
+    await waitFor(() => expect(document.querySelector(".artifact-entries")).toBeTruthy());
+    // No HTML frame: a directory without `htmlEntry` is not an HTML directory.
+    expect(document.querySelector("iframe.artifact-modal-html")).toBeNull();
 });
 
 it("renders Markdown and SVG inline while keeping JSON code files compact", async () => {

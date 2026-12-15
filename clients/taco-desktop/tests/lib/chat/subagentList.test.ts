@@ -130,7 +130,7 @@ describe("deriveSubagents — 状态映射", () => {
         assert.equal(out[0]?.subSessionId, null);
     });
 
-    it("旧错误结果缺 details.subSessionId 时，从结果正文恢复子会话引用", () => {
+    it("旧错误结果正文里的子会话引用不再恢复 → detached", () => {
         const entries = deriveSubagents([
             asst("history", [
                 agentTool({
@@ -142,8 +142,8 @@ describe("deriveSubagents — 状态映射", () => {
                 }),
             ]),
         ]);
-        assert.equal(entries[0]?.subSessionId, "01a19a58-63ef-7560-a35c-d5f268b567c6");
-        assert.equal(entries[0]?.status, "error");
+        assert.equal(entries[0]?.subSessionId, null);
+        assert.equal(entries[0]?.status, "detached");
     });
 
     it("details 存在但 subSessionId 非字符串 → detached", () => {

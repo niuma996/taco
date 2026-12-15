@@ -1,4 +1,4 @@
-/* chatAttachments.css — attachment thumbnail bar + sent-message image grid; split from chat.css */
+/* chatAttachments.css — attachment thumbnail bar + sent-message image grid. */
 
 /* Attachment chip bar above the textarea. */
 .attachment-bar {
@@ -8,7 +8,7 @@
     padding: 0.25rem 0;
     /* The bar appears with the first attachment and grows the composer;
        fading it in softens the jump. */
-    animation: ui-enter var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-enter var(--duration-press) var(--ease-out);
 }
 
 /* One attached file: thumbnail or icon, name over size, optional remove. */
@@ -20,10 +20,10 @@
     max-width: 220px;
     min-height: 40px;
     padding: 0.25rem 0.5rem 0.25rem 0.25rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg);
-    animation: ui-enter var(--motion-duration-fast) var(--motion-ease-out);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
+    background: var(--bg-shell);
+    animation: ui-enter var(--duration-press) var(--ease-out);
 }
 
 .attachment-chip-thumb,
@@ -31,7 +31,7 @@
     flex: none;
     width: 32px;
     height: 32px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 
 .attachment-chip-thumb {
@@ -43,8 +43,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--fg-muted);
-    background: var(--input-bg);
+    color: var(--text-muted);
+    background: var(--bg-tonal);
 }
 
 .attachment-chip-text {
@@ -63,7 +63,7 @@
 
 .attachment-chip-size {
     font-size: var(--text-2xs);
-    color: var(--fg-muted);
+    color: var(--text-muted);
 }
 
 .attachment-chip-remove {
@@ -73,9 +73,9 @@
     padding: 0;
     margin-left: 0.125rem;
     border: none;
-    border-radius: var(--radius-circle);
+    border-radius: 50%;
     background: transparent;
-    color: var(--fg-muted);
+    color: var(--text-muted);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -83,8 +83,8 @@
 }
 
 .attachment-chip-remove:hover {
-    background: var(--input-bg);
-    color: var(--fg);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
 }
 
 /* Window-wide drop hint while a file is dragged over the app. */
@@ -95,10 +95,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px dashed var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--overlay-scrim);
-    color: var(--fg);
+    border: 2px dashed var(--text-faint);
+    border-radius: var(--r-md);
+    background: var(--backdrop);
+    color: var(--text-primary);
     pointer-events: none;
 }
 
@@ -122,7 +122,7 @@
     max-width: 200px;
     max-height: 200px;
     object-fit: cover;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
+    background: var(--bg-shell);
 }

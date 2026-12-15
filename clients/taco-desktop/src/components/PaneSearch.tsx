@@ -10,9 +10,11 @@
  * caller has to give up the row (hide the title) while the box is expanded.
  */
 
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n/useI18n";
-import { TextInput } from "./ui/TextInput";
+import { IconButton } from "./ui/IconButton";
+import { SearchInput } from "./ui/SearchInput";
 
 export interface PaneSearchProps {
     query: string;
@@ -48,39 +50,34 @@ export function PaneSearch({
     return (
         <div className={`pane-search${open ? " open" : ""}`}>
             <div className={`pane-search-input-wrap${open ? " open" : ""}`} aria-hidden={!open}>
-                <TextInput
-                    ref={inputRef}
+                <SearchInput
+                    size="sm"
+                    inputRef={inputRef}
                     value={query}
-                    onChange={(e) => onQueryChange(e.target.value)}
+                    onValueChange={onQueryChange}
                     onKeyDown={(e) => {
-                        if (e.key === "Escape") close();
+                        if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            close();
+                        }
                     }}
                     placeholder={t("pane.searchPlaceholder")}
                     aria-label={t("pane.searchLabel")}
+                    clearLabel={t("pane.clearSearch")}
                     tabIndex={open ? 0 : -1}
                     className="pane-search-input"
                 />
             </div>
-            <button
-                type="button"
+            <IconButton
+                size="sm"
                 className={`pane-search-toggle${open ? " active" : ""}`}
                 onClick={() => (open ? close() : setNext(true))}
                 aria-label={t("pane.searchLabel")}
                 aria-expanded={open}
             >
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                    <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="2" />
-                    <line
-                        x1="10.5"
-                        y1="10.5"
-                        x2="14"
-                        y2="14"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                    />
-                </svg>
-            </button>
+                <Search size={14} aria-hidden="true" />
+            </IconButton>
         </div>
     );
 }

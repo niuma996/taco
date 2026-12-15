@@ -1067,17 +1067,17 @@ describe("queuedItemsFromEvent", () => {
                 {
                     entryId: "e1",
                     kind: "steer",
-                    message: { role: "user", content: "redirect" },
+                    message: { role: "user", content: "redirect", timestamp: 1 },
                 },
                 {
                     entryId: "e2",
                     kind: "followUp",
-                    message: { role: "user", content: "later" },
+                    message: { role: "user", content: "later", timestamp: 2 },
                 },
                 {
                     entryId: "e3",
                     kind: "nextRun",
-                    message: { role: "user", content: "next" },
+                    message: { role: "user", content: "next", timestamp: 3 },
                 },
             ],
         });

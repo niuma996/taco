@@ -1,13 +1,14 @@
-/* chatMarkdown.css — assistant markdown rendering (md-assistant, code blocks, shiki, copy button); split from chat.css */
+/* chatMarkdown.css — assistant markdown rendering (md-assistant, code blocks, shiki, copy button). */
 
 /* ==========================================================================
    assistant markdown rendering
    ========================================================================== */
 
 .md-assistant {
-    line-height: 1.55;
+    /* DESIGN.md body type: 13.5px at the relaxed 1.65 leading. */
+    line-height: var(--leading-relaxed);
     word-wrap: break-word;
-    font-size: 0.85em;
+    font-size: var(--text-body);
 }
 
 .md-assistant > *:first-child {
@@ -63,10 +64,13 @@
 }
 
 .md-assistant blockquote {
+    /* A quote is a surface step inside the tonal bubble, not a coloured rail. */
     margin: 0.5em 0;
-    padding: 0.2em 0.8em;
-    border-left: 3px solid var(--accent-rail);
-    color: var(--fg-dim);
+    padding: 0.4em 0.8em;
+    border-left: 3px solid var(--border-soft);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: var(--bg-surface);
+    color: var(--text-muted);
     font-style: italic;
 }
 
@@ -80,14 +84,14 @@
     width: auto;
     /* The table's own border is the outer frame; the cells draw inner rules
        only, so every line stays a single pixel wide. */
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
 }
 
 .md-assistant th,
 .md-assistant td {
-    border-right: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border-soft);
+    border-bottom: 1px solid var(--border-soft);
     padding: 0.35em 0.7em;
     text-align: left;
 }
@@ -105,19 +109,19 @@
    — a radius on the table itself only rounds its own border, leaving the
    header fill square against it. */
 .md-assistant thead th:first-child {
-    border-top-left-radius: var(--radius-sm);
+    border-top-left-radius: var(--r-sm);
 }
 
 .md-assistant thead th:last-child {
-    border-top-right-radius: var(--radius-sm);
+    border-top-right-radius: var(--r-sm);
 }
 
 .md-assistant tbody tr:last-child td:first-child {
-    border-bottom-left-radius: var(--radius-sm);
+    border-bottom-left-radius: var(--r-sm);
 }
 
 .md-assistant tbody tr:last-child td:last-child {
-    border-bottom-right-radius: var(--radius-sm);
+    border-bottom-right-radius: var(--r-sm);
 }
 
 /* Wide tables scroll inside this wrapper instead of widening the message
@@ -129,8 +133,8 @@
     overflow-x: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb-rest) transparent;
-    --scrollbar-thumb-rest: color-mix(in srgb, var(--fg-dim) 50%, transparent);
-    --scrollbar-thumb-hover: var(--fg-dim);
+    --scrollbar-thumb-rest: color-mix(in srgb, var(--text-muted) 50%, transparent);
+    --scrollbar-thumb-hover: var(--text-muted);
 }
 .md-table-scroll::-webkit-scrollbar {
     height: 8px;
@@ -140,7 +144,7 @@
 }
 .md-table-scroll::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb-rest);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 /* The scroll wrapper owns the outer spacing so it doesn't sit inside the
    scrollable area. */
@@ -149,12 +153,12 @@
 }
 
 .md-assistant th {
-    background: var(--input-bg);
+    background: var(--bg-tonal);
     font-weight: 600;
 }
 
 .md-assistant tbody tr:nth-child(even) td {
-    background: var(--surface-tint);
+    background: var(--bg-hover);
 }
 
 .md-assistant input[type="checkbox"] {
@@ -174,7 +178,7 @@
 
 .md-assistant hr {
     border: 0;
-    border-top: 1px solid var(--divider-section);
+    border-top: 1px solid var(--border-soft);
     margin: 1em 0;
 }
 
@@ -183,10 +187,10 @@
 .md-assistant :not(pre) > code {
     background: var(--code-bg);
     color: var(--code-fg);
-    border-radius: var(--radius-xs);
+    border-radius: var(--r-xs);
     padding: 0.1em 0.4em;
     font-size: 0.92em;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
 }
 
 /* Code block container always uses a dark bg, consistent with the shell output area,
@@ -196,8 +200,9 @@
     position: relative;
     margin: 0.6em 0;
     background: var(--terminal-bg);
-    border: 1px solid var(--code-block-border);
-    border-radius: var(--radius-sm);
+    /* Flat block: the terminal surface is the separator, so no second frame. */
+    border: none;
+    border-radius: var(--r-md);
     overflow: hidden;
     color: var(--terminal-fg);
     /* Same flex-shrink guard as .message/.tool-card — long <pre> content
@@ -210,15 +215,15 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.3em 0.6em;
-    background: var(--input-bg);
-    border-bottom: 1px solid var(--divider-section);
+    background: var(--bg-tonal);
+    border-bottom: 1px solid var(--border-soft);
     font-size: 0.8em;
 }
 
 .md-code-lang {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     text-transform: lowercase;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
 }
 
 .md-code-block pre {
@@ -243,8 +248,8 @@
 .md-code-block pre {
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb-rest) transparent;
-    --scrollbar-thumb-rest: color-mix(in srgb, var(--fg-dim) 50%, transparent);
-    --scrollbar-thumb-hover: var(--fg-dim);
+    --scrollbar-thumb-rest: color-mix(in srgb, var(--text-muted) 50%, transparent);
+    --scrollbar-thumb-hover: var(--text-muted);
 }
 .md-code-block pre::-webkit-scrollbar {
     height: 8px;
@@ -254,7 +259,7 @@
 }
 .md-code-block pre::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb-rest);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 
 /* Shiki dual theme: token colors driven by --shiki-light/--shiki-dark variables.
@@ -291,7 +296,7 @@
     background: none;
     border: 0;
     padding: 0;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     /* Default text color on dark bg — for no token highlighting or fallback rendering. */
     color: var(--terminal-fg);
 }
@@ -303,9 +308,9 @@
 .md-copy-btn {
     appearance: none;
     background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    color: var(--fg-dim);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-xs);
+    color: var(--text-muted);
     padding: 0.15em 0.4em;
     display: inline-flex;
     align-items: center;
@@ -317,18 +322,18 @@
 }
 
 .md-copy-btn:hover {
-    color: var(--fg);
-    border-color: var(--fg-dim);
+    color: var(--text-primary);
+    border-color: var(--text-muted);
 }
 
 .md-copy-btn[data-state="copied"] {
-    color: var(--user);
-    border-color: var(--user);
+    color: var(--ok);
+    border-color: var(--ok);
 }
 
 .md-copy-btn[data-state="failed"] {
-    color: var(--error);
-    border-color: var(--error);
+    color: var(--danger);
+    border-color: var(--danger);
 }
 
 /* Header right-side button group (view toggle + copy). */
@@ -342,12 +347,12 @@
    keeps the diagram on the same always-dark surface as the code block. */
 .md-mermaid {
     --pele-bg: var(--terminal-bg);
-    --pele-fg: var(--fg);
-    --pele-muted: var(--fg-dim);
-    --pele-line: var(--fg-dim);
-    --pele-surface: var(--surface-tint);
+    --pele-fg: var(--text-primary);
+    --pele-muted: var(--text-muted);
+    --pele-line: var(--text-muted);
+    --pele-surface: var(--bg-hover);
     --pele-surface-alt: var(--terminal-bg);
-    --pele-border: var(--fg-dim);
+    --pele-border: var(--text-muted);
     --pele-accent: var(--accent);
     /* Label colors on fills a diagram sets itself (classDef, style, rect);
        Pele picks whichever contrasts more. Both stay fixed across themes

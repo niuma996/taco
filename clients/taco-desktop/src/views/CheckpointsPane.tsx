@@ -14,6 +14,7 @@ import type { CheckpointEntry } from "@taco-ai/protocol";
 import { RefreshCw, RotateCcwClock } from "lucide-react";
 import { useState } from "react";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
@@ -54,11 +55,11 @@ export function CheckpointsPane(props: CheckpointsPaneProps) {
                     {error}
                 </div>
             );
-        return <div className="pane-empty">{t("checkpoints.loading")}</div>;
+        return <EmptyState description={t("checkpoints.loading")} />;
     }
 
     if (!data.enabled) {
-        return <div className="pane-empty">{t("checkpoints.disabled")}</div>;
+        return <EmptyState description={t("checkpoints.disabled")} />;
     }
 
     const sessionName = new Map(

@@ -91,7 +91,7 @@ export function FilesDrawer(props: FilesDrawerProps) {
                 title={t("files.title")}
                 onClose={onClose}
                 closeLabel={t("app.dismiss")}
-                className="files-drawer"
+                className="files-drawer right-panel-shell"
                 resizeHandleProps={resizeHandleProps}
                 resizeLabel={resizeLabel}
                 actions={

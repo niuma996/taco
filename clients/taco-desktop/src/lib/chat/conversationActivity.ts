@@ -16,10 +16,11 @@ export function getConversationActivity(ws: WorkspaceState | undefined, sid: str
         .find((message) => message.kind === "system" || message.kind !== "tool");
     return {
         running: session
-            ? session.execution === "running" ||
+            ? session.pending ||
+              session.execution === "running" ||
               Object.keys(session.agentToolPending).length > 0 ||
               Object.values(session.backgroundSubagents).includes("running")
-            : Boolean(ws?.pendingBySessionId[sid]),
+            : false,
         waiting: Boolean(
             (session !== undefined && Object.keys(session.askUserPending).length > 0) ||
                 Object.values(ws?.pendingCommandPermissions ?? {}).some(

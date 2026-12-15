@@ -4,7 +4,7 @@ import { useT } from "../../i18n/useI18n";
 import type { WorkspaceState } from "../../lib/chat/workspaceReducer";
 
 /**
- * Read planStatesBySessionId truthiness to decide plan-mode visibility.
+ * Read the per-session plan state to decide plan-mode visibility.
  *
  * `workspaces` is passed in as a prop instead of calling useWorkspaces here
  * — calling it inside this component would create a separate React state
@@ -22,7 +22,7 @@ export function PlanModeIndicator({
     onExitPlan?: () => void;
 }) {
     const { t } = useT();
-    const ps = workspaces[cwd]?.planStatesBySessionId[sid];
+    const ps = workspaces[cwd]?.sessionStatesById[sid]?.planState;
     if (!ps?.active) return null;
     return (
         // <output> carries role="status"; pairing with aria-live="polite" makes the

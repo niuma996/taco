@@ -97,6 +97,7 @@ describe("conversation navigation models", () => {
                     peerId: "alice",
                     chatId: "chat-2",
                     sessionId: "im-2",
+                    chatType: "group",
                     lastUsedAt: 2,
                 },
                 {
@@ -104,6 +105,7 @@ describe("conversation navigation models", () => {
                     peerId: "alice",
                     chatId: "chat-4",
                     sessionId: "im-4",
+                    chatType: "group",
                     lastUsedAt: 0.5,
                 },
                 {
@@ -111,6 +113,7 @@ describe("conversation navigation models", () => {
                     peerId: "bob",
                     chatId: "chat-1",
                     sessionId: "im-1",
+                    chatType: "group",
                     lastUsedAt: 1,
                 },
                 {
@@ -118,6 +121,7 @@ describe("conversation navigation models", () => {
                     peerId: "carol",
                     chatId: "chat-3",
                     sessionId: "im-3",
+                    chatType: "group",
                     lastUsedAt: 3,
                     name: "Renamed chat",
                     updatedAt: "2026-03-01T00:00:00Z",

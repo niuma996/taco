@@ -46,7 +46,7 @@ export interface SessionMeta {
     id: string;
     createdAt: string;
     /** ISO mtime of the .jsonl (server-supplied). Falls back to createdAt when
-     *  undefined (older sidecar / statSync failed). */
+     *  the transcript mtime could not be read. */
     updatedAt?: string;
     filePath?: string;
     /** User-defined title; falls back to first 8 chars of id when unset. */
@@ -64,19 +64,8 @@ export interface WorkspaceState {
     activeSession?: string;
     draftId?: string;
     sessionStatesById: Record<string, SessionState>;
-    pendingBySessionId: Record<string, boolean>;
-    queuedBySessionId: Record<string, QueuedUiItem[]>;
     subagentSpawned: Record<string, SubagentSpawnedEntry>;
     pendingCommandPermissions: Record<string, CommandPermissionRequest>;
-    taskSnapshotsBySessionId: Record<
-        string,
-        { active: TasksUpdatedParams["active"]; history: TaskListMeta[]; updatedAt: number }
-    >;
-    planStatesBySessionId: Record<string, { active: boolean; currentSlug: string | null }>;
-    historyDetailsBySessionId: Record<
-        string,
-        Record<string, { tasks: TaskItem[]; loadedAt: number }>
-    >;
     listCursor?: { updatedAt: string; id: string };
     listTotal?: number;
     /** Error from the most recent failed initial session-list load. Cleared on success. */
@@ -118,11 +107,6 @@ export function createEmptyWorkspace(cwd: string, active = false): WorkspaceStat
         sessionStatesById: {},
         subagentSpawned: {},
         pendingCommandPermissions: {},
-        pendingBySessionId: {},
-        queuedBySessionId: {},
-        taskSnapshotsBySessionId: {},
-        planStatesBySessionId: {},
-        historyDetailsBySessionId: {},
         listCursor: undefined,
         listTotal: undefined,
         listLoadError: undefined,
@@ -157,16 +141,16 @@ export type WorkspaceAction =
     | { type: "ATTACH_FAILED"; cwd: string; sid: string }
     | { type: "ATTACH_FINISHED"; cwd: string; sid: string }
     | {
-          /** Legacy callers without makeActive retain navigation race guards. */
           type: "ATTACH";
           cwd: string;
           /** Explicit false installs background history without changing selection. */
-          makeActive?: boolean;
+          makeActive: boolean;
           sid: string;
           messages: UiMessage[];
           /** askUser toolCallIds still waiting in history — restore pending so selection can resume the turn */
           pendingAskUserIds?: string[];
-          /** Authoritative live state from session.attach; absent on older sidecars. */
+          /** Authoritative live state from session.attach; absent when the attach
+           *  result reports no execution. */
           execution?: SessionExecution;
           /** Reject an attach result if a newer lifecycle event already owns execution. */
           executionRevision?: number;
@@ -335,8 +319,8 @@ export type WorkspaceAction =
           draftId?: string;
       };
 
-/** Sessions sorted by updatedAt desc, falling back to createdAt when updatedAt
- *  is missing (older sidecar / statSync failed). Backend order is unreliable,
+/** Sessions sorted by updatedAt desc, falling back to createdAt when the
+ *  transcript mtime is unavailable. Backend order is unreliable,
  *  "most recently active on top" is a fixed UI contract. Equal timestamps keep
  *  insertion order (V8 stable sort). */
 export function sortSessionsByUpdatedDesc(sessions: SessionMeta[]): SessionMeta[] {
@@ -434,6 +418,14 @@ function updateWs(
     if (!next) return state;
     const ws = enforceSessionCache({ ...existing, ...next });
     return { ...state, [cwd]: ws };
+}
+
+function hasKnownSession(ws: WorkspaceState, sid: string): boolean {
+    return (
+        getSessionState(ws, sid) !== undefined ||
+        ws.activeSession === sid ||
+        ws.sessions.some((s) => s.id === sid)
+    );
 }
 
 function patchSession(
@@ -590,23 +582,17 @@ function applySessionEvent(
         now: action.now,
         suppressedThinking: action.suppressedThinking,
     }).messages;
-    let pendingBySessionId = ws.pendingBySessionId;
     let execution = session.execution;
+    let pending = session.pending;
     if (ev.type === "run_start" || ev.type === "run_end") {
         execution = ev.type === "run_start" ? "running" : "idle";
-        pendingBySessionId = { ...pendingBySessionId, [sid]: execution === "running" };
+        pending = execution === "running";
     }
-    let queuedBySessionId = ws.queuedBySessionId;
+    let queued = session.queued;
     if (ev.type === "queue_update") {
-        const next = [
-            ...(queuedBySessionId[sid] ?? []).filter((q) => q.optimistic),
-            ...queuedItemsFromEvent(ev),
-        ];
-        queuedBySessionId = next.length
-            ? { ...queuedBySessionId, [sid]: next }
-            : omitKey(queuedBySessionId, sid);
+        queued = [...queued.filter((q) => q.optimistic), ...queuedItemsFromEvent(ev)];
     } else if (ev.type === "operation_abort" && !ev.queuePreserved) {
-        queuedBySessionId = omitKey(queuedBySessionId, sid);
+        queued = [];
     }
     let askUserPending = session.askUserPending;
     let agentToolPending = session.agentToolPending;
@@ -685,22 +671,20 @@ function applySessionEvent(
             }
         }
     }
-    return {
-        ...patchSession(ws, sid, {
-            messages,
-            execution,
-            askUserPending,
-            agentToolPending,
-            backgroundSubagents,
-            ...((ev.type === "run_end" && session.operation?.kind === "run") ||
-            (ev.type === "navigation_end" && session.operation?.kind === "navigation")
-                ? { operation: null }
-                : {}),
-            ...(action.type === "CHILD_MESSAGE_EVENT" ? { kind: "subagent" } : {}),
-        }),
-        pendingBySessionId,
-        queuedBySessionId,
-    };
+    return patchSession(ws, sid, {
+        messages,
+        execution,
+        pending,
+        queued,
+        askUserPending,
+        agentToolPending,
+        backgroundSubagents,
+        ...((ev.type === "run_end" && session.operation?.kind === "run") ||
+        (ev.type === "navigation_end" && session.operation?.kind === "navigation")
+            ? { operation: null }
+            : {}),
+        ...(action.type === "CHILD_MESSAGE_EVENT" ? { kind: "subagent" } : {}),
+    });
 }
 
 export function workspacesReducer(
@@ -742,6 +726,8 @@ export function workspacesReducer(
                             execution: "unknown" as const,
                             sync: "recovering" as const,
                             historyRequestRevision: session.revision,
+                            pending: false,
+                            queued: [],
                             askUserPending: {},
                             agentToolPending: {},
                             backgroundSubagents: Object.fromEntries(
@@ -752,15 +738,16 @@ export function workspacesReducer(
                         },
                     ]),
                 ),
-                pendingBySessionId: {},
-                queuedBySessionId: {},
                 pendingCommandPermissions: {},
             }));
         case "SESSION_UNCERTAIN":
-            return updateWs(state, action.cwd, (ws) => ({
-                ...patchSession(ws, action.sid, { execution: "unknown", sync: "incomplete" }),
-                pendingBySessionId: omitKey(ws.pendingBySessionId, action.sid),
-            }));
+            return updateWs(state, action.cwd, (ws) =>
+                patchSession(ws, action.sid, {
+                    execution: "unknown",
+                    sync: "incomplete",
+                    pending: false,
+                }),
+            );
         case "SET_SESSION_SYNC":
             return updateWs(state, action.cwd, (ws) =>
                 patchSession(ws, action.sid, {
@@ -771,16 +758,12 @@ export function workspacesReducer(
                 }),
             );
         case "SET_SESSION_EXECUTION":
-            return updateWs(state, action.cwd, (ws) => ({
-                ...patchSession(ws, action.sid, { execution: action.execution }),
-                pendingBySessionId:
-                    action.execution === "unknown"
-                        ? omitKey(ws.pendingBySessionId, action.sid)
-                        : {
-                              ...ws.pendingBySessionId,
-                              [action.sid]: action.execution === "running",
-                          },
-            }));
+            return updateWs(state, action.cwd, (ws) =>
+                patchSession(ws, action.sid, {
+                    execution: action.execution,
+                    pending: action.execution === "running",
+                }),
+            );
         case "LOAD_SESSIONS": {
             const ws = state[action.cwd] ?? createEmptyWorkspace(action.cwd);
             return updateWs({ ...state, [action.cwd]: ws }, action.cwd, (existing) => ({
@@ -852,12 +835,6 @@ export function workspacesReducer(
             );
         case "ATTACH":
             return updateWs(state, action.cwd, (ws) => {
-                if (
-                    action.makeActive === undefined &&
-                    ws.activeSession !== action.sid &&
-                    ws.loadingSessionId !== action.sid
-                )
-                    return undefined;
                 const session = getSessionState(ws, action.sid) ?? createSessionState();
                 const sameCurrent =
                     ws.activeSession === action.sid && hasSessionCache(ws, action.sid);
@@ -918,19 +895,9 @@ export function workspacesReducer(
                         askUserPending,
                         backgroundSubagents,
                         backgroundRunIds: restoredWithRuns.backgroundRunIds,
-                        ...(execution ? { execution } : {}),
+                        ...(execution ? { execution, pending: execution === "running" } : {}),
                     }),
-                    ...(execution === undefined
-                        ? {}
-                        : {
-                              pendingBySessionId:
-                                  execution === "running"
-                                      ? { ...ws.pendingBySessionId, [action.sid]: true }
-                                      : omitKey(ws.pendingBySessionId, action.sid),
-                          }),
-                    ...(action.makeActive === false
-                        ? {}
-                        : { activeSession: action.sid, draftId: undefined }),
+                    ...(action.makeActive ? { activeSession: action.sid, draftId: undefined } : {}),
                     ...(ws.loadingSessionId === action.sid ? { loadingSessionId: undefined } : {}),
                 };
             });
@@ -982,21 +949,18 @@ export function workspacesReducer(
                 // so deleting the session it points at must not strand the
                 // pages that were never loaded.
                 ...(ws.listTotal === undefined ? {} : { listTotal: Math.max(0, ws.listTotal - 1) }),
-                pendingBySessionId: omitKey(ws.pendingBySessionId, action.sid),
-                queuedBySessionId: omitKey(ws.queuedBySessionId, action.sid),
                 pendingCommandPermissions: omitRequestsForSession(
                     ws.pendingCommandPermissions,
                     action.sid,
                 ),
-                taskSnapshotsBySessionId: omitKey(ws.taskSnapshotsBySessionId, action.sid),
-                planStatesBySessionId: omitKey(ws.planStatesBySessionId, action.sid),
-                historyDetailsBySessionId: omitKey(ws.historyDetailsBySessionId, action.sid),
             }));
         case "SET_PENDING":
-            return updateWs(state, action.cwd, (ws) => ({
-                ...patchSession(ws, action.sid, { execution: action.pending ? "running" : "idle" }),
-                pendingBySessionId: { ...ws.pendingBySessionId, [action.sid]: action.pending },
-            }));
+            return updateWs(state, action.cwd, (ws) =>
+                patchSession(ws, action.sid, {
+                    execution: action.pending ? "running" : "idle",
+                    pending: action.pending,
+                }),
+            );
         case "BUMP_SESSION_TIME":
         case "SESSION_RENAMED":
             return updateWs(state, action.cwd, (ws) =>
@@ -1019,8 +983,8 @@ export function workspacesReducer(
             );
         case "APPEND_SYSTEM":
         case "APPEND_ASSISTANT_FINAL":
-            return updateWs(state, action.cwd, (ws) => ({
-                ...patchSession(ws, action.sid, {
+            return updateWs(state, action.cwd, (ws) =>
+                patchSession(ws, action.sid, {
                     messages:
                         action.type === "APPEND_SYSTEM"
                             ? [...(getSessionState(ws, action.sid)?.messages ?? []), action.msg]
@@ -1029,13 +993,10 @@ export function workspacesReducer(
                                   action.reply,
                               ),
                     ...(action.type === "APPEND_ASSISTANT_FINAL" && !action.preserveExecution
-                        ? { execution: "idle" as const }
+                        ? { execution: "idle" as const, pending: false }
                         : {}),
                 }),
-                ...(action.type === "APPEND_ASSISTANT_FINAL" && !action.preserveExecution
-                    ? { pendingBySessionId: { ...ws.pendingBySessionId, [action.sid]: false } }
-                    : {}),
-            }));
+            );
         case "APPEND_USER":
             return updateWs(state, action.cwd, (ws) => {
                 const sid = action.sid ?? ws.activeSession;
@@ -1046,22 +1007,19 @@ export function workspacesReducer(
                     : undefined;
             });
         case "APPEND_QUEUED":
-            return updateWs(state, action.cwd, (ws) => ({
-                queuedBySessionId: {
-                    ...ws.queuedBySessionId,
-                    [action.sid]: [...(ws.queuedBySessionId[action.sid] ?? []), action.item],
-                },
-            }));
+            return updateWs(state, action.cwd, (ws) => {
+                const session = getSessionState(ws, action.sid) ?? createSessionState();
+                return patchSession(ws, action.sid, {
+                    queued: [...session.queued, action.item],
+                });
+            });
         case "REMOVE_QUEUED":
             return updateWs(state, action.cwd, (ws) => {
-                const previous = ws.queuedBySessionId[action.sid];
-                if (!previous?.some((q) => q.id === action.id)) return undefined;
-                const remaining = previous.filter((q) => q.id !== action.id);
-                return {
-                    queuedBySessionId: remaining.length
-                        ? { ...ws.queuedBySessionId, [action.sid]: remaining }
-                        : omitKey(ws.queuedBySessionId, action.sid),
-                };
+                const session = getSessionState(ws, action.sid);
+                if (!session?.queued.some((q) => q.id === action.id)) return undefined;
+                return patchSession(ws, action.sid, {
+                    queued: session.queued.filter((q) => q.id !== action.id),
+                });
             });
         case "APPLY_EVENT":
             return updateWs(state, action.cwd, (ws) => applySessionEvent(ws, action.sid, action));
@@ -1269,6 +1227,8 @@ export function workspacesReducer(
                             ...restoredWithRuns,
                             kind: action.sessionKind,
                             execution,
+                            pending: execution === "running",
+                            queued,
                             operation: runtime.operation,
                             sync: action.sync ?? "recovering",
                             historyLoaded: true,
@@ -1280,31 +1240,12 @@ export function workspacesReducer(
                             agentToolPending: Object.fromEntries(
                                 runtime.inFlightAgentToolCallIds.map((id) => [id, true as const]),
                             ),
+                            ...(action.tasks
+                                ? { taskSnapshot: { ...action.tasks, updatedAt: Date.now() } }
+                                : {}),
+                            ...(action.planState ? { planState: action.planState } : {}),
                         }),
                         pendingCommandPermissions: permissions,
-                        pendingBySessionId: {
-                            ...ws.pendingBySessionId,
-                            [action.sid]: execution === "running",
-                        },
-                        queuedBySessionId: queued.length
-                            ? { ...ws.queuedBySessionId, [action.sid]: queued }
-                            : omitKey(ws.queuedBySessionId, action.sid),
-                        ...(action.tasks
-                            ? {
-                                  taskSnapshotsBySessionId: {
-                                      ...ws.taskSnapshotsBySessionId,
-                                      [action.sid]: { ...action.tasks, updatedAt: Date.now() },
-                                  },
-                              }
-                            : {}),
-                        ...(action.planState
-                            ? {
-                                  planStatesBySessionId: {
-                                      ...ws.planStatesBySessionId,
-                                      [action.sid]: action.planState,
-                                  },
-                              }
-                            : {}),
                     };
                 }
                 const restored = mergeSessionHistory(
@@ -1343,33 +1284,34 @@ export function workspacesReducer(
                     : undefined;
             });
         case "TASKS_UPDATED":
-            return updateWs(state, action.cwd, (ws) => ({
-                taskSnapshotsBySessionId: {
-                    ...ws.taskSnapshotsBySessionId,
-                    [action.sid]: {
+            return updateWs(state, action.cwd, (ws) => {
+                if (!hasKnownSession(ws, action.sid)) return undefined;
+                return patchSession(ws, action.sid, {
+                    taskSnapshot: {
                         active: action.active,
                         history: action.history,
                         updatedAt: Date.now(),
                     },
-                },
-            }));
+                });
+            });
         case "PLAN_STATE_UPDATED":
-            return updateWs(state, action.cwd, (ws) => ({
-                planStatesBySessionId: {
-                    ...ws.planStatesBySessionId,
-                    [action.sid]: { active: action.active, currentSlug: action.currentSlug },
-                },
-            }));
+            return updateWs(state, action.cwd, (ws) => {
+                if (!hasKnownSession(ws, action.sid)) return undefined;
+                return patchSession(ws, action.sid, {
+                    planState: { active: action.active, currentSlug: action.currentSlug },
+                });
+            });
         case "HISTORY_DETAIL_LOADED":
-            return updateWs(state, action.cwd, (ws) => ({
-                historyDetailsBySessionId: {
-                    ...ws.historyDetailsBySessionId,
-                    [action.sid]: {
-                        ...ws.historyDetailsBySessionId[action.sid],
+            return updateWs(state, action.cwd, (ws) => {
+                if (!hasKnownSession(ws, action.sid)) return undefined;
+                const session = getSessionState(ws, action.sid) ?? createSessionState();
+                return patchSession(ws, action.sid, {
+                    historyDetails: {
+                        ...session.historyDetails,
                         [action.listId]: { tasks: action.tasks, loadedAt: Date.now() },
                     },
-                },
-            }));
+                });
+            });
         case "BEGIN_PENDING_NEW_SESSION":
             return updateWs(state, action.cwd, () => ({
                 activeSession: undefined,

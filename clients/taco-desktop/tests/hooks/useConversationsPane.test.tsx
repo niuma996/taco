@@ -40,6 +40,7 @@ const listed: ChannelsListConversationsResult = {
             peerId: "team",
             chatId: "support",
             sessionId: "s1",
+            chatType: "group",
             lastUsedAt: 1,
         },
     ],

@@ -8,8 +8,9 @@
  * time a fence uses them, so markdown renders synchronously: a code block stays
  * plain text until its grammar is in, then recolours at the same height.
  *
- * Readiness and grammar loads are exposed as a version counter for
- * `useSyncExternalStore`, so mounted markdown re-renders to pick them up.
+ * Readiness and grammar loads notify subscribers so `useSyncExternalStore`
+ * callers using `getLanguagesReadyKey` re-render only when one of their own
+ * fenced languages becomes ready.
  */
 
 import { type BundledLanguage, bundledLanguages, createHighlighter, type Highlighter } from "shiki";
@@ -38,7 +39,6 @@ const PRELOADED_LANGS: BundledLanguage[] = [
 ];
 
 let highlighter: Highlighter | null = null;
-let version = 0;
 const listeners = new Set<() => void>();
 /** Grammars already asked for, so concurrent renders don't re-request one. */
 const requested = new Set<string>();
@@ -46,7 +46,6 @@ const requested = new Set<string>();
 let loading = false;
 
 function notify(): void {
-    version++;
     for (const listener of listeners) listener();
 }
 
@@ -74,14 +73,25 @@ export function subscribeHighlighter(listener: () => void): () => void {
     return () => listeners.delete(listener);
 }
 
-/** Bumps when the highlighter becomes ready and after each grammar batch loads. */
-export function getHighlighterVersion(): number {
-    return version;
-}
-
 /** The highlighter, or null while it is still loading (or failed to). */
 export function getHighlighter(): Highlighter | null {
     return highlighter;
+}
+
+/**
+ * Snapshot key reflecting which of `langs` are loaded in the shared highlighter.
+ * Returns `""` when `langs` is empty or the highlighter is not yet ready, so
+ * prose-only messages never re-parse on grammar loads and code-bearing messages
+ * only re-parse when one of their own languages finishes loading.
+ */
+export function getLanguagesReadyKey(langs: readonly string[]): string {
+    if (!highlighter || langs.length === 0) return "";
+    const loaded = new Set(highlighter.getLoadedLanguages());
+    let key = "1:";
+    for (const lang of langs) {
+        if (loaded.has(lang)) key += `${lang},`;
+    }
+    return key;
 }
 
 const FENCE_RE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*([^\s`{]+)/gm;
@@ -98,7 +108,7 @@ export function fenceLanguages(markdown: string): string[] {
 /**
  * Start loading any bundled grammar in `langs` that is not loaded yet. Unknown
  * names are ignored — those blocks stay plain. No-op until the highlighter is
- * ready; callers re-run on the version bump that readiness brings.
+ * ready; callers re-run when `getLanguagesReadyKey` changes.
  */
 export function ensureLanguages(langs: readonly string[]): void {
     const h = highlighter;

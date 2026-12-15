@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import { PaneSearch } from "./PaneSearch";
+import { Badge } from "./ui/Badge";
 
 export interface PaneHeaderProps {
     title: string;
@@ -65,9 +66,9 @@ export function PaneHeader({
             {!searchOpen && (
                 <span className="pane-header-title">
                     {title}
-                    <span className="pane-count-badge">
+                    <Badge size="xs" tone="accent" tabular>
                         {filtering && shownCount !== undefined ? `${shownCount}/${count}` : count}
-                    </span>
+                    </Badge>
                     {note}
                 </span>
             )}

@@ -13,22 +13,14 @@
  *    they key per session, so they must also apply to background sessions
  *    whose message stream is dropped by the activeSession guard.
  *
- * Protocol quirk: `assistantMessageEvent` is a direct field on
- * message_update events (sibling of `message`), NOT under `ev.message`.
- * Reading from the wrong place yields `undefined` and every streaming update
- * on the same message collides on one fingerprint — then dedup swallows
- * them. The protocol doesn't expose this field in the types, so we tolerate
- * the narrowing here (note kept at top).
+ * `assistantMessageEvent` is a direct field on message_update events
+ * (sibling of `message`), NOT under `ev.message`. Reading from the wrong
+ * place yields `undefined` and every streaming update on the same message
+ * collides on one fingerprint — then dedup swallows them.
  */
 
-import type { AgentMessage } from "@taco-ai/protocol";
-import type {
-    AssistantSubEvent,
-    MessageLike,
-    SessionEventLike,
-    UiMessage,
-    UiToolCall,
-} from "./chatUtils.ts";
+import type { AgentMessage, AssistantMessageSubEvent } from "@taco-ai/protocol";
+import type { MessageLike, SessionEventLike, UiMessage, UiToolCall } from "./chatUtils.ts";
 import {
     appendAssistantError,
     assistantFailureText,
@@ -144,7 +136,7 @@ function handleMessageUpdate(
     const ts = String(ev.message.timestamp ?? "");
     const idx = messages.findIndex((x) => x.kind === "assistant" && x.id === `live-asst-${ts}`);
     if (idx < 0) return { messages };
-    const sub: AssistantSubEvent | undefined = ev.assistantMessageEvent;
+    const sub: AssistantMessageSubEvent | undefined = ev.assistantMessageEvent;
     if (!sub) return { messages };
     // Clone the assistant bubble before mutating, to keep the pure-function contract.
     const target = messages[idx];
@@ -337,7 +329,7 @@ function handleToolUpdate(
     // finishes); leave the previous value alone when an update has none, which
     // is what keeps the id across later turn frames.
     const partial = ev.partialResult;
-    if (typeof partial === "object" && partial.details !== undefined) {
+    if (partial.details !== undefined) {
         clonedTool.details = partial.details;
     }
     const idx = messages.lastIndexOf(assistant);
@@ -444,7 +436,7 @@ function handleToolEnd(
  */
 function applyAssistantSubEvent(
     assistant: AssistantMessage,
-    sub: AssistantSubEvent,
+    sub: AssistantMessageSubEvent,
     opts: ApplyEventOpts,
 ): void {
     switch (sub.type) {

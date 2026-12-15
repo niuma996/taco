@@ -47,7 +47,7 @@ export function TaskPanel({
     if (!open) return null;
 
     // History details fetched per (session, listId). Undefined → triggers the RPC.
-    const details = workspaces[cwd]?.historyDetailsBySessionId[sid] ?? {};
+    const details = workspaces[cwd]?.sessionStatesById[sid]?.historyDetails ?? {};
     const hasTasks = active !== null || history.length > 0;
 
     return (
@@ -55,7 +55,7 @@ export function TaskPanel({
             title={active ? active.name : t("tasks.title")}
             onClose={onClose}
             closeLabel={t("tasks.closeLabel")}
-            className="task-panel"
+            className="task-panel right-panel-shell"
             resizeHandleProps={resizeHandleProps}
             resizeLabel={resizeLabel}
         >

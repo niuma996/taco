@@ -72,20 +72,10 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                             size={14}
                             key="running"
                             aria-hidden="true"
-                            className="tool-card-icon--running spin"
+                            className="spin"
                         />,
-                        <CircleCheck
-                            size={14}
-                            key="ok"
-                            aria-hidden="true"
-                            className="tool-card-icon--ok"
-                        />,
-                        <CircleX
-                            size={14}
-                            key="error"
-                            aria-hidden="true"
-                            className="tool-card-icon--error"
-                        />,
+                        <CircleCheck size={14} key="ok" aria-hidden="true" />,
+                        <CircleX size={14} key="error" aria-hidden="true" />,
                     ]}
                     active={isRunning ? 0 : isError ? 2 : 1}
                 />

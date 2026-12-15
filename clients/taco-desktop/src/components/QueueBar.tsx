@@ -2,8 +2,8 @@
  * QueueBar — steering-queue strip above the composer.
  *
  * Lists the active session's not-yet-consumed steer / followUp / nextRun
- * entries (WorkspaceState.queuedBySessionId, fed by the server's queue_update
- * push). Server-acked rows carry an entryId and can be cancelled individually;
+ * entries (the active session's `queue` on session state, fed by the server's
+ * queue_update push). Server-acked rows carry an entryId and can be cancelled individually;
  * optimistic rows (appended locally before the queue_update ack) keep their
  * cancel button disabled for the brief window until the ack replaces them.
  */

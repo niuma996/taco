@@ -13,6 +13,7 @@ import type {
     SessionContextInfoResult,
     ThinkingLevel,
 } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX } from "@taco-ai/protocol";
 import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -76,9 +77,6 @@ export interface ChatPaneProps {
     /** Cancel one queued entry (QueueBar row cancel button). */
     onCancelQueued: (item: QueuedUiItem) => void;
     onInterruptAndSendQueued?: (entryIds: readonly string[]) => Promise<void>;
-    /** Sidebar collapsed state + toggle, surfaced as a button on the session-info bar. */
-    sidebarCollapsed: boolean;
-    onToggleSidebar: () => void;
     /**
      * Backend auto-compaction in progress (compaction_started push received, finished not yet).
      * Disables input/Enter submit during compaction and shows a "compacting" badge — paired with
@@ -134,6 +132,8 @@ export interface ChatPaneProps {
     onToggleSubagents?: () => void;
     subagentsOpen?: boolean;
     subagentDot?: "none" | "idle" | "active";
+    onToggleBotConfig?: () => void;
+    botConfigOpen?: boolean;
     /** Start a new session — same action as the topbar "new chat" chip. */
     onNewSession?: () => void;
     /** Disable the new-session button (no workspace / IM conversation). */
@@ -146,6 +146,8 @@ export interface ChatPaneProps {
     /** Current workspace/channel identity shown in SessionInfo. */
     workspaceContext?: ReactNode;
     worktreePicker?: ReactNode;
+    /** Optional flat sub-bar rendered immediately beneath SessionInfo (e.g. bot DM / peer tasks tabs). */
+    topSubBar?: ReactNode;
 }
 
 /** Stable fallback so the message window's callbacks don't churn with no workspace. */
@@ -217,8 +219,6 @@ export function ChatPane(props: ChatPaneProps) {
         ws,
         checkpoints = [],
         onRestoreCheckpoint,
-        sidebarCollapsed,
-        onToggleSidebar,
         input,
         attachments,
         quotes = [],
@@ -446,8 +446,6 @@ export function ChatPane(props: ChatPaneProps) {
                 ws={ws}
                 onCopy={onCopySessionId}
                 copiedSessionId={copiedSessionId}
-                sidebarCollapsed={sidebarCollapsed}
-                onToggleSidebar={onToggleSidebar}
                 onToggleFiles={onToggleFiles}
                 filesOpen={filesOpen}
                 onToggleTasks={onToggleTasks}
@@ -455,11 +453,14 @@ export function ChatPane(props: ChatPaneProps) {
                 onToggleSubagents={onToggleSubagents}
                 subagentsOpen={subagentsOpen}
                 subagentDot={subagentDot}
+                onToggleBotConfig={props.onToggleBotConfig}
+                botConfigOpen={props.botConfigOpen}
                 onNewSession={onNewSession}
                 newSessionDisabled={newSessionDisabled}
                 isIm={isIm}
                 workspaceContext={props.workspaceContext}
             />
+            {props.topSubBar}
             <div className="chat-scroll-host">
                 <main
                     className="chat-scroll-viewport"
@@ -532,7 +533,7 @@ export function ChatPane(props: ChatPaneProps) {
                         auto and manual compact; `busy` is not a gate — background
                         agent-tool activity must not hide a parent-session compact. */}
                         {compacting && (
-                            <output className="input-status input-status--compacting">
+                            <output className="input-status">
                                 <span className="input-status__dot" aria-hidden="true" />
                                 <span>{t("input.compactingNotice")}</span>
                             </output>
@@ -792,7 +793,7 @@ export function ChatPane(props: ChatPaneProps) {
                                     </div>
                                 </div>
                             </div>
-                            {ws?.cwd && !props.isIm && (
+                            {ws?.cwd && !props.isIm && !ws.cwd.startsWith(BOT_CWD_PREFIX) && (
                                 <WorkspaceGitStatus
                                     key={ws.cwd}
                                     client={props.client}

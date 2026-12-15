@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asSessionId, asWorkspaceId, type ServerPush } from "@taco-ai/protocol";
+import { asSessionId, asToolCallId, asWorkspaceId, type ServerPush } from "@taco-ai/protocol";
 import { normalizePushFrame } from "../../../src/hooks/useSidecarStream";
 import { createSessionState, getSessionState } from "../../../src/lib/chat/sessionState";
 import { deriveSubagents } from "../../../src/lib/chat/subagentList";
@@ -163,6 +163,7 @@ test("wire started and settled retain run identity through normalization", () =>
         ["subagent.settled", { ...owner, runId: "run-new", outcome: "completed" }, "ok"],
     ] as const) {
         const frame: ServerPush = {
+            jsonrpc: "2.0",
             method,
             workspace: asWorkspaceId("/w"),
             session: asSessionId("parent"),
@@ -225,15 +226,17 @@ for (const payload of ["metadata", "signals", "execution"] as const) {
             ...state["/w"].sessionStatesById.parent,
             sync: "current",
             historyLoaded: true,
+            pending: true,
         };
         // Optimistic parent pending remains independent of child continuation metadata.
-        state["/w"].pendingBySessionId = { parent: true, other: true };
+        state["/w"].sessionStatesById.other = { ...createSessionState(), pending: true };
         const before = state["/w"].sessionStatesById.parent;
         const action: WorkspaceAction = {
             type: "ATTACH",
             cwd: "/w",
             sid: "parent",
             messages: [],
+            makeActive: true,
             activeSubagentChatRuns: [
                 {
                     ...owner,
@@ -266,9 +269,11 @@ for (const payload of ["metadata", "signals", "execution"] as const) {
         assert.equal((card.tools[0].details as { runId: string }).runId, "run-new");
         assert.equal(parent.execution, payload === "execution" ? "idle" : "unknown");
         if (payload === "execution") {
-            assert.deepEqual(next["/w"].pendingBySessionId, { other: true });
+            assert.equal(getSessionState(next["/w"], "parent")?.pending, false);
+            assert.equal(getSessionState(next["/w"], "other")?.pending, true);
         } else {
-            assert.equal(next["/w"].pendingBySessionId, state["/w"].pendingBySessionId);
+            assert.equal(getSessionState(next["/w"], "parent")?.pending, true);
+            assert.equal(next["/w"].sessionStatesById.other, state["/w"].sessionStatesById.other);
             assert.equal(workspacesReducer(next, action), next, "repeated metadata is a no-op");
         }
         assert.equal(before.backgroundRunIds["spawn-1"], "run-old");
@@ -330,8 +335,9 @@ test("late queued receipt inherits its already settled continuation without resu
         suppressedThinking: false,
         ev: {
             type: "tool_end",
-            toolCallId: "send-1",
+            toolCallId: asToolCallId("send-1"),
             toolName: "chatToAgent",
+            isError: false,
             result: {
                 details: {
                     subSessionId: "child",
@@ -396,7 +402,7 @@ test("peer sender receives continuation state without gaining child ownership", 
         suppressedThinking: false,
         ev: {
             type: "tool_start",
-            toolCallId: "send-peer",
+            toolCallId: asToolCallId("send-peer"),
             toolName: "chatToAgent",
             args: { subSessionId: "child", prompt: "check" },
         },
@@ -409,8 +415,9 @@ test("peer sender receives continuation state without gaining child ownership", 
         suppressedThinking: false,
         ev: {
             type: "tool_end",
-            toolCallId: "send-peer",
+            toolCallId: asToolCallId("send-peer"),
             toolName: "chatToAgent",
+            isError: false,
             result: {
                 details: {
                     subSessionId: "child",

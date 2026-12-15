@@ -7,17 +7,14 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border-left: 1px solid var(--divider-chat-panel);
-    background: var(--bg-secondary);
-    /* --assistant-msg-bg is tuned against `main`'s --chat-panel-bg; this panel
-       sits on --bg-secondary, one step lighter in light mode and one step
-       darker in dark. Painted as-is it rings every reused tool card with a
-       band of the wrong tone. Re-point it at the panel's own surface: the
-       bubble then matches its background, and .thinking-fade's gradient end
-       (which also reads this token) lands on the right color too. */
-    --assistant-msg-bg: var(--bg-secondary);
-    font-size: 13px;
-    line-height: 1.4;
+    /* Same floating logic-drawer geometry as .task-panel. */
+    margin: 10px 10px 10px 0;
+    border: none;
+    border-radius: var(--r-xl);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-panel);
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-normal);
 }
 
 /* RightPanel's topbar has no gutter of its own — .task-panel and .files-drawer
@@ -35,7 +32,7 @@
     flex: 0 0 auto;
     max-height: 40%;
     overflow-y: auto;
-    border-bottom: 1px solid var(--divider-section);
+    border-bottom: 1px solid var(--border-soft);
 }
 
 .subagent-panel-list {
@@ -56,7 +53,7 @@
 .subagent-panel-empty,
 .subagent-panel-no-match,
 .subagent-panel-select-prompt {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     padding: 12px;
     text-align: center;
 }
@@ -73,32 +70,32 @@
     width: 100%;
     padding: 5px 6px;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
     transition:
-        background-color var(--motion-duration-fast) var(--motion-ease-standard),
-        color var(--motion-duration-fast) var(--motion-ease-standard);
+        background-color var(--duration-press) var(--ease-out),
+        color var(--duration-press) var(--ease-out);
 }
 
 .subagent-row:hover:not(:disabled) {
-    background: var(--accent-bg-hover);
+    background: var(--bg-hover);
 }
 
 .subagent-row:focus-visible {
-    outline: 1px solid var(--accent-border);
-    outline-offset: -1px;
+    outline: var(--focus-outline);
+    outline-offset: -2px;
 }
 
 .subagent-row.selected {
-    background: var(--accent-bg-active);
+    background: var(--selection-bg);
 }
 
 .subagent-row--detached {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     cursor: default;
 }
 
@@ -115,11 +112,11 @@
 }
 
 .subagent-row-icon--detached {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .subagent-row-icon--stopped {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* Room for the stop button so it never covers the description text. */
@@ -134,16 +131,13 @@
     right: 6px;
     top: 50%;
     transform: translateY(-50%);
-    /* Same fill and glyph colour as the composer's Stop, so the two read as
-       one action. --bg is the page colour: dark glyph on dark theme, light on
-       paper, which keeps contrast on the red in both. */
     background: var(--danger);
-    color: var(--bg);
+    color: var(--on-danger);
 }
 
 .subagent-row-stop:hover:not(:disabled) {
     background: var(--danger-hover);
-    color: var(--bg);
+    color: var(--on-danger);
 }
 
 .subagent-row-type {
@@ -153,28 +147,26 @@
 
 .subagent-row-desc {
     flex: 1 1 auto;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 /* ── Detail area ── */
-/* Label and text share one recessed box. The fill was --bg, which in light
-   theme is the same warm-gray as the panel's --bg-secondary — the box was
-   invisible there, and two steps too dark in dark theme. --pane-bg is exactly
-   one step below the panel in both. */
+/* Label and text share one recessed box: one tonal step below the panel's
+   surface, which reads in both themes. */
 .subagent-detail-prompt {
     margin-bottom: 12px;
     padding: 6px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--pane-bg);
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
 }
 
 .subagent-detail-prompt-label {
     display: block;
-    color: var(--fg-dim);
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     margin-bottom: 4px;
@@ -188,7 +180,7 @@
 }
 
 .subagent-detail-status {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     padding: 8px 0;
 }
 
@@ -231,13 +223,10 @@
     max-width: 100%;
 }
 
-/* Same reasoning, vertical: the fill now matches the panel, so the padding
-   separates nothing visible — it only doubles the gap between two bubbles
-   that already read as one tool run. Prose keeps its own rhythm from
-   `.md-assistant p { margin: 0.5em }`, whose sibling margins collapse to the
-   same ~0.4rem the stream gap now uses. */
+/* Keep comfortable breathing room inside the shaded tonal assistant bubble
+   while staying slightly tighter for the narrow subagent drawer. */
 .subagent-detail-stream .message.assistant {
-    padding: 0;
+    padding: var(--space-2-5) var(--space-3);
 }
 
 /* Narrow panel, so even assistant markdown needs the stronger `anywhere` the

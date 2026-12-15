@@ -1,18 +1,11 @@
-/* chatChrome.css — global buttons, topbar open button, main layout, session-info bar; split from chat.css */
-
-.topbar-workspace-item-check {
-    display: inline-flex;
-    align-items: center;
-    width: 12px;
-    flex: 0 0 auto;
-}
+/* chatChrome.css — global button reset, the chat scroll host and the
+   session-info header bar. */
 
 button {
-    background: var(--accent);
-    color: var(--bg);
+    font: inherit;
+    color: inherit;
+    background: transparent;
     border: 0;
-    padding: 0.4rem 0.8rem;
-    border-radius: var(--radius-sm);
     cursor: pointer;
 }
 
@@ -45,11 +38,11 @@ button svg {
        bottom edge. */
     /* OverlayScrollbars owns the viewport's inline padding when the host
        is separate. Keep our reading gutter on the scrollable box. */
-    padding: calc(var(--rail-top-padding) + 1rem) var(--chat-reading-gutter, 10%) 0 !important;
+    padding: calc(var(--topbar-h) + 1rem) var(--chat-reading-gutter, 10%) 0 !important;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    background: var(--chat-panel-bg);
+    background: var(--bg-canvas);
     /* min-width: 0 so wide contents (long <pre>, wide tables) can shrink
        within this flex column rather than pushing the chat pane wider and
        producing a horizontal scrollbar on the whole window. */
@@ -60,21 +53,21 @@ button svg {
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    /* Shares --rail-top-padding with .activity-rail top padding and .topbar height,
-       aligning the topbar / session-info bar / ActivityRail item baselines.
+    /* DESIGN.md stage-header: the chat canvas header is the same 54px tier as
+       the window topbar, separated from the stream by one --border-soft line.
        box-sizing includes padding/border; ellipsis handles overflow. */
-    height: var(--rail-top-padding);
+    height: var(--topbar-h);
     box-sizing: border-box;
     padding: 0 1rem;
-    border-bottom: 1px solid var(--divider-chat-panel);
+    border-bottom: 1px solid var(--border-soft);
     /* The bar overlays the top of `main` (negative margin), so it has to be
        opaque to keep scrolling messages out of the chrome. */
     position: relative;
     z-index: 5;
-    margin-bottom: calc(-1 * var(--rail-top-padding));
-    background: var(--pane-list-bg);
-    font-size: 0.78rem;
-    color: var(--fg-dim);
+    margin-bottom: calc(-1 * var(--topbar-h));
+    background: var(--bg-canvas);
+    font-size: var(--text-body-xs);
+    color: var(--text-muted);
     flex-wrap: nowrap;
     flex-shrink: 0;
 }
@@ -94,11 +87,11 @@ button svg {
     box-sizing: border-box;
     padding: 0.24rem 0.42rem;
     border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--hover-overlay);
-    color: var(--fg-dim);
+    border-radius: var(--r-pill);
+    background: var(--bg-surface);
+    color: var(--text-muted);
     font: inherit;
-    font-size: var(--text-2xs);
+    font-size: var(--text-micro);
     font-style: normal;
     line-height: 1.2;
     white-space: nowrap;
@@ -120,12 +113,12 @@ button.session-info-context.switchable {
 
 button.session-info-context.switchable:hover,
 button.session-info-context.switchable[data-state="open"] {
-    background: var(--accent-bg-hover);
-    color: var(--fg);
+    background: var(--bg-hover);
+    color: var(--text-primary);
 }
 
 .session-info-context:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 1px;
 }
 
@@ -147,12 +140,12 @@ button.session-info-context.switchable[data-state="open"] {
     white-space: nowrap;
     font-size: var(--text-base);
     font-weight: var(--weight-title);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .session-info-id {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: var(--fg);
-    font-size: 0.78rem;
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    font-size: var(--text-body-xs);
     /* Resets inline `code` styling — session ID is functional text, not a code snippet. */
     background: none;
     border: none;
@@ -168,24 +161,14 @@ button.session-info-context.switchable[data-state="open"] {
     margin-left: -0.25rem;
     margin-right: -0.25rem;
 }
-.session-info-toggle,
 .session-info-details {
     margin-right: -0.25rem;
 }
-/* The leading toggle sits against the bar's 1rem inset while its right side
-   only clears the divider by the row gap (0.6rem) minus the button's -0.25rem
-   margin. Pull the button left so the icon reads the same distance from the
-   bar edge as from the divider — roughly 10px on both sides. */
-.session-info-toggle {
-    margin-left: -0.55rem;
-}
-/* Session-bar icon buttons (session-list / new-chat / tasks / file-tree /
-   subagents): 22x22 around a 16px icon, transparent with a hover bg. Only the
-   right-cluster panel toggles read accent while pressed; the session-list
-   toggle and new-chat keep the plain color. The file-tree toggle moved here
-   from the topbar to clear the overlap with the custom window controls on the
-   frameless Windows build. */
-.session-info-toggle,
+/* Session-bar icon buttons (new-chat / tasks / file-tree / subagents): 22x22
+   around a 16px icon, transparent with a hover bg. Only the right-cluster
+   panel toggles read accent while pressed; new-chat keeps the plain color.
+   The file-tree toggle moved here from the topbar to clear the overlap with
+   the custom window controls on the frameless Windows build. */
 .session-info-new,
 .session-info-tasks,
 .session-info-subagents,
@@ -194,26 +177,25 @@ button.session-info-context.switchable[data-state="open"] {
     align-items: center;
     justify-content: center;
     padding: 0;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     min-width: auto;
     background: transparent;
-    color: var(--fg-dim);
-    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    border-radius: var(--r-sm);
     border: 0;
     cursor: pointer;
     flex-shrink: 0;
     transition:
-        color 0.12s ease,
-        background 0.12s ease;
+        color var(--duration-press) var(--ease-out),
+        background-color var(--duration-press) var(--ease-out);
 }
-.session-info-toggle:hover,
 .session-info-new:hover:not(:disabled),
 .session-info-tasks:hover,
 .session-info-subagents:hover,
 .session-info-files:hover {
-    color: var(--fg);
-    background: var(--accent-bg-hover);
+    color: var(--text-primary);
+    background: var(--bg-hover);
 }
 .session-info-new:disabled {
     opacity: 0.5;
@@ -224,12 +206,11 @@ button.session-info-context.switchable[data-state="open"] {
 .session-info-files[aria-pressed="true"] {
     color: var(--accent);
 }
-.session-info-toggle:focus-visible,
 .session-info-new:focus-visible,
 .session-info-tasks:focus-visible,
 .session-info-subagents:focus-visible,
 .session-info-files:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 1px;
 }
 
@@ -242,25 +223,25 @@ button.session-info-context.switchable[data-state="open"] {
     justify-content: center;
     margin-left: auto;
     padding: 0;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     min-width: auto;
     background: transparent;
-    color: var(--fg-dim);
-    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    border-radius: var(--r-sm);
     border: 0;
     cursor: pointer;
     flex-shrink: 0;
     transition:
-        color 0.12s ease,
-        background 0.12s ease;
+        color var(--duration-press) var(--ease-out),
+        background-color var(--duration-press) var(--ease-out);
 }
 .session-info-details:hover {
-    color: var(--fg);
-    background: var(--accent-bg-hover);
+    color: var(--text-primary);
+    background: var(--bg-hover);
 }
 .session-info-details:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 1px;
 }
 
@@ -270,22 +251,23 @@ button.session-info-context.switchable[data-state="open"] {
     min-width: 200px;
     max-width: calc(100vw - 16px);
     padding: 8px 10px;
-    background: var(--bg-float);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    box-shadow: 0 6px 18px var(--shadow-color);
+    /* DESIGN.md utility-popover: surface + popover shadow, no second frame. */
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-popover);
     z-index: 100;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 0.78rem;
-    color: var(--fg);
+    font-size: var(--text-body-xs);
+    color: var(--text-primary);
 }
 .session-info-popover[data-state="open"] {
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+    animation: ui-fade-in var(--duration-hover) var(--ease-out);
 }
 .session-info-popover[data-state="closed"] {
-    animation: ui-fade-out var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-fade-out var(--duration-press) var(--ease-out);
 }
 .session-info-popover__row {
     display: flex;
@@ -299,9 +281,9 @@ button.session-info-context.switchable[data-state="open"] {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.75rem;
-    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--text-primary);
     /* Reset inline-code styling — same treatment as .session-info-id. */
     background: none;
     border: 0;
@@ -312,15 +294,15 @@ button.session-info-context.switchable[data-state="open"] {
 .session-info-popover__label {
     flex: 0 0 auto;
     min-width: 3.5em;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .session-info-popover__value {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 /* Copied feedback on the popover copy action (data-state mirrors the old
    inline copy button's check state). */
 .session-info-popover .ui-icon-btn[data-state="copied"] {
-    color: var(--success);
+    color: var(--ok);
 }
 /* Log link — content of its row, styled as an accent link rather than a
    block button so it matches the key-value grid. */
@@ -331,17 +313,17 @@ button.session-info-context.switchable[data-state="open"] {
     padding: 0;
     background: transparent;
     border: 0;
-    color: var(--accent);
+    color: var(--accent-text);
     font: inherit;
     cursor: pointer;
     text-align: left;
 }
 .session-info-popover__log:hover {
-    color: var(--fg);
+    color: var(--text-primary);
     text-decoration: underline;
 }
 .session-info-popover__log:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 1px;
 }
 
@@ -359,8 +341,8 @@ button.session-info-context.switchable[data-state="open"] {
     right: 3px;
     width: 6px;
     height: 6px;
-    border-radius: var(--radius-circle);
-    background: var(--fg-dim);
+    border-radius: 50%;
+    background: var(--text-muted);
     pointer-events: none;
 }
 .session-info-tasks-dot--active {
@@ -375,11 +357,11 @@ button.session-info-context.switchable[data-state="open"] {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.72rem;
-    color: var(--fg-dim);
+    font-size: var(--text-micro);
+    color: var(--text-muted);
     /* Never shrinks — the title truncates instead. */
     flex-shrink: 0;
 }
 .session-info-status.running {
-    color: var(--accent);
+    color: var(--accent-text);
 }

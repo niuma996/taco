@@ -1,4 +1,4 @@
-/* toolCardDiff.css — git-style edit diff block inside tool cards; split from chat.css */
+/* toolCardDiff.css — git-style edit diff block inside tool cards. */
 
 /* Edit diff block — git style: left gutter with line numbers, center mark column (-/+), right content.
    old=red, new=green; marks and gutter share color variables. Line height locked for alignment. */
@@ -6,15 +6,16 @@
     list-style: none;
     padding: 0;
     margin: 0.3rem 0 0 0;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: 0.85em;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
+    border: none;
+    border-radius: var(--r-xs);
+    background: var(--bg-surface);
     overflow: hidden;
     min-width: 0;
 }
 .tool-card-diff-item + .tool-card-diff-item {
-    border-top: 1px solid var(--divider-section);
+    border-top: 1px solid var(--border-soft);
 }
 .tool-card-diff-old,
 .tool-card-diff-new,
@@ -37,10 +38,10 @@
 /* Unchanged lines inside a hunk — no tint, so the +/- bands stay the only
    colored rows. */
 .tool-card-diff-ctx {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .tool-card-diff-ctx .tool-card-diff-text {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .tool-card-diff-ln {
     user-select: none;
@@ -61,12 +62,12 @@
 .tool-card-diff-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    color: var(--fg);
+    color: var(--text-primary);
     padding-right: 0.5rem;
 }
 .tool-card-diff-gap {
     padding: 0 0.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     text-align: center;
 }
 .tool-card-diff-summary {
@@ -74,10 +75,10 @@
     gap: 0.6rem;
     align-items: center;
     padding: 0.3rem 0.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
-    border-bottom: 1px solid var(--divider-section);
-    background: rgba(0, 0, 0, 0.12);
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--bg-hover);
 }
 .tool-card-diff-summary-stat-old {
     color: var(--diff-old-fg);
@@ -87,7 +88,7 @@
 }
 .tool-card-diff-empty {
     margin: 0.3rem 0 0 1.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
     font-style: italic;
 }
@@ -96,16 +97,16 @@
 .tool-card-diff-note {
     margin: 0.3rem 0 0 0;
     padding: 0 0.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 .tool-card-diff-note.streaming {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .tool-card-diff-summary-absolute {
     margin-left: auto;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.8em;
 }

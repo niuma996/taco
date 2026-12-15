@@ -62,8 +62,10 @@ export function CommandPermissionPrompt({
 
     const isConfig = request.kind === "config";
     const isPlanWrite = request.kind === "planWrite";
+    const isUnattendedWrite = request.kind === "unattendedWrite";
+    const isWriteApproval = isPlanWrite || isUnattendedWrite;
     /** Neither has a command line, and neither can be persisted as a rule. */
-    const isNonCommand = isConfig || isPlanWrite;
+    const isNonCommand = isConfig || isWriteApproval;
 
     // Blacklist matches and unsupported syntax only support one-time approval.
     const persistentDisabled =
@@ -82,11 +84,13 @@ export function CommandPermissionPrompt({
 
     const riskLabel = isPlanWrite
         ? t("planWrite.risk")
-        : isConfig
-          ? t("configChange.risk")
-          : t(
-                `settings.permissionsRisk${request.evaluation.risk.charAt(0).toUpperCase()}${request.evaluation.risk.slice(1)}`,
-            );
+        : isUnattendedWrite
+          ? t("unattendedWrite.risk")
+          : isConfig
+            ? t("configChange.risk")
+            : t(
+                  `settings.permissionsRisk${request.evaluation.risk.charAt(0).toUpperCase()}${request.evaluation.risk.slice(1)}`,
+              );
 
     return (
         <div className={className ? `permission-prompt ${className}` : "permission-prompt"}>
@@ -101,7 +105,7 @@ export function CommandPermissionPrompt({
                         </div>
                     ))}
                 </div>
-            ) : isPlanWrite ? (
+            ) : isWriteApproval ? (
                 <div className="permission-prompt-command">{request.writePath}</div>
             ) : (
                 <div className="permission-prompt-command">{request.command}</div>

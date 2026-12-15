@@ -14,11 +14,13 @@ import {
     Plus,
     Search,
     Settings2,
+    SlidersHorizontal,
     Trash,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SessionList } from "../components/SessionList";
 import { IconButton } from "../components/ui/IconButton";
+import { SearchInput } from "../components/ui/SearchInput";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
 import { useT } from "../i18n/useI18n";
 import { summarizeConversationActivity } from "../lib/chat/conversationActivity";
@@ -56,6 +58,8 @@ export interface ConversationSidebarProps {
     onOpenFolder?: () => void;
     /** Associate other directories with this filesystem workspace or IM chat. */
     onManageAssociations?: (target: { workspace: string }) => void;
+    /** Jump straight to scoped configuration for a specific workspace target. */
+    onConfigureWorkspace?: (cwd: string) => void;
     onRetryConversations: () => void;
     onManageChannels: () => void;
 }
@@ -315,7 +319,6 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         }
         return (
             <Sidebar
-                embedded
                 showHeader={false}
                 activeSessionId={group.cwd === props.activeCwd ? workspace?.activeSession : null}
                 ws={workspace}
@@ -424,6 +427,14 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                         const item = byKey.get(row.key);
                         if (item) props.onManageAssociations?.({ workspace: item.cwd });
                     }}
+                    onConfigure={
+                        props.onConfigureWorkspace
+                            ? (row) => {
+                                  const item = byKey.get(row.key);
+                                  if (item) props.onConfigureWorkspace?.(item.cwd);
+                              }
+                            : undefined
+                    }
                 />
             </>
         );
@@ -616,6 +627,26 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                                                       <Link2 size={13} aria-hidden="true" />
                                                   </button>
                                               )}
+                                              {props.onConfigureWorkspace && (
+                                                  <button
+                                                      type="button"
+                                                      className="conversation-sidebar-action"
+                                                      aria-label={t("shell.configureTarget", {
+                                                          name: group.label,
+                                                      })}
+                                                      title={t("shell.configureTarget", {
+                                                          name: group.label,
+                                                      })}
+                                                      onClick={() =>
+                                                          props.onConfigureWorkspace?.(group.cwd)
+                                                      }
+                                                  >
+                                                      <SlidersHorizontal
+                                                          size={13}
+                                                          aria-hidden="true"
+                                                      />
+                                                  </button>
+                                              )}
                                           </div>
                                       )}
                                       {isExpanded && props.onRemoveWorkspace && (
@@ -673,17 +704,15 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                                       <div className="conversation-group-body">
                                           {searchVisible(group.cwd) && (
                                               <div className="conversation-sidebar-search">
-                                                  <input
-                                                      ref={(node) => {
+                                                  <SearchInput
+                                                      size="sm"
+                                                      inputRef={(node) => {
                                                           const refs = searchInputRefs.current;
                                                           if (node) refs.set(group.cwd, node);
                                                           else refs.delete(group.cwd);
                                                       }}
-                                                      className="conversation-sidebar-search-input"
                                                       value={search.query}
-                                                      onChange={(e) =>
-                                                          search.setQuery(e.target.value)
-                                                      }
+                                                      onValueChange={search.setQuery}
                                                       onKeyDown={(e) => {
                                                           if (e.key === "Escape") {
                                                               search.setQuery("");
@@ -696,6 +725,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                                                       }}
                                                       placeholder={t("pane.searchPlaceholder")}
                                                       aria-label={t("pane.searchLabel")}
+                                                      clearLabel={t("pane.clearSearch")}
                                                   />
                                               </div>
                                           )}

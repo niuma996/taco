@@ -1,4 +1,4 @@
-/* chatMessages.css — message bubbles (user/assistant/tool) + thinking block; split from chat.css */
+/* chatMessages.css — message bubbles (user/assistant/tool) + thinking block. */
 
 /* One turn row: the bubble plus its meta strip. The meta lives outside the
    bubble, so the bubble carries only its own content, and the row is what the
@@ -10,9 +10,15 @@
 }
 
 .message {
-    padding: 0.6rem;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
+    /* DESIGN.md msg-bubble: 16px radius, 12px × 16px padding, body type at
+       the relaxed 1.65 leading, and no frame — the tonal step is the bubble. */
+    padding: 12px 16px;
+    border-radius: var(--r-bubble);
+    border: none;
+    font-size: var(--text-body);
+    line-height: var(--leading-relaxed);
+    /* Long paths and URLs wrap instead of widening the bubble. */
+    overflow-wrap: anywhere;
     /* Same flex-shrink guard as `main` so wide content in a message
        can't widen the message bubble beyond the chat pane. */
     min-width: 0;
@@ -28,7 +34,7 @@
 .message-quote {
     margin: var(--space-2) 0;
     padding-inline-start: var(--space-2);
-    border-inline-start: 2px solid var(--border-strong);
+    border-inline-start: 2px solid var(--text-faint);
 }
 
 .message-quote:first-child {
@@ -39,7 +45,7 @@
 }
 
 .message-quote-label {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
 }
 
@@ -50,17 +56,17 @@
     margin: 0;
     cursor: pointer;
     text-align: start;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 
 .message-quote-jump:hover {
-    color: var(--fg);
+    color: var(--text-primary);
     text-decoration: underline;
 }
 
 .message-quote-jump:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 
 .message-quote .attachment-chip {
@@ -73,7 +79,7 @@
     flex-direction: column;
     gap: 0.35rem;
     padding: 0.25rem 0;
-    animation: ui-enter var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-enter var(--duration-press) var(--ease-out);
 }
 
 .quote-bar__item {
@@ -81,10 +87,10 @@
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.35rem 0.5rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    border-inline-start: 2px solid var(--border-strong);
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
+    border-inline-start: 2px solid var(--text-faint);
+    background: var(--bg-shell);
 }
 
 .quote-bar__body {
@@ -93,13 +99,13 @@
 }
 
 .quote-bar__label {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: 1.3;
 }
 
 .quote-bar__text {
-    color: var(--fg);
+    color: var(--text-primary);
     font-size: var(--text-xs);
     line-height: 1.4;
     overflow: hidden;
@@ -116,20 +122,20 @@
     height: 18px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: transparent;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     cursor: pointer;
 }
 
 .quote-bar__remove:hover {
-    color: var(--fg);
-    background: var(--hover);
+    color: var(--text-primary);
+    background: var(--bg-hover);
 }
 
 .quote-bar__remove:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 
 .message-agent-provenance {
@@ -137,7 +143,7 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-1);
-    color: var(--muted);
+    color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: var(--leading-normal);
 }
@@ -148,22 +154,13 @@
 }
 
 .message.user {
-    background: var(--user-msg-bg);
-    /* Minimal chip: no outline at all — the tinted fill alone separates the
-       bubble from the chat surface; the shared gray --border would read as a
-       mismatched rim against it. */
-    border: none;
-    /* Softer corner than the shared md radius — the user bubble is the only
-       filled "chip" in the stream, so it carries the large radius alone. */
-    border-radius: var(--radius-lg);
-    color: var(--fg);
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
     /* Turn boundary lives *above* the user bubble (a new turn starts with user
        input): margin-top + main's 0.5rem gap = 16px against 6.4px intra-turn
        block spacing. No margin-bottom — the user→assistant gap stays the
        same-turn 8px, so the answer reads as belonging to its prompt. */
     margin-top: 0.5rem;
-    /* Consistent font size with .md-assistant (0.85em) for uniform reading rhythm. */
-    font-size: 0.85rem;
     /* Adaptive width (main already set flex-direction: column), max 90% of chat area.
        align-self: flex-end + max-width: 90% keeps bubble right-aligned without touching the left edge. */
     align-self: flex-end;
@@ -172,17 +169,9 @@
 }
 
 .message.assistant {
-    background: var(--assistant-msg-bg);
-    /* No border: the fill is the panel's own surface, so it separates nothing —
-       the tool cards inside carry the only outline, and a bubble border framed
-       the cards in a second frame. */
-    border: none;
-    /* No horizontal padding: the fill is invisible in both themes (both match
-       --chat-panel-bg exactly), so the padding bought no grouping — it only
-       inset every tool card and text line by 0.6rem, breaking their edge
-       alignment with the input card and the user bubble. Vertical padding stays:
-       it separates the first block from the bubble's top edge. */
-    padding: 0.6rem 0;
+    /* The assistant bubble is the tonal step above the canvas, so the turn
+       reads as one object and the tool cards inside it sit a step lower. */
+    background: var(--bg-tonal);
 }
 
 /* Whichever block type opens the bubble (thinking block, markdown, tool card),
@@ -194,8 +183,8 @@
 }
 
 .message.tool {
-    background: var(--tool-bg);
-    color: var(--fg-dim);
+    background: var(--bg-tonal);
+    color: var(--text-muted);
 }
 
 /* System notices are stream chrome, not a speaker turn: dropping the shared
@@ -204,7 +193,7 @@
     border: none;
     background: transparent;
     padding: var(--space-1) 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-sm);
 }
 
@@ -227,11 +216,11 @@
     padding-top: var(--space-1);
     /* A small inset keeps the strip off the column's right edge. */
     padding-right: var(--space-1);
-    color: var(--fg-faint);
+    color: var(--text-faint);
     font-size: var(--text-xs);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+    transition: opacity var(--duration-press) var(--ease-out);
 }
 
 /* A framed bubble already separates the strip from its content; an unframed
@@ -240,22 +229,10 @@
     padding-top: var(--space-1-5);
 }
 
-/* The assistant bubble carries no frame of its own, so its content ends
-   straight on the panel surface. The strip therefore lines up with that
-   content's left edge: right-aligned, it would sit directly above the next
-   message's right-aligned bubble and read as that bubble's label. */
+/* Left-align the meta strip under the assistant bubble so it reads as part of
+   that message rather than floating above the next right-aligned user bubble. */
 .message-row--assistant .message-meta {
     justify-content: flex-start;
-}
-
-/* The closing message of a turn carries the strip, so the bubble does not
-   need to keep room for it: a shorter bottom padding pulls the strip up
-   against the content it belongs to, instead of letting it drift down toward
-   the next message. Keyed off the turn's last message rather than the
-   strip's own presence, so the height does not shift when the turn settles
-   and the strip appears. */
-.message-row--assistant.message-row--final .message.assistant {
-    padding-bottom: var(--space-1);
 }
 
 /* The strip answers to its own bubble, not to the whole row. The space
@@ -297,21 +274,21 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 .message-meta__copy:hover,
 .message-meta__quote:hover {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .message-meta__copy:focus-visible,
 .message-meta__quote:focus-visible {
     /* Same contract as .user-message-guide__marker below: the ring is a
        box-shadow, so it cannot be built into an outline. */
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 .message-meta__copy[data-state="copied"] {
-    color: var(--success);
+    color: var(--ok);
 }
 .message-meta__copy[data-state="failed"] {
     color: var(--danger);
@@ -325,15 +302,15 @@
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font: inherit;
-    font-size: 11px;
+    font-size: var(--text-micro);
     cursor: pointer;
 }
 
 .message-meta__checkpoint:hover:not(:disabled),
 .message-meta__checkpoint:focus-visible {
-    color: var(--warning);
+    color: var(--warn);
 }
 
 .message-meta__checkpoint:disabled {
@@ -355,14 +332,14 @@
     background: transparent;
     border: none;
     padding: 2px 0;
-    color: var(--fg-dim);
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
     cursor: pointer;
     font-style: italic;
     font-family: inherit;
 }
 .thinking-header:hover {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 .thinking-body {
     /* The collapse wrapper is a grid item, so this margin is clipped by the
@@ -372,9 +349,9 @@
     margin: 4px 0 4px 14px;
     padding: 4px 8px;
     border-left: 2px solid var(--accent-rail);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-style: italic;
-    font-size: 12px;
+    font-size: var(--text-caption);
     /* Explicit so the preview cap below can be expressed as exactly 10 lines
        (15em at 12px). Applies to both preview and expanded so expanding never
        reflows the text the user was already reading. */
@@ -427,8 +404,8 @@
     pointer-events: none;
     background: linear-gradient(
         to bottom,
-        var(--assistant-msg-bg),
-        color-mix(in srgb, var(--assistant-msg-bg) 55%, transparent) 55%,
+        var(--bg-tonal),
+        color-mix(in srgb, var(--bg-tonal) 55%, transparent) 55%,
         transparent
     );
     backdrop-filter: blur(3px);
@@ -438,17 +415,17 @@
     mask-image: linear-gradient(
         to bottom,
         black,
-        rgba(0, 0, 0, 0.8) 20%,
-        rgba(0, 0, 0, 0.5) 45%,
-        rgba(0, 0, 0, 0.22) 72%,
+        var(--mask-fade-strong) 20%,
+        var(--mask-fade-mid) 45%,
+        var(--mask-fade-soft) 72%,
         transparent
     );
     -webkit-mask-image: linear-gradient(
         to bottom,
         black,
-        rgba(0, 0, 0, 0.8) 20%,
-        rgba(0, 0, 0, 0.5) 45%,
-        rgba(0, 0, 0, 0.22) 72%,
+        var(--mask-fade-strong) 20%,
+        var(--mask-fade-mid) 45%,
+        var(--mask-fade-soft) 72%,
         transparent
     );
 }
@@ -459,22 +436,22 @@
     padding: 0;
     background: transparent;
     border: none;
-    color: var(--fg-dim);
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
     font-style: italic;
     font-family: inherit;
     cursor: pointer;
 }
 .thinking-expand:hover {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .thinking-expand:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 
 .thinking-chevron {
-    transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: transform var(--duration-press) var(--ease-out);
 }
 .thinking-chevron--open {
     transform: rotate(90deg);
@@ -488,45 +465,109 @@
        overlays it) so `justify-content: center` centers on the true pane box
        instead of the padded content box. Only the top: main's bottom padding is
        0, and the sticky footer below supplies the bottom spacing. */
-    margin: calc(-1 * (var(--rail-top-padding) + 1rem)) 0 0 0;
+    margin: calc(-1 * (var(--topbar-h) + 1rem)) 0 0 0;
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    /* A little air between the logo and the rotating slogan keeps them as
-       one centered unit without the slogan crowding the wordmark. */
-    gap: var(--space-2);
+    /* A little air between the emblem and the rotating slogan keeps them as
+       one centered unit without crowding. */
+    gap: var(--space-2-5);
 }
 
 .empty-chat-state__logo {
-    /* Height is auto so the wide (1024x481) asset keeps its aspect ratio —
-       a square box with object-fit:contain padded it with ~34px of dead
-       space above and below, reading as a gap before the slogan. */
-    width: 128px;
+    /* Compact gray-gradient dome mark (120x92); keeps aspect ratio and stays
+       understated above the slogan in both themes. */
+    width: 56px;
     height: auto;
-    opacity: 0.9;
+    user-select: none;
+    -webkit-user-drag: none;
+    animation: empty-chat-logo-enter var(--duration-budget) var(--ease-out) both;
 }
 
 .empty-chat-state__slogan {
     margin: 0;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
     /* Reserve one line so the centered flex column doesn't shift the logo
-       when the typewriter clears the text between slogans. */
+       before typing begins or during a manual slogan switch. */
     min-height: 1lh;
-    color: var(--fg-dim);
+    max-width: 28rem;
+    color: var(--text-muted);
+    font: inherit;
     font-size: var(--text-base);
+    line-height: var(--leading-normal);
     text-align: center;
-    animation: empty-chat-state-fade 0.4s ease;
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+        opacity var(--duration-control) var(--ease-out),
+        transform var(--duration-control) var(--ease-out),
+        color var(--duration-hover) var(--ease-out);
 }
 
-@keyframes empty-chat-state-fade {
+.empty-chat-state__slogan--interactive {
+    cursor: pointer;
+}
+
+.empty-chat-state__slogan--interactive:hover {
+    color: var(--text-secondary);
+}
+
+.empty-chat-state__slogan--interactive:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+
+.empty-chat-state__slogan--exiting {
+    opacity: 0;
+    transform: translateY(-3px);
+}
+
+.empty-chat-state__caret {
+    display: inline-block;
+    width: 1.5px;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    border-radius: 1px;
+    background: currentColor;
+    opacity: 0.6;
+}
+
+.empty-chat-state__caret--settle {
+    animation: empty-chat-caret-settle 1.1s ease-out forwards;
+}
+
+@keyframes empty-chat-logo-enter {
     from {
         opacity: 0;
-        transform: translateY(4px);
+        transform: translateY(6px);
     }
     to {
         opacity: 1;
         transform: translateY(0);
+    }
+}
+
+@keyframes empty-chat-caret-settle {
+    0% {
+        opacity: 0.6;
+    }
+    28% {
+        opacity: 0.1;
+    }
+    54% {
+        opacity: 0.5;
+    }
+    80% {
+        opacity: 0.08;
+    }
+    100% {
+        opacity: 0;
     }
 }
 
@@ -566,14 +607,14 @@
 .chat-skeleton__line {
     display: block;
     height: 0.85rem;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--fg-dim) 18%, transparent);
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--text-muted) 18%, transparent);
 }
 
 .chat-skeleton__user .chat-skeleton__line {
     /* Fills the bubble; the bubble's own width carries the variation. */
     width: 100%;
-    background: color-mix(in srgb, var(--fg) 14%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
 }
 
 @keyframes chat-skeleton-pulse {
@@ -595,7 +636,7 @@
 /* "Show earlier messages" — heads the render window of a long conversation. */
 .chat-show-earlier {
     align-self: center;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* Run indicator — three bouncing dots where the next output will land. */
@@ -609,8 +650,8 @@
 .run-indicator__dot {
     width: 6px;
     height: 6px;
-    border-radius: var(--radius-circle);
-    background: var(--fg-dim);
+    border-radius: 50%;
+    background: var(--text-muted);
     animation: run-indicator-bounce 1.2s ease-in-out infinite;
 }
 
@@ -685,13 +726,13 @@
     height: var(--guide-marker-size);
     padding: 0;
     border: none;
-    border-radius: var(--radius-circle);
+    border-radius: 50%;
     background: transparent;
     cursor: pointer;
     pointer-events: auto;
     /* A new user message adds a marker to the rail. It scales in from its
        own centre — a fixed-size hit target, so this touches no layout. */
-    animation: ui-badge-pop-soft var(--motion-duration-base) var(--motion-ease-out) both;
+    animation: ui-badge-pop-soft var(--duration-hover) var(--ease-out) both;
 }
 
 .user-message-guide__marker:focus-visible {
@@ -699,14 +740,14 @@
        colour, so it cannot be built into an outline. The UA's own outline is
        reset so the marker shows one ring, not two. */
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 
 .user-message-guide__line {
     width: var(--guide-line-width);
     height: var(--guide-line-height);
-    border-radius: var(--radius-pill);
-    background: var(--fg-dim);
+    border-radius: var(--r-pill);
+    background: var(--text-muted);
     opacity: 0.45;
     transform-origin: left center;
     transition:
@@ -734,19 +775,19 @@
     width: var(--guide-preview-width);
     max-width: 80vw;
     padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-card);
-    color: var(--fg);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
     box-shadow: var(--guide-preview-shadow);
     z-index: var(--guide-z-index);
     cursor: pointer;
 }
 .user-message-guide__preview[data-state="open"] {
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+    animation: ui-fade-in var(--duration-hover) var(--ease-out);
 }
 .user-message-guide__preview[data-state="closed"] {
-    animation: ui-fade-out var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-fade-out var(--duration-press) var(--ease-out);
 }
 
 .user-message-guide__preview-action {
@@ -762,7 +803,7 @@
 
 .user-message-guide__preview-action:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring);
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
 
 .user-message-guide__preview-body {
@@ -772,7 +813,7 @@
 
 .user-message-guide__preview-position {
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     margin-bottom: var(--space-1);
 }
 
@@ -790,7 +831,7 @@
 .user-message-guide__preview-fallback {
     font-size: var(--text-sm);
     font-style: italic;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .user-message-guide__preview-images {
@@ -804,21 +845,21 @@
     width: var(--guide-preview-image-size);
     height: var(--guide-preview-image-size);
     object-fit: cover;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--bg);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
+    background: var(--bg-shell);
 }
 
 .user-message-guide__preview-image-count {
     margin-top: var(--space-1);
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .user-message-guide__preview-notice {
     margin-top: var(--space-2);
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* Navigation target — the user row the guide jumped to. The pulse marks the
@@ -829,7 +870,7 @@
 
 @keyframes message-navigation-pulse {
     0% {
-        box-shadow: 0 0 0 0 var(--accent-border);
+        box-shadow: 0 0 0 0 var(--border-focus);
     }
     100% {
         box-shadow: 0 0 0 0.5rem transparent;

@@ -1,4 +1,4 @@
-/* toolCards.css — agent tool card + askUser tool card (rendered in message stream); split from panes.css */
+/* toolCards.css — agent tool card + askUser tool card (rendered in message stream). */
 
 /* Agent tool card — subagent delegate entry point. Shows type + description +
    status; click opens the child session in the right-side subagent panel.
@@ -20,12 +20,12 @@
     background: transparent;
     border: none;
     cursor: pointer;
-    color: var(--fg);
+    color: var(--text-primary);
     text-align: left;
     font: inherit;
 }
 .agent-card-header:hover {
-    background: var(--hover-overlay);
+    background: var(--bg-hover);
 }
 /* A detached agent call has no child session to open. */
 .agent-card-header:disabled {
@@ -34,10 +34,10 @@
 }
 .agent-card-type {
     font-weight: 600;
-    color: var(--accent);
+    color: var(--accent-text);
 }
 .agent-card-desc {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -48,7 +48,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    color: var(--tool);
+    color: var(--warn);
     font-size: 0.85em;
 }
 .agent-card-error {
@@ -56,12 +56,12 @@
     font-size: 0.85em;
 }
 .agent-card-aborted {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
 }
 .agent-card-subid {
-    color: var(--fg-dim);
-    font-family: var(--mono);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
     font-size: 0.8em;
 }
 
@@ -81,13 +81,13 @@
 .tool-card-read-status {
     flex: 1;
     min-width: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.9em;
 }
 .tool-card-read-pending {
     margin-top: 0.3rem;
     margin-left: 1.4rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.9em;
 }
 /* ── askUser tool card ── */
@@ -96,11 +96,11 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: opacity var(--duration-press) var(--ease-out);
 }
 
 .askuser-no-questions {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-style: italic;
     font-size: 0.9em;
 }
@@ -117,17 +117,17 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--accent);
-    background: var(--accent-bg-hover);
-    border: 1px solid var(--accent-border);
-    border-radius: var(--radius-xs);
-    padding: 0.1em 0.45em;
+    color: var(--accent-text);
+    background: var(--accent-soft);
+    border: none;
+    border-radius: var(--r-pill);
+    padding: 0.1em 0.5em;
     width: fit-content;
 }
 
 .askuser-text {
     font-size: 0.92em;
-    color: var(--fg);
+    color: var(--text-primary);
     margin: 0;
     line-height: 1.5;
 }
@@ -143,25 +143,30 @@
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.45rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
+    border: none;
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
     cursor: pointer;
     text-align: left;
     transition:
-        border-color 0.12s,
-        background 0.12s;
+        box-shadow var(--duration-press) var(--ease-out),
+        background-color var(--duration-press) var(--ease-out);
     width: 100%;
 }
 
 .askuser-option:hover {
-    border-color: var(--accent-border);
-    background: var(--accent-bg-hover);
+    background: var(--bg-tonal-2);
+}
+.askuser-option:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
 }
 
+/* Selected = the DESIGN.md list-row contract: accent wash plus a 1.5px inset
+   ring, so the state survives without a second frame. */
 .askuser-option.selected {
-    border-color: var(--accent);
-    background: var(--accent-bg-active);
+    background: var(--selection-bg);
+    box-shadow: inset 0 0 0 1.5px var(--border-focus);
 }
 
 /* answered state: whole card grayed out, no hover/pointer feedback, disabled cursor.
@@ -175,18 +180,17 @@
 }
 
 .askuser-card.answered .askuser-option:hover {
-    border-color: var(--border);
-    background: var(--bg-secondary);
+    background: var(--bg-tonal);
 }
 
 .askuser-card.answered .askuser-option.selected {
-    border-color: var(--accent);
-    background: var(--accent-bg-active);
+    background: var(--selection-bg);
+    box-shadow: inset 0 0 0 1.5px var(--border-focus);
 }
 
 .askuser-card.answered .askuser-option-label,
 .askuser-card.answered .askuser-option-desc {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .askuser-card.answered .askuser-check {
@@ -196,13 +200,13 @@
 
 .askuser-option-label {
     font-weight: 500;
-    color: var(--fg);
+    color: var(--text-primary);
     white-space: nowrap;
     font-size: 1.05em;
 }
 
 .askuser-option-desc {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: 0.85em;
     line-height: 1.4;
 }
@@ -222,12 +226,12 @@
 }
 
 .askuser-option-preview {
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: 0.78em;
-    color: var(--fg-dim);
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    background: var(--bg-shell);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-xs);
     padding: 0.3rem 0.4rem;
     margin: 0.25rem 0 0;
     overflow-x: auto;
@@ -239,7 +243,7 @@
 
 .askuser-answer-note {
     font-size: 0.82em;
-    color: var(--accent);
+    color: var(--accent-text);
     font-style: italic;
     margin: 0.1rem 0 0;
 }
@@ -249,24 +253,24 @@
     justify-content: flex-end;
     margin-top: 0.6rem;
     padding-top: 0.4rem;
-    border-top: 1px solid var(--divider-section);
+    border-top: 1px solid var(--border-soft);
 }
 
 .askuser-submit {
     padding: 0.4rem 1rem;
     font-size: 0.9em;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: var(--accent-contrast-fg);
+    border-radius: var(--r-pill);
+    border: none;
+    background: var(--accent-control);
+    color: var(--on-accent-control);
     cursor: pointer;
 }
 
 .askuser-submit:disabled {
-    opacity: 0.4;
+    opacity: 0.45;
     cursor: not-allowed;
-    border-color: var(--border-soft);
     background: transparent;
+    color: var(--text-muted);
 }
 
 .artifact-card .tool-card-read {
@@ -296,8 +300,8 @@
     display: block;
     max-width: 100%;
     object-fit: contain;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-soft);
 }
 
 .artifact-inline-image-btn {
@@ -319,10 +323,10 @@
 .artifact-inline-md-wrap,
 .artifact-inline-csv-wrap {
     margin-top: var(--space-2);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
     overflow: hidden;
-    background: var(--bg-secondary);
+    background: var(--bg-tonal);
 }
 
 .artifact-inline-html {
@@ -330,14 +334,16 @@
     width: 100%;
     height: 26rem;
     border: none;
-    background: #fff;
+    /* Untrusted HTML arrives unstyled, so the frame keeps a paper-white canvas
+       in both themes (see --artifact-frame-bg). */
+    background: var(--artifact-frame-bg);
 }
 
 .artifact-inline-md-wrap {
     max-height: 24rem;
     overflow: auto;
     padding: var(--space-3) var(--space-4);
-    background: var(--surface-tint);
+    background: var(--bg-tonal);
 }
 
 .artifact-inline-md {
@@ -364,21 +370,21 @@
 .artifact-csv-table th,
 .artifact-csv-table td {
     padding: var(--space-1) var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-soft);
     text-align: left;
     white-space: nowrap;
 }
 
 .artifact-csv-table th {
     font-weight: 600;
-    color: var(--fg);
-    background: var(--surface-tint);
+    color: var(--text-primary);
+    background: var(--bg-tonal);
 }
 
 .artifact-csv-more {
     margin: var(--space-2) 0 0;
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* ── Artifact preview modal ── */
@@ -402,8 +408,8 @@
 
 .artifact-modal-toggle {
     display: inline-flex;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
     overflow: hidden;
 }
 
@@ -411,14 +417,14 @@
     padding: 0.15rem 0.5rem;
     border: none;
     background: transparent;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-2xs);
     cursor: pointer;
 }
 
 .artifact-modal-toggle > button[data-active="true"] {
     background: var(--bg-hover);
-    color: var(--fg);
+    color: var(--text-primary);
     font-weight: 500;
 }
 
@@ -426,27 +432,27 @@
     display: block;
     width: 100%;
     height: 62vh;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: #fff;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--artifact-frame-bg);
 }
 
 .artifact-modal-md {
     max-height: 62vh;
     overflow: auto;
     padding: var(--space-4);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--surface-tint);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
 }
 
 .artifact-modal-csv {
     max-height: 62vh;
     overflow: auto;
     padding: var(--space-2);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
 }
 
 .plan-exit-card {
@@ -470,7 +476,7 @@
 
 .artifact-modal-title > svg {
     flex-shrink: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .artifact-modal-title > span {
@@ -484,9 +490,9 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--surface-tint);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
 }
 
 .artifact-delivery-badge {
@@ -494,19 +500,19 @@
     align-items: center;
     gap: var(--space-1-5);
     font-size: var(--text-xs);
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 .artifact-delivery-dot {
     width: 7px;
     height: 7px;
-    border-radius: var(--radius-circle);
-    background: var(--fg-dim);
+    border-radius: 50%;
+    background: var(--text-muted);
     flex-shrink: 0;
 }
 
 .artifact-delivery-badge--ok .artifact-delivery-dot {
-    background: var(--success);
+    background: var(--ok);
 }
 
 .artifact-delivery-badge--bad .artifact-delivery-dot {
@@ -514,7 +520,7 @@
 }
 
 .artifact-delivery-badge--pending .artifact-delivery-dot {
-    background: var(--tool);
+    background: var(--warn);
     animation: artifact-pulse 1.6s ease-in-out infinite;
 }
 
@@ -535,9 +541,9 @@
 }
 
 .artifact-meta-info {
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .artifact-preview-stage {
@@ -545,9 +551,9 @@
     align-items: center;
     justify-content: center;
     padding: var(--space-3);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--surface-tint);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
 }
 
 .artifact-preview-image {
@@ -557,11 +563,11 @@
 .artifact-preview-text {
     margin: 0;
     padding: var(--space-3);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
-    color: var(--fg);
-    font-family: var(--mono);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
     line-height: var(--leading-relaxed);
     overflow: auto;
@@ -574,9 +580,9 @@
     list-style: none;
     margin: 0;
     padding: var(--space-1) 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
     overflow-wrap: anywhere;
 }
 
@@ -585,10 +591,10 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-1-5) var(--space-3);
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
-    color: var(--fg);
-    border-bottom: 1px solid var(--divider-section);
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-soft);
 }
 
 .artifact-entry:last-child {
@@ -597,15 +603,15 @@
 
 .artifact-entry > svg {
     flex-shrink: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 .artifact-state {
     padding: var(--space-6) var(--space-4);
-    border: 1px dashed var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--surface-tint);
-    color: var(--fg-dim);
+    border: 1px dashed var(--border-soft);
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
+    color: var(--text-muted);
     font-size: var(--text-sm);
     text-align: center;
 }
@@ -614,7 +620,7 @@
     margin: 0;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--danger);
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     color: var(--danger);
     font-size: var(--text-xs);
 }

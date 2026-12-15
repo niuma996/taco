@@ -11,8 +11,8 @@
 .thinking-slider-labels {
     display: flex;
     justify-content: space-between;
-    font-size: var(--text-2xs);
-    color: var(--fg-dim);
+    font-size: var(--text-micro);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
@@ -23,19 +23,19 @@
     top: 0;
     width: 6px;
     height: 6px;
-    background: var(--brand-orange);
-    border-radius: var(--radius-circle);
+    background: var(--accent-control);
+    border-radius: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: transform var(--duration-press) var(--ease-out);
 }
 .thinking-slider-tick.active {
     transform: translate(-50%, -50%) scale(1.35);
 }
 .thinking-slider-current {
-    font-size: 0.85rem;
-    font-weight: 400;
-    color: var(--brand-orange);
+    font-size: var(--text-body-sm);
+    font-weight: var(--weight-normal);
+    color: var(--accent-control);
     text-align: center;
     text-transform: uppercase;
     letter-spacing: 0.02em;

@@ -6,6 +6,7 @@
  */
 import { useRef } from "react";
 import { Button } from "./ui/Button.tsx";
+import { Callout } from "./ui/Callout.tsx";
 import { Modal } from "./ui/Modal.tsx";
 
 export interface ConfirmModalProps {
@@ -61,11 +62,7 @@ export function ConfirmModal(props: ConfirmModalProps) {
                 </>
             }
         >
-            {error ? (
-                <div className="error-banner" role="alert">
-                    {error}
-                </div>
-            ) : null}
+            {error ? <Callout tone="danger">{error}</Callout> : null}
         </Modal>
     );
 }

@@ -268,13 +268,6 @@ export function ArtifactCard({
     }, [client, request, canInspect, inline, open]);
 
     const view = state && "view" in state ? state.view : undefined;
-    // Item #5 fallback: legacy directory artifacts published before `htmlEntry`
-    // was stored in summary still get `previewRoute` / `localEntryPath` on inspect.
-    const effectiveKind: InlineDisplayKind =
-        displayKind ??
-        (artifact.kind === "directory" && (view?.previewRoute || view?.localEntryPath)
-            ? "htmlDir"
-            : null);
     const image =
         view?.preview?.kind === "image" && IMAGE_MIMES.has(view.artifact.mimeType)
             ? `data:${view.artifact.mimeType};base64,${view.preview.data}`
@@ -282,21 +275,21 @@ export function ArtifactCard({
     const resolvedPreviewRoute =
         view?.previewRoute ?? previewRouteFromLocalPath(view?.localEntryPath);
     const htmlUrl =
-        (effectiveKind === "html" || effectiveKind === "htmlDir") && resolvedPreviewRoute
+        (displayKind === "html" || displayKind === "htmlDir") && resolvedPreviewRoute
             ? artifactProtocolUrl(resolvedPreviewRoute)
-            : effectiveKind === "htmlDir" && view?.localEntryPath
+            : displayKind === "htmlDir" && view?.localEntryPath
               ? convertFileSrc(view.localEntryPath)
               : undefined;
     const htmlDoc =
-        effectiveKind === "html" && !htmlUrl && view?.preview?.kind === "text"
+        displayKind === "html" && !htmlUrl && view?.preview?.kind === "text"
             ? view.preview.data
             : undefined;
     const markdownText =
-        effectiveKind === "markdown" && view?.preview?.kind === "text"
+        displayKind === "markdown" && view?.preview?.kind === "text"
             ? view.preview.data
             : undefined;
     const csvText =
-        effectiveKind === "csv" && view?.preview?.kind === "text" ? view.preview.data : undefined;
+        displayKind === "csv" && view?.preview?.kind === "text" ? view.preview.data : undefined;
 
     const label = artifact.title || artifact.name;
     const Icon = artifact.kind === "directory" ? Folder : File;
@@ -338,15 +331,15 @@ export function ArtifactCard({
 
     const tone = view?.delivery ? deliveryTone[view.delivery] : "neutral";
     const isRichInline =
-        effectiveKind === "html" ||
-        effectiveKind === "htmlDir" ||
-        effectiveKind === "markdown" ||
-        effectiveKind === "csv";
+        displayKind === "html" ||
+        displayKind === "htmlDir" ||
+        displayKind === "markdown" ||
+        displayKind === "csv";
     const supportsModalToggle =
-        effectiveKind === "html" ||
-        effectiveKind === "htmlDir" ||
-        effectiveKind === "markdown" ||
-        effectiveKind === "csv";
+        displayKind === "html" ||
+        displayKind === "htmlDir" ||
+        displayKind === "markdown" ||
+        displayKind === "csv";
     const wideModal = isRichInline;
 
     return (
@@ -540,7 +533,7 @@ export function ArtifactCard({
                                             onClick={() => setModalView("source")}
                                         >
                                             {t(
-                                                effectiveKind === "htmlDir"
+                                                displayKind === "htmlDir"
                                                     ? "artifact.viewFiles"
                                                     : "artifact.viewSource",
                                             )}
@@ -556,7 +549,7 @@ export function ArtifactCard({
                         </div>
                     )}
                     {view?.entries &&
-                        (effectiveKind !== "htmlDir" || modalView === "source" || !htmlUrl) &&
+                        (displayKind !== "htmlDir" || modalView === "source" || !htmlUrl) &&
                         (view.entries.length ? (
                             <ul className="artifact-entries">
                                 {view.entries.map((entry) => {

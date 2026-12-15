@@ -1,4 +1,5 @@
-/* paneShared.css — shared pane-header + per-session running indicator; split from panes.css */
+/* paneShared.css — shared pane header, session rows and the per-session
+   running indicator used by the conversation sidebar and the catalog panes. */
 
 /* ── Second-column pane header (shared by Sidebar Sessions + SkillsPane Skills). ── */
 .pane-header {
@@ -10,7 +11,7 @@
     min-height: calc(var(--control-height-md) + var(--space-2));
     font-size: var(--text-base);
     font-weight: var(--weight-title);
-    color: var(--fg);
+    color: var(--text-primary);
     line-height: var(--leading-tight);
 }
 
@@ -41,7 +42,7 @@
 
 .pane-content-header h1 {
     margin: 0;
-    color: var(--fg);
+    color: var(--text-primary);
     font-size: var(--text-lg);
     font-weight: var(--weight-title);
     line-height: var(--leading-tight);
@@ -50,7 +51,7 @@
 
 .pane-content-header p {
     margin: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-sm);
     line-height: var(--leading-normal);
 }
@@ -81,22 +82,6 @@
     flex: 1;
 }
 
-.pane-count-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 17px;
-    padding: 0 var(--space-1-5);
-    border-radius: var(--radius-pill);
-    background: var(--accent-bg-active);
-    color: var(--accent);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-semibold);
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-}
-
 /* Search is one bordered control — but only when it has a search surface to
    host. When collapsed, the wrapper is invisible and the toggle reads as a
    plain icon button (borderless, background only on hover); when open, the
@@ -105,39 +90,35 @@
    jump between states. Width is 60% of the list column so it stays compact. */
 .pane-search {
     display: flex;
-    align-items: stretch;
-    height: 22px;
+    align-items: center;
+    height: var(--control-height-search-sm);
     flex: 0 0 auto;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
+    border: none;
+    border-radius: var(--r-pill);
     background: transparent;
     overflow: hidden;
     transition:
-        border-color 0.12s ease,
-        background 0.12s ease,
-        box-shadow 0.12s ease;
+        background-color var(--duration-hover) var(--ease-out),
+        box-shadow var(--duration-hover) var(--ease-out);
 }
 
-/* Open state takes the full header row — the title and count are hidden while
-   searching, so the box gets all of it. `flex: 1` (not width: 100%) so it fills
-   whatever the row offers without overflowing the header padding. */
 .pane-search.open {
-    height: 26px;
+    height: var(--control-height-search-sm);
     flex: 1;
-    border-color: var(--border);
-    background: var(--bg-secondary);
+    background: var(--bg-tonal);
 }
 
-.pane-search.open:focus-within {
-    border-color: var(--accent);
-    box-shadow: var(--focus-ring);
+/* Closed search sits beside a 22x22 IconButton in the pane header; match its
+   box so the two icons share one center line. */
+.pane-header .pane-search:not(.open) {
+    height: 22px;
 }
 
 /* In collapsed state the toggle is the whole control — give it a hover
    affordance so it reads as a button, even without a border. */
 .pane-search:not(.open) .pane-search-toggle:hover {
-    background: var(--hover-overlay);
-    color: var(--fg);
+    background: var(--bg-hover);
+    color: var(--text-primary);
 }
 
 /* Collapsed: flex-basis 0 and clipped, so it takes no space and the toggle is
@@ -166,20 +147,11 @@
     opacity: 1;
 }
 
-/* Borderless inside the shared control; the divider lives on the toggle. */
 .pane-search-input {
     width: 100%;
+    min-width: 0;
     height: 100%;
-    font-size: var(--text-sm);
-    padding: 0 var(--space-2);
-    border: none;
     background: transparent;
-    border-radius: 0;
-    color: var(--fg);
-}
-
-.pane-search-input:focus-visible {
-    outline: none;
     box-shadow: none;
 }
 
@@ -193,7 +165,7 @@
     padding: 0;
     background: transparent;
     border: none;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     cursor: pointer;
     transition:
         background 0.12s ease,
@@ -205,13 +177,13 @@
    The icon sits on the same surface as the input; colour alone marks its state. */
 
 .pane-search-toggle.active {
-    color: var(--brand-orange);
+    color: var(--accent-control);
 }
 
 /* Open state: hover only shifts the icon colour — no background, so nothing
    re-introduces a chip outline around it. */
 .pane-search.open .pane-search-toggle:hover {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 
 /* ── per-session running indicator ──
@@ -221,8 +193,8 @@
     flex: 0 0 auto;
     width: 6px;
     height: 6px;
-    border-radius: var(--radius-circle);
-    background: var(--muted);
+    border-radius: 50%;
+    background: var(--text-muted);
     opacity: 0.5;
 }
 .session-status-dot.running {
@@ -231,7 +203,7 @@
     animation: session-pulse 1.2s ease-in-out infinite;
 }
 .session-status-dot.waiting {
-    background: var(--warning);
+    background: var(--warn);
     opacity: 1;
 }
 .session-status-dot.error {
@@ -256,7 +228,7 @@
     flex: 0 0 auto;
     width: 6px;
     height: 6px;
-    border-radius: var(--radius-circle);
+    border-radius: 50%;
     background: var(--accent);
 }
 .session-load-error {
@@ -271,7 +243,7 @@
 .session-load-error button {
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font: inherit;
 }
@@ -292,47 +264,6 @@
 
 /* ── Pane scaffolding (Channels + Plugins share these shapes) ── */
 
-.pane-config-hint {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2-5);
-    padding: var(--space-2) var(--space-3);
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-tint);
-    color: var(--fg-dim);
-    font-size: var(--text-xs);
-}
-
-.pane-restart-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-2-5) var(--space-4);
-    background: var(--accent-bg-active);
-    border: 1px solid var(--accent-border);
-    border-radius: var(--radius-md);
-    font-size: var(--text-base);
-    color: var(--fg);
-}
-
-.pane-loading,
-.pane-empty {
-    color: var(--fg-dim);
-    font-size: var(--text-base);
-    padding: var(--space-1) 0;
-}
-
-.pane-section-title {
-    margin: 0;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-title);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--fg-dim);
-}
-
 /* Card shell — flex column so per-pane rows stack with a consistent gap.
    name truncates with ellipsis; desc clamps to two lines so a long
    description can't crowd out the action buttons. */
@@ -342,11 +273,11 @@
     flex-direction: column;
     gap: var(--space-1-5);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-md);
     /* Its own surface step — a card on the panel has to read as a card. */
-    background: var(--bg-card);
-    color: var(--fg);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
 }
 .pane-card-header {
     display: flex;
@@ -361,7 +292,7 @@
 .pane-card-name {
     font-size: var(--text-base);
     font-weight: var(--weight-title);
-    color: var(--fg);
+    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -370,14 +301,14 @@
 }
 .pane-card-version {
     font-size: var(--text-2xs);
-    color: var(--fg-dim);
-    font-family: var(--mono);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
     flex-shrink: 0;
 }
 .pane-card-desc {
     margin: 0;
     font-size: var(--text-xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     display: -webkit-box;
@@ -390,13 +321,69 @@
 .pane-card-message {
     margin: 0;
     font-size: var(--text-xs);
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
-.agents-list-item:focus-visible,
-.tools-list-item:focus-visible,
+.agents-list-body,
+.skills-list-body,
+.tools-list-body {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.agents-list-item,
+.skills-list-item {
+    min-height: 126px;
+}
+
+.agents-detail-name,
+.skills-detail-name,
+.tools-detail-name {
+    margin: 0 0 var(--space-1-5) 0;
+    font-size: var(--text-lg);
+    font-weight: var(--weight-title);
+    overflow-wrap: anywhere;
+}
+
+.agents-detail-description,
+.skills-detail-description,
+.tools-detail-description {
+    margin: 0 0 var(--space-4) 0;
+    font-size: var(--text-base);
+    color: var(--text-muted);
+    line-height: var(--leading-normal);
+}
+
+.agents-detail-content-label,
+.skills-detail-content-label,
+.tools-detail-schema-label {
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin: 0 0 var(--space-1-5) 0;
+    font-weight: var(--weight-title);
+}
+
+.agents-detail-loading,
+.skills-detail-loading {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-style: italic;
+    margin: 0;
+}
+
+.agents-detail-content-error,
+.skills-detail-content-error {
+    color: var(--danger);
+    font-size: var(--text-sm);
+    margin: 0;
+}
+
 .memory-global-card:focus-visible,
 .memory-topic-card:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 2px;
 }

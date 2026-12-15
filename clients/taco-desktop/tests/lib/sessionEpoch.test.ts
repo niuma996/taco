@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { SessionEpochs } from "../../src/lib/sessionEpoch.ts";
-import { SidecarEpochs } from "../../src/lib/sidecarEpoch.ts";
+import { SidecarEpochs } from "../../src/lib/sessionSync.ts";
 
 describe("SessionEpochs", () => {
     it("returns 'new' on first observe, 'unchanged' on repeat, 'replaced' on instance change", () => {

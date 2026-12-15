@@ -24,6 +24,7 @@ const request: CommandPermissionRequest = {
     sessionId: asSessionId("s1"),
     toolCallId: asToolCallId("tc-1"),
     command: "rm -rf build",
+    kind: "command",
     evaluation: { behavior: "ask", risk: "destructive", reason: "deletes a directory" },
 };
 

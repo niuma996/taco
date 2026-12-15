@@ -9,6 +9,7 @@
 import type {
     ChannelStatusEntry,
     CommandPermissionRequest,
+    EventParams,
     PlanStateUpdatedParams,
     ServerPush,
     SessionRenamedParams,
@@ -28,7 +29,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef } from "react";
-import type { SessionEventLike, SessionEventParams } from "../lib/chat/chatUtils";
+import type { SessionEventLike } from "../lib/chat/chatUtils";
 import { getSessionState } from "../lib/chat/sessionState";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -44,7 +45,7 @@ import {
     invalidateWorkspaceAssociationsQueries,
 } from "../lib/queries/queryClient";
 import { SessionPushProcessor, type SnapshotRecovery } from "../lib/sessionPushProcessor";
-import { bindSessionSynchronization } from "../lib/sessionSynchronization";
+import { bindSessionSynchronization } from "../lib/sessionSync";
 import { bannerSeverity, formatForBanner, parseLogLine } from "../lib/sidecarLogLine";
 import { createCoalescer, WORK_OVERVIEW_COALESCE_MS } from "../lib/workOverview";
 import { useStableCallback } from "./primitives/useStableCallback";
@@ -181,7 +182,6 @@ export function getSessionRecoveryTargets(
     for (const [cwd, ws] of Object.entries(workspaces)) {
         const ids = new Set([
             ...Object.keys(ws.sessionStatesById),
-            ...Object.keys(ws.pendingBySessionId),
             ...(cwd === activeCwd && ws.activeSession ? [ws.activeSession] : []),
         ]);
         const waiting = new Set<string>();
@@ -199,7 +199,7 @@ export function getSessionRecoveryTargets(
             const needsAnswer =
                 waiting.has(sid) || (session && Object.keys(session.askUserPending).length > 0);
             const running =
-                ws.pendingBySessionId[sid] ||
+                Boolean(session?.pending) ||
                 (session &&
                     (session.execution === "running" ||
                         Object.keys(session.agentToolPending).length > 0 ||
@@ -209,7 +209,7 @@ export function getSessionRecoveryTargets(
                 needsAnswer ||
                 running ||
                 (session && (session.execution === "unknown" || session.sync !== "current")) ||
-                ws.queuedBySessionId[sid]?.length
+                session?.queued.length
             ) {
                 targets.push({
                     cwd,
@@ -369,7 +369,7 @@ export function normalizePushFrame(p: ServerPush, dispatch: (a: SidecarAction) =
 
         // Build a session event and dispatch as EVENT or CHILD_MESSAGE_EVENT.
         case PushMethods.Event: {
-            const ev = (p.params as SessionEventParams | undefined)?.event;
+            const ev = (p.params as EventParams | undefined)?.event;
             if (!ev) return;
             return void dispatch(
                 p.sessionKind === "subagent"

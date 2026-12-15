@@ -84,8 +84,10 @@ describe("ToolCardShell regions", () => {
             />,
         );
 
+        // The card's state class carries the status colour; the icon itself
+        // only needs the shared icon class.
         assert.ok(container.querySelector(".tool-card.error"));
-        assert.ok(container.querySelector(".tool-card-icon--error"));
+        assert.ok(container.querySelector(".tool-card-icon"));
         assert.ok(screen.getByText("shell"));
     });
 

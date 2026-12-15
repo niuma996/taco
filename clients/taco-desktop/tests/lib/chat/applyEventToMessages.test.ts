@@ -195,28 +195,6 @@ describe("applyEventToMessages — tool execution", () => {
         assert.equal(asst.tools[0]?.status, "running");
     });
 
-    it("tool_update → 写 partialResult 字符串", () => {
-        const start = asEv({
-            type: "message_start",
-            message: { timestamp: "t1", role: "assistant" },
-        });
-        const started = applyEventToMessages([], start, baseOpts).messages;
-        const toolStart = asEv({
-            type: "tool_start",
-            toolCallId: "tc1",
-            toolName: "Read",
-        });
-        const after1 = applyEventToMessages(started, toolStart, baseOpts).messages;
-        const update = asEv({
-            type: "tool_update",
-            toolCallId: "tc1",
-            partialResult: "partial data",
-        });
-        const { messages } = applyEventToMessages(after1, update, baseOpts);
-        const asst = messages[0] as Extract<UiMessage, { kind: "assistant" }>;
-        assert.equal(asst.tools[0]?.resultText, "partial data");
-    });
-
     it("tool_update（pi 形状：content + details）→ 取 content 文本并透传 details", () => {
         const start = asEv({
             type: "message_start",

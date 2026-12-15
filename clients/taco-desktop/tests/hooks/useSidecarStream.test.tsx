@@ -55,6 +55,7 @@ function deferred<T>() {
 }
 function frame(sid: string, seq: number): ServerPush {
     return {
+        jsonrpc: "2.0",
         method: "session.event",
         workspace: asWorkspaceId("/w"),
         session: asSessionId(sid),
@@ -165,6 +166,7 @@ describe("useSidecarStream isolation", () => {
 
         await act(async () =>
             h.push({
+                jsonrpc: "2.0",
                 method: PushMethods.WorkspaceAssociationsChanged,
                 workspace: asWorkspaceId("/w"),
                 params: { key: { scope: "workspace", id: "/w" } },
@@ -210,6 +212,7 @@ describe("useSidecarStream isolation", () => {
             const params = { projectRoot: "/project", path: "/worktrees/feature", kind };
             await act(async () =>
                 h.push({
+                    jsonrpc: "2.0",
                     method: PushMethods.WorktreeChanged,
                     workspace: WORKSPACE_ANY,
                     params,

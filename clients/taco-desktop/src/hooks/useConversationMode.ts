@@ -1,6 +1,6 @@
-import { IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX, IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { WorkspaceMode } from "../lib/conversationMode.ts";
+import { modeForCwd, type WorkspaceMode } from "../lib/conversationMode.ts";
 
 export interface UseConversationModeOptions {
     /** The active workspace, or the active IM conversation (`im://…`). */
@@ -37,9 +37,7 @@ export function useConversationMode(
     options: UseConversationModeOptions,
 ): ConversationModeController {
     const { activeCwd, startupMode, startupReady, channelsSettled, canUseChannels } = options;
-    const [mode, setMode] = useState<WorkspaceMode>(() =>
-        activeCwd.startsWith(IM_CWD_PREFIX) ? "im" : "workspace",
-    );
+    const [mode, setMode] = useState<WorkspaceMode>(() => modeForCwd(activeCwd));
     const startupAppliedRef = useRef(false);
     const userChoseRef = useRef(false);
     const downgradedRef = useRef(false);
@@ -53,15 +51,15 @@ export function useConversationMode(
         if (!startupAppliedRef.current) return;
         if (!activeCwd) return;
         if (firstResolve) return;
-        setMode(activeCwd.startsWith(IM_CWD_PREFIX) ? "im" : "workspace");
+        setMode(modeForCwd(activeCwd));
     }, [activeCwd]);
 
     useEffect(() => {
         if (startupAppliedRef.current) return;
         if (!startupReady) return;
         startupAppliedRef.current = true;
-        if (activeCwd.startsWith(IM_CWD_PREFIX)) {
-            setMode("im");
+        if (activeCwd.startsWith(IM_CWD_PREFIX) || activeCwd.startsWith(BOT_CWD_PREFIX)) {
+            setMode(modeForCwd(activeCwd));
             return;
         }
         setMode(startupMode ?? "workspace");

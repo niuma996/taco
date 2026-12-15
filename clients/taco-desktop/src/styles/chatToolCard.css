@@ -1,13 +1,14 @@
-/* chatToolCard.css — generic tool card (running/error/ok states, head, result, permission); split from chat.css */
+/* chatToolCard.css — generic tool card (running/error/ok states, head, result, permission). */
 
 .tool-card {
     margin-top: 0.4rem;
     padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    /* Matches .message.user — the card is the other filled surface in the
-       stream, and a smaller radius made the two read as different tiers. */
-    border-radius: var(--radius-lg);
-    background: var(--surface-tint);
+    /* Flat card: no outline at all. The tonal-2 step above the assistant
+       bubble's tonal surface is what separates the card, and a hairline on
+       every card turned a long tool stream into a stack of frames. */
+    border: none;
+    border-radius: var(--r-md);
+    background: var(--bg-tonal-2);
     font-size: 0.85em;
     /* Same flex-shrink guard as `.message` — without min-width: 0 the wide
        `<pre>` inside .tool-card-result can push the tool card (and with it,
@@ -22,26 +23,26 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    font-weight: 500;
+    font-weight: var(--weight-medium);
 }
 .tool-card-icon {
     flex-shrink: 0;
 }
 .tool-card.running .tool-card-icon {
-    color: var(--brand-orange);
+    color: var(--accent-control);
 }
 .tool-card.error .tool-card-icon {
-    color: var(--error);
+    color: var(--danger);
 }
 .tool-card.ok .tool-card-icon {
-    color: var(--user);
+    color: var(--ok);
 }
 .tool-card-name {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .tool-card-summary {
-    color: var(--fg-dim);
-    font-family: var(--mono);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
     word-break: break-all;
     /* Takes the slack so the raw-args toggle stays pinned right; min-width keeps
        a long summary from pushing the button out of the card. */
@@ -55,7 +56,7 @@
     margin-left: auto;
 }
 .tool-card-raw-chevron {
-    transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: transform var(--duration-press) var(--ease-out);
 }
 .tool-card-raw-chevron--open {
     transform: rotate(90deg);
@@ -66,19 +67,21 @@
 .tool-card-raw {
     margin: 0.3rem 0 0 1.4rem;
     padding: 0.3rem 0.5rem;
-    background: var(--tool-result-bg, var(--input-bg));
-    border: 1px solid var(--code-block-border);
-    border-radius: var(--radius-xs);
+    /* One step back down to the surface: the block sits inside a tonal card,
+       so it needs the lighter step, not a second frame. */
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-xs);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     /* Bounded so a large args payload scrolls instead of burying the result. */
     max-height: 320px;
     overflow-y: auto;
     font-size: 0.9em;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     /* Fades in as it opens. The block is not kept mounted while closed —
        the args are serialized on demand, so a collapsed card pays nothing. */
-    animation: ui-enter var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-enter var(--duration-press) var(--ease-out);
 }
 .tool-card-raw .shiki {
     margin: 0;
@@ -90,33 +93,32 @@
 .tool-card-result {
     margin: 0.3rem 0 0 1.4rem;
     padding: 0.3rem 0.5rem;
-    background: var(--tool-result-bg, var(--input-bg));
-    border: 1px solid var(--code-block-border);
-    border-radius: var(--radius-xs);
+    background: var(--bg-surface);
+    border: none;
+    border-radius: var(--r-xs);
     white-space: pre-wrap;
     /* pre-wrap only breaks on whitespace; tool output is often a single
        long shell command with no break opportunities, so allow wrap
        anywhere to keep the pane from getting a horizontal scrollbar. */
     overflow-wrap: anywhere;
     font-size: 0.9em;
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
-/* Light theme: light fallback cards and command blocks share --tool-result-bg. See :root[data-theme="light"] below. */
 .tool-card-result.streaming {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .tool-card-permission {
     margin: 0.4rem 0 0 1.4rem;
-    color: var(--fg);
+    color: var(--text-primary);
 }
 /* Shared by the tool card and the pending-approvals panel (CommandPermissionPrompt). */
 .permission-prompt-command {
-    font-family: var(--mono);
+    font-family: var(--font-mono);
     font-size: 0.85em;
     margin-top: 0.25rem;
     padding: 0.25rem 0.35rem;
-    background: var(--input-bg);
-    border-radius: var(--radius-xs);
+    background: var(--bg-tonal);
+    border-radius: var(--r-xs);
     word-break: break-all;
 }
 /* A config change lists the fields it touches, one per line — there is no
@@ -143,15 +145,15 @@
 .permission-prompt-buttons {
     display: inline-flex;
     max-width: 100%;
-    border-radius: var(--radius-pill);
-    background: var(--input-bg);
+    border-radius: var(--r-pill);
+    background: var(--bg-tonal);
     /* Clips hover fills and separators to the pill's curved ends. */
     overflow: hidden;
 }
 .permission-prompt-buttons button {
     border: none;
     background: transparent;
-    color: var(--fg);
+    color: var(--text-primary);
     cursor: pointer;
     padding: 0.25rem 0.65rem;
     white-space: nowrap;
@@ -162,34 +164,34 @@
 /* Keyboard focus: the pill's overflow:hidden would clip an outer ring on
    the end buttons, so the outline draws inside the button instead. */
 .permission-prompt-buttons button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: -2px;
 }
 .permission-prompt-buttons button + button {
-    box-shadow: inset 1px 0 0 var(--border);
+    box-shadow: inset 1px 0 0 var(--border-soft);
 }
 .permission-prompt-buttons button.permission-allow {
-    color: var(--success);
+    color: var(--ok);
 }
 /* "Always allow" writes a persistent global rule — the widest blast radius
    on the pill — so it carries warning color and weight instead of blending
    in with the one-shot allows. */
 .permission-prompt-buttons button.permission-allow--global {
-    color: var(--warning);
+    color: var(--warn);
     font-weight: 600;
 }
 .permission-prompt-buttons button.permission-deny {
-    color: var(--error);
+    color: var(--danger);
 }
 .permission-prompt-buttons button:hover:not(:disabled) {
-    background: var(--hover-overlay);
+    background: var(--bg-hover);
 }
 .permission-prompt-buttons button:disabled {
     opacity: 0.6;
     cursor: not-allowed;
 }
 .permission-prompt-actions .permission-error {
-    color: var(--error);
+    color: var(--danger);
     font-size: 0.85em;
     width: 100%;
 }
@@ -206,14 +208,20 @@
 }
 .pending-approval {
     padding: 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
-    color: var(--fg);
+    border: none;
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
+}
+/* Step nested command and button pills back onto --bg-surface so they stay
+   legible inside a --bg-tonal approval card. */
+.pending-approval .permission-prompt-command,
+.pending-approval .permission-prompt-buttons {
+    background: var(--bg-surface);
 }
 .pending-approval-source {
     margin-top: 0.3rem;
-    color: var(--fg-muted);
+    color: var(--text-muted);
     font-size: var(--text-sm);
 }
 

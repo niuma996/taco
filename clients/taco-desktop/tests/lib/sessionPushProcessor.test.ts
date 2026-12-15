@@ -6,6 +6,7 @@ import {
     type ServerPush,
     type SessionEventsGetResult,
 } from "@taco-ai/protocol";
+import type { SessionEventLike } from "../../src/lib/chat/chatUtils";
 import { getSessionState } from "../../src/lib/chat/sessionState";
 import {
     createEmptyWorkspace,
@@ -16,6 +17,7 @@ import { SessionPushProcessor } from "../../src/lib/sessionPushProcessor.ts";
 
 function frame(seq: number): ServerPush {
     return {
+        jsonrpc: "2.0",
         method: "session.event",
         workspace: asWorkspaceId("/workspace"),
         session: asSessionId("session"),
@@ -509,7 +511,7 @@ it("keeps execution unknown after snapshot catch-up until a new contiguous lifec
                 sid: push.session ?? "session",
                 now: 1,
                 suppressedThinking: false,
-                ev: (push.params as { event: { type: "run_start" | "run_end" } }).event,
+                ev: (push.params as { event: SessionEventLike }).event,
             });
         },
         onSyncState: (cwd, sid, sync) => {
@@ -520,10 +522,10 @@ it("keeps execution unknown after snapshot catch-up until a new contiguous lifec
     await processor.reconcile("/workspace", "session");
     assert.equal(getSessionState(state["/workspace"], "session")?.sync, "current");
     assert.equal(getSessionState(state["/workspace"], "session")?.execution, "unknown");
-    assert.equal(state["/workspace"]?.pendingBySessionId.session, undefined);
+    assert.equal(getSessionState(state["/workspace"], "session")?.pending, false);
     await processor.process({ ...frame(10), params: { event: { type: "run_start" } } });
     assert.equal(getSessionState(state["/workspace"], "session")?.execution, "running");
-    assert.equal(state["/workspace"]?.pendingBySessionId.session, true);
+    assert.equal(getSessionState(state["/workspace"], "session")?.pending, true);
     await processor.process({ ...frame(11), params: { event: { type: "run_end" } } });
     assert.equal(getSessionState(state["/workspace"], "session")?.execution, "idle");
     assert.equal(getSessionState(state["/workspace"], "session")?.sync, "current");
@@ -566,5 +568,5 @@ it("probes execution when reconnecting with no missed lifecycle event", async ()
 
     assert.equal(getSessionState(state["/workspace"], "session")?.execution, "running");
     assert.equal(getSessionState(state["/workspace"], "session")?.sync, "current");
-    assert.equal(state["/workspace"]?.pendingBySessionId.session, true);
+    assert.equal(getSessionState(state["/workspace"], "session")?.pending, true);
 });

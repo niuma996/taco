@@ -94,41 +94,41 @@ describe("useRightPanel — view ownership", () => {
 describe("useRightPanel — width", () => {
     it("falls back to the default share with nothing persisted", () => {
         const { result } = renderHook(() => useRightPanel());
-        // 30% of the 1096px chat area (1440 - 56 rail - 288 sidebar).
-        assert.equal(result.current.width, 329);
+        // 30% of the 1128px chat area (1440 - 22 gutters - 280 sidebar - 10 gap).
+        assert.equal(result.current.width, 338);
     });
 
     it("restores a persisted share", () => {
         localStorage.setItem(LS_RIGHT_PANEL_RATIO, JSON.stringify(0.4));
         const { result } = renderHook(() => useRightPanel());
-        assert.equal(result.current.width, 438);
+        assert.equal(result.current.width, 451);
     });
 
     it("keeps the share when the sidebar collapses", () => {
         const { result } = renderHook(() => useRightPanel(true));
-        // Same 30%, but the chat area is now the whole layout.
-        assert.equal(result.current.width, 415);
+        // Same 30%, now against the 1418px chat area (1440 - 22 gutters).
+        assert.equal(result.current.width, 425);
     });
 
     it("raises the share to the 250px floor on a narrow layout", () => {
-        // 800 - 56 - 220 = 524px chat area → the floor needs 48% of it.
-        setViewport(800);
+        // 840 - 312 = 528px chat area → the 250px floor wins (~47.3%).
+        setViewport(840);
         const { result } = renderHook(() => useRightPanel(false));
         assert.equal(result.current.width, 250);
     });
 
     it("never renders below the default share", () => {
-        // 30% of the 1096px chat area is 329px — the wider of the two floors.
+        // 30% of the 1128px chat area is 338px — the wider of the two floors.
         localStorage.setItem(LS_RIGHT_PANEL_RATIO, JSON.stringify(0.05));
         const { result } = renderHook(() => useRightPanel(false));
-        assert.equal(result.current.width, 329);
+        assert.equal(result.current.width, 338);
     });
 
     it("lets the 50% ceiling win over the floor on a very narrow layout", () => {
-        // 600 - 56 - 220 = 324px chat area → half of it is 162px.
+        // 600 - 312 = 288px chat area → half of it is 144px.
         setViewport(600);
         const { result } = renderHook(() => useRightPanel(false));
-        assert.equal(result.current.width, 162);
+        assert.equal(result.current.width, 144);
     });
 
     it("does not overwrite the stored preference when clamping down", () => {
@@ -144,12 +144,12 @@ describe("useRightPanel — width", () => {
 
     it("re-derives the width on window resize", async () => {
         const { result } = renderHook(() => useRightPanel(false));
-        assert.equal(result.current.width, 329);
+        assert.equal(result.current.width, 338);
 
         setViewport(1000);
         window.dispatchEvent(new Event("resize"));
         await flushResize();
-        // 1000 - 56 - 220 = 724px chat area → the floor needs 34.5% of it.
+        // 1000 - 312 = 688px chat area → 250px floor wins (~36.3%).
         assert.equal(result.current.width, 250);
     });
 
@@ -191,11 +191,11 @@ describe("useRightPanel — width", () => {
     it("moves the announced minimum with the chat area", async () => {
         const { result } = renderHook(() => useRightPanel(false));
 
-        // 1000 - 56 - 220 = 724px chat area → the 250px floor is 34.5%.
+        // 1000 - 312 = 688px chat area → the 250px floor is 36.3%.
         setViewport(1000);
         window.dispatchEvent(new Event("resize"));
         await flushResize();
 
-        assert.equal(result.current.resizeHandleProps["aria-valuemin"], 35);
+        assert.equal(result.current.resizeHandleProps["aria-valuemin"], 36);
     });
 });

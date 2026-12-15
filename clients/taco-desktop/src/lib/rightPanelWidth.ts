@@ -17,12 +17,15 @@ export const RIGHT_PANEL_MAX_RATIO = 0.5;
 const RIGHT_PANEL_MIN_WIDTH = 250;
 
 /**
- * Activity rail width, mirroring `--rail-width` in theme.css. Duplicated in
- * JS for the same reason as `--pane-width`: a custom property holding a
- * `clamp()` comes back unresolved from getComputedStyle, and this one is
- * read on every layout computation. Keep in sync with theme.css.
+ * Sidebar width in px, mirroring `--sidebar-w` (280px) in theme.css.
  */
-const RAIL_WIDTH = 56;
+const SIDEBAR_WIDTH = 280;
+
+/** Horizontal outer shell gutters (`padding: 0 12px 12px 10px` → 22px). */
+const SHELL_HORIZONTAL_PADDING = 22;
+
+/** Gap between `.sidebar-shell` and `.main-stage` when sidebar is expanded (`gap: 10px`). */
+const SIDEBAR_STAGE_GAP = 10;
 
 /** Stand-in when the viewport size is unavailable or nonsensical. */
 const FALLBACK_VIEWPORT_WIDTH = 1440;
@@ -33,25 +36,22 @@ function validViewport(viewportWidth: number): number {
         : FALLBACK_VIEWPORT_WIDTH;
 }
 
-/**
- * Sidebar width in px, mirroring `--pane-width` in theme.css
- * (`clamp(220px, 20vw, 340px)`). Duplicated in JS because custom properties
- * holding a `clamp()` come back unresolved from getComputedStyle, so the
- * value cannot be read back from CSS. Keep in sync with theme.css.
- */
-export function sidebarWidthPx(viewportWidth: number, collapsed: boolean): number {
+/** Sidebar width in px, mirroring `--sidebar-w` in theme.css. */
+export function sidebarWidthPx(_viewportWidth: number, collapsed: boolean): number {
     if (collapsed) return 0;
-    return Math.min(340, Math.max(220, validViewport(viewportWidth) * 0.2));
+    return SIDEBAR_WIDTH;
 }
 
 /**
- * The chat area the panel shares with the chat column: the layout width minus
- * the sidebar. The layout's own 12px of margin is not subtracted — it moves
- * the panel by less than 4px.
+ * The chat area the panel shares with the chat column: the viewport width minus
+ * the shell's horizontal gutters (22px) and, when expanded, the sidebar (280px)
+ * plus the stage gap (10px).
  */
 export function chatAreaWidth(viewportWidth: number, collapsed: boolean): number {
-    const layout = validViewport(viewportWidth) - RAIL_WIDTH;
-    return Math.max(0, layout - sidebarWidthPx(viewportWidth, collapsed));
+    const reserved =
+        SHELL_HORIZONTAL_PADDING +
+        (collapsed ? 0 : sidebarWidthPx(viewportWidth, collapsed) + SIDEBAR_STAGE_GAP);
+    return Math.max(0, validViewport(viewportWidth) - reserved);
 }
 
 /**

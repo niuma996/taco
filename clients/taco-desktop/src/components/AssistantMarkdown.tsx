@@ -8,7 +8,7 @@ import {
     ensureLanguages,
     fenceLanguages,
     getHighlighter,
-    getHighlighterVersion,
+    getLanguagesReadyKey,
     SHIKI_THEMES,
     subscribeHighlighter,
 } from "../lib/shikiHighlighter";
@@ -90,6 +90,7 @@ class BoundedCache implements HighlightCache {
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm];
 const NO_REHYPE_PLUGINS: PluginList = [];
 const COMPONENTS = { pre: CodeBlockWithCopy, table: ScrollableTable };
+const NOOP_SUBSCRIBE = (): (() => void) => () => undefined;
 
 let shikiPlugins: { highlighter: Highlighter; plugins: PluginList } | null = null;
 
@@ -119,6 +120,10 @@ interface AssistantMarkdownProps {
     text: string;
     /** Optional className for the outer wrapper div. */
     className?: string;
+    /** Extra element overrides merged over the defaults. Callers must memoize. */
+    components?: Options["components"];
+    /** Custom URL sanitizer (e.g. to allow an in-app scheme). Callers must memoize. */
+    urlTransform?: Options["urlTransform"];
 }
 
 /**
@@ -135,28 +140,41 @@ interface AssistantMarkdownProps {
  * Overrides `components.pre` rather than `components.code` — inline code
  * never wraps in `<pre>`, so `pre` cleanly separates the two rendering paths.
  */
-export function AssistantMarkdown({ text, className }: AssistantMarkdownProps) {
-    // Re-render when the highlighter becomes ready or a grammar finishes loading.
-    const highlighterVersion = useSyncExternalStore(subscribeHighlighter, getHighlighterVersion);
-    const highlighter = getHighlighter();
+export function AssistantMarkdown({
+    text,
+    className,
+    components,
+    urlTransform,
+}: AssistantMarkdownProps) {
     const langs = useMemo(() => fenceLanguages(text), [text]);
-    // A no-op once loaded; the version bump re-runs this render path.
-    ensureLanguages(langs);
+    const hasFencedLangs = langs.length > 0;
+    // Subscribe only when the message actually contains language-tagged code
+    // fences, and only re-render when one of *this message's* languages loads.
+    const langReadyKey = useSyncExternalStore(
+        hasFencedLangs ? subscribeHighlighter : NOOP_SUBSCRIBE,
+        () => getLanguagesReadyKey(langs),
+    );
+    const highlighter = hasFencedLangs ? getHighlighter() : null;
+    // A no-op once loaded; the language-key change re-runs this render path.
+    if (hasFencedLangs) {
+        ensureLanguages(langs);
+    }
 
     // Synchronous react-markdown re-parses on every render; parse only when
-    // the text or the available grammars change.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: highlighterVersion is the trigger — a newly loaded grammar must re-highlight the same text.
+    // the text or this message's loaded grammars change.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: langReadyKey is the trigger — a newly loaded grammar for this message must re-highlight the same text.
     const body: ReactNode = useMemo(
         () => (
             <Markdown
                 remarkPlugins={REMARK_PLUGINS}
                 rehypePlugins={rehypePluginsFor(highlighter)}
-                components={COMPONENTS}
+                components={components ? { ...COMPONENTS, ...components } : COMPONENTS}
+                urlTransform={urlTransform}
             >
                 {text}
             </Markdown>
         ),
-        [text, highlighter, highlighterVersion],
+        [text, highlighter, langReadyKey, components, urlTransform],
     );
 
     return <div className={className ?? "md-assistant"}>{body}</div>;

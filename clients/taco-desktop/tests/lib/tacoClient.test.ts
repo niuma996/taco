@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
     asWorkspaceId,
     CURRENT_SESSION_FORMAT_VERSION,
+    ErrorCodes,
+    JsonRpcErrorCodes,
     SIDECAR_PROTOCOL_VERSION,
 } from "@taco-ai/protocol";
 import { FAST_RPC_METHODS, FAST_RPC_TIMEOUT_MS, UNBOUNDED_RPC_METHODS } from "@taco-ai/shared";
@@ -44,8 +46,8 @@ class FakeSidecarClient implements SidecarClient {
                 queueMicrotask(() => {
                     this.pushHandler?.({
                         line: JSON.stringify({
+                            jsonrpc: "2.0",
                             id: req.id,
-                            ok: true,
                             result: {
                                 serverVersion: "test",
                                 serverCapabilities: {
@@ -104,15 +106,15 @@ class FakeSidecarClient implements SidecarClient {
     /** Push a synthetic response frame as if the server sent it. Tests use this
      *  to inject not_initialized errors or success results for non-initialize
      *  RPCs (which the fake otherwise leaves unanswered). */
-    emitResponse(id: string, ok: boolean, payload: Record<string, unknown>): void {
+    emitResponse(id: string, _ok: boolean, payload: Record<string, unknown>): void {
         this.pushHandler?.({
-            line: JSON.stringify({ id, ok, ...payload }),
+            line: JSON.stringify({ jsonrpc: "2.0", id, ...payload }),
         });
     }
 
     emitPush(frame: Record<string, unknown>): void {
         this.pushHandler?.({
-            line: JSON.stringify(frame),
+            line: JSON.stringify({ jsonrpc: "2.0", ...frame }),
         });
     }
 
@@ -643,7 +645,11 @@ test("call() self-heals a not_initialized error from a stale connection", async 
     // Server-side response: not_initialized. The call() retry path catches
     // this and re-sends once the new handshake resolves.
     sidecar.emitResponse(firstId, false, {
-        error: { code: "not_initialized", message: "stale connection" },
+        error: {
+            code: JsonRpcErrorCodes.NotInitialized,
+            message: "stale connection",
+            data: { code: ErrorCodes.NotInitialized },
+        },
     });
 
     // After the retry, the dispatcher must re-send the same RPC and get a
@@ -684,7 +690,11 @@ test("call() does not retry not_initialized when the handshake itself fails", as
     const firstId = sidecar.lastNonInitializeId();
     assert.ok(firstId);
     sidecar.emitResponse(firstId, false, {
-        error: { code: "not_initialized", message: "stale connection" },
+        error: {
+            code: JsonRpcErrorCodes.NotInitialized,
+            message: "stale connection",
+            data: { code: ErrorCodes.NotInitialized },
+        },
     });
     // Daemon dies AND will not ack the retry's reconnect handshake. Without
     // ackInitialize, the retry's ensureInitialized handshake hangs on the
