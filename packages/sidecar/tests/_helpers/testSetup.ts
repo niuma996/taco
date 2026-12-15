@@ -18,6 +18,12 @@ import { after } from "node:test";
 const home = mkdtempSync(join(tmpdir(), "taco-test-home-"));
 process.env.TACO_HOME = home;
 
+// Git commands and RPC waits can exceed the production budgets when many test
+// workers share the machine; widening here keeps real slowness from surfacing
+// as aborted-request flakes. Production values stay 5s/10s.
+process.env.TACO_GIT_COMMAND_TIMEOUT_MS ??= "30000";
+process.env.TACO_GIT_REQUEST_TIMEOUT_MS ??= "30000";
+
 process.on("exit", () => {
     rmSync(home, { recursive: true, force: true });
 });

@@ -10,6 +10,12 @@
  * workspace.policies runs serially because its real chokidar watcher needs an
  * idle machine to receive filesystem events reliably under the full suite.
  *
+ * The real-Git worktree/daemon files each rebuild temp repositories and
+ * subprocesses; together they dominate the wall clock (measured 2026-12-10:
+ * 6 files ≈ 490 s serially, 72% of all test time under 6 workers). The default
+ * run excludes them; `--integration` runs exactly that lane and `--shard` (CI)
+ * still covers everything.
+ *
  * --shard 1/2 splits the parallel batch; the serial slot runs only on shard one.
  * Two measured halves took 57.7 s and 54.6 s versus 96.6 s for the whole suite.
  */
@@ -30,10 +36,27 @@ const concurrency = Math.max(2, Math.min(cores - 2, 6));
 // event, so it runs in its own slot after the parallel batch.
 const SERIAL_FILES = ["packages/sidecar/tests/runtime/workspace.policies.test.ts"];
 
+// Real-Git / real-socket integration lane, excluded from the default run.
+const INTEGRATION_FILES = [
+    "packages/sidecar/tests/git/gitService.test.ts",
+    "packages/sidecar/tests/workspace/worktreeService.test.ts",
+    "packages/sidecar/tests/workspace/worktreeReconciliation.test.ts",
+    "packages/sidecar/tests/server/worktreeLifecycle.test.ts",
+    "packages/sidecar/tests/server/worktreeAvailability.test.ts",
+    "packages/sidecar/tests/memory/worktreeSources.test.ts",
+    "packages/sidecar/tests/server/daemonStartup.test.ts",
+    "packages/sidecar/tests/server/daemonRuntime.test.ts",
+];
+
+const modeArg = process.argv[2] === "--integration" ? "--integration" : undefined;
 const shardIndex = process.argv.indexOf("--shard");
 const shard = shardIndex >= 0 ? process.argv[shardIndex + 1] : undefined;
 if (shardIndex >= 0 && !shard) {
     console.error("--shard needs a value like 1/2");
+    process.exit(2);
+}
+if (modeArg && shard) {
+    console.error("--integration and --shard are mutually exclusive");
     process.exit(2);
 }
 
@@ -74,7 +97,13 @@ const allFiles = findTestDirs(packagesDir)
     .sort();
 
 const serial = SERIAL_FILES.filter((f) => allFiles.includes(f));
-const parallel = allFiles.filter((f) => !serial.includes(f));
+const integration = INTEGRATION_FILES.filter((f) => allFiles.includes(f));
+let parallel = allFiles.filter((f) => !serial.includes(f));
+if (modeArg === "--integration") {
+    parallel = integration;
+} else if (!shard) {
+    parallel = parallel.filter((f) => !integration.includes(f));
+}
 
 const BASE_ARGS = [
     "--experimental-transform-types",
@@ -108,10 +137,12 @@ function run(fileList, extra = []) {
     });
 }
 
+const serialRunsHere = modeArg !== "--integration" && serial.length > 0;
 console.log(
     `[test:packages] ${cores} cores → --test-concurrency=${concurrency}; ` +
-        `${parallel.length} parallel files, ${serial.length} serial` +
-        (shard ? `, shard ${shard}` : ""),
+        `${parallel.length} parallel files, ${serialRunsHere ? serial.length : 0} serial` +
+        (shard ? `, shard ${shard}` : "") +
+        (modeArg ? `, mode ${modeArg}` : ""),
 );
 
 // The shard split applies to the parallel batch. The serial slot runs on
@@ -123,8 +154,10 @@ if (shard) {
     exitCode = await run(parallel);
 }
 
+// The integration lane runs only its own files; the serial chokidar slot is
+// not part of it. Default and shard modes keep the serial slot as before.
 const ownsSerial = !shard || shard.startsWith("1/");
-if (serial.length > 0 && ownsSerial) {
+if (serialRunsHere && ownsSerial) {
     console.log(`[test:packages] serial slot: ${serial.join(", ")}`);
     const serialCode = await run(serial);
     if (exitCode === 0) exitCode = serialCode;
