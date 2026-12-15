@@ -90,6 +90,7 @@ check("lint:comments", () => runPnpm(["lint:comments"], { label: "lint:comments"
 check("release libraries:build", () => {
     runPnpm(["protocol:build"], { label: "protocol:build" });
     runPnpm(["shared:build"], { label: "shared:build" });
+    runPnpm(["acp:build"], { label: "acp:build" });
     runPnpm(["extension-api:build"], { label: "extension-api:build" });
 });
 check("typecheck", () => runPnpm(["typecheck"], { label: "typecheck" }));

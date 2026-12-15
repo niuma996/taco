@@ -171,7 +171,11 @@ async function smoke(runtime, manifest, nodeName) {
             while (true) {
                 assert.ok(!outcome, `exited before ready: ${JSON.stringify(outcome)}`);
                 try {
-                    const reply = await rpc(controlPath, { id: 1, method: "control.ping" });
+                    const reply = await rpc(controlPath, {
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "control.ping",
+                    });
                     assert.equal(reply.result?.version, manifest.sidecarVersion);
                     assert.equal(reply.result?.pid, child.pid);
                     return;
@@ -192,6 +196,7 @@ async function smoke(runtime, manifest, nodeName) {
                 assert.ok(!outcome, `exited before handshake: ${JSON.stringify(outcome)}`);
                 try {
                     reply = await rpc(dataPath, {
+                        jsonrpc: "2.0",
                         id: "regression",
                         method: "initialize",
                         params: {
@@ -205,12 +210,17 @@ async function smoke(runtime, manifest, nodeName) {
                     await new Promise((done) => setTimeout(done, 100));
                 }
             }
-            assert.equal(reply.ok, true, JSON.stringify(reply));
+            assert.equal(reply.jsonrpc, "2.0", JSON.stringify(reply));
+            assert.ok("result" in reply && !("error" in reply), JSON.stringify(reply));
             assert.equal(reply.result?.serverVersion, manifest.sidecarVersion);
             assert.deepEqual(reply.result?.protocolVersion, SIDECAR_PROTOCOL_VERSION);
         });
         await check("clean shutdown", async () => {
-            const reply = await rpc(controlPath, { id: 2, method: "control.shutdown" });
+            const reply = await rpc(controlPath, {
+                jsonrpc: "2.0",
+                id: 2,
+                method: "control.shutdown",
+            });
             assert.equal(reply.result?.ok, true);
             let timer;
             try {

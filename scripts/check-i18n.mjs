@@ -95,6 +95,21 @@ for (const k of enKeys) {
     }
 }
 
+// i18next interpolates `{{name}}`, not `{name}`: a single-brace placeholder
+// survives into the rendered string, so the UI shows the literal "{ext}".
+for (const [lang, map] of [
+    ["en.json", en],
+    ["zh.json", zh],
+]) {
+    for (const [k, v] of Object.entries(map)) {
+        if (typeof v !== "string") continue;
+        const stripped = v.replace(/\{\{[^{}]*\}\}/g, "");
+        if (/\{[A-Za-z_][A-Za-z0-9_]*\}/.test(stripped)) {
+            findings.push(`single-brace: ${lang} ${k} uses a single-brace placeholder: ${v}`);
+        }
+    }
+}
+
 const sourceFiles = SCAN_ROOTS.flatMap((root) => walk(root));
 const code = sourceFiles.map((f) => readFileSync(f, "utf8")).join("\n");
 

@@ -56,7 +56,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The library builds emit the dist/*.d.ts that cross-workspace imports
       # resolve against; without them tsc fails with TS2307 on a fresh runner.
-      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm acp:build && pnpm extension-api:build
       - run: pnpm typecheck
       - run: pnpm deps:circular
 
@@ -79,7 +79,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Tests import @taco-ai/protocol / @taco-ai/shared through their package
       # exports, which point at dist/ — build them before running.
-      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm acp:build && pnpm extension-api:build
       # Split the package suite across both runners. Run the smaller suites
       # once each on separate shards rather than duplicating them.
       - name: Package tests
@@ -107,6 +107,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm protocol:build
       - run: pnpm shared:build
+      - run: pnpm acp:build
       - run: pnpm extension-api:build
       - run: pnpm --filter @taco-ai/sidecar build
       - name: Build portable runtime
@@ -117,6 +118,7 @@ jobs:
         run: |
           ls packages/protocol/dist/*.d.ts
           ls packages/shared/dist/*.d.ts
+          ls packages/acp/dist/*.d.ts
           ls packages/extension-api/dist/*.d.ts
 
   desktop-build:
@@ -134,7 +136,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The desktop bundle imports @taco-ai/protocol / @taco-ai/shared, whose
       # exports resolve to dist/ — build them before tsc + vite run.
-      - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
+      - run: pnpm protocol:build && pnpm shared:build && pnpm acp:build && pnpm extension-api:build
       - run: pnpm --filter @taco-ai/desktop build
 
   # ── Rust gate ─────────────────────────────────────────────────

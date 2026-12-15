@@ -76,6 +76,7 @@ const pkgDefs = [
     { filter: "@taco-ai/protocol", label: "protocol" },
     { filter: "@taco-ai/extension-api", label: "extension-api" },
     { filter: "@taco-ai/shared", label: "shared" },
+    { filter: "@taco-ai/acp", label: "acp" },
     { filter: "@taco-ai/sidecar", label: "sidecar" },
 ];
 
@@ -94,6 +95,8 @@ async function main() {
         run("pnpm", ["protocol:build"], { label: "pnpm protocol:build" });
         console.log("[STEP] build shared");
         run("pnpm", ["shared:build"], { label: "pnpm shared:build" });
+        console.log("[STEP] build acp");
+        run("pnpm", ["acp:build"], { label: "pnpm acp:build" });
         run("pnpm", ["extension-api:build"], { label: "pnpm extension-api:build" });
         console.log("[STEP] build sidecar bundle");
         run("pnpm", ["--filter", "@taco-ai/sidecar", "build"], {
@@ -142,6 +145,11 @@ async function main() {
             cwd: consumerDir,
             label: "npm install shared",
         });
+        console.log("[STEP] npm install acp tarball");
+        run("npm", ["install", "--no-fund", "--no-audit", tarballs.acp], {
+            cwd: consumerDir,
+            label: "npm install acp",
+        });
         console.log("[STEP] npm install sidecar tarball (skip script on install)");
         run("npm", ["install", "--no-fund", "--no-audit", "--ignore-scripts", tarballs.sidecar], {
             cwd: consumerDir,
@@ -153,6 +161,7 @@ async function main() {
         await assertProtocolLoads(consumerDir);
         await assertSharedNodeExports(consumerDir);
         await assertSharedSpawnExports(consumerDir);
+        await assertAcpExports(consumerDir);
         assertSidecarShimInstalled(consumerDir);
         await assertSidecarBinShimErrorsCleanlyOnLinux(consumerDir);
         await assertTypescriptConsumerCompiles(consumerDir);
@@ -200,6 +209,19 @@ async function assertSharedSpawnExports(consumerDir) {
     );
     if (result.status !== 0)
         throw new Error(`shared/spawn import failed: ${result.stderr || result.stdout}`);
+}
+
+async function assertAcpExports(consumerDir) {
+    console.log("[CHECK] acp: runAcpAgent export + ACP SDK dependency");
+    const result = await captureNodeEval(
+        `import('@taco-ai/acp').then(async (m) => {` +
+            ` if (typeof m.runAcpAgent !== 'function') throw new Error('runAcpAgent missing');` +
+            ` await import('@agentclientprotocol/sdk');` +
+            "}).catch(e => { console.error(e.message); process.exit(1); })",
+        consumerDir,
+    );
+    if (result.status !== 0)
+        throw new Error(`acp import failed: ${result.stderr || result.stdout}`);
 }
 
 function assertSidecarShimInstalled(consumerDir) {

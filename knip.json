@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": ["examples/**"],
   "ignoreDependencies": ["@openai/codex"],
-  "ignoreBinaries": ["rg"],
+  "ignoreBinaries": ["rg", "hdiutil"],
   "workspaces": {
     ".": {
       "entry": ["scripts/pack-smoke-extension.mjs"]
@@ -23,6 +23,10 @@
     "packages/shared": {
       "entry": ["tests/**/*.typecheck.ts"],
       "project": ["*.ts", "tests/**/*.ts"]
+    },
+    "packages/acp": {
+      "entry": ["src/index.ts!", "tests/**/*.test.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
     "clients/taco-desktop": {
       "entry": ["scripts/generate-provider-icons.mjs"]
