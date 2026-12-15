@@ -396,4 +396,28 @@ mod tests {
             );
         }
     }
+
+    /// NODE_OPTIONS must never reach the sidecar from a release build: it
+    /// accepts `--require`, so forwarding it turns the desktop's environment
+    /// into an arbitrary-code-injection channel against the daemon.
+    #[test]
+    fn node_options_is_never_unconditionally_forwarded() {
+        assert!(
+            !PASSTHROUGH_ENV.contains(&"NODE_OPTIONS"),
+            "NODE_OPTIONS must stay in DEBUG_ONLY_PASSTHROUGH_ENV; forwarding it \
+             unconditionally would let the parent environment inject code into \
+             the sidecar in release builds"
+        );
+    }
+
+    /// Counterpart to the above: in debug builds the var *is* expected to be
+    /// forwarded so V8 diagnostic flags can reach the daemon.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn node_options_is_forwarded_in_debug_builds() {
+        assert!(
+            super::DEBUG_ONLY_PASSTHROUGH_ENV.contains(&"NODE_OPTIONS"),
+            "debug builds must forward NODE_OPTIONS so heap-diagnostic flags reach the daemon"
+        );
+    }
 }

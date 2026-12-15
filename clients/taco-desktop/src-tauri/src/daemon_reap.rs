@@ -57,9 +57,9 @@ pub struct PidRecord {
     pub pid: u32,
     pub install_id: Option<String>,
     pub started_at: Option<String>,
-    /// `sidecar_version` field; `None` for legacy bare-int files and records
-    /// written by daemons that predate the field. A missing version never
-    /// satisfies a `Some(_)` expectation, so pre-field daemons reap as stale.
+    /// `sidecar_version` field; `None` for records written by daemons that
+    /// predate the field. A missing version never satisfies a `Some(_)`
+    /// expectation, so pre-field daemons reap as stale.
     pub sidecar_version: Option<String>,
 }
 
@@ -414,7 +414,7 @@ fn terminate_daemon(pid: u32, control_socket_path: &Path) -> &'static str {
         .write(true)
         .open(control_socket_path)
     {
-        let _ = pipe.write_all(b"{\"method\":\"control.shutdown\",\"id\":1}\n");
+        let _ = pipe.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"control.shutdown\",\"id\":1}\n");
         let _ = pipe.flush();
     }
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -477,7 +477,7 @@ pub fn ping_control_socket(path: &Path, timeout: Duration) -> Option<Pong> {
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
     stream
-        .write_all(b"{\"method\":\"control.ping\",\"id\":1}\n")
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"control.ping\",\"id\":1}\n")
         .ok()?;
     stream.flush().ok()?;
     let mut buf = [0u8; 512];
@@ -511,7 +511,7 @@ pub fn ping_control_socket(path: &Path, timeout: Duration) -> Option<Pong> {
         .write(true)
         .open(path)
         .ok()?;
-    pipe.write_all(b"{\"method\":\"control.ping\",\"id\":1}\n")
+    pipe.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"control.ping\",\"id\":1}\n")
         .ok()?;
     pipe.flush().ok()?;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -527,18 +527,7 @@ pub fn ping_control_socket(path: &Path, timeout: Duration) -> Option<Pong> {
 }
 
 /// Resolve the canonical pid/socket paths inside an explicit daemon runtime
-/// directory. On Windows the sockets are named pipes — `paths.rs` owns their
-/// names, so this delegates rather than duplicating them.
-#[cfg(unix)]
-pub fn daemon_runtime_paths(runtime_dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
-    (
-        runtime_dir.join("sidecar.pid"),
-        runtime_dir.join("sidecar.sock"),
-        runtime_dir.join("sidecar-ctl.sock"),
-    )
-}
-
-#[cfg(windows)]
+/// directory by delegating socket naming to `paths.rs`.
 pub fn daemon_runtime_paths(runtime_dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
     (
         runtime_dir.join("sidecar.pid"),

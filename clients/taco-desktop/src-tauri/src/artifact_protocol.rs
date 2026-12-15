@@ -167,7 +167,7 @@ pub(crate) fn handle(
     ctx: UriSchemeContext<'_, tauri::Wry>,
     request: Request<Vec<u8>>,
 ) -> Response<Vec<u8>> {
-    let taco_home = match crate::resolve_taco_home(ctx.app_handle()) {
+    let taco_home = match crate::paths::resolve_taco_home(ctx.app_handle()) {
         Ok(p) => p,
         Err(_) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "TACO_HOME unavailable"),
     };
