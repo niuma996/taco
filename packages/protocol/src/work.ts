@@ -43,7 +43,7 @@ export interface WorkWaitingSummary {
     instanceId?: string;
 }
 
-export const WORK_KINDS = ["subagent", "scheduled", "inbound"] as const;
+export const WORK_KINDS = ["subagent", "scheduled", "inbound", "delegation"] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
 
 /**
@@ -126,12 +126,18 @@ export interface WorkSummary {
     agentType?: string;
     /** The job that fired, for a scheduled Work. */
     jobId?: string;
+    /** Bot id that delegated this Work to a local workspace (for `kind: "delegation"`). */
+    sourceBotId?: string;
+    /** Originating bot session id (if delegated from a bot session). */
+    sourceSessionId?: string;
+    /** Linked Git worktree branch created for an isolated delegation, when enabled. */
+    worktreeBranch?: string;
     /** Ordered source receipt ids, exposed only for inbound Work tracking. */
     sourceMemberIds?: string[];
     status: WorkStatus;
-    /** Current attempt identity; absent on older daemons. */
+    /** Current attempt identity. */
     attemptId?: string;
-    /** Whether this attempt supports cancellation; absent on older daemons. */
+    /** Whether this attempt supports cancellation. */
     canCancel?: boolean;
     /** Why a failed, cancelled or interrupted Work ended. */
     reason?: string;
@@ -148,14 +154,9 @@ export interface WorkSummary {
      */
     workspace?: string;
     sessionId: string;
-    /** Absent on older daemons. Deleted targets keep their Work results. */
+    /** Whether the target session remains available. Deleted targets keep their Work results. */
     sessionState?: WorkSessionState;
     waiting?: WorkWaitingSummary;
-    /**
-     * Deprecated alias of `sessionId`, kept so a 2.9 desktop can still open a
-     * Work's session against a 2.10 daemon. New clients read `sessionId`.
-     */
-    parentSessionId: string;
     /** The subagent's own session; absent for a scheduled fire. */
     childSessionId?: string;
     completeness?: WorkCompleteness;

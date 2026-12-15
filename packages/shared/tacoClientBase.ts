@@ -9,7 +9,13 @@
  * methods are generated or inlined in the future.
  */
 
-import type { ServerPush } from "@taco-ai/protocol";
+import {
+    type InitializeResult,
+    isCompatibleSidecarProtocol,
+    type RpcRequest,
+    type ServerPush,
+    SIDECAR_PROTOCOL_VERSION,
+} from "@taco-ai/protocol";
 import type { RpcDispatch } from "./contractDispatch.js";
 import { FrameDispatcher, NdjsonLineBuffer } from "./dispatcher.js";
 import { createTypedRpc, type TypedRpc } from "./typedRpc.js";
@@ -45,6 +51,33 @@ export abstract class TacoClientBase {
 
     /** Subclass hook: route `RpcDispatch.call` / `callProcess` to its transport. */
     protected abstract makeDispatch(): RpcDispatch;
+
+    /** Reject an `initialize` result whose advertised protocol this client
+     *  cannot speak. `noun` names the local side in the error message; each
+     *  transport passes its own ("bridge" / "client"). */
+    protected assertCompatibleProtocol(result: InitializeResult, noun: "bridge" | "client"): void {
+        const protocol = result.protocolVersion as { major?: unknown; minor?: unknown };
+        if (
+            typeof protocol?.major !== "number" ||
+            typeof protocol?.minor !== "number" ||
+            !isCompatibleSidecarProtocol({ major: protocol.major, minor: protocol.minor })
+        ) {
+            throw new Error(
+                `sidecar protocol ${protocol?.major ?? "?"}.${protocol?.minor ?? "?"} is not supported; ${noun} is ${SIDECAR_PROTOCOL_VERSION.major}.${SIDECAR_PROTOCOL_VERSION.minor}`,
+            );
+        }
+    }
+
+    /** Build the JSON-RPC request frame shared by the stdio and socket
+     *  transports. The caller mints `id`, registers the pending request, and
+     *  writes the frame — those steps stay transport-specific. */
+    protected requestFrame<TParams>(
+        id: string,
+        method: string,
+        params: TParams,
+    ): RpcRequest<TParams> {
+        return { jsonrpc: "2.0", id, commandId: id, method, params };
+    }
 
     /** Push-event subscription — public API, forwarded to the dispatcher. */
     onPush(handler: (p: ServerPush) => void): () => void {

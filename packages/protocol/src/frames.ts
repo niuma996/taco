@@ -14,8 +14,9 @@ declare const idBrand: unique symbol;
 export type Brand<T, B extends string> = T & { readonly [idBrand]: B };
 
 /**
- * Workspace ID = normalized cwd (project directory absolute path), or an
- * `im://` URL for a virtual IM workspace.
+ * Workspace ID = normalized cwd (project directory absolute path), an
+ * `im://` URL for a virtual IM workspace, or a `bot://` URL for a first-class
+ * bot workspace.
  *
  * `"*"` is reserved: it marks a frame or dispatch with no workspace dimension
  * (process-level pushes, RPCs that declare no `workspaceParam`). It is a valid
@@ -88,53 +89,19 @@ export type CompactionFailureReason =
  *  v2 dropped the `sidecar.hello` push frame; v1 clients are not accepted.
  *  A minor bump means an older daemon would fail or, worse, answer ok while
  *  dropping the new fields, so the newer client must refuse it up front. The
- *  per-minor history lives in docs/sidecar-protocol.md.
- *  2.8 added `work.*` and the `work.changed` push; a 2.7 daemon would answer
- *  `unknown_method` instead of showing the background work.
- *  2.9 added `timeoutMinutes` on `agents.write` / `agents.content`; a 2.8
- *  daemon drops it, so a saved timeout would not take effect.
- *  2.10 tracks scheduled fires as Work; a 2.9 daemon sends no `workId` in job
- *  history and still names the summary's session `parentSessionId`.
- *  2.11 reports whether a Work's target session has been deleted.
- *  2.12 adds managed Work waiting interactions and live permission projections.
- *  2.13 adds attempt-scoped Work cancellation and terminal-record deletion.
- *  2.14 adds layer-scoped Agent catalog reads/mutations and Skill provenance.
- *  2.15 adds peer-scoped IM directory associations.
- *  2.16 adds source-layer Skill reads and original builtin Agent reads.
- *  2.17 adds layered Memory reads and the IM Taco-system-memory opt-in.
- *  2.18 adds scoped `memory.read` and opaque memory source references.
- *  2.19 adds `extensions.configGet` / `extensions.configUpdate`, the optional
- *  `workspace` param on `extensions.status`, and its new result fields; a 2.18
- *  daemon answers `unknown_method` for the config RPCs and rejects the new
- *  `extensions.status` params shape.
- *  2.20 adds git.inspect, git.init and worktree.list for local repository discovery.
- *  2.21 adds the `userAgent` global config field; a 2.20 daemon silently drops it
- *  on `settings.write`, so the custom identity would never take effect.
- *  2.22 adds worktree.create/remove, managed inventory metadata and the
- *  process-level worktree.changed push; a 2.21 daemon lacks these methods.
- *  2.23 adds explicit worktree cleanup and orphaned inventory markers.
- *  2.24 adds the process-level worktree.handoff desktop notification.
- *  2.25 adds metadata-only removal for verified missing checkouts.
- *  2.26 adds the `productName` global config field; a 2.25 daemon silently
- *  drops it on `settings.write`.
- *  2.27 projects ordered quote segments for user messages.
- *  2.28 accepts structured `quotes` on `session.prompt` / `steer` / `followUp` and projects `role`/`messageId` on quote segments.
- *  2.29 adds `artifact.inspect` / `artifact.read` and `channels.setArtifactDelivery`;
- *  a 2.28 daemon lacks these methods and silently drops the `channels.bind`
- *  credential payload of a channel type registered by an extension.
- *  2.30 adds the artifactRetentionDays global setting.
- *  2.31 adds per-association configuration grants (`agents` / `skills`), the
- *  `associated` catalog scope, and `skills.write` / `skills.delete`; a 2.30
- *  daemon lacks the two new methods and ignores the grant fields.
- *  2.32 adds `anthropicCompatibility` on custom providers and their models;
- *  a 2.31 daemon drops it on `settings.write`, so a saved gateway capability
- *  would never take effect.
- *  2.33 adds `session.exitPlan` (the desktop's manual plan-mode exit) and the
- *  `htmlEntry` / `localEntryPath` / `previewRoute` fields on artifact
- *  summaries and inspect results; a 2.32 daemon answers `unknown_method` for
- *  `session.exitPlan`, so the desktop must not talk to it.
+ *  per-minor history of the published 2.x line lives in docs/sidecar-protocol.md.
+ *
+ *  3.0 is the first-class bots release (`bot://` workspaces, bot groups,
+ *  templates, bot channel bindings). The 3.0–3.4 pre-release work collapsed
+ *  into this baseline: 2.x legacy aliases, capability projections and the
+ *  `session.detached` push were removed; methods use `namespace.action`
+ *  camelCase wire names; no-params schemas accept no params; `partialResult`
+ *  is always an object; workspace associations are entries-only; the
+ *  skills/agents catalog carries layer refs; legacy API key fields folded
+ *  into `apiKeys`; wire fields are required instead of legacy-optional; and
+ *  `session.event` carries the typed harness payload union.
  */
-export const SIDECAR_PROTOCOL_VERSION = { major: 2, minor: 33 } as const;
+export const SIDECAR_PROTOCOL_VERSION = { major: 3, minor: 0 } as const;
 
 /**
  * Client-side gate for a sidecar's advertised protocol version. Semver-ish but
@@ -149,6 +116,7 @@ export function isCompatibleSidecarProtocol(sidecar: { major: unknown; minor: un
     return (
         sidecar.major === SIDECAR_PROTOCOL_VERSION.major &&
         typeof sidecar.minor === "number" &&
+        Number.isInteger(sidecar.minor) &&
         sidecar.minor >= SIDECAR_PROTOCOL_VERSION.minor
     );
 }
@@ -165,6 +133,8 @@ export function isCompatibleClientProtocol(client: { major: unknown; minor: unkn
     return (
         client.major === SIDECAR_PROTOCOL_VERSION.major &&
         typeof client.minor === "number" &&
+        Number.isInteger(client.minor) &&
+        client.minor >= 0 &&
         client.minor <= SIDECAR_PROTOCOL_VERSION.minor
     );
 }
@@ -176,12 +146,6 @@ export function isCompatibleClientProtocol(client: { major: unknown; minor: unkn
  */
 export interface ClientCapabilities {
     uiLocale?: SupportedLocale;
-    /** Client can render the 2.12 waiting Work state and interaction details. */
-    workWaiting?: boolean;
-    /** Client can display inbound IM batches as their own Work kind. */
-    workInbound?: boolean;
-    /** Client distinguishes inherited read-only memory layers and duplicate topic ids. */
-    memoryLayers?: boolean;
     [extension: string]: unknown;
 }
 
@@ -198,7 +162,7 @@ export interface InitializeParams {
 /**
  * `initialize` RPC result — authoritative server capability advertisement.
  * `serverCapabilities` is the single source of truth for what this sidecar
- * process supports; the hello frame is liveness-only.
+ * process supports.
  */
 export interface InitializeResult {
     serverVersion: string;
@@ -206,11 +170,10 @@ export interface InitializeResult {
     protocolVersion: typeof SIDECAR_PROTOCOL_VERSION;
     /**
      * Stable for the lifetime of one sidecar process. Clients use it to detect
-     * daemon replacement across reconnects. Supersedes the same field on the
-     * deprecated `sidecar.hello` push frame.
+     * daemon replacement across reconnects.
      */
     instanceId: string;
-    /** OS process id, for diagnostics only. Supersedes `sidecar.hello`'s pid. */
+    /** OS process id, for diagnostics only. */
     pid: number;
     /**
      * Version of the on-disk session-history format (`SessionHistoryEntry.payload`)
@@ -255,30 +218,66 @@ export type ImageInput = {
 };
 
 // Pull (request/response) protocol
+//
+// The outer envelope is JSON-RPC 2.0: `jsonrpc`, `id`, `method` / `result` /
+// `error`. Taco extensions that the base protocol has no slot for ride as
+// extra members — `commandId` on requests, and the routing fields
+// (`workspace`, `session`, `seq`, `sessionKind`) on push notifications.
+
+/** JSON-RPC id. Taco clients mint string ids; numeric ids are accepted for interop. */
+export type RpcId = string | number;
 
 /** All client → sidecar RPC requests. */
 export interface RpcRequest<TParams = unknown> {
-    id: string;
+    jsonrpc: "2.0";
+    id: RpcId;
     /** Stable caller-generated identity for retry-safe mutating commands. */
     commandId?: string;
     method: string;
     params: TParams;
 }
 
-/** Server → client RPC responses. */
+/**
+ * In-process call shape — the same request minus the wire envelope. Tools,
+ * the scheduler and IM ingress call `dispatchRpc` directly and never
+ * serialize; only `ConnectionServer` requires the full {@link RpcRequest}.
+ */
+export type RpcCall<TParams = unknown> = Omit<RpcRequest<TParams>, "jsonrpc">;
+
+/**
+ * Error body. `code` is the JSON-RPC numeric code (standard range
+ * -32700..-32603, taco application codes -32001..-32099). It is lossy for
+ * callers that branch on the semantic error, so the stable taco string is
+ * repeated in `data.code` together with the method-specific payload.
+ */
+export interface RpcError {
+    code: number;
+    message: string;
+    data?: RpcErrorData;
+}
+
+/** `error.data` — the stable taco code plus the method-specific payload.
+ *  `code` is reserved: wire encoding overwrites a payload field of that name. */
+export interface RpcErrorData {
+    /** One of {@link ErrorCodes} (or an ad-hoc server code). */
+    code: string;
+    [key: string]: unknown;
+}
+
+/** Server → client RPC responses. `id` is null only when the request could not be parsed. */
 export type RpcResponse<TResult = unknown> =
-    | { id: string; ok: true; result: TResult }
-    | { id: string; ok: false; error: { code: string; message: string; data?: unknown } };
+    | { jsonrpc: "2.0"; id: RpcId; result: TResult }
+    | { jsonrpc: "2.0"; id: RpcId | null; error: RpcError };
 
 // Push (server-initiated)
 
 /**
- * All server-pushed events use one frame. Clients dispatch by
- * `ev.method` / `ev.params`. The target is "all clients holding the
- * workspace handle".
+ * All server-pushed events use one JSON-RPC notification: no `id`, so a
+ * client never replies. Clients dispatch by `ev.method` / `ev.params`. The
+ * target is "all clients holding the workspace handle".
  */
 export interface ServerPush<TParams = unknown> {
-    id?: string;
+    jsonrpc: "2.0";
     method: string;
     workspace: WorkspaceId;
     session?: SessionId;

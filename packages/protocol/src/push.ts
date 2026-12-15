@@ -4,10 +4,21 @@
  * session.ts (TasksUpdatedParams/PlanStateUpdatedParams) for snapshot Pick.
  */
 
+import type {
+    BotGroupMemberStatusParams,
+    BotGroupMessagePushParams,
+    BotGroupUpdatedParams,
+} from "./botGroups.js";
+import type {
+    BotChannelBindingsUpdatedParams,
+    BotStatusParams,
+    BotsUpdatedParams,
+} from "./bots.js";
 import type { ChannelStatusChangedParams } from "./channels.js";
-import type { CommandPermissionDenialReason } from "./config.js";
+import type { CommandPermissionDenialReason, CommandPermissionRequest } from "./config.js";
 import type { CompactionFailureReason, SessionId, ToolCallId, WorkspaceId } from "./frames.js";
 import type { WorktreeChangedParams, WorktreeHandoffParams } from "./git.js";
+import type { SessionEventPayload } from "./sessionEvents.js";
 import type {
     SubagentSettledPayload,
     SubagentSpawnedPayload,
@@ -21,9 +32,9 @@ import type { WorkspaceAssociationKey } from "./workspace.js";
 /*
  * `PushMethods` categories — stable wire strings, never renamed or reused.
  * - streaming/lifecycle: `session.event`, `session.tool_call_*`,
- *   `session.attached`/`_detached`/`_error`/`_deleted`,
+ *   `session.attached`/`_error`/`_deleted`,
  *   `session.compaction_started` / `_finished`
- * - workspace-dimension: `models.changed`, `channel.status_changed`,
+ * - workspace-dimension: `models.changed`, `channels.status_changed`,
  *   `channels.conversations_changed`
  * - reverse-request: `command_permission.requested` / `_resolved`, `subagent.spawned`,
  *   invalidate: `tasks.updated`, `plan.state.updated`
@@ -33,16 +44,13 @@ import type { WorkspaceAssociationKey } from "./workspace.js";
  * Rules for new entries: future streaming events (thought, diff, plan-stream,
  * terminal output) MUST become `session.event` subtypes rather than new
  * top-level methods — the registry only grows for the other four categories,
- * which cross the session boundary. The current 16 entries are not
- * consolidated and no generic `session.update` umbrella is introduced.
- * Known gap: `session.detached` is emitted but has no client dispatch branch
- * in `useSidecarStream.ts` — pre-existing, tracked separately.
+ * which cross the session boundary. These entries are not consolidated and
+ * no generic `session.update` umbrella is introduced.
  */
 
 /** Push event method names. The client dispatcher routes by `method`. */
 export const PushMethods = {
     Attached: "session.attached",
-    Detached: "session.detached",
     Event: "session.event",
     /** Tool call start; carries toolCallId / toolName / args. */
     ToolCallStart: "session.tool_call_start",
@@ -126,7 +134,7 @@ export const PushMethods = {
      * config-time operation with no conversation attached. Desktop drives the
      * Channels pane from this instead of polling.
      */
-    ChannelStatusChanged: "channel.status_changed",
+    ChannelStatusChanged: "channels.status_changed",
     /**
      * Invalidate notification: an IM route was created/removed or its session
      * title changed. Desktop re-pulls `channels.listConversations`. It does
@@ -182,6 +190,22 @@ export const PushMethods = {
      * clients only; it is not forwarded to IM channels.
      */
     WorkChanged: "work.changed",
+    /** Emitted when a first-class bot is created, updated, or deleted. */
+    BotsUpdated: "bots.updated",
+    /**
+     * Emitted when a bot's process-wide live state changes across any surface
+     * (desktop DM, bot group, scheduled job, delegation, IM binding, peer DM).
+     * Emitted only on aggregate state transitions so streaming deltas never cause a push storm.
+     */
+    BotStatus: "bots.status",
+    /** Emitted when an IM channel ↔ bot/group routing binding changes. */
+    BotChannelBindingsUpdated: "botChannels.updated",
+    /** Emitted when a bot group is created, updated, or deleted. */
+    BotGroupUpdated: "botGroups.updated",
+    /** Emitted when a new message is persisted to a bot group timeline. */
+    BotGroupMessage: "botGroups.message",
+    /** Emitted as a bot group member transitions thinking/speaking/idle/error or streams drafts. */
+    BotGroupMemberStatus: "botGroups.memberStatus",
     /** Process-level invalidation of Git metadata and worktree inventory. */
     WorktreeChanged: "worktree.changed",
     /** Process-level desktop navigation; the source session remains intact. */
@@ -305,7 +329,11 @@ export interface ToolCallStartParams {
     ts: number;
     /** Stable correlation id — `AssistantMessage.content[].id === ToolResultMessage.toolCallId`. */
     toolCallId: ToolCallId;
-    toolName: string;
+    /**
+     * Harness tool name. Absent when the event did not name the tool.
+     * Clients must not invent one — a placeholder collides with kind mapping.
+     */
+    toolName?: string;
     args?: unknown;
 }
 
@@ -316,25 +344,24 @@ export interface ToolCallUpdateParams {
     /**
      * Streaming partial result — pi hands the tool's own `AgentToolResult`
      * through untouched, so this carries the same `{ content, details }` shape
-     * as `ToolCallEndParams.result`. A bare string is tolerated because older
-     * sidecars sent one.
+     * as `ToolCallEndParams.result`.
      */
-    partialResult?:
-        | string
-        | {
-              content?: Array<{ type?: string; text?: string }>;
-              details?: unknown;
-          };
+    partialResult?: {
+        content?: Array<{ type?: string; text?: string }>;
+        details?: unknown;
+    };
 }
 
 /** `session.tool_call_end` params. */
 export interface ToolCallEndParams {
     ts: number;
     toolCallId: ToolCallId;
-    /** Tool name from the harness — included on `_end` so the desktop can
-     *  render the final row even if the matching `_start` was missed (e.g.
-     *  client restarted mid-tool). `_start` already carries it; `_end`
-     *  repeats it for the same reason. */
+    /**
+     * Harness tool name, repeated on `_end` so a client that missed the
+     * matching `_start` (restarted mid-tool) can still render the final row.
+     * Present only when the harness named the tool — same rule as
+     * {@link ToolCallStartParams.toolName}.
+     */
     toolName?: string;
     isError: boolean;
     /** Terminal result (content shape from harness). */
@@ -349,27 +376,20 @@ export interface ToolCallEndParams {
  *  pair from the push frame and pulls state via `session.snapshot.get`. */
 export type AttachedParams = Record<string, never>;
 
-/** `session.detached` params — emitted when a session is detached (e.g.
- *  workspace dispose). Empty for the same reason as AttachedParams. */
-export type DetachedParams = Record<string, never>;
-
-/** `session.event` params — generic envelope for AgentHarnessEvent
- *  variants that don't get their own typed push (non-tool events,
- *  message deltas, lifecycle signals). The desktop router dispatches
- *  on `event.type`. */
+/** `session.event` params — generic envelope for the harness events that don't
+ *  get their own typed push (non-tool events, message deltas, lifecycle
+ *  signals). The desktop router dispatches on `event.type`. */
 export interface EventParams {
-    event: unknown;
+    event: SessionEventPayload;
 }
 
-/** `command_permission.requested` params — runtime emits the request as-is
- *  after `redactCommandPermissionRequest` scrubs the command string for
- *  secret-shaped literals (API keys, bearer tokens). Shape mirrors the
- *  internal permission request schema. */
-export interface CommandPermissionRequestedParams {
+/** `command_permission.requested` params — the full request shape after
+ *  `redactCommandPermissionRequest` scrubs secret-shaped literals (API keys,
+ *  bearer tokens) from the command string, plus a channel-facing notice. */
+export type CommandPermissionRequestedParams = CommandPermissionRequest & {
     /** Channel-facing notice localized by the connected desktop `uiLocale`, defaulting to English. */
     text?: string;
-    [extension: string]: unknown;
-}
+};
 
 /** `command_permission.resolved` params. */
 export interface CommandPermissionResolvedParams {
@@ -472,7 +492,6 @@ export interface WorkspaceAssociationsChangedParams {
  */
 export interface PushParamsByMethod {
     [PushMethods.Attached]: AttachedParams;
-    [PushMethods.Detached]: DetachedParams;
     [PushMethods.Event]: EventParams;
     [PushMethods.ToolCallStart]: ToolCallStartParams;
     [PushMethods.ToolCallUpdate]: ToolCallUpdateParams;
@@ -498,6 +517,12 @@ export interface PushParamsByMethod {
     [PushMethods.ImWorkspacesInvalidated]: ImWorkspacesInvalidatedParams;
     [PushMethods.WorkspaceAssociationsChanged]: WorkspaceAssociationsChangedParams;
     [PushMethods.WorkChanged]: WorkChangedParams;
+    [PushMethods.BotsUpdated]: BotsUpdatedParams;
+    [PushMethods.BotStatus]: BotStatusParams;
+    [PushMethods.BotChannelBindingsUpdated]: BotChannelBindingsUpdatedParams;
+    [PushMethods.BotGroupUpdated]: BotGroupUpdatedParams;
+    [PushMethods.BotGroupMessage]: BotGroupMessagePushParams;
+    [PushMethods.BotGroupMemberStatus]: BotGroupMemberStatusParams;
     [PushMethods.WorktreeChanged]: WorktreeChangedParams;
     [PushMethods.WorktreeHandoff]: WorktreeHandoffParams;
 }

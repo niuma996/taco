@@ -3,23 +3,14 @@
  * `registerMethod` in `packages/sidecar/src/server/handlers/workspace.ts`.
  *
  * `workspace.list` takes no arguments, and the client sends the call without
- * a `params` field — its schema therefore accepts `undefined` as well as an
- * empty object.
+ * a `params` field — its schema accepts only `undefined`.
  */
 
 import { type Static, Type } from "typebox";
 import { workspaceIdSchema } from "./fields.js";
 
-/**
- * A call with no arguments may arrive with or without a `params` field.
- *
- * The static type is `undefined` — that is the only shape a caller sends —
- * while the runtime accepts an empty object too, because older clients sent
- * one.
- */
-export const noParamsSchema = Type.Unsafe<undefined>(
-    Type.Union([Type.Object({}, { additionalProperties: false }), Type.Undefined()]),
-);
+/** A call with no arguments travels without a `params` field. */
+export const noParamsSchema = Type.Undefined();
 
 /** @alias */
 export const workspaceListSchema = noParamsSchema;
@@ -94,17 +85,27 @@ export const workspaceAssociationsGetSchema = Type.Object({
 /**
  * `workspace.associations.set` — replace the set stored at one key.
  *
- * Either shape may be sent. `entries` wins when both are present; `roots`
- * alone is the legacy form and preserves the grants of the paths it keeps.
+ * The whole set is replaced, not merged: the client sends the full entry
+ * list (paths plus per-directory grants) it wants stored.
  */
 export const workspaceAssociationsSetSchema = Type.Object({
     key: Type.Readonly(workspaceAssociationKeySchema),
-    roots: Type.Optional(Type.Unsafe<readonly string[]>(Type.Array(Type.String({ minLength: 1 })))),
-    entries: Type.Optional(
+    entries: Type.Readonly(
         Type.Unsafe<WorkspaceAssociationEntryList>(Type.Array(workspaceAssociationEntrySchema)),
     ),
 });
 
 export const workspaceAssociationsResolveSchema = Type.Object({
     workspace: Type.Readonly(workspaceIdSchema),
+});
+
+/**
+ * `workspace.reportOpened` — client reports the local workspace directories it
+ * currently has open so the sidecar maintains its own workspace inventory
+ * without reading client-private files such as `desktop.json`.
+ */
+export const workspaceReportOpenedSchema = Type.Object({
+    roots: Type.Unsafe<readonly string[]>(
+        Type.Array(Type.String({ minLength: 1 }), { maxItems: 200 }),
+    ),
 });

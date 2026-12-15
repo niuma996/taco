@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Check } from "typebox/value";
-import { RPC, rpcContract, rpcSchemas, WORK_KINDS } from "../src/index.ts";
+import { rpcContract, rpcSchemas, WORK_KINDS } from "../src/index.ts";
 
 test("work controls remain process-scoped methods", () => {
-    assert.equal(RPC.workCancel, "work.cancel");
-    assert.equal(RPC.workDelete, "work.delete");
+    // Wire names live in the RPC table asserted by packages/shared; this file
+    // pins only the dispatch scope contract.
     assert.equal(rpcContract.workCancel.scope, "process");
     assert.equal(rpcContract.workDelete.scope, "process");
 });
@@ -26,7 +26,6 @@ test("cancellation requires an attempt identity and both controls reject path-li
 
 test("queued intents cancel by queue revision without a fabricated attempt id", () => {
     const queueId = `q-${"a".repeat(32)}`;
-    assert.equal(RPC.workQueueCancel, "work.queueCancel");
     assert.equal(rpcContract.workQueueCancel.scope, "process");
     assert.equal(Check(rpcSchemas.workQueueCancel, { queueId, revision: 0 }), true);
     for (const params of [

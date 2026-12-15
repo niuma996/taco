@@ -7,7 +7,7 @@
 
 import type { CommandPermissionRequest } from "./config.js";
 import type { CompactionFailureReason, ServerPush, SessionId, WorkspaceId } from "./frames.js";
-import type { AgentMessage, MessageQuoteInput } from "./messages.js";
+import type { AgentMessage, MessageQuoteInput, ThinkingLevel } from "./messages.js";
 import type { PlanStateUpdatedParams, TasksUpdatedParams } from "./push.js";
 import type { ParamsOf } from "./rpcContract/types.js";
 import type {
@@ -33,34 +33,8 @@ import type {
     sessionTasksGetSchema,
     subagentAbortSchema,
 } from "./schemas/session.js";
+import type { SessionRuntimeQueueEntry } from "./sessionEvents.js";
 import type { SubagentStartedPayload } from "./tools.js";
-
-export interface SessionMeta {
-    id: SessionId;
-    cwd: WorkspaceId;
-    /** Absolute path to the .jsonl session file. */
-    filePath: string;
-    /** ISO creation timestamp. */
-    createdAt: string;
-    /** Session kind: main or subagent. */
-    kind?: "main" | "subagent";
-    /** Agent type (e.g. "claude-code", "bash-expert"). */
-    agentType?: string;
-    /** Parent session ID (subagent only). */
-    parentSessionId?: SessionId;
-    /** Tool call ID that triggered this subagent. */
-    parentToolCallId?: string;
-    /** Session depth (0 for main). */
-    depth?: number;
-    /** User-defined title from the most recent session_info event. */
-    name?: string;
-    /** IM routing triple. The authoritative source for ConversationRouter's route rebuilds. */
-    imRouting?: {
-        channelId: string;
-        peerId: string;
-        chatId: string;
-    };
-}
 
 /** Default page size for `session.list` when the caller omits `limit`. */
 export const SESSION_LIST_DEFAULT_LIMIT = 10;
@@ -111,7 +85,7 @@ export interface SessionListEntry {
     /**
      * Message records in the session file — an estimate (abandoned branches
      * count too) for sizing a loading placeholder before the history arrives.
-     * Absent from older sidecars.
+     * Omitted when the count could not be read.
      */
     messageCount?: number;
 }
@@ -175,12 +149,6 @@ export interface SessionRuntimeTool {
     isError?: boolean;
 }
 
-export interface SessionRuntimeQueueEntry {
-    entryId: string;
-    kind: "steer" | "followUp" | "nextRun" | "write";
-    message?: AgentMessage;
-}
-
 /**
  * Authoritative runtime replacement at snapshotSeq. Required arrays may be
  * empty and clear stale client state. Partial message timestamps are the
@@ -207,13 +175,21 @@ export interface SessionSnapshot {
     sessionKind: "main" | "subagent";
     snapshotSeq: number;
     history: SessionHistory;
-    /** Absent on older servers and history-only unattached subagent reads. */
+    /** Absent on history-only unattached reads; an attached lane always supplies it. */
     runtime?: SessionRuntimeSnapshot;
     tasks?: Pick<TasksUpdatedParams, "active" | "history">;
     planState?: Pick<PlanStateUpdatedParams, "active" | "currentSlug">;
 }
 
 export type CreateSessionParams = ParamsOf<typeof sessionCreateSchema>;
+
+/**
+ * How an attach that carried `ephemeralMcpServers` left the session's MCP
+ * overlay: `mounted` when this call brought it up, `unchanged` when an
+ * identical overlay was already live, `conflict` when the session runs
+ * without the requested servers.
+ */
+export type EphemeralMcpState = "mounted" | "unchanged" | "conflict";
 
 export interface CreateSessionResult {
     sessionId: SessionId;
@@ -222,6 +198,8 @@ export interface CreateSessionResult {
      *  flows, or a toolResult when the first turn closed on a terminating
      *  tool call like askUser / planExit); null when no initial prompt ran. */
     assistantMessage: AgentMessage | null;
+    /** Present only when the request carried `ephemeralMcpServers`. */
+    ephemeralMcpState?: EphemeralMcpState;
 }
 
 export type AttachParams = ParamsOf<typeof sessionAttachSchema>;
@@ -366,6 +344,8 @@ export interface SessionContextInfoResult {
     modelId: string;
     provider: string;
     contextWindow: number;
+    /** Attached sessions only: the lane's current thinking level. */
+    thinkingLevel?: ThinkingLevel;
     /** Estimated used tokens (based on the most recent assistant usage anchor + chars/4 heuristic). */
     usedTokens: number;
     /** usedTokens / contextWindow. May exceed 1.0 if over the limit. */

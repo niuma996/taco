@@ -37,8 +37,6 @@ export type GlobalConfigPatch = Partial<
         | "sessionsRoot"
         | "systemPrompt"
         | "thinkingLevel"
-        | "anthropicApiKey"
-        | "openaiApiKey"
         | "artifactRetentionDays"
         | "userAgent"
         | "productName"
@@ -59,14 +57,12 @@ export type GlobalConfigPatch = Partial<
     sessionsRoot?: string | null;
     systemPrompt?: string | null;
     thinkingLevel?: ThinkingLevel | null;
-    anthropicApiKey?: string | null;
-    openaiApiKey?: string | null;
     /** Custom outbound User-Agent; `null` clears it back to the default identity. */
     userAgent?: string | null;
     artifactRetentionDays?: number | null;
     /**
      * Product name used in the assistant's system prompt identity line.
-     * Requires sidecar protocol 2.26. `null` clears the override.
+     * `null` clears the override.
      *
      * The value takes effect only after a restart — the running identity is a
      * startup snapshot. An empty or whitespace-only string is treated as

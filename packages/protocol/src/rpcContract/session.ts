@@ -42,6 +42,7 @@ import type {
     AbortResult,
     CancelQueuedResult,
     CreateSessionResult,
+    EphemeralMcpState,
     FollowUpResult,
     InterruptAndSendQueuedResult,
     PromptResult,
@@ -62,26 +63,24 @@ import { domainContract, domainMethods, domainSchemas, row } from "./types.js";
 export interface SessionAttachResult {
     attached: true;
     sessionId: SessionId;
-    /**
-     * Current lane execution state read after attach. Absent on older
-     * sidecars, where the client must keep execution unknown.
-     */
-    execution?: "idle" | "running";
+    /** Current lane execution state read after attach. */
+    execution: "idle" | "running";
     /**
      * parentToolCallIds whose subagent is running in the sidecar right now.
-     * Absent on older sidecars. Process-memory state, so a fresh process
-     * reports none — which is what lets a client expire agent tool cards
-     * orphaned by a previous process exit without touching live ones.
+     * Process-memory state, so a fresh process reports none — which is what
+     * lets a client expire agent tool cards orphaned by a previous process
+     * exit without touching live ones.
      */
-    inFlightAgentToolCallIds?: string[];
+    inFlightAgentToolCallIds: string[];
     /**
      * Child session ids under this parent that already produced a result
      * file. Unlike the list above this is read from disk, so it survives the
      * process that ran them — which is what separates a background child
-     * that finished from one a previous process was killed mid-run. Absent
-     * on older sidecars.
+     * that finished from one a previous process was killed mid-run.
      */
-    settledBackgroundSubSessionIds?: string[];
+    settledBackgroundSubSessionIds: string[];
+    /** Present only when the request carried `ephemeralMcpServers`. */
+    ephemeralMcpState?: EphemeralMcpState;
     /** Active continuations, keyed by the original spawn owner and execution. */
     activeSubagentChatRuns?: SubagentStartedPayload[];
 }
@@ -89,6 +88,8 @@ export interface SessionAttachResult {
 /** `session.detach` result. */
 export interface SessionDetachResult {
     detached: true;
+    /** True when another connection still holds the session; it stays mounted. */
+    stillAttached?: boolean;
 }
 
 /** `session.delete` result. */

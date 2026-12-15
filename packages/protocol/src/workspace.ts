@@ -28,6 +28,7 @@ import type {
     workspaceAssociationsSetSchema,
     workspaceCleanupPreviewSchema,
     workspaceCleanupSchema,
+    workspaceReportOpenedSchema,
 } from "./schemas/workspace.js";
 
 export type {
@@ -70,9 +71,9 @@ export interface WorkspaceAssociationKey {
 /**
  * The effective association set of one key or workspace.
  *
- * `roots` and `entries` describe the same directories: `roots` is the bare
- * path list every client understands, `entries` adds the per-directory
- * grants. `source` names the key that supplied them.
+ * `roots` is the bare path list; `entries` adds the per-directory grants.
+ * `source` names the key that supplied them. The store keeps the entries on
+ * disk; internal callers read `roots`, the wire results expose only `entries`.
  */
 export interface WorkspaceAssociationResolution {
     readonly roots: readonly string[];
@@ -80,16 +81,9 @@ export interface WorkspaceAssociationResolution {
     readonly source?: WorkspaceAssociationKey;
 }
 
-/**
- * What a caller wants stored at one key.
- *
- * `entries` is the current form and carries the grants. `roots` is the
- * legacy form: a client that does not know about grants replaces the path
- * set and must not silently strip the grants of the paths it keeps.
- */
+/** What a caller wants stored at one key — the full set, with grants. */
 export interface WorkspaceAssociationWrite {
-    readonly entries?: WorkspaceAssociationEntryList;
-    readonly roots?: readonly string[];
+    readonly entries: WorkspaceAssociationEntryList;
 }
 
 /** `workspace.associations.get` params — read the set stored at one key. */
@@ -97,15 +91,8 @@ export type WorkspaceAssociationsGetParams = ParamsOf<typeof workspaceAssociatio
 
 /** `workspace.associations.get` result — the set stored at one key. */
 export interface WorkspaceAssociationsGetResult {
-    /** Absolute directory paths. Empty when the key has no entry. */
-    readonly roots: readonly string[];
-    /**
-     * The same set with its per-directory grants.
-     *
-     * `roots` is kept so a client older than the grants still reads a usable
-     * list — the field is a superset, not a replacement.
-     */
-    readonly entries?: WorkspaceAssociationEntryList;
+    /** The stored set with per-directory grants. Empty when the key has no entry. */
+    readonly entries: WorkspaceAssociationEntryList;
 }
 
 /**
@@ -119,8 +106,7 @@ export type WorkspaceAssociationsSetParams = ParamsOf<typeof workspaceAssociatio
 
 /** `workspace.associations.set` result — the set as stored. */
 export interface WorkspaceAssociationsSetResult {
-    readonly roots: readonly string[];
-    readonly entries?: WorkspaceAssociationEntryList;
+    readonly entries: WorkspaceAssociationEntryList;
 }
 
 /**
@@ -136,12 +122,10 @@ export type WorkspaceAssociationsResolveParams = ParamsOf<
 
 /** `workspace.associations.resolve` result. */
 export interface WorkspaceAssociationsResolveResult {
-    /** The effective roots — the conversation's own entry, else the channel's. */
-    readonly roots: readonly string[];
+    /** The effective set with its grants — the conversation's own entry, else the channel's. */
+    readonly entries: WorkspaceAssociationEntryList;
     /** Which key supplied them. `undefined` when nothing is associated. */
     readonly source?: WorkspaceAssociationKey;
-    /** The effective set with its grants, from the same key as `roots`. */
-    readonly entries?: WorkspaceAssociationEntryList;
 }
 
 /** Preview lists planned deletions in removed; cleanup lists only completed deletions. */
@@ -153,3 +137,9 @@ export interface WorkspaceCleanupResult {
 
 export type WorkspaceCleanupPreviewParams = ParamsOf<typeof workspaceCleanupPreviewSchema>;
 export type WorkspaceCleanupParams = ParamsOf<typeof workspaceCleanupSchema>;
+
+export type WorkspaceReportOpenedParams = ParamsOf<typeof workspaceReportOpenedSchema>;
+export interface WorkspaceReportOpenedResult {
+    /** Validated, normalized local workspace roots now tracked by the sidecar. */
+    readonly roots: readonly string[];
+}

@@ -228,12 +228,7 @@ export interface ExtensionPendingRestart {
     failed: string[];
     /** Changes to npm allowlist, plugin configuration, or enablement not covered by the other arrays. */
     configuration: string[];
-    /**
-     * Per-plugin reasons behind the arrays above.
-     *
-     * Absent against an older sidecar: the arrays alone still say what changed,
-     * just not why.
-     */
+    /** Per-plugin reasons behind the arrays above. */
     details?: ExtensionPendingRestartDetail[];
 }
 
@@ -354,7 +349,7 @@ export interface ProvidersRevealKeyResult {
 }
 
 /**
- * `provider.listModels` RPC params.
+ * `providers.listModels` RPC params.
  *
  * Two shapes:
  * - `endpoint`: fetch `{baseUrl}/models` with the literal key the user typed
@@ -378,11 +373,11 @@ export type ProviderListModelsResult =
       };
 
 /**
- * `provider.testConnection` RPC params — sends one minimal chat turn through
+ * `providers.testConnection` RPC params — sends one minimal chat turn through
  * the same pi streaming path a session uses, so a pass means key, endpoint,
  * protocol and model id all work together.
  *
- * Two shapes, mirroring `provider.listModels`:
+ * Two shapes, mirroring `providers.listModels`:
  * - `{ providerId, modelId, apiKey? }` — a saved provider. The key comes from
  *   the sidecar's store unless `apiKey` is given (a key typed but not yet
  *   saved), so stored keys never cross the wire.
@@ -392,7 +387,7 @@ export type ProviderListModelsResult =
 export type ProviderTestConnectionParams = ParamsOf<typeof providerTestConnectionSchema>;
 
 /**
- * `provider.testConnection` result. Probe failures are a normal outcome, not
+ * `providers.testConnection` result. Probe failures are a normal outcome, not
  * an RPC error: the RPC itself only rejects on malformed params.
  * `message` is human-readable and safe to surface verbatim (no API key).
  */
@@ -426,21 +421,8 @@ export type ProviderTestConnectionFailureReason =
     | "network"
     | "error";
 
-/**
- * Why a `provider.listModels` probe failed.
- *
- * `protocol-not-supported` is deprecated: since protocol 2.2 every protocol
- * shares the same `{baseUrl}/models` catalog, so the current sidecar never
- * returns it. It stays in the union because the type is published and pre-2.2
- * daemons still emit it — clients should treat it like any other failure and
- * show `message`.
- */
-export type ProviderListModelsFailureReason =
-    | "http-error"
-    | "timeout"
-    | "invalid-response"
-    /** @deprecated Not emitted since protocol 2.2; see ProviderListModelsFailureReason. */
-    | "protocol-not-supported";
+/** Why a `providers.listModels` probe failed. Clients show `message`. */
+export type ProviderListModelsFailureReason = "http-error" | "timeout" | "invalid-response";
 
 const settingsRows = {
     providersList: row<ProvidersListResult>()("providers.list", "workspace", providersListSchema),
@@ -449,13 +431,13 @@ const settingsRows = {
         "workspace",
         providersRevealKeySchema,
     ),
-    providerListModels: row<ProviderListModelsResult>()(
-        "provider.listModels",
+    providersListModels: row<ProviderListModelsResult>()(
+        "providers.listModels",
         "process",
         providerListModelsSchema,
     ),
-    providerTestConnection: row<ProviderTestConnectionResult>()(
-        "provider.testConnection",
+    providersTestConnection: row<ProviderTestConnectionResult>()(
+        "providers.testConnection",
         "process",
         providerTestConnectionSchema,
     ),

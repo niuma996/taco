@@ -11,13 +11,6 @@ const workspace = workspaceIdSchema;
 
 export const toolsListSchema = Type.Object({ workspace });
 
-const catalogScope = Type.Union([
-    Type.Literal("global"),
-    Type.Literal("workspace"),
-    Type.Literal("associated"),
-    Type.Literal("builtin"),
-]);
-
 export const layerRefSchema = Type.Union([
     Type.Object(
         {
@@ -38,10 +31,50 @@ export const layerRefSchema = Type.Union([
     ),
 ]);
 
-const editableAgentScope = Type.Union([
-    Type.Literal("global"),
-    Type.Literal("workspace"),
-    Type.Literal("associated"),
+/**
+ * The layers a write may target — `layerRefSchema` minus the read-only
+ * builtin layer. The schema rejects `builtin` on the wire instead of
+ * letting it fail deeper in the handler.
+ */
+export const editableLayerRefSchema = Type.Union([
+    Type.Object(
+        {
+            layer: Type.Literal("associated"),
+            associatedDir: Type.String({ minLength: 1, maxLength: 4096 }),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            layer: Type.Union([Type.Literal("global"), Type.Literal("workspace")]),
+        },
+        { additionalProperties: false },
+    ),
+]);
+
+/**
+ * List filter over the catalog. Unlike `layerRefSchema`, the associated
+ * layer may be named without pinning one directory: the pane's associated
+ * view lists every granted directory merged until the user picks one.
+ */
+export const layerFilterSchema = Type.Union([
+    Type.Object(
+        {
+            layer: Type.Literal("associated"),
+            associatedDir: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            layer: Type.Union([
+                Type.Literal("global"),
+                Type.Literal("workspace"),
+                Type.Literal("builtin"),
+            ]),
+        },
+        { additionalProperties: false },
+    ),
 ]);
 
 /** Shared with the desktop editor and sidecar's semantic validator. */
@@ -55,28 +88,15 @@ export const AGENT_TOOL_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
  */
 export const SKILL_NAME_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
-/**
- * The associated directory a definition is stored in.
- *
- * Only meaningful for `scope: "associated"`; ignored otherwise. The server
- * matches it against the granted roots — a client cannot name a directory
- * the user never granted.
- */
-const associatedDir = Type.Optional(Type.String({ minLength: 1, maxLength: 4096 }));
-
 export const agentsListSchema = Type.Object({
     workspace,
-    scope: Type.Optional(catalogScope),
-    dir: associatedDir,
+    layer: Type.Optional(layerFilterSchema),
 });
 
 export const agentsContentSchema = Type.Object({
     workspace,
     agentType: Type.String({ minLength: 1 }),
-    // Select a specific layer when a workspace definition shadows a global one.
-    scope: Type.Optional(catalogScope),
-    // Select one associated directory when two granted roots define the same type.
-    dir: associatedDir,
+    // Select one exact layer when the catalog holds the same type in several.
     layer: Type.Optional(layerRefSchema),
 });
 
@@ -86,18 +106,87 @@ const agentType = Type.String({
     pattern: AGENT_TYPE_PATTERN.source,
 });
 
-const agentScope = editableAgentScope;
+// acp only: an external agent spoken to over Agent Client Protocol. Records
+// keep YAML-friendly maps for env/headers; the runner converts to the ACP
+// wire arrays. Closed shapes so a typo is rejected instead of ignored.
+const acpServerName = Type.String({
+    minLength: 1,
+    maxLength: 64,
+    pattern: "^[a-zA-Z0-9_-]+$",
+});
+const acpStringMap = Type.Record(
+    Type.String({ minLength: 1, maxLength: 128 }),
+    Type.String({ maxLength: 4096 }),
+    { maxProperties: 64 },
+);
+const acpMcpServerSchema = Type.Union([
+    Type.Object(
+        {
+            type: Type.Literal("http"),
+            name: acpServerName,
+            url: Type.String({ minLength: 1, maxLength: 2048 }),
+            headers: Type.Optional(acpStringMap),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            type: Type.Literal("sse"),
+            name: acpServerName,
+            url: Type.String({ minLength: 1, maxLength: 2048 }),
+            headers: Type.Optional(acpStringMap),
+        },
+        { additionalProperties: false },
+    ),
+    Type.Object(
+        {
+            name: acpServerName,
+            command: Type.String({ minLength: 1, maxLength: 512 }),
+            args: Type.Optional(Type.Array(Type.String({ maxLength: 4096 }), { maxItems: 64 })),
+            env: Type.Optional(acpStringMap),
+        },
+        { additionalProperties: false },
+    ),
+]);
+const acpAgentConfigSchema = Type.Object(
+    {
+        command: Type.String({ minLength: 1, maxLength: 512 }),
+        args: Type.Optional(Type.Array(Type.String({ maxLength: 4096 }), { maxItems: 64 })),
+        env: Type.Optional(acpStringMap),
+        // Shares the claude-code allow-list (the workspace directory or one of
+        // its associated directories); omitted = the calling workspace.
+        cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
+        model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+        // taco's gate over the agent's own permission requests. Deliberately
+        // NOT named sandbox/approvalPolicy: ACP has no sandbox, the profile
+        // only answers `session/request_permission` callbacks.
+        permissions: Type.Optional(
+            Type.Union([
+                Type.Literal("read-only"),
+                Type.Literal("workspace-write"),
+                Type.Literal("danger-full-access"),
+            ]),
+        ),
+        mcpServers: Type.Optional(Type.Array(acpMcpServerSchema, { maxItems: 16 })),
+    },
+    { additionalProperties: false },
+);
 
 export const agentsWriteSchema = Type.Object({
     workspace,
     // Omitted means "global" on create and unchanged on edit. IM conversations
     // reject "workspace" because they have no project directory.
-    scope: Type.Optional(agentScope),
+    layer: Type.Optional(editableLayerRefSchema),
     agentType,
     description: Type.String({ minLength: 1, maxLength: 1024 }),
     whenToUse: Type.Optional(Type.String({ maxLength: 2048 })),
     runtime: Type.Optional(
-        Type.Union([Type.Literal("standard"), Type.Literal("claude-code"), Type.Literal("codex")]),
+        Type.Union([
+            Type.Literal("standard"),
+            Type.Literal("claude-code"),
+            Type.Literal("codex"),
+            Type.Literal("acp"),
+        ]),
     ),
     maxTurns: Type.Integer({ minimum: 1, maximum: 500 }),
     // Wall-clock budget for a background spawn of this agent, in minutes.
@@ -154,26 +243,22 @@ export const agentsWriteSchema = Type.Object({
             { additionalProperties: false },
         ),
     ),
+    // acp only: which external agent to spawn and how to reach it. The command
+    // runs as a child process per run and speaks ACP over stdio.
+    acp: Type.Optional(acpAgentConfigSchema),
     systemPrompt: Type.String({ maxLength: 65536 }),
     // Present on rename: after the new file is written, the old definition is
-    // deleted. Changing scope moves the definition and removes the old file too.
+    // deleted. Changing layer moves the definition and removes the old file too.
     previousAgentType: Type.Optional(agentType),
-    // Identifies a shadowed source definition when editing it in place.
-    previousScope: Type.Optional(editableAgentScope),
-    // The associated directory the definition is stored in. Required when
-    // `scope` is "associated"; the server rejects a directory the user never
-    // granted the `agents` layer to.
-    dir: associatedDir,
-    // The associated directory the replaced definition lives in. Defaults to
-    // `dir`; needed when the definition moves between associated directories.
-    previousDir: associatedDir,
+    // Identifies the layer of a shadowed source definition when editing it in
+    // place, or the directory it leaves when it moves between layers.
+    previousLayer: Type.Optional(editableLayerRefSchema),
 });
 
 export const agentsDeleteSchema = Type.Object({
     workspace,
     agentType,
-    scope: Type.Optional(editableAgentScope),
-    dir: associatedDir,
+    layer: Type.Optional(editableLayerRefSchema),
 });
 
 /**
@@ -198,30 +283,27 @@ export const agentsInstallRuntimeSchema = Type.Object(
 
 export const skillsListSchema = Type.Object({
     workspace,
-    scope: Type.Optional(catalogScope),
-    dir: associatedDir,
+    layer: Type.Optional(layerFilterSchema),
 });
 
 export const skillContentSchema = Type.Object({
     workspace,
     filePath: Type.String({ minLength: 1 }),
-    scope: Type.Optional(catalogScope),
-    dir: associatedDir,
+    // Select one exact layer when the catalog holds the same name in several.
     layer: Type.Optional(layerRefSchema),
 });
 
 /**
  * `skills.write` params — create or replace a SKILL.md.
  *
- * The target directory is derived from `scope` (+ `dir`), never taken from
- * the client: the server picks `<skillsDir>/<name>/SKILL.md` and rejects a
- * scope/dir pair the user never granted.
+ * The target directory is derived from `layer`, never taken from the client:
+ * the server picks `<skillsDir>/<name>/SKILL.md` and rejects a layer the user
+ * never granted.
  */
 export const skillsWriteSchema = Type.Object({
     workspace,
     // Omitted means "workspace" on create and unchanged on edit.
-    scope: Type.Optional(editableAgentScope),
-    dir: associatedDir,
+    layer: Type.Optional(editableLayerRefSchema),
     name: Type.String({
         minLength: 1,
         maxLength: 64,
@@ -253,6 +335,5 @@ export const skillsDeleteSchema = Type.Object({
         maxLength: 64,
         pattern: SKILL_NAME_PATTERN.source,
     }),
-    scope: Type.Optional(editableAgentScope),
-    dir: associatedDir,
+    layer: Type.Optional(editableLayerRefSchema),
 });

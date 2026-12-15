@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { controlRequest } from "../controlNode.ts";
+import { FrameDispatcher } from "../dispatcher.js";
 
 let tmpDir: string;
 
@@ -77,10 +78,21 @@ async function startServer(
                 return;
             }
             if (mode === "err") {
-                sock.write(`${JSON.stringify({ error: errorBody, id })}\n`);
+                sock.write(
+                    `${JSON.stringify({
+                        jsonrpc: "2.0",
+                        id,
+                        error: {
+                            code: -32011,
+                            message: errorBody.message,
+                            data: { code: errorBody.code },
+                        },
+                    })}\n`,
+                );
                 return;
             }
             const reply = {
+                jsonrpc: "2.0",
                 result: { ...((result as object) ?? {}), echo: req.params ?? null },
                 id,
             };
@@ -241,5 +253,64 @@ describe("controlRequest — socket closes before reply", () => {
                 return true;
             },
         );
+    });
+});
+
+describe("frameDispatcher", () => {
+    it("rejectWorkspacePending rejects only the disconnected workspace", async () => {
+        const dispatcher = new FrameDispatcher();
+        const first = dispatcher.registerPending("first", "/workspace/a");
+        const second = dispatcher.registerPending("second", "/workspace/b");
+
+        dispatcher.rejectWorkspacePending("/workspace/a", new Error("sidecar exited"));
+        dispatcher.handleFrame({ jsonrpc: "2.0", id: "second", result: "ok" });
+
+        await assert.rejects(first, /sidecar exited/);
+        assert.equal(await second, "ok");
+    });
+
+    it("preserves the session sequence on a push frame", () => {
+        const dispatcher = new FrameDispatcher();
+        let received: unknown;
+        dispatcher.onPush((push) => {
+            received = push;
+        });
+
+        dispatcher.handleFrame({
+            jsonrpc: "2.0",
+            method: "session.attached",
+            workspace: "/workspace",
+            session: "session",
+            seq: 7,
+            params: {},
+        });
+
+        assert.deepEqual(received, {
+            jsonrpc: "2.0",
+            method: "session.attached",
+            workspace: "/workspace",
+            session: "session",
+            seq: 7,
+            params: {},
+            sessionKind: undefined,
+        });
+    });
+
+    it("rejects malformed JSON-RPC 2.0 frames as unknownFrame", () => {
+        const dispatcher = new FrameDispatcher();
+        const warns: unknown[] = [];
+        dispatcher.onWarning((w) => warns.push(w));
+        let pushed = 0;
+        dispatcher.onPush(() => {
+            pushed++;
+        });
+
+        dispatcher.handleFrame(null);
+        dispatcher.handleFrame({ id: "1", result: "missing-version" });
+        dispatcher.handleFrame({ jsonrpc: "2.0", id: "1", result: "a", error: { code: -1 } });
+        dispatcher.handleFrame({ jsonrpc: "2.0", id: "1", method: "session.attached", params: {} });
+
+        assert.equal(pushed, 0);
+        assert.equal(warns.length, 4);
     });
 });

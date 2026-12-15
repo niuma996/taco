@@ -15,6 +15,8 @@ import type {
     agentsListSchema,
     agentsRuntimeStatusSchema,
     agentsWriteSchema,
+    editableLayerRefSchema,
+    layerFilterSchema,
     layerRefSchema,
     skillContentSchema,
     skillsDeleteSchema,
@@ -68,6 +70,12 @@ export interface ToolEntry {
      *  attached at session start; "deferred" candidates are loaded on demand
      *  via the addTools meta-tool. Set together with `source`. */
     loading?: "always" | "deferred";
+    /** True when the workspace's active IM/bot tool policy currently blocks this tool. */
+    blocked?: boolean;
+    /** Machine-readable reason when `blocked` is true (e.g. `"policy:fs-denied"`). */
+    blockedReason?: string;
+    /** Cross-dimension availability hint surfaced by ToolsPane. */
+    dimensionNote?: "workspace-only" | "bot-only" | "im-unregistered";
 }
 
 /** `tools.list` RPC result. */
@@ -83,28 +91,40 @@ export type SkillsListParams = ParamsOf<typeof skillsListSchema>;
 /** Identity of the configuration layer that supplied a catalog entry. */
 export type LayerRef = Static<typeof layerRefSchema>;
 
+/** The layers a write may target — `LayerRef` minus the read-only builtin layer. */
+export type EditableLayerRef = Static<typeof editableLayerRefSchema>;
+
+/** List filter over the catalog — a `LayerRef` whose associated directory may stay unpinned. */
+export type LayerFilter = Static<typeof layerFilterSchema>;
+
 /** Named configuration layers, independent of the effective catalog view. */
 export type ConfigurationLayer = LayerRef["layer"];
+
+/**
+ * The configuration layer whose definition shadows a catalog entry.
+ *
+ * `filePath` points at the effective definition, so a client can explain
+ * where the override came from without resolving paths itself.
+ * `associatedDir` names the granted associated root when `layer` is
+ * "associated" — the same identity `LayerRef` carries.
+ */
+export interface ShadowedBy {
+    layer: ConfigurationLayer;
+    filePath?: string;
+    associatedDir?: string;
+}
 
 /** One skill entry in the `skills.list` result. */
 export interface SkillEntry {
     name: string;
     description: string;
     filePath: string;
-    /** Aligned with `AgentEntry.source` — "builtin" comes from the sidecar's built-in directory,
-     *  "user" is aggregated from the four user directories. */
-    source: "builtin" | "user";
-    /** Configuration layer for user skills. Optional for backward compatibility and builtins. */
-    scope?: AgentScope;
-    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
-    layer?: LayerRef;
     /**
-     * The granted associated root containing this skill.
-     *
-     * Present only for `scope: "associated"`. The server resolves it from the
-     * loaded file path, so clients never have to compare paths themselves.
+     * The configuration layer that supplied this skill. Absent for
+     * compatibility imports (~/.claude/skills, ~/.pi/skills), which live
+     * outside every configuration layer.
      */
-    associatedDir?: string;
+    layer?: LayerRef;
     /**
      * When true, `formatSkillsForSystemPrompt` filters this skill out of
      * the system prompt, but the skill is still invokable explicitly.
@@ -127,6 +147,10 @@ export interface SkillEntry {
      * granted the `skills` layer to.
      */
     editable?: boolean;
+    /** True when a higher-priority layer overrides this skill with the same name. */
+    shadowed?: boolean;
+    /** The layer and file that shadow this skill. */
+    shadowedBy?: ShadowedBy;
 }
 
 /**
@@ -175,14 +199,13 @@ export interface SkillsListResult {
     skills: SkillEntry[];
     /**
      * Load-time warnings for files that failed to parse or were shadowed.
-     * Omitted (not `[]`) when there are none, so clients written before this
-     * field existed are unaffected.
+     * Omitted (not `[]`) when there are none.
      */
     diagnostics?: SkillDiagnosticEntry[];
     /**
      * Associated directories that carry the `skills` grant — the roots whose
-     * `.taco/skills` this workspace may read and write. Optional on the wire:
-     * a sidecar older than this field omits it.
+     * `.taco/skills` this workspace may read and write. Omitted when there
+     * are none.
      */
     associatedDirs?: string[];
 }
@@ -236,7 +259,7 @@ export type AgentsListParams = ParamsOf<typeof agentsListSchema>;
  * Engine that runs an agent. UI/config only — the model always delegates by
  * agent name and never sees this. Absent = "standard" (taco's own harness).
  */
-export type AgentRuntime = "standard" | "claude-code" | "codex";
+export type AgentRuntime = "standard" | "claude-code" | "codex" | "acp";
 
 /**
  * Codex sandbox mode for a `codex` agent — how much of the filesystem and
@@ -269,6 +292,51 @@ export interface CodexAgentConfig {
     model?: string;
     sandbox?: CodexSandboxMode;
     approvalPolicy?: CodexApprovalPolicy;
+}
+
+/**
+ * taco's gate over an ACP agent's `session/request_permission` callbacks,
+ * keyed by the tool-call kind the agent reports. Cooperative, not a sandbox:
+ * an agent that never asks is never gated. Deliberately NOT named after the
+ * Codex sandbox modes — there is no sandbox here.
+ *
+ * - `read-only` — allow read/search/fetch/think; deny edits, moves, deletes,
+ *   shell execution and anything else.
+ * - `workspace-write` — additionally allow edit/move/delete and unclassified
+ *   tools (e.g. MCP-provided ones); still deny shell execution.
+ * - `danger-full-access` — allow everything, including shell execution.
+ */
+export type AcpPermissionProfile = "read-only" | "workspace-write" | "danger-full-access";
+
+/** MCP server handed to the ACP agent in `session/new`. Maps use record form; the runner converts to ACP's name/value arrays. */
+export type AcpMcpServerConfig =
+    | { type: "http"; name: string; url: string; headers?: Record<string, string> }
+    | { type: "sse"; name: string; url: string; headers?: Record<string, string> }
+    | { name: string; command: string; args?: string[]; env?: Record<string, string> };
+
+/**
+ * `acp`-only engine settings of an agent definition: which external command
+ * to spawn per run and how to talk to it. The command must already be
+ * installed and signed in — taco neither installs nor authenticates external
+ * ACP agents. `cwd` shares the claude-code allow-list (the workspace
+ * directory or one of its associated directories); omitted = the calling
+ * workspace.
+ */
+export interface AcpAgentConfig {
+    /** The executable to spawn, e.g. "your-agent". Resolved against PATH at run time. */
+    command: string;
+    args?: string[];
+    env?: Record<string, string>;
+    /** Absolute directory the agent runs in. */
+    cwd?: string;
+    /**
+     * Model preference, applied via `session/set_config_option` only when the
+     * agent advertises such an option; otherwise inert.
+     */
+    model?: string;
+    /** taco's permission gate over the agent's permission requests. Absent = "read-only". */
+    permissions?: AcpPermissionProfile;
+    mcpServers?: AcpMcpServerConfig[];
 }
 
 /**
@@ -308,22 +376,20 @@ export interface AgentEntry {
     context?: "independent" | "fork";
     /** Engine from the definition's frontmatter; absent = "standard". UI-only, never model-visible. */
     runtime?: AgentRuntime;
-    source: "builtin" | "user";
-    /** Absent for builtins and for hand-managed directories the editor cannot write. */
-    scope?: AgentScope;
-    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
-    layer?: LayerRef;
     /**
-     * The granted associated root containing this definition.
-     *
-     * Present only for `scope: "associated"`. The server resolves it from the
-     * loaded file path, so clients never have to compare paths themselves.
+     * The configuration layer that supplied this definition. Absent for
+     * compatibility imports (~/.claude/agents, ~/.pi/agents), which live
+     * outside every configuration layer.
      */
-    associatedDir?: string;
+    layer?: LayerRef;
     /** Where the definition lives on disk. Layer identity comes from `layer`. */
     filePath?: string;
     /** Whether `agents.write` / `agents.delete` may modify this definition. */
     editable: boolean;
+    /** True when a higher-priority layer overrides this agent with the same name. */
+    shadowed?: boolean;
+    /** The layer and file that shadow this agent. */
+    shadowedBy?: ShadowedBy;
 }
 
 /** `agents.list` RPC result. */
@@ -332,14 +398,12 @@ export interface AgentsListResult {
     /**
      * Directories a claude-code agent may be fixed to from this workspace: the
      * workspace's own directory first (the default), then its associated
-     * directories. Optional on the wire: a sidecar older than this field
-     * omits it, and the desktop may be paired with one.
+     * directories.
      */
     cwdChoices?: string[];
     /**
      * Associated directories that carry the `agents` grant — the roots whose
-     * `.taco/agents` this workspace may read and write. Optional on the wire:
-     * a sidecar older than this field omits it.
+     * `.taco/agents` this workspace may read and write.
      *
      * Distinct from `cwdChoices`: that list is where a claude-code agent may
      * *run*, this one is where a definition may be *stored*.
@@ -373,16 +437,16 @@ export interface AgentsContentResult {
     cwd?: string;
     /** `codex` only: engine-specific settings from the definition's `codex:` frontmatter block. */
     codex?: CodexAgentConfig;
-    source: "builtin" | "user";
-    scope?: AgentScope;
-    /** Server-resolved source layer. Prefer this over the legacy scope fields. */
+    /** `acp` only: engine-specific settings from the definition's `acp:` frontmatter block. */
+    acp?: AcpAgentConfig;
+    /** The configuration layer the definition was read from. */
     layer?: LayerRef;
     editable: boolean;
 }
 
 /**
  * `agents.write` RPC params — create or overwrite one agent definition as
- * `<agentType>.md` in the directory `scope` names.
+ * `<agentType>.md` in the directory `layer` names.
  */
 export type AgentsWriteParams = ParamsOf<typeof agentsWriteSchema>;
 
@@ -417,9 +481,9 @@ export interface AgentsRuntimeStatusResult {
     /** Exact managed CLI command to run when sign-in is required. Not a global `codex` binary. */
     loginCommand?: string;
     /**
-     * Whether this process can run the in-app installer. Absent on older
-     * sidecars; "missing" means the desktop must show the terminal command
-     * instead of a button that cannot succeed.
+     * Whether this process can run the in-app installer. "missing" means the
+     * desktop must show the terminal command instead of a button that cannot
+     * succeed.
      */
     installer?: "available" | "missing";
     /** Exact npm command for a terminal that has npm. Present even when the in-app installer cannot run. */

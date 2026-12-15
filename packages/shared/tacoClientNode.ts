@@ -12,13 +12,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as readline from "node:readline";
-import type {
-    ClientCapabilities,
-    InitializeResult,
-    RpcRequest,
-    WorkspaceId,
-} from "@taco-ai/protocol";
-import { isCompatibleSidecarProtocol, SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
+import type { ClientCapabilities, InitializeResult, WorkspaceId } from "@taco-ai/protocol";
+import { SIDECAR_PROTOCOL_VERSION } from "@taco-ai/protocol";
 import { TacoClientBase } from "./tacoClientBase.js";
 
 export interface TacoClientSpawnOptions {
@@ -124,16 +119,7 @@ export class TacoClient extends TacoClientBase {
             },
             clientCapabilities: clientCapabilities ?? {},
         });
-        const protocol = result.protocolVersion as { major?: unknown; minor?: unknown };
-        if (
-            typeof protocol?.major !== "number" ||
-            typeof protocol?.minor !== "number" ||
-            !isCompatibleSidecarProtocol({ major: protocol.major, minor: protocol.minor })
-        ) {
-            throw new Error(
-                `sidecar protocol ${protocol?.major ?? "?"}.${protocol?.minor ?? "?"} is not supported; client is ${SIDECAR_PROTOCOL_VERSION.major}.${SIDECAR_PROTOCOL_VERSION.minor}`,
-            );
-        }
+        this.assertCompatibleProtocol(result, "client");
         return result;
     }
 
@@ -144,7 +130,7 @@ export class TacoClient extends TacoClientBase {
     ): Promise<TResult> {
         if (!this.proc?.stdin) throw new Error("client not started");
         const id = randomUUID();
-        const req: RpcRequest<TParams> = { id, commandId: id, method, params: params as TParams };
+        const req = this.requestFrame(id, method, params as TParams);
         const paramsObject = params as unknown as { workspace?: unknown } | undefined;
         const workspace =
             params && typeof params === "object" && typeof paramsObject?.workspace === "string"

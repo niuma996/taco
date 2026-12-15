@@ -35,6 +35,17 @@ describe("daemonPaths", () => {
         strictEqual(windowsPipeSlug("//?/c:/Users/test/.taco-dev/run/"), "3046aa052e73dbd5");
     });
 
+    test("windowsPipeSlug folds ASCII only, matching the Rust twin's make_ascii_lowercase", () => {
+        strictEqual(
+            windowsPipeSlug("C:\\Users\\ÜNDREA\\.taco-dev\\run"),
+            windowsPipeSlug("c:\\users\\ÜNDREA\\.taco-dev\\run"),
+        );
+        ok(
+            windowsPipeSlug("C:\\Users\\ÜNDREA\\.taco-dev\\run") !==
+                windowsPipeSlug("C:\\Users\\ündrea\\.taco-dev\\run"),
+        );
+    });
+
     test("computeInstallId and SidecarPidRecord round-trip through parsePidFile", () => {
         const id = computeInstallId("/repo/packages/sidecar/src", "/home/dev/.taco");
         strictEqual(id, "c8ffd7d5d75fcb04");

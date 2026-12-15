@@ -16,12 +16,14 @@ import {
     workspaceDisposeSchema,
     workspaceEnsureSchema,
     workspaceListSchema,
+    workspaceReportOpenedSchema,
 } from "../schemas/workspace.js";
 import type {
     WorkspaceAssociationsGetResult,
     WorkspaceAssociationsResolveResult,
     WorkspaceAssociationsSetResult,
     WorkspaceCleanupResult,
+    WorkspaceReportOpenedResult,
 } from "../workspace.js";
 import { domainContract, domainMethods, domainSchemas, row } from "./types.js";
 
@@ -76,6 +78,11 @@ const workspaceRows = {
         "workspace.associations.resolve",
         "workspace",
         workspaceAssociationsResolveSchema,
+    ),
+    workspaceReportOpened: row<WorkspaceReportOpenedResult>()(
+        "workspace.reportOpened",
+        "process",
+        workspaceReportOpenedSchema,
     ),
 };
 

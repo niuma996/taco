@@ -95,7 +95,7 @@ export interface ChannelTypeEntry {
     requiresPersistentProcess: boolean;
     /** True when the platform can render interactive approval cards. */
     approvalButton: boolean;
-    /** Interactive bind flow kind. Omitted on older sidecars (defaults to `"qr"`). */
+    /** Interactive bind flow kind. Omitted when the channel type does not declare one; clients treat that as `"qr"`. */
     bindMode?: ChannelBindMode;
     /** JSON Schema (subset supported by `extensionConfigFields`) for `"credentials"` bind forms. */
     credentialsSchema?: Record<string, unknown>;
@@ -200,7 +200,7 @@ export interface ChannelsRetryResult {
     state: ChannelState;
 }
 
-/** `channel.status_changed` push params. Workspace-dimensioned (no session). */
+/** `channels.status_changed` push params. Workspace-dimensioned (no session). */
 export interface ChannelStatusChangedParams {
     channel: ChannelStatusEntry;
 }
@@ -223,8 +223,8 @@ export interface ImConversationEntry {
     chatId: string;
     sessionId: string;
     /** Whether this IM conversation is a 1:1 or group chat. */
-    chatType?: ImChatType;
-    /** User-defined session title. Older sidecars omit it; use chatId then. */
+    chatType: ImChatType;
+    /** User-defined session title; absent when the user has not set one. */
     name?: string;
     /** ISO transcript mtime, when the sidecar could read session metadata. */
     updatedAt?: string;
@@ -292,7 +292,7 @@ export interface ImWorkspacePolicy {
     commands: ImCommandPolicy;
     /** Effective working directory for the resolved scope. */
     executionDir: ImExecutionDir;
-    /** Optional for policy payloads produced before 2.17; absent means off. */
+    /** Absent on policy payloads written before memory inheritance; absent means off. */
     memory?: ImMemoryPolicy;
 }
 
@@ -369,9 +369,10 @@ export interface ImPolicyRulesView {
 
 export interface ImWorkspacePolicyDocument {
     /**
-     * Absent on files written before 0.2.11, where `mode: "auto"` with an
-     * `allow` list meant "only these commands". Readers migrate such layers
-     * to `mode: "ask"`; every write stamps the current version.
+     * Policy document version. A file without a current version is refused,
+     * not migrated: pre-0.2.11 `mode: "auto"` meant something much narrower
+     * than today's, so it must not be read as today's policy. Every write
+     * stamps the current version.
      */
     version?: 2;
     default?: ImWorkspacePolicyPatch;

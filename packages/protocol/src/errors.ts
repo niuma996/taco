@@ -1,14 +1,21 @@
 /**
- * Error code constants — stable wire strings for the `RpcResponse.error.code`
- * field. Mirrors `PushMethods` style (PascalCase keys, snake_case values).
+ * Error code constants — stable semantic codes for taco failures. The string
+ * value travels on the wire inside `RpcResponse.error.data.code`; the numeric
+ * JSON-RPC code is derived from it via {@link jsonRpcErrorCode}.
  *
  * Rules for new entries: codes may be ADDED in minor versions; renaming or
  * removal is a major-version bump. The string values are wire-stable and
  * external clients may key behavior off them.
  */
 
+import type { RpcError } from "./frames.js";
+
 /** Error code constants. The string values are wire-stable. */
 export const ErrorCodes = {
+    /** Inbound line was not valid JSON (JSON-RPC -32700). */
+    ParseError: "parse_error",
+    /** Frame was JSON but not a valid JSON-RPC request (JSON-RPC -32600). */
+    InvalidRequest: "invalid_request",
     /** Caller-supplied params failed type/schema validation (includes path info when available). */
     InvalidParams: "invalid_params",
     /** Server state doesn't permit the requested operation. */
@@ -22,15 +29,16 @@ export const ErrorCodes = {
     /** Memory.upsert id conflict (target id exists for add / missing for replace). */
     IdConflict: "id_conflict",
     /** Memory write lost the baseHash race; client must re-read and retry. */
-    MemoryConflict: "memory.conflict",
+    MemoryConflict: "memory_conflict",
     /** Session snapshot was concurrently mutated mid-read. */
     SnapshotUnstable: "snapshot_unstable",
     /** checkpoints.restore failed (file changed under us, etc.). */
     CheckpointRestoreFailed: "checkpoint_restore_failed",
-    /** WeChat SDK binary missing on this host. */
-    WechatSdkMissing: "wechat_sdk_missing",
-    /** WeCom aibot SDK missing on this host. */
-    WecomSdkMissing: "wecom_sdk_missing",
+    /**
+     * A channel's optional runtime SDK is not installed on this host.
+     * `error.data` carries {@link ChannelSdkMissingData}.
+     */
+    ChannelSdkMissing: "channel_sdk_missing",
     /** RPC called before `initialize` completed. */
     NotInitialized: "not_initialized",
     /** Unknown method name. */
@@ -49,12 +57,86 @@ export const ErrorCodes = {
      * turn record it as cancelled.
      */
     Aborted: "aborted",
+    /**
+     * An accepted Work operation could not persist its running state. The
+     * caller must inspect that operation instead of rolling it back.
+     */
+    QueueRecoveryRequired: "queue_recovery_required",
     /** Catch-all internal server error. */
     Internal: "internal",
 } as const;
 
 /** Union of all error code string literals. */
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
+
+/**
+ * Numeric codes for the JSON-RPC `error.code` field. The first five are the
+ * standard range; taco application codes occupy -32001..-32099 and -32000 is
+ * the fallback for an ad-hoc code with no table entry (the string still rides
+ * in `error.data.code`, so nothing is lost).
+ */
+export const JsonRpcErrorCodes = {
+    ParseError: -32700,
+    InvalidRequest: -32600,
+    MethodNotFound: -32601,
+    InvalidParams: -32602,
+    InternalError: -32603,
+    /** Generic application error for codes outside {@link ErrorCodes}. */
+    ApplicationError: -32000,
+    NotInitialized: -32001,
+    IncompatibleProtocol: -32002,
+    InvalidState: -32003,
+    InvalidValue: -32004,
+    NotFound: -32005,
+    IdConflict: -32006,
+    MemoryConflict: -32007,
+    SnapshotUnstable: -32008,
+    CheckpointRestoreFailed: -32009,
+    ChannelSdkMissing: -32010,
+    SessionBusy: -32011,
+    CommandIdConflict: -32012,
+    Aborted: -32013,
+    QueueRecoveryRequired: -32014,
+} as const;
+
+/** Every semantic code has a fixed numeric slot; the Record makes omissions a build error. */
+const NUMERIC_CODE_BY_ERROR: Record<ErrorCode, number> = {
+    [ErrorCodes.ParseError]: JsonRpcErrorCodes.ParseError,
+    [ErrorCodes.InvalidRequest]: JsonRpcErrorCodes.InvalidRequest,
+    [ErrorCodes.InvalidParams]: JsonRpcErrorCodes.InvalidParams,
+    [ErrorCodes.InvalidState]: JsonRpcErrorCodes.InvalidState,
+    [ErrorCodes.IncompatibleProtocol]: JsonRpcErrorCodes.IncompatibleProtocol,
+    [ErrorCodes.InvalidValue]: JsonRpcErrorCodes.InvalidValue,
+    [ErrorCodes.NotFound]: JsonRpcErrorCodes.NotFound,
+    [ErrorCodes.IdConflict]: JsonRpcErrorCodes.IdConflict,
+    [ErrorCodes.MemoryConflict]: JsonRpcErrorCodes.MemoryConflict,
+    [ErrorCodes.SnapshotUnstable]: JsonRpcErrorCodes.SnapshotUnstable,
+    [ErrorCodes.CheckpointRestoreFailed]: JsonRpcErrorCodes.CheckpointRestoreFailed,
+    [ErrorCodes.ChannelSdkMissing]: JsonRpcErrorCodes.ChannelSdkMissing,
+    [ErrorCodes.NotInitialized]: JsonRpcErrorCodes.NotInitialized,
+    [ErrorCodes.UnknownMethod]: JsonRpcErrorCodes.MethodNotFound,
+    [ErrorCodes.SessionBusy]: JsonRpcErrorCodes.SessionBusy,
+    [ErrorCodes.CommandIdConflict]: JsonRpcErrorCodes.CommandIdConflict,
+    [ErrorCodes.Aborted]: JsonRpcErrorCodes.Aborted,
+    [ErrorCodes.QueueRecoveryRequired]: JsonRpcErrorCodes.QueueRecoveryRequired,
+    [ErrorCodes.Internal]: JsonRpcErrorCodes.InternalError,
+};
+
+/** Map a semantic taco error code to its numeric JSON-RPC code. */
+export function jsonRpcErrorCode(code: string): number {
+    return Object.hasOwn(NUMERIC_CODE_BY_ERROR, code)
+        ? NUMERIC_CODE_BY_ERROR[code as ErrorCode]
+        : JsonRpcErrorCodes.ApplicationError;
+}
+
+/**
+ * Read the semantic taco code back out of a wire error. Returns undefined for
+ * a malformed payload; callers that only need "did it fail" can ignore it.
+ */
+export function readRpcErrorCode(error: RpcError): string | undefined {
+    const code = error.data?.code;
+    return typeof code === "string" ? code : undefined;
+}
 
 /**
  * One schema-validation failure, as reported in `error.data.issues`.
@@ -69,9 +151,19 @@ export interface RpcValidationIssue {
     schema: string;
 }
 
-/** The `error.data` payload carried by an `invalid_params` schema failure. */
+/** The `error.data` payload carried by an `invalid_params` schema failure.
+ *  This is the method payload before the wire envelope adds the reserved
+ *  `code` field; it is not the on-wire `error.data` shape. */
 export interface RpcValidationErrorData {
     issues: RpcValidationIssue[];
+}
+
+/** The `error.data` payload carried by a `channel_sdk_missing` failure. */
+export interface ChannelSdkMissingData {
+    /** Channel whose SDK is absent (e.g. "wechat"). */
+    channel: string;
+    /** npm package to install (e.g. "@wechatbot/wechatbot"). */
+    package: string;
 }
 
 /**

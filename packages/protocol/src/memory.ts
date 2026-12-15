@@ -69,8 +69,8 @@ export interface MemoryTopicEntry {
     sources?: readonly MemorySource[];
     explicitlyRequested?: boolean;
     archivedAt?: string;
-    /** Source layer; absent means `current` from a pre-2.17 daemon. */
-    memoryLayer?: MemoryTopicLayer;
+    /** Source layer — the server always sets it (`current` for the target's own topics). */
+    memoryLayer: MemoryTopicLayer;
     /** Stable source identity when ids may collide across workspaces. */
     memoryLayerKey?: string;
     /** Opaque source identity for `memory.read`; safe to pass in model context. */
@@ -196,7 +196,7 @@ export interface MemoryListResult {
      *  "no memories yet" from "memory feature is off" — both yield empty
      *  lists but with different copy. */
     enabled: boolean;
-    /** Consolidation state; absent when memory is off or the daemon predates 2.4. */
+    /** Consolidation state; absent when memory is off. */
     dream?: MemoryDreamState;
     /** Whether the built-in nightly consolidation job is enabled; absent
      *  when the daemon has no scheduler (stdio / tests). Toggled via
@@ -206,10 +206,10 @@ export interface MemoryListResult {
      *  absent when it is on, or when the user turned it off. */
     dreamPausedReason?: string;
     /**
-     * Effective memory layers. Absent from pre-2.17 daemons; clients then
-     * treat every topic as the current target and expose no inherited tabs.
+     * Effective memory layers. Always present; inherited tabs render whenever
+     * the corresponding list is non-empty or the layer is enabled.
      */
-    memorySources?: {
+    memorySources: {
         target: "workspace" | "channel";
         /** Association roots whose memory is automatically inherited. */
         associatedWorkspaces: string[];

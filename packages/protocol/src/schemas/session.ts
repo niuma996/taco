@@ -17,6 +17,7 @@ import {
     toolCallIdSchema,
     workspaceIdSchema,
 } from "./fields.js";
+import { ephemeralMcpServersSchema } from "./mcp.js";
 
 const workspace = workspaceIdSchema;
 
@@ -59,12 +60,16 @@ export const sessionCreateSchema = Type.Object({
             chatId: Type.String({ minLength: 1 }),
         }),
     ),
+    // MCP servers owned by this session alone (the ACP bridge forwards the
+    // IDE's `mcpServers` here). Mounted on attach; never written to config.
+    ephemeralMcpServers: Type.Optional(ephemeralMcpServersSchema),
 });
 
 export const sessionAttachSchema = Type.Object({
     workspace: workspaceIdSchema,
     sessionId: sessionIdSchema,
     thinkingLevel: Type.Optional(thinkingLevel),
+    ephemeralMcpServers: Type.Optional(ephemeralMcpServersSchema),
 });
 
 export const sessionDetachSchema = Type.Object({

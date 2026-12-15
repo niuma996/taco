@@ -33,6 +33,96 @@ export {
     IMAGE_INPUT_MAX_BASE64_LENGTH,
     MODEL_IMAGE_MIME_TYPES,
 } from "./attachment.js";
+// Bot group chat and template DTOs.
+export type {
+    BotGroupActiveTool,
+    BotGroupAttention,
+    BotGroupMemberState,
+    BotGroupMemberStatusParams,
+    BotGroupMentions,
+    BotGroupMessage,
+    BotGroupMessagePushParams,
+    BotGroupProfile,
+    BotGroupSender,
+    BotGroupsAbortParams,
+    BotGroupsAbortResult,
+    BotGroupsCreateParams,
+    BotGroupsCreateResult,
+    BotGroupsDeleteParams,
+    BotGroupsDeleteResult,
+    BotGroupsGetParams,
+    BotGroupsGetResult,
+    BotGroupsHistoryParams,
+    BotGroupsHistoryResult,
+    BotGroupsListParams,
+    BotGroupsListResult,
+    BotGroupsSendParams,
+    BotGroupsSendResult,
+    BotGroupsUpdateParams,
+    BotGroupsUpdateResult,
+    BotGroupUpdatedParams,
+    BotTemplateDefaultJob,
+    BotTemplateSummary,
+    BotTemplatesDeleteParams,
+    BotTemplatesDeleteResult,
+    BotTemplatesImportDirParams,
+    BotTemplatesImportDirResult,
+    BotTemplatesListParams,
+    BotTemplatesListResult,
+    BotTemplatesSaveFromBotParams,
+    BotTemplatesSaveFromBotResult,
+} from "./botGroups.js";
+// First-class bot domain types and `bot://` routing helpers.
+export type {
+    BotAvatarSpec,
+    BotChannelBinding,
+    BotChannelBindingsUpdatedParams,
+    BotChannelBindingTarget,
+    BotChannelOutboundMode,
+    BotChannelOutboundPolicy,
+    BotChannelsDeleteBindingParams,
+    BotChannelsDeleteBindingResult,
+    BotChannelsListBindingsParams,
+    BotChannelsListBindingsResult,
+    BotChannelsSetBindingParams,
+    BotChannelsSetBindingResult,
+    BotLiveState,
+    BotModelOverride,
+    BotProfile,
+    BotReadinessLevel,
+    BotStatusOrigin,
+    BotStatusParams,
+    BotsCreateParams,
+    BotsCreateResult,
+    BotsDeleteParams,
+    BotsDeleteResult,
+    BotsGetParams,
+    BotsGetResult,
+    BotsListParams,
+    BotsListResult,
+    BotsOnboardParams,
+    BotsOnboardResult,
+    BotsUpdatedParams,
+    BotsUpdateParams,
+    BotsUpdateResult,
+    BotToolsPolicy,
+    BotUnattendedPolicy,
+} from "./bots.js";
+export {
+    BOT_AVATAR_PREFIX,
+    BOT_CHANNEL_OUTBOUND_MODES,
+    BOT_CWD_PREFIX,
+    BOT_LIVE_STATES,
+    BOT_STATUS_ORIGINS,
+    BOT_UNATTENDED_POLICIES,
+    isBotCwd,
+    isValidBotAvatar,
+    isValidBotId,
+    MASTER_BOT_ID,
+    makeBotCwd,
+    parseBotAvatar,
+    parseBotCwd,
+} from "./bots.js";
 // channels.* RPC types — IM channel listing / binding.
 export type {
     ArtifactDeliveryPrerequisite,
@@ -131,12 +221,19 @@ export type {
     SettingsWriteParams,
 } from "./configPatch.js";
 export type {
+    ChannelSdkMissingData,
     ErrorCode,
     RpcValidationErrorData,
     RpcValidationIssue,
 } from "./errors.js";
-// Error code constants — wire-stable strings for RpcResponse.error.code.
-export { ErrorCodes, readValidationIssues } from "./errors.js";
+// Semantic error codes and their numeric JSON-RPC mapping.
+export {
+    ErrorCodes,
+    JsonRpcErrorCodes,
+    jsonRpcErrorCode,
+    readRpcErrorCode,
+    readValidationIssues,
+} from "./errors.js";
 export type { ExtensionConfigField, ExtensionConfigValue } from "./extensionConfig.js";
 export {
     extensionConfigEnumNames,
@@ -151,6 +248,10 @@ export type {
     ImageInput,
     InitializeParams,
     InitializeResult,
+    RpcCall,
+    RpcError,
+    RpcErrorData,
+    RpcId,
     RpcRequest,
     RpcResponse,
     ServerPush,
@@ -273,7 +374,6 @@ export type {
     CommandPermissionRequestedParams,
     CommandPermissionResolvedParams,
     ConversationsChangedParams,
-    DetachedParams,
     ErrorParams,
     EventParams,
     ImPolicyChangedParams,
@@ -384,7 +484,6 @@ export type {
 } from "./rpcContract/workspace.js";
 // RPC param schemas (typebox) — wire validators consumed by registerMethod.
 export * from "./schemas/index.js";
-export { pushSchemas } from "./schemas/push.js";
 // session.* RPC types (lifecycle / turn / runtime / snapshot / read).
 export type {
     AbortParams,
@@ -395,6 +494,7 @@ export type {
     CreateSessionParams,
     CreateSessionResult,
     DeleteSessionParams,
+    EphemeralMcpState,
     FollowUpParams,
     FollowUpResult,
     InterruptAndSendQueuedResult,
@@ -417,9 +517,7 @@ export type {
     SessionListEntry,
     SessionListParams,
     SessionListResult,
-    SessionMeta,
     SessionRuntimeOperation,
-    SessionRuntimeQueueEntry,
     SessionRuntimeSnapshot,
     SessionRuntimeTool,
     SessionSetThinkingLevelParams,
@@ -434,8 +532,20 @@ export type {
     SubagentAbortResult,
 } from "./session.js";
 export { SESSION_LIST_DEFAULT_LIMIT, SESSION_LIST_MAX_LIMIT } from "./session.js";
+// `session.event` payload union — the harness events forwarded on the generic stream.
+export type {
+    AssistantMessageSubEvent,
+    SessionEventDeferredHandle,
+    SessionEventOperationError,
+    SessionEventPayload,
+    SessionEventUsageRow,
+    SessionRuntimeQueueEntry,
+} from "./sessionEvents.js";
 // Tools / skills / agents / askUser / subagent RPC types.
 export type {
+    AcpAgentConfig,
+    AcpMcpServerConfig,
+    AcpPermissionProfile,
     AgentEntry,
     AgentRuntime,
     AgentScope,
@@ -463,8 +573,11 @@ export type {
     CodexApprovalPolicy,
     CodexSandboxMode,
     ConfigurationLayer,
+    EditableLayerRef,
+    LayerFilter,
     LayerRef,
     QuestionOption,
+    ShadowedBy,
     SkillContentParams,
     SkillContentResult,
     SkillDiagnosticCode,
@@ -545,5 +658,7 @@ export type {
     WorkspaceCleanupParams,
     WorkspaceCleanupPreviewParams,
     WorkspaceCleanupResult,
+    WorkspaceReportOpenedParams,
+    WorkspaceReportOpenedResult,
 } from "./workspace.js";
 export { makeImPeerAssociationId, WORKSPACE_ASSOCIATION_SCOPES } from "./workspace.js";

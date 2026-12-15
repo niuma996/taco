@@ -53,8 +53,6 @@ export interface TacoGlobalConfigShape {
     systemPrompt?: string;
     /** Default thinking level; new sessions inherit this. Per-session overrides take precedence. */
     thinkingLevel?: ThinkingLevel;
-    anthropicApiKey?: string;
-    openaiApiKey?: string;
     apiKeys?: Record<string, string>;
     /**
      * npm package names to load as sidecar extensions at startup.
@@ -194,17 +192,18 @@ export interface CommandEvaluation {
  * broker evaluated. `config` is a global-config change — there is no command
  * to evaluate, so the broker asks unconditionally and the UI shows the fields
  * being changed instead of a command line. `planWrite` is a file write outside
- * the plan document while plan mode is active; the UI shows the target path.
+ * the plan document while plan mode is active; `unattendedWrite` is a file
+ * write during an unattended bot turn governed by `queue-approval`.
  */
-export type PermissionRequestKind = "command" | "config" | "planWrite";
+export type PermissionRequestKind = "command" | "config" | "planWrite" | "unattendedWrite";
 export interface CommandPermissionRequest {
     requestId: string;
     sessionId: SessionId;
     toolCallId: ToolCallId;
     command: string;
     evaluation: CommandEvaluation;
-    /** Absent means "command" — the shape every pre-config client expects. */
-    kind?: PermissionRequestKind;
+    /** What the approval is about; `"command"` is the shell-command case. */
+    kind: PermissionRequestKind;
     /**
      * For kind="config": the config fields being changed, for the approval
      * prompt to show. Empty for kind="command".
@@ -224,13 +223,16 @@ export interface CommandPermissionRequest {
  * - `im_channel`: an IM conversation; approvals are refused outright there,
  *   because the person on the channel has no approval UI and the desktop
  *   user is usually not watching.
+ * - `unattended_bot`: an unattended bot turn (group chat, scheduled job, or
+ *   delegation) whose policy does not permit interactive approval prompts.
  */
 export type CommandPermissionDenialReason =
     | "user_denied"
     | "timeout"
     | "aborted"
     | "no_approver"
-    | "im_channel";
+    | "im_channel"
+    | "unattended_bot";
 export interface CommandPermissionDecision {
     approved: boolean;
     scope: CommandPermissionScope;
@@ -314,8 +316,7 @@ export interface CustomProviderConfig {
     baseUrl: string;
     /**
      * Default Anthropic gateway capabilities for every model. Ignored unless
-     * `api` is `"anthropic"`. Requires sidecar protocol 2.32; an older daemon
-     * drops the field on `settings.write`.
+     * `api` is `"anthropic"`.
      */
     anthropicCompatibility?: AnthropicCompatibility;
     models: CustomModelEntry[];
@@ -327,6 +328,13 @@ export interface CustomProviderConfig {
  */
 export const MCP_TRANSPORT_KINDS = ["stdio", "http"] as const;
 export type McpTransportKind = (typeof MCP_TRANSPORT_KINDS)[number];
+
+/**
+ * Upper bound on the per-session `mcpServers` an ACP client may attach with a
+ * single session. Each entry can spawn a child process, so the list is capped
+ * at the wire boundary rather than discovered at mount time.
+ */
+export const EPHEMERAL_MCP_SERVERS_MAX_COUNT = 32;
 
 /**
  * One MCP server, persisted as an entry of `mcpServers` in `taco.json`.
@@ -444,17 +452,7 @@ export type McpServerConfigView = Omit<
  * keeps the other fields (defaultModel / extensions / ...) byte-identical.
  */
 export interface TacoGlobalConfigView
-    extends Omit<
-        TacoGlobalConfigShape,
-        | "anthropicApiKey"
-        | "openaiApiKey"
-        | "apiKeys"
-        | "channels"
-        | "mcpServers"
-        | "extensionConfig"
-    > {
-    anthropicApiKey?: MaskedKey;
-    openaiApiKey?: MaskedKey;
+    extends Omit<TacoGlobalConfigShape, "apiKeys" | "channels" | "mcpServers" | "extensionConfig"> {
     apiKeys?: Record<string, MaskedKey>;
     channels?: ChannelInstanceConfigView[];
     mcpServers?: McpServerConfigView[];

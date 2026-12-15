@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ErrorCodes, readValidationIssues } from "@taco-ai/protocol";
+import { ErrorCodes, JsonRpcErrorCodes, readValidationIssues } from "@taco-ai/protocol";
 import { describeRpcError, formatValidationIssue, formatValidationIssues } from "../rpcError.js";
 
 const issues = [
@@ -68,12 +68,12 @@ test("a rejected call surfaces the issue details in the error message", async ()
     const dispatcher = new FrameDispatcher();
     const pending = dispatcher.registerPending("call-1");
     dispatcher.handleFrame({
+        jsonrpc: "2.0",
         id: "call-1",
-        ok: false,
         error: {
-            code: ErrorCodes.InvalidParams,
+            code: JsonRpcErrorCodes.InvalidParams,
             message: "parameter validation failed",
-            data: { issues },
+            data: { code: ErrorCodes.InvalidParams, issues },
         },
     });
     await assert.rejects(pending, (err: unknown) => {

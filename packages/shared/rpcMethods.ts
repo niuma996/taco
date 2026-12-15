@@ -25,7 +25,7 @@ import { RPC } from "@taco-ai/protocol";
  * desktop's sidebar empty with nothing to catch.
  *
  * Deliberately NOT in this set: anything model- or network-bound
- * (`session.prompt` / `compact` / `submitAnswers`, `provider.listModels`,
+ * (`session.prompt` / `compact` / `submitAnswers`, `providers.listModels`,
  * `channels.*` bind/verify, which waits on a human); anything unbounded in
  * practice (`session.steer` / `followUp`, whose compaction wait can outlast
  * the 15s ceiling, leaving the caller unsure whether the message landed); and
@@ -53,6 +53,13 @@ export const FAST_RPC_METHODS: ReadonlySet<string> = new Set<string>([
     RPC.extensionsStatus,
     RPC.channelsList,
     RPC.channelsListConversations,
+    RPC.botsList,
+    RPC.botsGet,
+    RPC.botChannelsListBindings,
+    RPC.botGroupsList,
+    RPC.botGroupsGet,
+    RPC.botGroupsHistory,
+    RPC.botTemplatesList,
     RPC.imPolicyGet,
     RPC.toolsList,
     RPC.agentsList,

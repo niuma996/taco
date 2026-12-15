@@ -11,9 +11,11 @@
  * routed by workspace but need no workspace runtime on the server.
  */
 
-import type { RpcRequest, WorkspaceId } from "../frames.js";
+import type { RpcId, RpcRequest, WorkspaceId } from "../frames.js";
 import { artifactContract, artifactMethods, artifactSchemas } from "./artifact.js";
 import { attachmentContract, attachmentMethods, attachmentSchemas } from "./attachment.js";
+import { botGroupsContract, botGroupsMethods, botGroupsSchemas } from "./botGroups.js";
+import { botsContract, botsMethods, botsSchemas } from "./bots.js";
 import { channelsContract, channelsMethods, channelsSchemas } from "./channels.js";
 import { gitContract, gitMethods, gitSchemas } from "./git.js";
 import { jobsContract, jobsMethods, jobsSchemas } from "./jobs.js";
@@ -36,6 +38,8 @@ export const RPC = {
     ...workspaceMethods,
     ...settingsMethods,
     ...channelsMethods,
+    ...botsMethods,
+    ...botGroupsMethods,
     ...memoryMethods,
     ...jobsMethods,
     ...toolsMethods,
@@ -51,6 +55,8 @@ export const rpcContract = {
     ...workspaceContract,
     ...settingsContract,
     ...channelsContract,
+    ...botsContract,
+    ...botGroupsContract,
     ...memoryContract,
     ...jobsContract,
     ...toolsContract,
@@ -66,6 +72,8 @@ export const rpcSchemas = {
     ...workspaceSchemas,
     ...settingsSchemas,
     ...channelsSchemas,
+    ...botsSchemas,
+    ...botGroupsSchemas,
     ...memorySchemas,
     ...jobsSchemas,
     ...toolsSchemas,
@@ -155,14 +163,16 @@ type RpcMethods = {
 export type RpcMethodParams<M extends RpcMethodName> = RpcMethods[M]["params"];
 export type RpcMethodResult<M extends RpcMethodName> = RpcMethods[M]["result"];
 
-/** Build an internal request with the same params contract as external clients. */
+/** Build a typed JSON-RPC 2.0 request matching the wire contract (also assignable to RpcCall). */
 export function createRpcRequest<M extends RpcMethodName>(
-    id: string,
+    id: RpcId,
     method: M,
     params: NoInfer<RpcMethodParams<M>>,
     commandId?: string,
-): RpcRequest {
-    return commandId === undefined ? { id, method, params } : { id, commandId, method, params };
+): RpcRequest<RpcMethodParams<M>> {
+    return commandId === undefined
+        ? { jsonrpc: "2.0", id, method, params }
+        : { jsonrpc: "2.0", id, commandId, method, params };
 }
 
 /** Every workspace route field must carry a workspace identity in the wire params. */

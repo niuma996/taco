@@ -8,7 +8,15 @@
  * in the browser, so no `node:events` — a minimal pub/sub replaces EventEmitter.
  */
 
-import { asSessionId, asWorkspaceId, type ServerPush, WORKSPACE_ANY } from "@taco-ai/protocol";
+import {
+    asSessionId,
+    asWorkspaceId,
+    type RpcErrorData,
+    type RpcId,
+    readRpcErrorCode,
+    type ServerPush,
+    WORKSPACE_ANY,
+} from "@taco-ai/protocol";
 import { describeRpcError } from "./rpcError.js";
 
 type Listener<T> = (value: T) => void;
@@ -45,6 +53,11 @@ interface PendingEntry {
     reject: (e: Error) => void;
 }
 
+/** JSON-RPC ids are typed, so `"1"` and `1` stay distinct entries. */
+function pendingKey(id: RpcId): string {
+    return `${typeof id}:${id}`;
+}
+
 /** An error carrying the server-side `error.code` / `data` fields. */
 export class RpcRemoteError extends Error {
     code: string;
@@ -63,17 +76,18 @@ export class FrameDispatcher {
     private readonly warnBus = new TinyEmitter<unknown>();
 
     /** Register a pending request — resolved when the server replies. */
-    registerPending(id: string, workspace = "*"): Promise<unknown> {
+    registerPending(id: RpcId, workspace = "*"): Promise<unknown> {
         return new Promise<unknown>((resolve, reject) => {
-            this.pending.set(id, { workspace, resolve, reject });
+            this.pending.set(pendingKey(id), { workspace, resolve, reject });
         });
     }
 
     /** Reject one request, for transport send failures and request deadlines. */
-    rejectPending(id: string, reason: Error): void {
-        const entry = this.pending.get(id);
+    rejectPending(id: RpcId, reason: Error): void {
+        const key = pendingKey(id);
+        const entry = this.pending.get(key);
         if (!entry) return;
-        this.pending.delete(id);
+        this.pending.delete(key);
         entry.reject(reason);
     }
 
@@ -97,7 +111,12 @@ export class FrameDispatcher {
     /** Process one NDJSON object (already JSON.parse'd). */
     handleFrame(frame: unknown): void {
         try {
+            if (!frame || typeof frame !== "object" || Array.isArray(frame)) {
+                this.warnBus.emit({ unknownFrame: frame });
+                return;
+            }
             const f = frame as {
+                jsonrpc?: unknown;
                 id?: unknown;
                 method?: unknown;
                 workspace?: unknown;
@@ -105,64 +124,85 @@ export class FrameDispatcher {
                 seq?: unknown;
                 sessionKind?: unknown;
                 params?: unknown;
-                ok?: unknown;
                 result?: unknown;
-                error?: { code?: string; message?: string; data?: unknown };
+                error?: unknown;
             };
 
-            // Structural split: a pull response always carries `ok: boolean`; a push frame does not.
-            // Relying on "id not in pending" alone would let push frames that happen to carry an id collide with in-flight requests.
-            const isResponse = typeof f.ok === "boolean";
+            if (f.jsonrpc !== "2.0") {
+                this.warnBus.emit({ unknownFrame: frame });
+                return;
+            }
 
-            if (isResponse) {
-                const entry = typeof f.id === "string" ? this.pending.get(f.id) : undefined;
-                if (typeof f.id !== "string" || !entry) {
+            // Push notifications carry `method` and no id. A response carries
+            // an id and exactly one of `result` / `error`.
+            if (typeof f.method !== "string") {
+                const id = typeof f.id === "string" || typeof f.id === "number" ? f.id : undefined;
+                const hasResult = "result" in f;
+                const hasError = "error" in f;
+                const isResponse = id !== undefined && hasResult !== hasError;
+                if (!isResponse) {
+                    this.warnBus.emit({ unknownFrame: frame });
+                    return;
+                }
+                if (
+                    hasError &&
+                    (!f.error || typeof f.error !== "object" || Array.isArray(f.error))
+                ) {
+                    this.warnBus.emit({ unknownFrame: frame });
+                    return;
+                }
+                const entry = this.pending.get(pendingKey(id));
+                if (!entry) {
                     this.warnBus.emit({ unknownResponse: frame });
                     return;
                 }
-                this.pending.delete(f.id);
-                if (f.ok) {
+                this.pending.delete(pendingKey(id));
+                if (hasResult) {
                     entry.resolve(f.result);
-                } else {
-                    const code = f.error?.code ?? "unknown";
-                    const msg = f.error?.message ?? "rpc failed";
-                    entry.reject(
-                        new RpcRemoteError(
-                            code,
-                            describeRpcError(code, msg, f.error?.data),
-                            f.error?.data,
-                        ),
-                    );
+                    return;
                 }
+                const wire = f.error as { code?: unknown; message?: unknown; data?: unknown };
+                const data =
+                    wire.data && typeof wire.data === "object" && !Array.isArray(wire.data)
+                        ? (wire.data as RpcErrorData)
+                        : undefined;
+                const numericCode = typeof wire.code === "number" ? wire.code : undefined;
+                const code =
+                    readRpcErrorCode({ code: numericCode ?? 0, message: "", data }) ??
+                    (numericCode !== undefined ? String(numericCode) : "unknown");
+                const msg = typeof wire.message === "string" ? wire.message : "rpc failed";
+                const { code: _code, ...payload } = data ?? {};
+                const detail =
+                    data !== undefined
+                        ? Object.keys(payload).length > 0
+                            ? payload
+                            : undefined
+                        : wire.data;
+                entry.reject(new RpcRemoteError(code, describeRpcError(code, msg, detail), detail));
                 return;
             }
 
-            // Push frame: `method` is required, all other fields optional.
-            if (typeof f.method === "string") {
-                const push: ServerPush = {
-                    id: typeof f.id === "string" ? f.id : undefined,
-                    method: f.method,
-                    // A push with no workspace dimension is process-level.
-                    workspace:
-                        typeof f.workspace === "string"
-                            ? asWorkspaceId(f.workspace)
-                            : WORKSPACE_ANY,
-                    session: typeof f.session === "string" ? asSessionId(f.session) : undefined,
-                    seq:
-                        typeof f.seq === "number" && Number.isSafeInteger(f.seq)
-                            ? f.seq
-                            : undefined,
-                    sessionKind:
-                        f.sessionKind === "main" || f.sessionKind === "subagent"
-                            ? f.sessionKind
-                            : undefined,
-                    params: f.params,
-                };
-                this.pushBus.emit(push);
+            if ("id" in f) {
+                this.warnBus.emit({ unknownFrame: frame });
                 return;
             }
 
-            this.warnBus.emit({ unknownFrame: frame });
+            // Push notification: `method` is required, routing fields optional.
+            const push: ServerPush = {
+                jsonrpc: "2.0",
+                method: f.method,
+                // A push with no workspace dimension is process-level.
+                workspace:
+                    typeof f.workspace === "string" ? asWorkspaceId(f.workspace) : WORKSPACE_ANY,
+                session: typeof f.session === "string" ? asSessionId(f.session) : undefined,
+                seq: typeof f.seq === "number" && Number.isSafeInteger(f.seq) ? f.seq : undefined,
+                sessionKind:
+                    f.sessionKind === "main" || f.sessionKind === "subagent"
+                        ? f.sessionKind
+                        : undefined,
+                params: f.params,
+            };
+            this.pushBus.emit(push);
         } catch (e) {
             this.warnBus.emit({ dispatchError: String(e), frame });
         }

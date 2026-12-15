@@ -1,11 +1,12 @@
 /**
  * controlNode — minimal JSON-RPC client for the sidecar's control socket.
  *
- * A separate NDJSON stream from the data channel (one JSON object per line):
+ * A separate NDJSON stream from the data channel (one JSON-RPC 2.0 object
+ * per line):
  *
- *   Request:  {"method": "control.X", "params"?: ..., "id": <number>}
- *   Response: {"result": ..., "id": <number>}
- *              | {"error": {"code", "message"}, "id": <number>}
+ *   Request:  {"jsonrpc": "2.0", "method": "control.X", "params"?: ..., "id": <number>}
+ *   Response: {"jsonrpc": "2.0", "result": ..., "id": <number>}
+ *              | {"jsonrpc": "2.0", "error": {"code", "message", "data"?: ...}, "id": <number>}
  *
  * Separate because a stuck / half-closed data socket must not block the
  * liveness check (`control.ping`) or shutdown (`control.shutdown`).
@@ -18,16 +19,6 @@ import { connect, type Socket } from "node:net";
 
 const DEFAULT_TIMEOUT_MS = 3_000;
 const DEFAULT_ID = 1;
-
-interface ControlReplyOk {
-    result: unknown;
-    id: number;
-}
-interface ControlReplyErr {
-    error: { code: string; message: string };
-    id: number;
-}
-type ControlReply = ControlReplyOk | ControlReplyErr;
 
 export interface ControlRequestOptions {
     /** Optional RPC params payload — included as `params` in the wire frame. */
@@ -54,7 +45,11 @@ export function controlRequest(
 ): Promise<unknown> {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const id = options.id ?? DEFAULT_ID;
-    const frame: { method: string; id: number; params?: unknown } = { method, id };
+    const frame: { jsonrpc: "2.0"; method: string; id: number; params?: unknown } = {
+        jsonrpc: "2.0",
+        method,
+        id,
+    };
     if (options.params !== undefined) frame.params = options.params;
 
     return new Promise((resolve, reject) => {
@@ -84,11 +79,41 @@ export function controlRequest(
             if (nl < 0) return;
             const line = buf.slice(0, nl);
             try {
-                const reply = JSON.parse(line) as ControlReply;
-                if ("error" in reply) {
+                const parsed: unknown = JSON.parse(line);
+                // Tolerate a missing `jsonrpc` field so `taco stop` can still
+                // reap a pre-3.0 daemon during upgrade, but enforce plain-object
+                // shape, matching id, and strict result/error exclusivity.
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    finish(() => reject(new Error(`${method}: malformed reply: expected object`)));
+                    return;
+                }
+                const reply = parsed as {
+                    id?: unknown;
+                    result?: unknown;
+                    error?: {
+                        code?: unknown;
+                        message?: unknown;
+                        data?: { code?: string };
+                    };
+                };
+                const hasResult = "result" in reply;
+                const hasError = "error" in reply;
+                if (reply.id !== id || hasResult === hasError) {
                     finish(() =>
-                        reject(new Error(`${method}: ${reply.error.code}: ${reply.error.message}`)),
+                        reject(new Error(`${method}: malformed reply: invalid response envelope`)),
                     );
+                    return;
+                }
+                if (hasError) {
+                    const error = reply.error;
+                    if (!error || typeof error !== "object" || Array.isArray(error)) {
+                        finish(() =>
+                            reject(new Error(`${method}: malformed reply: invalid error body`)),
+                        );
+                        return;
+                    }
+                    const code = error.data?.code ?? String(error.code);
+                    finish(() => reject(new Error(`${method}: ${code}: ${error.message}`)));
                 } else {
                     finish(() => resolve(reply.result));
                 }
