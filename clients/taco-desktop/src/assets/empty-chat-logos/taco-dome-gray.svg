@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="92" viewBox="0 0 120 92" fill="none">
+  <title>Taco</title>
+  <defs>
+    <clipPath id="taco-dome-clip">
+      <path d="M 6 58 C 6 24 30 6 60 6 C 90 6 114 24 114 58 C 114 75 103 86 86 86 H 34 C 17 86 6 75 6 58 Z" />
+    </clipPath>
+    <linearGradient id="taco-dome-g1" x1="0" y1="6" x2="0" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7d8084" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#7d8084" stop-opacity="0.50" />
+    </linearGradient>
+    <linearGradient id="taco-dome-g2" x1="0" y1="6" x2="0" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7d8084" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#7d8084" stop-opacity="0.34" />
+    </linearGradient>
+    <linearGradient id="taco-dome-g3" x1="0" y1="6" x2="0" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7d8084" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#7d8084" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#taco-dome-clip)">
+    <rect x="0" y="0" width="60" height="92" fill="url(#taco-dome-g1)" />
+    <rect x="60" y="0" width="24" height="92" fill="url(#taco-dome-g2)" />
+    <rect x="84" y="0" width="36" height="92" fill="url(#taco-dome-g3)" />
+  </g>
+</svg>

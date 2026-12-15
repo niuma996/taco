@@ -131,7 +131,7 @@ describe("TopbarQuickActions", () => {
         render(
             <TopbarQuickActions
                 {...noNotifications}
-                pendingApprovals={
+                workQueue={
                     <button type="button" aria-label="session.pendingPermissions">
                         approvals
                     </button>

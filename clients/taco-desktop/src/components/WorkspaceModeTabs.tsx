@@ -1,19 +1,17 @@
 /**
- * WorkspaceModeTabs — the workspace / channel-chat switch in the topbar.
+ * WorkspaceModeTabs — topbar 3-state chat switcher (Workspace / Channel / Bot).
  *
- * Two equal-width segments. The selected one is a rounded, slightly raised
- * surface with a colour dot in front of its label — brand orange for the
- * workspace, accent blue for the channel chat. No underline and no track:
- * the pill is the whole chrome.
- *
- * Every segment carries the dot slot, visible or not, so both segments keep
- * the same length and the control never resizes when the selection moves.
+ * Built on ui/SegmentedControl with three-state identity dots (`workspace`,
+ * `im`, `bot`) and a sliding pill thumb. Unlike the legacy ActivityRail layout,
+ * the outer switcher is always active so the user can jump straight to any
+ * conversation mode at any time; only the Channel segment soft-disables when
+ * no IM credentials are configured.
  */
 
-import { Fragment, type KeyboardEvent } from "react";
+import { useMemo } from "react";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceMode } from "../lib/conversationMode";
-import { Tooltip } from "./ui/Tooltip";
+import { SegmentedControl, type SegmentedOption } from "./ui/SegmentedControl";
 
 export interface WorkspaceModeTabsProps {
     mode: WorkspaceMode;
@@ -22,9 +20,6 @@ export interface WorkspaceModeTabsProps {
     imDisabled?: boolean;
     /** Why the channel segment is unusable; shown as a tooltip. */
     imDisabledReason?: string;
-    /** The whole switch is inert — the main area is showing a panel that has
-     *  no use for the chat mode. */
-    disabled?: boolean;
 }
 
 export function WorkspaceModeTabs({
@@ -32,76 +27,45 @@ export function WorkspaceModeTabs({
     onModeChange,
     imDisabled = false,
     imDisabledReason,
-    disabled = false,
 }: WorkspaceModeTabsProps) {
     const { t } = useT();
-    const tabs: { value: WorkspaceMode; label: string }[] = [
-        { value: "workspace", label: t("workspaceMode.workspace") },
-        { value: "im", label: t("workspaceMode.im") },
-    ];
-    // Arrow keys move between the two segments, as a radio group does.
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (disabled) return;
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        const next = mode === "workspace" ? "im" : "workspace";
-        if (next === "im" && imDisabled) return;
-        onModeChange(next);
-    };
+    const options = useMemo<readonly SegmentedOption<WorkspaceMode>[]>(() => {
+        const wsLabel = t("workspaceMode.workspace");
+        const imLabel = t("workspaceMode.im");
+        const botLabel = t("workspaceMode.bot");
+        return [
+            {
+                value: "workspace",
+                label: wsLabel,
+                dotTone: "workspace",
+                title: wsLabel,
+            },
+            {
+                value: "im",
+                label: imLabel,
+                dotTone: "im",
+                softDisabled: imDisabled,
+                tooltip: imDisabled ? imDisabledReason : undefined,
+                ariaLabel:
+                    imDisabled && imDisabledReason ? `${imLabel} — ${imDisabledReason}` : imLabel,
+                title: imDisabled ? undefined : imLabel,
+            },
+            {
+                value: "bot",
+                label: botLabel,
+                dotTone: "bot",
+                title: botLabel,
+            },
+        ];
+    }, [t, imDisabled, imDisabledReason]);
 
     return (
-        <div
+        <SegmentedControl
+            label={t("workspaceMode.label")}
+            value={mode}
+            options={options}
+            onValueChange={onModeChange}
             className="workspace-mode-tabs"
-            role="radiogroup"
-            aria-label={t("workspaceMode.label")}
-            onKeyDown={onKeyDown}
-        >
-            {tabs.map(({ value, label }) => {
-                const active = value === mode;
-                // A disabled segment stays focusable and hoverable so the
-                // reason can be announced and shown; the native `disabled`
-                // attribute would swallow both.
-                const segmentDisabled = disabled || (value === "im" && imDisabled);
-                const tab = (
-                    // biome-ignore lint/a11y/useSemanticElements: a two-segment switch styled as a pill; native radio inputs cannot carry the segment styling
-                    <button
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        aria-disabled={segmentDisabled || undefined}
-                        aria-label={
-                            value === "im" && imDisabled && imDisabledReason
-                                ? `${label} — ${imDisabledReason}`
-                                : label
-                        }
-                        title={value === "im" && imDisabled ? undefined : label}
-                        tabIndex={active ? 0 : -1}
-                        data-disabled={segmentDisabled ? "true" : undefined}
-                        className={`workspace-mode-tab workspace-mode-tab--${value}${active ? " workspace-mode-tab--active" : ""}`}
-                        onClick={() => {
-                            if (segmentDisabled) return;
-                            onModeChange(value);
-                        }}
-                    >
-                        {/* The dot slot is in the layout even when the segment
-                            is not selected — an empty placeholder of the same
-                            size — so the two segments keep one length. */}
-                        <span className="workspace-mode-tab__dot" aria-hidden="true" />
-                        <span className="workspace-mode-tab__label">{label}</span>
-                    </button>
-                );
-                return (
-                    <Fragment key={value}>
-                        {value === "im" && imDisabled && imDisabledReason ? (
-                            <Tooltip label={imDisabledReason} side="bottom">
-                                {tab}
-                            </Tooltip>
-                        ) : (
-                            tab
-                        )}
-                    </Fragment>
-                );
-            })}
-        </div>
+        />
     );
 }

@@ -25,7 +25,6 @@ const VIEWPORTS = [
     ".tools-detail-schema",
     ".tool-card-raw",
     ".work-groups",
-    ".settings-pane-content",
     ".provider-detail-models",
     ".model-menu-scroll",
     ".topbar-workspace-menu",
@@ -42,7 +41,7 @@ const VIEWPORTS = [
     ".llm-dump-entries",
     ".llm-dump-lines",
     ".onboarding-body",
-    ".onboarding-step > .settings-tab-subsection > .provider-list",
+    ".onboarding-step .provider-grid",
 ].join(",");
 
 export function scrollbarEventTarget(viewport: HTMLElement): HTMLElement {

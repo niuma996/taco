@@ -5,7 +5,10 @@
 // positioning, hover-reveal) — never for color, size or radius.
 import type { ComponentPropsWithRef } from "react";
 
-type IconButtonSize = "sm" | "md" | "lg";
+/** Shared props for icon-only topbar/session-bar glyphs (16px with 1.7 stroke keeps visual weight compact). */
+export const BAR_ICON = { size: 16, strokeWidth: 1.7, "aria-hidden": true } as const;
+
+type IconButtonSize = "sm" | "md" | "lg" | "xl";
 type IconButtonVariant = "ghost" | "outline";
 export type IconButtonTone = "default" | "danger";
 

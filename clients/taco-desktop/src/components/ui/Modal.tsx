@@ -12,8 +12,12 @@
  * (`.sr-only`) so the dialog keeps an accessible name.
  */
 import * as Dialog from "@radix-ui/react-dialog";
-import type { ReactNode } from "react";
-import { useRef } from "react";
+import { X } from "lucide-react";
+import { createContext, type ReactNode, useContext, useRef } from "react";
+
+const ModalNestingContext = createContext(0);
+
+type ModalSize = "sm" | "md" | "lg" | "config";
 
 export interface ModalProps {
     open: boolean;
@@ -23,12 +27,21 @@ export interface ModalProps {
     title: ReactNode;
     /** Secondary line under the title, linked as the dialog's description. */
     description?: ReactNode;
+    /** Preset width/height tier matching DESIGN.md. */
+    size?: ModalSize;
+    /** Stacking tier: "nested" sits above a config modal (sub-modals). */
+    layer?: "default" | "nested";
+    /** Show a circular close button in the default header row. */
+    showClose?: boolean;
+    closeLabel?: string;
     /** Appended to "ui-modal" — feature modifier classes (e.g. "mcp-server-modal"). */
     className?: string;
     /** Appended to "ui-modal-backdrop" — feature scrims (e.g. a blur). */
     backdropClassName?: string;
     /** Render children on the bare surface: no visible title, no scroll body. */
     bare?: boolean;
+    /** Remove default scroll-body padding/negative margin for flush layouts. */
+    noBodyPadding?: boolean;
     /** Radix open-autofocus hook, for dialogs that focus a specific control. */
     onOpenAutoFocus?: (event: Event) => void;
     /** Resolves the element that takes focus when the dialog closes. Defaults to
@@ -49,9 +62,14 @@ export function Modal(props: ModalProps) {
         dismissible = true,
         title,
         description,
+        size,
+        layer = "default",
+        showClose = false,
+        closeLabel = "Close",
         className,
         backdropClassName,
         bare = false,
+        noBodyPadding = false,
         onOpenAutoFocus,
         restoreFocusTo,
         actions,
@@ -61,7 +79,24 @@ export function Modal(props: ModalProps) {
     // controlled without one (close would otherwise dump focus on <body>).
     // Capture the pre-open element at open-autofocus time — before Radix
     // moves focus into the dialog — and restore it on close.
+    const depth = useContext(ModalNestingContext);
+    const isNested = layer === "nested" || depth > 0;
     const restoreFocusToRef = useRef<Element | null>(null);
+    const overlayClasses = [
+        "ui-modal-backdrop",
+        isNested && "ui-modal-backdrop--nested",
+        backdropClassName,
+    ]
+        .filter(Boolean)
+        .join(" ");
+    const modalClasses = [
+        "ui-modal",
+        size && `ui-modal--${size}`,
+        isNested && "ui-modal--nested",
+        className,
+    ]
+        .filter(Boolean)
+        .join(" ");
     return (
         <Dialog.Root
             open={open}
@@ -70,15 +105,10 @@ export function Modal(props: ModalProps) {
             }}
         >
             <Dialog.Portal>
-                <Dialog.Overlay
-                    className={
-                        backdropClassName
-                            ? `ui-modal-backdrop ${backdropClassName}`
-                            : "ui-modal-backdrop"
-                    }
-                />
+                <Dialog.Overlay className={overlayClasses} />
                 <Dialog.Content
-                    className={className ? `ui-modal ${className}` : "ui-modal"}
+                    className={modalClasses}
+                    data-modal-layer={isNested ? "nested" : "default"}
                     onOpenAutoFocus={(e) => {
                         restoreFocusToRef.current = document.activeElement;
                         onOpenAutoFocus?.(e);
@@ -94,16 +124,43 @@ export function Modal(props: ModalProps) {
                 >
                     {/* `bare` dialogs draw their own header, but Radix still needs
                         a Title to label the dialog — hide it rather than drop it. */}
-                    <Dialog.Title className={bare ? "sr-only" : "ui-modal-title"}>
-                        {title}
-                    </Dialog.Title>
-                    {!bare && description !== undefined && (
-                        <Dialog.Description className="ui-modal-message">
-                            {description}
-                        </Dialog.Description>
-                    )}
-                    {bare ? children : <div className="ui-modal-body">{children}</div>}
-                    {actions !== undefined && <div className="ui-modal-actions">{actions}</div>}
+                    <ModalNestingContext.Provider value={depth + 1}>
+                        {bare ? (
+                            <Dialog.Title className="sr-only">{title}</Dialog.Title>
+                        ) : showClose ? (
+                            <div className="ui-modal-header">
+                                <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
+                                <button
+                                    type="button"
+                                    className="ui-modal-close"
+                                    aria-label={closeLabel}
+                                    disabled={!dismissible}
+                                    onClick={() => {
+                                        if (dismissible) onClose();
+                                    }}
+                                >
+                                    <X size={16} aria-hidden="true" />
+                                </button>
+                            </div>
+                        ) : (
+                            <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
+                        )}
+                        {!bare && description !== undefined && (
+                            <Dialog.Description className="ui-modal-message">
+                                {description}
+                            </Dialog.Description>
+                        )}
+                        {bare ? (
+                            children
+                        ) : (
+                            <div
+                                className={`ui-modal-body${noBodyPadding ? " ui-modal-body--flush" : ""}`}
+                            >
+                                {children}
+                            </div>
+                        )}
+                        {actions !== undefined && <div className="ui-modal-actions">{actions}</div>}
+                    </ModalNestingContext.Provider>
                 </Dialog.Content>
             </Dialog.Portal>
         </Dialog.Root>

@@ -1,11 +1,11 @@
-/* sidebar.css — sidebar (expanded session list), activity rail; split from panes.css */
+/* sidebar.css — the workspace session list (always embedded in the
+   conversation sidebar's workspace groups). */
 
-aside.sidebar,
 section.session-list-panel {
-    width: var(--pane-width);
+    width: var(--sidebar-w);
     flex-shrink: 0;
-    border-right: 1px solid var(--divider-panel);
-    background: var(--pane-list-bg);
+    border-right: 1px solid var(--border-soft);
+    background: var(--bg-modal-nav);
     /* flex column: header stays fixed at top, .sidebar-list fills remaining height and scrolls
        independently. */
     display: flex;
@@ -17,26 +17,23 @@ section.session-list-panel {
        discrete — delayed until the shrink ends so the hidden panel leaves the
        tab order; on expand it flips back immediately. */
     transition:
-        width var(--motion-duration-slow) var(--motion-ease-standard),
-        border-right-color var(--motion-duration-slow) var(--motion-ease-standard),
+        width var(--duration-popover) var(--ease-out),
+        border-right-color var(--duration-popover) var(--ease-out),
         visibility 0s 0s;
 }
 
-.layout[data-sidebar-collapsed="true"] aside.sidebar,
 .layout[data-sidebar-collapsed="true"] aside.conversation-sidebar {
     width: 0;
     border-right-color: transparent;
     visibility: hidden;
     transition:
-        width var(--motion-duration-slow) var(--motion-ease-standard),
-        border-right-color var(--motion-duration-slow) var(--motion-ease-standard),
-        visibility 0s var(--motion-duration-slow);
+        width var(--duration-popover) var(--ease-out),
+        border-right-color var(--duration-popover) var(--ease-out),
+        visibility 0s var(--duration-popover);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    aside.sidebar,
     section.session-list-panel,
-    .layout[data-sidebar-collapsed="true"] aside.sidebar,
     .layout[data-sidebar-collapsed="true"] aside.conversation-sidebar {
         transition: none;
     }
@@ -56,7 +53,7 @@ section.session-list-panel {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    width: var(--pane-width);
+    width: var(--sidebar-w);
     height: 34px;
     box-sizing: border-box;
     padding: 0.35rem 4px 0.15rem;
@@ -105,16 +102,16 @@ section.session-list-panel {
     margin-right: 0.25rem;
     padding: 0.25rem 0.5rem;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
     background: transparent;
-    color: var(--fg);
+    color: var(--text-primary);
     font-size: var(--text-sm);
     white-space: nowrap;
     cursor: pointer;
 }
 
 .sidebar-new-chat:hover:not(:disabled) {
-    background: var(--hover-overlay);
+    background: var(--bg-hover);
 }
 
 .sidebar-new-chat:disabled {
@@ -123,19 +120,8 @@ section.session-list-panel {
 }
 
 .sidebar-new-chat:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 2px;
-}
-
-aside.sidebar .workspace-item {
-    padding: 0.4rem;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    margin-bottom: 0.2rem;
-}
-
-aside.sidebar .workspace-item.active {
-    background: var(--accent-bg-active);
 }
 
 /* Session list scroll container. min-height: 0 is required for flex children to shrink
@@ -145,7 +131,7 @@ aside.sidebar .workspace-item.active {
 .sidebar-list {
     flex: 1 1 auto;
     min-height: 0;
-    width: var(--pane-width);
+    width: var(--sidebar-w);
     overflow-y: auto;
     overflow-x: hidden;
     /* <ul> reset: rows are real <li> elements for list semantics. */
@@ -158,7 +144,6 @@ aside.sidebar .workspace-item.active {
 
 /* Session row: status dot | (title + time) | actions (hover).
    Flat: no shadow. Inactive rows use a subtle panel tint over the list bg. */
-aside.sidebar .session-item,
 section.session-list-panel .session-item,
 ul.conversation-channel-list .session-item {
     position: relative;
@@ -167,32 +152,30 @@ ul.conversation-channel-list .session-item {
     gap: 0.3rem;
     box-sizing: border-box;
     padding: 0.5rem;
-    border-radius: var(--radius-md);
+    border-radius: var(--r-md);
     margin: 1px 4px 0.3rem;
     /* Matches the left icon rail's shadow block height (56px). Applied to all
        rows (not just .active) so row height doesn't change on selection. */
     min-height: 56px;
     /* Subtle surface tint over the list bg, not an opaque surface.
        Text uses dim to distinguish from active state. */
-    background: var(--surface-tint);
-    color: var(--fg-dim);
+    background: var(--bg-hover);
+    color: var(--text-muted);
     transition:
         background 0.12s ease,
         color 0.12s ease;
 }
 
-aside.sidebar .session-item:hover,
 section.session-list-panel .session-item:hover,
 ul.conversation-channel-list .session-item:hover {
-    background: var(--accent-bg-hover);
-    color: var(--fg);
+    background: var(--bg-hover);
+    color: var(--text-primary);
 }
 
-aside.sidebar .session-item.active,
 section.session-list-panel .session-item.active,
 ul.conversation-channel-list .session-item.active {
-    background: var(--accent-bg-active);
-    color: var(--fg);
+    background: var(--selection-bg);
+    color: var(--text-primary);
 }
 
 /* Main click target: a real <button> filling the row left of the hover
@@ -216,11 +199,11 @@ ul.conversation-channel-list .session-item.active {
     font: inherit;
     text-align: left;
     cursor: pointer;
-    border-radius: var(--radius-sm);
+    border-radius: var(--r-sm);
 }
 
 .session-item-main:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 2px;
 }
 
@@ -247,7 +230,7 @@ ul.conversation-channel-list .session-item.active {
     font-size: var(--text-sm);
     font-weight: var(--weight-title);
     line-height: 1.35;
-    color: var(--fg);
+    color: var(--text-primary);
     /* Single-line ellipsis: long session names truncate with ellipsis.
        flex:1 + min-width:0 lets it shrink and truncate correctly within the .session-main row. */
     flex: 1;
@@ -273,8 +256,8 @@ ul.conversation-channel-list .session-item.active {
     max-width: 8rem;
     padding: 0.08rem 0.38rem;
     border-radius: 999px;
-    background: var(--hover-overlay);
-    color: color-mix(in srgb, var(--fg-dim) 88%, transparent);
+    background: var(--bg-hover);
+    color: color-mix(in srgb, var(--text-muted) 88%, transparent);
     font-size: var(--text-2xs);
     font-weight: 500;
     letter-spacing: 0.015em;
@@ -287,7 +270,7 @@ ul.conversation-channel-list .session-item.active {
 .session-time {
     font-size: var(--text-2xs);
     line-height: 1.35;
-    color: color-mix(in srgb, var(--fg-dim) 78%, transparent);
+    color: color-mix(in srgb, var(--text-muted) 78%, transparent);
     /* Single-line ellipsis: locale time strings don't wrap to two lines. */
     overflow: hidden;
     text-overflow: ellipsis;
@@ -308,7 +291,7 @@ ul.conversation-channel-list .session-item.active {
        `display: none` would make :focus-within impossible to reach by keyboard. */
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: opacity var(--duration-press) var(--ease-out);
 }
 .session-item:hover .session-action,
 .session-item:focus-within .session-action,
@@ -330,13 +313,13 @@ ul.conversation-channel-list .session-item.active {
 .session-actions-menu-danger[data-disabled]:hover,
 .session-actions-menu-danger[data-disabled]:focus-visible,
 .session-actions-menu-danger[data-disabled][data-highlighted] {
-    color: var(--fg-dim);
+    color: var(--text-muted);
 }
 
 /* Empty search result — a quiet line where the rows would be. */
 .session-empty {
     padding: 0.6rem 0.5rem;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-size: var(--text-sm);
     text-align: center;
 }
@@ -350,18 +333,18 @@ ul.conversation-channel-list .session-item.active {
     margin: 0.4rem 4px 0.6rem;
     padding: 0.45rem 0.5rem;
     background: transparent;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--fg-dim);
+    border: 1px dashed var(--border-soft);
+    border-radius: var(--r-sm);
+    color: var(--text-muted);
     font-size: 0.78rem;
     cursor: pointer;
     text-align: center;
 }
 
 .session-load-more:hover {
-    color: var(--fg);
+    color: var(--text-primary);
     border-color: var(--accent);
-    background: var(--accent-bg-hover);
+    background: var(--bg-hover);
 }
 
 .session-load-more:disabled {
@@ -370,7 +353,7 @@ ul.conversation-channel-list .session-item.active {
 }
 
 .session-load-more-count {
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
@@ -379,185 +362,4 @@ ul.conversation-channel-list .session-item.active {
    Explicitly reset child fill to none; stroke is inherited from the svg. */
 button svg > * {
     fill: none;
-}
-
-/* Activity Rail (left icon column, top-to-bottom). Labels live in tooltips, so the
-   rail only has to fit the icon — kept narrow to hand width back to the content. */
-.activity-rail {
-    width: var(--rail-width);
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    /* Top padding: macOS aligns with traffic light center; other platforms use smaller value.
-       See --rail-top-padding in :root.
-       Bottom padding matches .layout's bottom margin, so the settings button's
-       box ends on the content card's bottom edge. */
-    padding-top: var(--rail-top-padding);
-    padding-bottom: var(--space-1-5);
-    gap: 4px;
-    background: var(--shell-bg);
-    grid-column: 1;
-    grid-row: 1;
-}
-
-/* Top group — items are flush (no gap). */
-.activity-rail-top {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0;
-    width: 100%;
-    padding: 0 0.25rem;
-}
-
-/* Settings pinned to bottom via margin-top:auto. */
-.activity-rail-bottom {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0;
-    width: 100%;
-    padding: 0 0.25rem;
-    margin-top: auto;
-    position: relative;
-}
-
-/* Each item: min-height for the bg block; content (icon) centered. */
-.activity-rail-item {
-    position: relative;
-    width: 100%;
-    min-height: 44px;
-    border: none;
-    background: transparent;
-    cursor: pointer;
-    padding: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--fg-dim);
-}
-
-/* Square bg layer — centered on the item, carries the hover/active highlight.
-   Hover is a neutral tonal step (--hover-overlay); active keeps the brand
-   orange. Vertical centering (not top: 0) keeps it aligned with the icon when
-   the item is taller than the block. Adjacent blocks share corner overlap but
-   remain visually square. */
-.activity-rail-bg {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--rail-item-size);
-    height: var(--rail-item-size);
-    transform: translate(-50%, -50%);
-    border-radius: var(--radius-md);
-    background: transparent;
-    transition:
-        background var(--motion-duration-fast) var(--motion-ease-standard),
-        transform var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.activity-rail-item:hover .activity-rail-bg {
-    background: var(--hover-overlay);
-}
-
-.activity-rail-item.active .activity-rail-bg {
-    background: var(--rail-bg-active);
-}
-
-/* Press feedback: the chip and the icon both tuck in while the button is held
-   and spring back on release. The icon shrinks further than the chip so the
-   press reads on the glyph, not just the block around it. */
-.activity-rail-item:active .activity-rail-bg {
-    transform: translate(-50%, -50%) scale(0.92);
-}
-
-/* Content layer: icon centered on top of bg. No overflow clipping. */
-.activity-rail-content {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition:
-        color var(--motion-duration-fast) var(--motion-ease-standard),
-        transform var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.activity-rail-item:active .activity-rail-content {
-    transform: scale(0.84);
-}
-
-/* Hover/focus steps the icon one shade up from --fg-dim to --fg. Same hue,
-   so the cue is a tonal difference rather than a second accent colour. */
-.activity-rail-item:hover .activity-rail-content,
-.activity-rail-item:focus-visible .activity-rail-content {
-    color: var(--fg);
-}
-
-.activity-rail-item.active .activity-rail-content {
-    color: var(--rail-fg-active);
-}
-
-/* Label tooltip: hidden until hover/focus, then floats clear of the rail on the right.
-   Absolutely positioned so it never widens the rail or shifts the layout. */
-.activity-rail-tooltip {
-    position: absolute;
-    left: calc(100% + 8px);
-    top: 50%;
-    transform: translateY(-50%);
-    padding: 0.25rem 0.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--tooltip-bg);
-    color: var(--tooltip-fg);
-    font-size: 0.75rem;
-    line-height: 1.4;
-    white-space: nowrap;
-    box-shadow: 0 4px 12px var(--shadow-color);
-    pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
-    z-index: 200;
-}
-
-.activity-rail-item:hover .activity-rail-tooltip,
-.activity-rail-item:focus-visible .activity-rail-tooltip {
-    opacity: 1;
-    visibility: visible;
-}
-
-/* The label has done its job once the button is clicked — the view it names is
-   on screen. It stays dismissed until the pointer leaves the button, so it does
-   not linger over the panel the user just opened. Spelled out with the hover /
-   focus states so it outranks the rules above. */
-.activity-rail-item:hover .activity-rail-tooltip.is-dismissed,
-.activity-rail-item:focus-visible .activity-rail-tooltip.is-dismissed {
-    opacity: 0;
-    visibility: hidden;
-}
-
-/* lucide SVG fill none inheritance. */
-.activity-rail-item svg > * {
-    fill: none;
-}
-
-/* Status dot in the top-right corner of a rail item. Used by the
-   Settings entry to flag an available update without auto-opening
-   the dialog — the dot sits just inside the bg block's top-right
-   corner so it reads as a notification marker rather than part of the
-   icon. Brand-orange so it pops against the rail's muted colour palette. */
-.activity-rail-badge {
-    /* Anchored to the bg block's top-right corner, not the item's. */
-    position: absolute;
-    top: calc(50% - var(--rail-item-size) / 2 + 2px);
-    right: calc(50% - var(--rail-item-size) / 2 + 2px);
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--brand-orange);
-    box-shadow: 0 0 0 2px var(--shell-bg);
-    pointer-events: none;
-    /* The dot pops in when an update appears. It grows from its own centre
-       so the pop reads as the marker arriving rather than sliding. */
-    animation: ui-badge-pop var(--motion-duration-base) var(--motion-ease-out) both;
 }

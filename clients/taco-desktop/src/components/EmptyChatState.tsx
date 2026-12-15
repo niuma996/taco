@@ -1,18 +1,49 @@
 /**
- * EmptyChatState — centered logo + typing slogan shown in <main> when the
- * active chat has no messages yet. Slogan pool is language-aware: each UI
- * language ships its own list under `session.slogans` and only that pool
- * cycles through the rotator, so the user never sees a sentence in the
- * wrong language between rotations.
+ * EmptyChatState — centered dome emblem + calm entrance slogan shown in <main>
+ * when the active chat has no messages yet.
+ *
+ * Motion is intentionally finite: each new empty chat picks a fresh slogan,
+ * types it out once with a subtle trailing caret that fades away on settle,
+ * and then stays completely still so it never pulls focus while the user
+ * thinks or composes a prompt. Clicking the slogan gently fades to the next
+ * line on demand.
  */
 
-import { useEffect, useState } from "react";
-import taco from "../assets/taco.png";
+import { useEffect, useRef, useState } from "react";
+import tacoEmptyLogo from "../assets/empty-chat-logos/taco-dome-gray.svg";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 
-const TYPE_MS = 45;
-const HOLD_MS = 2000;
+const START_DELAY_MS = 120;
+const TYPE_MS = 38;
+const EXIT_MS = 180;
 const FALLBACK_SLOGAN = "Type a prompt and start a new chat.";
+
+type Phase = "typing" | "settled" | "exiting";
+
+// Remember the last shown index across mounts so opening consecutive new chats
+// surfaces a different line without needing persistent state.
+let lastPickedIndex = -1;
+
+function pickInitialIndex(length: number): number {
+    if (length <= 1) {
+        lastPickedIndex = 0;
+        return 0;
+    }
+    let next = Math.floor(Math.random() * length);
+    if (next === lastPickedIndex) {
+        next = (next + 1) % length;
+    }
+    lastPickedIndex = next;
+    return next;
+}
+
+function prefersReducedMotion(): boolean {
+    return (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+}
 
 export function EmptyChatState() {
     const { t } = useT();
@@ -27,43 +58,99 @@ export function EmptyChatState() {
         ? raw.filter((s): s is string => typeof s === "string")
         : [];
     const pool = slogans.length > 0 ? slogans : [FALLBACK_SLOGAN];
-    // Reset when language flips so the rotator doesn't resume mid-pool
-    // (otherwise swapping UI language could land on index=2 of a 3-item pool).
-    const [index, setIndex] = useState(0);
-    const [typed, setTyped] = useState(0);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: `lang` is the explicit trigger — it is read off React state outside the effect body so biome's static analysis can't see it, but we re-run only on language change to reset the index.
+    const reducedMotion = prefersReducedMotion();
+
+    const [index, setIndex] = useState(() => pickInitialIndex(pool.length));
+    const slogan = pool[index % pool.length] ?? FALLBACK_SLOGAN;
+    const [phase, setPhase] = useState<Phase>(() => (reducedMotion ? "settled" : "typing"));
+    const [typed, setTyped] = useState(() => (reducedMotion ? slogan.length : 0));
+
+    // Re-type in the new language when the user switches UI locale mid-session.
+    const prevLangRef = useRef(lang);
     useEffect(() => {
-        setIndex(0);
+        if (prevLangRef.current === lang) return;
+        prevLangRef.current = lang;
+        const nextSlogan = pool[index % pool.length] ?? FALLBACK_SLOGAN;
+        if (prefersReducedMotion()) {
+            setTyped(nextSlogan.length);
+            setPhase("settled");
+            return;
+        }
         setTyped(0);
-    }, [lang]);
+        setPhase("typing");
+    }, [lang, index, pool]);
 
-    const slogan = pool[index % pool.length];
-
-    // One timer at a time, either advancing the caret by a character or —
-    // once the sentence is complete — holding it for HOLD_MS before moving
-    // to the next slogan.
+    // Drive finite typing and click-triggered exit transitions; once settled,
+    // no timers remain active.
     useEffect(() => {
-        if (typed < slogan.length) {
-            const id = window.setTimeout(() => setTyped((n) => n + 1), TYPE_MS);
+        if (phase === "typing") {
+            if (typed >= slogan.length) {
+                setPhase("settled");
+                return;
+            }
+            const delay = typed === 0 ? START_DELAY_MS : TYPE_MS;
+            const id = window.setTimeout(() => setTyped((n) => n + 1), delay);
             return () => window.clearTimeout(id);
         }
-        const id = window.setTimeout(() => {
-            // A single-slogan locale has nothing to rotate to — leave the
-            // finished line on screen instead of retyping it forever.
-            if (pool.length <= 1) return;
-            setTyped(0);
-            setIndex((i) => (i + 1) % pool.length);
-        }, HOLD_MS);
-        return () => window.clearTimeout(id);
-    }, [typed, slogan, pool.length]);
+        if (phase === "exiting") {
+            const id = window.setTimeout(() => {
+                const nextIndex = (index + 1) % pool.length;
+                lastPickedIndex = nextIndex;
+                setIndex(nextIndex);
+                setTyped(0);
+                setPhase("typing");
+            }, EXIT_MS);
+            return () => window.clearTimeout(id);
+        }
+    }, [phase, typed, slogan.length, index, pool.length]);
+
+    const canCycle = pool.length > 1;
+    const handleCycle = () => {
+        if (!canCycle || phase === "exiting") return;
+        if (prefersReducedMotion()) {
+            const nextIndex = (index + 1) % pool.length;
+            const nextSlogan = pool[nextIndex] ?? FALLBACK_SLOGAN;
+            lastPickedIndex = nextIndex;
+            setIndex(nextIndex);
+            setTyped(nextSlogan.length);
+            setPhase("settled");
+            return;
+        }
+        setPhase("exiting");
+    };
+
+    const visibleText = reducedMotion ? slogan : slogan.slice(0, typed);
+    const sloganClass = `empty-chat-state__slogan${
+        phase === "exiting" ? " empty-chat-state__slogan--exiting" : ""
+    }`;
+    const caret = !reducedMotion && (
+        <span
+            className={`empty-chat-state__caret${
+                phase === "settled" ? " empty-chat-state__caret--settle" : ""
+            }`}
+            aria-hidden="true"
+        />
+    );
 
     return (
         <div className="empty-chat-state">
-            <img src={taco} alt="" className="empty-chat-state__logo" />
-            {/* key={index} retriggers the CSS fade so each slogan swap animates. */}
-            <p key={`${lang}-${index}`} className="empty-chat-state__slogan">
-                {slogan.slice(0, typed)}
-            </p>
+            <img src={tacoEmptyLogo} alt="" className="empty-chat-state__logo" />
+            {canCycle ? (
+                <button
+                    type="button"
+                    className={`${sloganClass} empty-chat-state__slogan--interactive`}
+                    onClick={handleCycle}
+                    aria-label={slogan}
+                >
+                    <span aria-hidden="true">{visibleText}</span>
+                    {caret}
+                </button>
+            ) : (
+                <p className={sloganClass} aria-label={slogan}>
+                    <span aria-hidden="true">{visibleText}</span>
+                    {caret}
+                </p>
+            )}
         </div>
     );
 }

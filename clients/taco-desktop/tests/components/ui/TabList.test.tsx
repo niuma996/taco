@@ -59,7 +59,7 @@ it("leaves modified browser navigation keys alone", () => {
     expect(document.activeElement).toBe(first);
 });
 
-it("marks the selected tab with a rounded background rather than an underline", () => {
+it("keeps the default chip selected tab a rounded fill alongside the underline variant", () => {
     const css = readFileSync(
         resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/styles/ui.css"),
         "utf8",
@@ -73,13 +73,130 @@ it("marks the selected tab with a rounded background rather than an underline", 
         return css.slice(open + 1, css.indexOf("}", open));
     };
 
-    // The underline variant is gone, not merely unused — the default variant
-    // is the chip, so nothing can fall back to the old accent rule.
-    expect(css).not.toContain(".ui-tabs--underline");
-    expect(ruleBody(".ui-tabs--chip .ui-tabs__tab")).toMatch(
-        /border-radius:\s*var\(--radius-pill\)/,
-    );
+    // Underline is an opt-in variant; the default stays the chip, whose
+    // selected tab is still a rounded fill rather than an underline.
+    expect(css).toContain(".ui-tabs--underline");
+    expect(ruleBody(".ui-tabs--chip .ui-tabs__tab")).toMatch(/border-radius:\s*var\(--r-pill\)/);
     expect(ruleBody('.ui-tabs--chip .ui-tabs__tab[aria-selected="true"]')).toMatch(
-        /background:\s*var\(--bg-card\)/,
+        /background:\s*var\(--selection-bg\)/,
     );
+});
+
+it("renders count pills when provided", () => {
+    render(
+        <TabList
+            label="Layers"
+            value="a"
+            onValueChange={() => {}}
+            items={[{ value: "a", label: "Workspace", count: 4 }]}
+        />,
+    );
+    expect(screen.getByText("4")).toBeDefined();
+});
+
+it("exposes a disabled hint to keyboard users without allowing activation", async () => {
+    const onChange = vi.fn();
+    render(
+        <TabList
+            label="Layers"
+            value="a"
+            onValueChange={onChange}
+            items={[
+                { value: "a", label: "Workspace" },
+                {
+                    value: "b",
+                    label: "Disabled",
+                    disabled: true,
+                    disabledHint: "Not available in IM mode",
+                },
+                { value: "c", label: "Global" },
+            ]}
+        />,
+    );
+    const disabled = screen.getByRole("tab", { name: "Disabled" });
+    expect(disabled.getAttribute("aria-disabled")).toBe("true");
+    expect(disabled.getAttribute("aria-description")).toBe("Not available in IM mode");
+    expect(disabled.tabIndex).toBe(-1);
+    disabled.focus();
+    expect(document.activeElement).toBe(disabled);
+    expect(await screen.findByText("Not available in IM mode")).toBeDefined();
+
+    fireEvent.click(disabled);
+    fireEvent.keyDown(disabled, { key: "Enter" });
+    fireEvent.keyDown(disabled, { key: " " });
+    expect(onChange).not.toHaveBeenCalled();
+
+    const first = screen.getByRole("tab", { name: "Workspace" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(disabled);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(disabled, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith("c");
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Global" }));
+});
+
+it("keeps one tab stop and navigates from the actual focused disabled hint", () => {
+    const onChange = vi.fn();
+    render(
+        <TabList
+            label="Layers"
+            value="a"
+            onValueChange={onChange}
+            items={[
+                { value: "a", label: "Workspace" },
+                { value: "b", label: "Disabled", disabled: true, disabledHint: "Unavailable" },
+                { value: "c", label: "Global" },
+            ]}
+        />,
+    );
+    const first = screen.getByRole("tab", { name: "Workspace" });
+    const disabled = screen.getByRole("tab", { name: "Disabled" });
+    const last = screen.getByRole("tab", { name: "Global" });
+    expect(first.tabIndex).toBe(0);
+    expect(disabled.tabIndex).toBe(-1);
+    expect(last.tabIndex).toBe(-1);
+
+    disabled.focus();
+    fireEvent.keyDown(disabled, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(first);
+    expect(onChange).toHaveBeenLastCalledWith("a");
+
+    disabled.focus();
+    fireEvent.keyDown(disabled, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(last);
+    expect(onChange).toHaveBeenLastCalledWith("c");
+});
+
+it("lands Home and End on an activatable tab instead of a disabled one", () => {
+    const onChange = vi.fn();
+    render(
+        <TabList
+            label="Layers"
+            value="a"
+            onValueChange={onChange}
+            items={[
+                { value: "a", label: "Effective" },
+                { value: "b", label: "Global" },
+                { value: "c", label: "Associated", disabled: true, disabledHint: "Unavailable" },
+            ]}
+        />,
+    );
+    const effective = screen.getByRole("tab", { name: "Effective" });
+    const global = screen.getByRole("tab", { name: "Global" });
+    const associated = screen.getByRole("tab", { name: "Associated" });
+
+    effective.focus();
+    fireEvent.keyDown(effective, { key: "End" });
+    expect(document.activeElement).toBe(global);
+    expect(onChange).toHaveBeenLastCalledWith("b");
+
+    // Arrow keys still reach the disabled tab, so its hint stays discoverable.
+    fireEvent.keyDown(global, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(associated);
+    expect(onChange).toHaveBeenLastCalledWith("b");
+
+    fireEvent.keyDown(associated, { key: "Home" });
+    expect(document.activeElement).toBe(effective);
+    expect(onChange).toHaveBeenLastCalledWith("a");
 });

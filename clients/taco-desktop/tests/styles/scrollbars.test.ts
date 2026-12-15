@@ -20,9 +20,9 @@ it("defines a narrow, neutral scrollbar whose native gutter is removed", () => {
     const theme = read("theme.css");
     const scrollbars = read("scrollbars.css");
     assert.match(theme, /--scrollbar-size:\s*var\(--space-1-5\);/);
-    assert.match(theme, /--scrollbar-thumb-rest:[\s\S]*?var\(--fg-dim\) 25%/);
-    assert.match(theme, /--scrollbar-thumb-hover:[\s\S]*?var\(--fg-dim\) 48%/);
-    assert.match(theme, /--scrollbar-thumb-active:[\s\S]*?var\(--fg-dim\) 68%/);
+    assert.match(theme, /--scrollbar-thumb-rest:[\s\S]*?var\(--text-muted\) 25%/);
+    assert.match(theme, /--scrollbar-thumb-hover:[\s\S]*?var\(--text-muted\) 48%/);
+    assert.match(theme, /--scrollbar-thumb-active:[\s\S]*?var\(--text-muted\) 68%/);
     assert.match(
         scrollbars,
         /\[data-overlayscrollbars\],\s*\[data-overlayscrollbars-viewport\]\s*\{[^}]*scrollbar-width:\s*none !important;/,

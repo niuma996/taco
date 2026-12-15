@@ -1,7 +1,7 @@
 /**
- * Shell rhythm tests — keep the activity rail and message guide aligned with
- * the content card's geometry. These are source contracts because the Tauri
- * webview does not expose a browser automation surface.
+ * Shell rhythm & cross-platform topbar geometry tests — lock the floating-island
+ * shell (no ActivityRail), macOS vs Windows/Linux topbar alignment, and
+ * user-message guide contracts.
  */
 
 import { strict as assert } from "node:assert";
@@ -25,24 +25,63 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe("desktop shell rhythm", () => {
-    it("starts the content card at the activity rail's right edge", () => {
-        const body = ruleBody(stylesheet("layout.css"), ".layout");
-        assert.match(body, /margin:\s*2px var\(--space-1-5\) var\(--space-1-5\) 0;/);
+    it("retires the ActivityRail grid column and floats the main stage on the shell backdrop", () => {
+        const layoutCss = stylesheet("layout.css");
+        const sidebarCss = stylesheet("sidebar.css");
+
+        assert.equal(ruleBody(sidebarCss, ".activity-rail"), "");
+        assert.doesNotMatch(ruleBody(layoutCss, "#root"), /--rail-width/);
+
+        const layout = ruleBody(layoutCss, ".layout");
+        // 12px / 12px / 10px gutters, now expressed on the space scale.
+        assert.match(layout, /padding:\s*0 var\(--space-3\) var\(--space-3\) var\(--space-2-5\);/);
+        assert.match(layout, /gap:\s*var\(--space-2-5\);/);
+        assert.match(layout, /background:\s*var\(--bg-shell\);/);
+
+        const stage = ruleBody(layoutCss, ".main-stage");
+        assert.match(stage, /border-radius:\s*var\(--r-lg\);/);
+        assert.match(stage, /background:\s*var\(--bg-canvas\);/);
+        assert.match(stage, /box-shadow:\s*var\(--shadow-canvas\);/);
     });
 
-    it("keeps the topbar's right padding and the rail's bottom padding on the card's gutter", () => {
-        // The card's right margin and the topbar's right padding put the bar's
-        // content on the card's right edge; the rail's bottom padding puts the
-        // settings button's box on the card's bottom edge. Change one and the
-        // other two have to move with it.
-        assert.match(
-            ruleBody(stylesheet("layout.css"), "header.topbar"),
-            /padding:\s*0 var\(--space-1-5\)/,
+    it("keeps macOS and Windows/Linux topbar insets aligned with the shell gutters and OS controls", () => {
+        const themeCss = stylesheet("theme.css");
+        const layoutCss = stylesheet("layout.css");
+
+        // Windows / Linux default: 12px left flush with sidebar gutter, 150px right clears 3×46px controls + 12px gap
+        const root = ruleBody(themeCss, ":root");
+        assert.match(root, /--topbar-pad-left:\s*12px;/);
+        assert.match(root, /--topbar-pad-right:\s*150px;/);
+
+        // macOS overlay titlebar: 96px left clears native traffic lights + 1px divider, 12px right aligns with main-stage gutter
+        const mac = ruleBody(themeCss, ':root[data-platform="macos"]');
+        assert.match(mac, /--topbar-pad-left:\s*96px;/);
+        assert.match(mac, /--topbar-pad-right:\s*12px;/);
+
+        const macDivider = ruleBody(
+            layoutCss,
+            ':root[data-platform="macos"] header.topbar::before',
         );
-        assert.match(
-            ruleBody(stylesheet("sidebar.css"), ".activity-rail"),
-            /padding-bottom:\s*var\(--space-1-5\)/,
-        );
+        assert.match(macDivider, /width:\s*1px;/);
+        assert.match(macDivider, /height:\s*18px;/);
+        assert.match(macDivider, /background:\s*var\(--border-soft\);/);
+
+        const light = ruleBody(themeCss, ':root[data-theme="light"]');
+        assert.match(root, /--topbar-mode-track:\s*var\(--bg-tonal\);/);
+        assert.match(light, /--topbar-mode-track:\s*var\(--bg-tonal-2\);/);
+
+        const modeTabs = ruleBody(layoutCss, ".workspace-mode-tabs");
+        assert.match(modeTabs, /background:\s*var\(--topbar-mode-track\);/);
+        const modeTabItem = ruleBody(layoutCss, ".workspace-mode-tabs .ui-segmented__item");
+        assert.match(modeTabItem, /height:\s*26px;/);
+
+        const topbar = ruleBody(layoutCss, "header.topbar");
+        assert.match(topbar, /height:\s*var\(--topbar-h\);/);
+        assert.match(topbar, /padding:\s*0 var\(--topbar-pad-right\) 0 var\(--topbar-pad-left\);/);
+
+        // Windows custom controls share the exact 54px vertical centerline with the topbar
+        const controls = ruleBody(layoutCss, ".window-controls");
+        assert.match(controls, /height:\s*var\(--topbar-h\);/);
     });
 
     it("keeps the user-message markers tighter without a visible count", () => {
@@ -56,7 +95,7 @@ describe("desktop shell rhythm", () => {
         const line = ruleBody(css, ".user-message-guide__line");
         assert.match(line, /width:\s*var\(--guide-line-width\)/);
         assert.match(line, /height:\s*var\(--guide-line-height\)/);
-        assert.match(line, /border-radius:\s*var\(--radius-pill\)/);
+        assert.match(line, /border-radius:\s*var\(--r-pill\)/);
         assert.match(line, /transform-origin:\s*left center/);
         assert.match(
             ruleBody(css, ".user-message-guide__marker:hover .user-message-guide__line"),

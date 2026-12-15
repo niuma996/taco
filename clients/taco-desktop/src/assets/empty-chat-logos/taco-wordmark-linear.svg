@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="496" viewBox="-8 -8 1040 496" fill="none">
+  <title>Taco</title>
+  <g stroke="#7d8084" stroke-opacity="0.28" stroke-width="9" stroke-linecap="round">
+    <line x1="78" y1="94" x2="174" y2="200" />
+    <line x1="369" y1="243" x2="455" y2="243" />
+    <line x1="640" y1="1" x2="640" y2="95" />
+    <line x1="640" y1="385" x2="640" y2="479" />
+    <line x1="765" y1="240" x2="865" y2="240" />
+    <line x1="923" y1="240" x2="1023" y2="240" />
+  </g>
+  <g stroke="#7d8084" stroke-opacity="0.62" stroke-width="13" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M 0 6 H 254 V 94 H 174 V 474 H 78 V 94 H 0 Z" />
+    <path d="M 302 6 H 407 L 500 474 H 406 L 389 387 H 309 L 290 474 H 202 Z" />
+    <path d="M 350 140 L 321 312 H 378 Z" />
+    <path d="M 747 174 V 125 A 125 125 0 0 0 497 125 V 355 A 125 125 0 0 0 747 355 V 300 H 654 V 357 A 30 30 0 0 1 594 357 V 123 A 30 30 0 0 1 654 123 V 174 Z" />
+    <path d="M 765 129 A 129 129 0 0 1 1023 129 V 351 A 129 129 0 0 1 765 351 Z" />
+    <path d="M 865 122 V 358 A 29 29 0 0 0 923 358 V 122 A 29 29 0 0 0 865 122 Z" />
+  </g>
+</svg>

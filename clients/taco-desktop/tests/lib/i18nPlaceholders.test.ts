@@ -1,9 +1,9 @@
 /**
- * Locale placeholders must use i18next's `{{name}}` syntax.
+ * Locale strings must actually interpolate through i18next.
  *
- * i18next interpolates `{{name}}`, not `{name}`: a single-brace placeholder
- * survives into the rendered string, so the file preview shows the literal
- * "{ext}" instead of the file's extension.
+ * The static placeholder rules ({{name}} syntax, en/zh parity) live in
+ * `scripts/check-i18n.mjs`; this file keeps the end-to-end check that a
+ * rendered message really substitutes its values.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,33 +16,6 @@ function loadLocale(name: string): Record<string, unknown> {
     const url = new URL(`../../src/i18n/locales/${name}.json`, import.meta.url);
     return JSON.parse(readFileSync(url, "utf8"));
 }
-
-function collectStrings(value: unknown, path: string, out: Array<[string, string]>): void {
-    if (typeof value === "string") {
-        out.push([path, value]);
-        return;
-    }
-    if (value && typeof value === "object") {
-        for (const [key, child] of Object.entries(value)) {
-            collectStrings(child, path ? `${path}.${key}` : key, out);
-        }
-    }
-}
-
-test("no locale string uses single-brace placeholders", () => {
-    for (const locale of LOCALES) {
-        const found: Array<[string, string]> = [];
-        collectStrings(loadLocale(locale), "", found);
-        for (const [path, value] of found) {
-            const stripped = value.replace(/\{\{[^{}]*\}\}/g, "");
-            assert.doesNotMatch(
-                stripped,
-                /\{[A-Za-z_][A-Za-z0-9_]*\}/,
-                `${locale}.${path} uses a single-brace placeholder: ${value}`,
-            );
-        }
-    }
-});
 
 test("the binary-file message substitutes the extension", async () => {
     for (const locale of LOCALES) {

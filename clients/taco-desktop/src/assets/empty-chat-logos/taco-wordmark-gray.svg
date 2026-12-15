@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="480" viewBox="0 0 1024 480" fill="none">
+  <title>Taco</title>
+  <defs>
+    <linearGradient id="taco-wm-main" x1="0" y1="0" x2="0" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7d8084" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#7d8084" stop-opacity="0.48" />
+    </linearGradient>
+    <linearGradient id="taco-wm-facet" x1="0" y1="0" x2="0" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7d8084" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#7d8084" stop-opacity="0.28" />
+    </linearGradient>
+    <clipPath id="taco-wm-clip-c">
+      <rect x="640" y="0" width="120" height="480" />
+    </clipPath>
+    <clipPath id="taco-wm-clip-o">
+      <rect x="760" y="240" width="270" height="245" />
+    </clipPath>
+    <mask id="taco-wm-base-mask">
+      <rect x="0" y="0" width="1024" height="480" fill="#ffffff" />
+      <path d="M 78 94 H 174 V 200 Z" fill="#000000" />
+      <path d="M 369 243 H 455 L 500 474 H 406 L 389 387 H 309 L 321 312 H 378 Z" fill="#000000" />
+      <rect x="640" y="0" width="120" height="480" fill="#000000" />
+      <rect x="760" y="240" width="270" height="245" fill="#000000" />
+    </mask>
+  </defs>
+  <g mask="url(#taco-wm-base-mask)" fill="url(#taco-wm-main)">
+    <path d="M 0 6 H 254 V 94 H 174 V 474 H 78 V 94 H 0 Z" />
+    <path fill-rule="evenodd" d="M 302 6 H 407 L 500 474 H 406 L 389 387 H 309 L 290 474 H 202 Z M 350 140 L 321 312 H 378 Z" />
+    <path d="M 747 174 V 125 A 125 125 0 0 0 497 125 V 355 A 125 125 0 0 0 747 355 V 300 H 654 V 357 A 30 30 0 0 1 594 357 V 123 A 30 30 0 0 1 654 123 V 174 Z" />
+    <path fill-rule="evenodd" d="M 765 129 A 129 129 0 0 1 1023 129 V 351 A 129 129 0 0 1 765 351 Z M 865 122 V 358 A 29 29 0 0 0 923 358 V 122 A 29 29 0 0 0 865 122 Z" />
+  </g>
+  <g fill="url(#taco-wm-facet)">
+    <path d="M 78 94 H 174 V 200 Z" />
+    <path d="M 369 243 H 455 L 500 474 H 406 L 389 387 H 309 L 321 312 H 378 Z" />
+    <path d="M 747 174 V 125 A 125 125 0 0 0 497 125 V 355 A 125 125 0 0 0 747 355 V 300 H 654 V 357 A 30 30 0 0 1 594 357 V 123 A 30 30 0 0 1 654 123 V 174 Z" clip-path="url(#taco-wm-clip-c)" />
+    <path fill-rule="evenodd" d="M 765 129 A 129 129 0 0 1 1023 129 V 351 A 129 129 0 0 1 765 351 Z M 865 122 V 358 A 29 29 0 0 0 923 358 V 122 A 29 29 0 0 0 865 122 Z" clip-path="url(#taco-wm-clip-o)" />
+  </g>
+</svg>

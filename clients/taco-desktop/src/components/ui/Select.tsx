@@ -30,23 +30,27 @@ export interface SelectProps {
     label?: string;
     /** Feature modifier added to both the trigger and the (portalled) list. */
     className?: string;
-    /** "menu": caret-less trigger whose list uses the shared `.ui-menu` look and opens upward. */
-    variant?: "field" | "menu";
+    /** "pill": DESIGN.md scope-select pill trigger; "menu": caret-less trigger opening upward. */
+    variant?: "field" | "menu" | "pill";
 }
 
 export function Select(props: SelectProps): ReactElement {
     const { value, onValueChange, options, placeholder, disabled, label, className } = props;
     const menu = props.variant === "menu";
+    const pill = props.variant === "pill";
     const withClass = (base: string): string => (className ? `${base} ${className}` : base);
+    const triggerBase = menu
+        ? "ui-select-trigger ui-select-trigger--menu"
+        : pill
+          ? "ui-select-trigger ui-select-trigger--pill"
+          : "ui-select-trigger";
     return (
         <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
             <SelectPrimitive.Trigger
                 id={props.id}
                 aria-describedby={props["aria-describedby"]}
                 aria-invalid={props["aria-invalid"]}
-                className={withClass(
-                    menu ? "ui-select-trigger ui-select-trigger--menu" : "ui-select-trigger",
-                )}
+                className={withClass(triggerBase)}
                 aria-label={label}
             >
                 <SelectPrimitive.Value placeholder={placeholder} />
@@ -73,13 +77,16 @@ export function Select(props: SelectProps): ReactElement {
                                 <SelectPrimitive.Item
                                     key={value}
                                     value={value}
+                                    title={text}
                                     className={menu ? "ui-menu-item" : "ui-select-item"}
                                 >
                                     {/* The badge sits inside ItemText so Radix mirrors it into
                                         the trigger along with the label. */}
-                                    <span className={menu ? "ui-menu-label" : undefined}>
+                                    <span
+                                        className={menu ? "ui-menu-label" : "ui-select-item-label"}
+                                    >
                                         <SelectPrimitive.ItemText>
-                                            {text}
+                                            <span className="ui-select-item-text">{text}</span>
                                             {badge !== undefined && (
                                                 <span className="ui-select-item-badge">
                                                     {badge}

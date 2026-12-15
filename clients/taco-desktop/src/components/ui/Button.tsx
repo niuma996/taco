@@ -2,7 +2,7 @@
 import { LoaderCircle } from "lucide-react";
 import type { ComponentPropsWithRef } from "react";
 
-type ButtonVariant = "ghost" | "default" | "primary" | "danger";
+type ButtonVariant = "ghost" | "default" | "primary" | "blue" | "danger";
 type ButtonSize = "sm" | "md";
 
 export interface ButtonProps extends ComponentPropsWithRef<"button"> {
@@ -20,6 +20,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
     ghost: "ui-btn--ghost",
     default: "ui-btn--default",
     primary: "ui-btn--primary",
+    blue: "ui-btn--blue",
     danger: "ui-btn--danger",
 };
 

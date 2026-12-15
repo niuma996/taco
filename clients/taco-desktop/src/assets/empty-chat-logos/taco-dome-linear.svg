@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="92" viewBox="0 0 120 92" fill="none">
+  <title>Taco</title>
+  <defs>
+    <clipPath id="taco-dome-linear-clip">
+      <path d="M 6 58 C 6 24 30 6 60 6 C 90 6 114 24 114 58 C 114 75 103 86 86 86 H 34 C 17 86 6 75 6 58 Z" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#taco-dome-linear-clip)" stroke="#7d8084" stroke-opacity="0.34" stroke-width="3.2">
+    <line x1="60" y1="4" x2="60" y2="88" />
+    <line x1="84" y1="4" x2="84" y2="88" />
+  </g>
+  <path d="M 6 58 C 6 24 30 6 60 6 C 90 6 114 24 114 58 C 114 75 103 86 86 86 H 34 C 17 86 6 75 6 58 Z" stroke="#7d8084" stroke-opacity="0.62" stroke-width="3.6" stroke-linejoin="round" />
+</svg>

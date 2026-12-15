@@ -1,10 +1,11 @@
 /* layout.css — top-level grid, app shell, topbar, workspace picker — split from styles.css on 2026-07-20 */
 
 #root {
-    display: grid;
-    grid-template-columns: var(--rail-width) 1fr;
+    display: flex;
+    flex-direction: column;
     min-height: 100%;
     overflow: hidden;
+    background: var(--bg-shell);
 }
 
 .app-shell {
@@ -14,97 +15,110 @@
 .app-main {
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    grid-column: 2;
-    grid-row: 1;
-    /* Same backdrop as the rail/topbar so .layout's rounded corners and gutter read. */
-    background: var(--shell-bg);
+    background: var(--bg-shell);
 }
 
+/* ── Frameless 54px Topbar (macOS native overlay + Windows/Linux custom controls) ──
+   Platform insets live in theme.css (`--topbar-pad-left` / `--topbar-pad-right`):
+   - macOS (`[data-platform="macos"]`): 96px left clears native traffic lights
+     plus the 1px hairline divider at x=88px; 12px right aligns utility icons
+     flush with `.main-stage`'s right edge.
+   - Windows / Linux: 12px left aligns the sidebar toggle flush with the sidebar's
+     left edge; 150px right clears the fixed 3 × 46px WindowControls + 12px air. */
 header.topbar {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    /* Topbar occupies only the right column (left column is the ActivityRail,
-       sized by --rail-width).
-       Height = --rail-top-padding (36px on macOS, 32px elsewhere).
-       Fixed height (not min-height) prevents children from stretching the right column
-       and causing misalignment with the left column's first icon baseline.
-       The right padding matches .layout's right margin so the bar's content
-       ends on the card's right edge. */
-    padding: 0 var(--space-1-5);
-    padding-left: calc(0.5rem + var(--topbar-leading-inset));
-    height: var(--rail-top-padding);
-    background: var(--shell-bg);
+    gap: var(--space-2);
+    padding: 0 var(--topbar-pad-right) 0 var(--topbar-pad-left);
+    height: var(--topbar-h);
+    background: var(--bg-shell);
     flex-shrink: 0;
-    /* Positioning ancestor for ContextIndicator popover. */
     position: relative;
 }
 
-/* Windows / Linux: custom min/max/close is position:fixed at the window's
-   right edge (3 × 46px = 138px). Extra padding keeps TopbarQuickActions
-   from sitting under those buttons. macOS uses native overlay traffic
-   lights on the left, so the topbar's right edge is already clear.
-   No leading inset either: only macOS draws traffic lights, so the
-   topbar's content starts flush at the icon rail's right edge — aligned
-   with the main area below instead of indented past it. */
-:root:not([data-platform="macos"]) header.topbar {
-    padding-right: 146px; /* 138px controls + 8px gap */
-    padding-left: 0;
+:root[data-platform="macos"] header.topbar::before {
+    content: "";
+    position: absolute;
+    left: 88px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 18px;
+    background: var(--border-soft);
+    pointer-events: none;
+}
+
+.topbar-left,
+.topbar-center,
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    -webkit-app-region: no-drag;
+}
+
+.topbar-left {
+    flex: 0 0 auto;
+}
+
+.topbar-center {
+    flex: 0 1 auto;
+    justify-content: center;
+}
+
+.topbar-right {
+    flex: 0 0 auto;
 }
 
 .topbar-dev-badge {
     flex: none;
-    padding: var(--space-0-5) var(--space-1-5);
-    border-radius: var(--radius-pill);
-    background: var(--bg-card);
-    color: var(--fg);
-    font-size: 0.7rem;
-    font-weight: 600;
+    padding: var(--space-0-5) var(--space-2);
+    border-radius: var(--r-pill);
+    background: var(--bg-tonal);
+    color: var(--text-secondary);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
 }
 
-/* Drag region in the topbar (header + drag-spacer via data-tauri-drag-region) enables window
-   dragging + double-click maximize; interactive children omit the attribute so they don't interfere. */
-header.topbar .drag-spacer {
-    flex: 1;
+/* Drag spacers flanking the center context pill enable window dragging and
+   double-click maximize on both macOS and Windows regardless of pill width. */
+header.topbar .topbar-drag-spacer {
+    flex: 1 1 16px;
+    min-width: 12px;
     height: 100%;
 }
 
-/* ── Custom window controls (decorations:false; the OS draws none) ──────────
-   The window is frameless on every platform, so the controls are positioned
-   fixed on the top edge of the window — NOT inside the topbar, because the
-   topbar lives in the right grid column and on macOS the traffic lights must
-   sit above the ActivityRail (left column) where the OS used to draw them.
-   Height tracks --rail-top-padding so the controls always align with the
-   topbar / ActivityRail baselines. z-index keeps them above the topbar but
-   below popovers (overlays.css uses 1000+). */
+/* ── Custom window controls (Windows / Linux `decorations: false`) ──────────
+   Height matches `--topbar-h` (54px) so min/max/close icons share the exact
+   vertical centerline of the topbar pills and utility buttons. A subtle left
+   hairline visually separates app actions from OS window controls. */
 .window-controls {
     position: fixed;
     top: 0;
     display: flex;
     align-items: center;
     flex: 0 0 auto;
-    height: var(--rail-top-padding);
+    height: var(--topbar-h);
     z-index: 50;
-    /* Buttons must stay clickable even though the header is a drag region. */
     -webkit-app-region: no-drag;
     pointer-events: auto;
 }
 
-/* macOS traffic-light cluster, pinned to the top-left of the window so it
-   overlaps the ActivityRail's reserved top padding (sidebar.css sets
-   --rail-top-padding:36px on macOS for exactly this). */
-.window-controls--mac {
-    left: 12px;
-    gap: 8px;
-    align-items: center;
-}
-
-/* Windows / Linux square buttons hugging the top-right corner. */
 .window-controls--win {
     right: 0;
+}
+
+.window-controls--win::before {
+    content: "";
+    width: 1px;
+    height: 18px;
+    background: var(--border-soft);
+    flex-shrink: 0;
 }
 
 .window-control-btn {
@@ -117,262 +131,272 @@ header.topbar .drag-spacer {
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     cursor: pointer;
     transition:
-        background-color var(--motion-duration-fast) var(--motion-ease-standard),
-        color var(--motion-duration-fast) var(--motion-ease-standard);
+        background-color var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out);
 }
 
 .window-control-btn:hover {
-    background: var(--hover-overlay);
-    color: var(--fg);
+    background: var(--bg-hover);
+    color: var(--text-primary);
 }
 
 .window-control-btn--close:hover {
-    background: #e81123; /* Windows close-button red, same in both themes. */
-    color: #ffffff;
+    background: var(--window-close-hover-bg);
+    color: var(--window-close-hover-fg);
 }
 
-.window-control-dot {
-    width: 12px;
-    height: 12px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-circle);
-    cursor: pointer;
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.window-control-dot--close {
-    background: #ff5f57;
-}
-.window-control-dot--minimize {
-    background: #febc2e;
-}
-.window-control-dot--maximize {
-    background: #28c840;
-}
-
-/* Dim the dots only when the window is inactive, mirroring native macOS —
-   an active window keeps its colors regardless of where the mouse is. The
-   `.window-controls--inactive` class is toggled from focus state in
-   WindowControls (isFocused + onFocusChanged). */
-.window-controls--mac.window-controls--inactive .window-control-dot {
-    background: var(--fg-dim);
-}
-
-header.topbar input,
-header.topbar select {
-    flex: 1;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    color: var(--fg);
-    padding: 0.4rem;
-    border-radius: var(--radius-sm);
-}
-
-/* WorkspaceModeTabs. The picker that used to follow the tabs moved into the
-   conversation sidebar; the group now sizes to the tabs alone. */
-header.topbar .topbar-picker-group {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    /* Sizes to the tabs instead of mirroring the pane width. */
-    flex: 0 1 auto;
-    min-width: 0;
-}
-
-/* Directory / IM switch in the topbar: two equal-width segments. The
-   selected one is a rounded, slightly raised surface with a colour dot in
-   front of its label. No underline, no track — the pill is the whole
-   chrome, so the bar stays flat. */
 .workspace-mode-tabs {
-    /* Grid with equal columns: in an auto-width container every column sizes
-       to the widest label, so both segments are the same length in any
-       language. */
-    display: inline-grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    align-items: center;
-    gap: var(--space-1);
     flex: 0 0 auto;
+    background: var(--topbar-mode-track);
     -webkit-app-region: no-drag;
 }
 
-.workspace-mode-tab {
+.workspace-mode-tabs .ui-segmented__item {
+    height: 26px;
+    padding: 0 11px;
+}
+
+/* ── Topbar center context pill & quick-config action (DESIGN.md) ── */
+.topbar-context {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: var(--space-1-5);
-    /* Height keeps a 24px-tall click target; the column sets the width. */
-    height: var(--composer-control-height);
-    padding: 0 var(--space-2);
-    /* The border is transparent until the segment is selected, so raising the
-       pill never shifts the labels. */
-    border: 1px solid transparent;
-    /* Fully rounded ends: on a 24px-tall segment the pill radius resolves to
-       half the height, so the left and right ends are half-circles. */
-    border-radius: var(--radius-pill);
-    font-size: var(--text-sm);
-    white-space: nowrap;
-    background: transparent;
-    color: var(--fg-dim);
-    cursor: pointer;
-    transition:
-        background-color var(--motion-duration-fast) var(--motion-ease-standard),
-        color var(--motion-duration-fast) var(--motion-ease-standard),
-        border-color var(--motion-duration-fast) var(--motion-ease-standard),
-        box-shadow var(--motion-duration-fast) var(--motion-ease-standard);
+    min-width: 0;
+    max-width: 100%;
 }
 
-.workspace-mode-tab:hover:not(.workspace-mode-tab--active) {
-    color: var(--fg);
-}
-
-/* A disabled segment keeps its place but takes no hover highlight: the
-   grayed label and the resting cursor say "not now", and the tooltip on
-   hover carries the reason. */
-.workspace-mode-tab[data-disabled] {
-    color: var(--fg-dim);
-    opacity: 0.55;
-    cursor: not-allowed;
-}
-
-.workspace-mode-tab[data-disabled]:hover,
-.workspace-mode-tab[data-disabled]:focus-visible {
-    color: var(--fg-dim);
-}
-
-/* Selected segment: a flat raised pill. The surface and the shadow are
-   theme tokens, so the dark theme reads as a deeper shadow and the light
-   theme as a softer one. */
-.workspace-mode-tab--active {
-    color: var(--fg);
-    background: var(--segment-active-bg);
-    border-color: var(--segment-active-border);
-    box-shadow: var(--segment-active-shadow);
-}
-
-/* The colour dot in front of the label. The slot stays in the layout when
-   the segment is not selected — an empty placeholder of the same size — so
-   both segments keep one length and the control never resizes when the
-   selection moves. */
-.workspace-mode-tab__dot {
-    width: 6px;
-    height: 6px;
-    flex: 0 0 auto;
-    border-radius: var(--radius-circle);
-    background: transparent;
-    opacity: 0;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
-}
-
-.workspace-mode-tab--active .workspace-mode-tab__dot {
-    opacity: 1;
-}
-
-/* Workspace carries the brand orange, the channel chat the accent blue — the
-   same split the activity rail uses. */
-.workspace-mode-tab--workspace .workspace-mode-tab__dot {
-    background: var(--brand-orange);
-}
-
-.workspace-mode-tab--im .workspace-mode-tab__dot {
-    background: var(--accent);
-}
-
-.workspace-mode-tab:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-/* menu / item rendered by Radix <DropdownMenu.Portal> into body end,
-   not part of the header.topbar tree — scoped only by class names. */
-.topbar-workspace-menu {
-    background: var(--bg-float);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    box-shadow: 0 6px 18px var(--shadow-color);
-    z-index: 100;
-    overflow: hidden;
-    /* DropdownMenu has no trigger-width variable like Select; anchors to picker trigger width,
-       long workspace names truncate. Capped to the same width as the picker trigger /
-       aside.sidebar so the menu's right edge lines up with the sidebar list below it. */
-    min-width: 180px;
-    max-width: calc(var(--pane-width) - 0.5rem - 4px);
-    padding: 4px 0;
-    max-height: min(60vh, 320px);
-    overflow-y: auto;
-}
-.topbar-workspace-menu[data-state="open"] {
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
-}
-.topbar-workspace-menu[data-state="closed"] {
-    animation: ui-fade-out var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.topbar-workspace-item {
-    display: flex;
+.topbar-context-chip {
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.45rem 0.8rem;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    cursor: pointer;
-    user-select: none;
-    outline: none;
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-standard);
+    gap: 7px;
+    height: 32px;
+    padding: 0 var(--space-3-5);
+    min-width: 0;
+    max-width: min(420px, 34vw);
+    border-radius: var(--r-pill);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-pill);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
 }
 
-.topbar-workspace-item[data-highlighted] {
-    background: var(--hover-overlay);
-}
-
-.topbar-workspace-item-label {
-    flex: 1;
+.topbar-context-chip__label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-/* Language + theme shortcuts, pinned after the drag spacer so they sit
-   at the topbar's right edge (Windows: just left of the window controls
-   via the extra padding-right above). */
+.topbar-context-chip__meta {
+    flex-shrink: 0;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-normal);
+}
+
+.topbar-context-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 var(--space-3);
+    border: none;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color var(--duration-hover) var(--ease-out),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.topbar-context-quick-btn:hover:not(:disabled) {
+    background: var(--accent-soft-2);
+}
+
+.topbar-context-quick-btn:active:not(:disabled) {
+    transform: scale(0.96);
+}
+
+.topbar-context-quick-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.topbar-context-quick-btn:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+
+/* ── Topbar right utility pills & buttons ── */
 .topbar-quick-actions {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--space-1-5);
     flex-shrink: 0;
     -webkit-app-region: no-drag;
 }
 
-/* Same 22x22 box as the session-bar icons, so the two bars' button chrome
-   matches (the shared .ui-icon-btn--lg is 26px for the settings cards). */
-.topbar-quick-actions .ui-icon-btn {
-    width: 22px;
-    height: 22px;
+.topbar-utility-btn {
+    color: var(--text-secondary);
 }
 
-/* Same chrome as .topbar-workspace-menu, but without the pane-width cap —
-   these menus are short labels (English / 中文 / Light / Dark / System). */
-.topbar-quick-menu {
-    background: var(--bg-float);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    box-shadow: 0 6px 18px var(--shadow-color);
-    z-index: 100;
-    overflow: hidden;
-    min-width: 140px;
-    padding: 4px 0;
+.topbar-utility-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
-.topbar-quick-menu[data-state="open"] {
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+
+.topbar-utility-dot {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-control);
 }
-.topbar-quick-menu[data-state="closed"] {
-    animation: ui-fade-out var(--motion-duration-fast) var(--motion-ease-out);
+
+.topbar-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    height: 32px;
+    padding: 0 var(--space-3);
+    border: none;
+    border-radius: var(--r-pill);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-pill);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.topbar-pill-btn:hover {
+    background: var(--bg-tonal);
+    color: var(--text-primary);
+}
+
+.topbar-pill-btn:active {
+    transform: scale(0.96);
+}
+
+.topbar-pill-btn.is-active {
+    color: var(--text-primary);
+}
+
+.topbar-pill-btn:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+
+.topbar-pill-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    min-width: 18px;
+    padding: 0 var(--space-1-5);
+    border-radius: var(--r-pill);
+    background: var(--accent-control);
+    color: var(--on-accent-control);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+}
+
+.topbar-menu-check {
+    width: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--accent-text);
+}
+
+/* Compact topbar breakpoints keep both macOS (78px left) and Windows (138px right)
+   collision-free down to the 800px minimum window width. */
+@media (max-width: 1080px) {
+    .topbar-context-quick-btn__label,
+    .topbar-pill-btn__label {
+        display: none;
+    }
+    .topbar-context-quick-btn {
+        padding: 0 9px;
+    }
+    .topbar-pill-btn {
+        padding: 0 9px;
+    }
+}
+
+@media (max-width: 880px) {
+    .topbar-context-chip__meta {
+        display: none;
+    }
+}
+
+/* Runtime popovers hosting CheckpointsPane and WorkPane */
+.ui-popover-panel--checkpoints {
+    width: 420px;
+}
+
+.ui-popover-panel--work-queue {
+    width: 440px;
+}
+
+.topbar-popover-embed .pane-header {
+    display: none;
+}
+
+.topbar-popover-embed .checkpoints-pane,
+.topbar-popover-embed .work-pane {
+    height: auto;
+    max-height: none;
+    background: transparent;
+    padding: 0;
+    animation: none;
+}
+
+.work-queue-popover {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.work-queue-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+}
+
+.work-queue-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--space-1);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-muted);
 }
 
 /* Visually hidden but announced: the notification badge is aria-hidden
@@ -412,10 +436,10 @@ header.topbar .topbar-picker-group {
     top: -6px;
     right: -8px;
     min-width: 14px;
-    padding: 0 3px;
-    border-radius: var(--radius-pill);
+    padding: 0 var(--space-0-75);
+    border-radius: var(--r-pill);
     background: var(--accent);
-    color: var(--bg);
+    color: var(--bg-shell);
     font-size: var(--text-2xs);
     line-height: 14px;
     text-align: center;
@@ -427,17 +451,17 @@ header.topbar .topbar-picker-group {
     top: -6px;
     right: -8px;
     min-width: 14px;
-    padding: 0 3px;
-    border-radius: var(--radius-pill);
-    background: var(--error);
-    color: var(--bg);
+    padding: 0 var(--space-0-75);
+    border-radius: var(--r-pill);
+    background: var(--danger);
+    color: var(--bg-shell);
     font-size: var(--text-2xs);
     line-height: 14px;
     text-align: center;
     pointer-events: none;
     /* The count pops in when it first appears, growing from the badge's own
        centre so the number does not slide in from the bell's edge. */
-    animation: ui-badge-pop var(--motion-duration-base) var(--motion-ease-out) both;
+    animation: ui-badge-pop var(--duration-hover) var(--ease-out) both;
 }
 
 .notification-popover__list {
@@ -451,27 +475,27 @@ header.topbar .topbar-picker-group {
 .notification-row {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
-    padding: 6px 10px;
-    border-left: 2px solid var(--error);
-    color: var(--error);
+    gap: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    border-left: 2px solid var(--danger);
+    color: var(--danger);
     font-size: 0.8rem;
     word-break: break-word;
 }
 
 /* Same palette as .toast-card[data-level="warn"]: a degradation, not a failure. */
 .notification-row[data-level="warn"] {
-    border-left-color: var(--warning);
-    color: var(--warning);
+    border-left-color: var(--warn);
+    color: var(--warn);
 }
 
 .notification-row:hover {
-    background: var(--hover-overlay);
+    background: var(--bg-hover);
 }
 
 .notification-row__time {
     flex-shrink: 0;
-    color: var(--fg-dim);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
@@ -484,40 +508,270 @@ header.topbar .topbar-picker-group {
 .notification-row__count {
     flex-shrink: 0;
     align-self: flex-start;
-    padding: 0 4px;
-    border-radius: var(--radius-pill);
-    background: var(--error-bg);
-    color: var(--fg-dim);
+    padding: 0 var(--space-1);
+    border-radius: var(--r-pill);
+    background: var(--danger-soft);
+    color: var(--text-muted);
     font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
     line-height: 1.4;
 }
 
-/* .layout (second definition, originally L1083-1097) */
+/* ── Workspace Shell Body: Left Sidebar Shell + Right Floating Main Stage ── */
 .layout {
     display: flex;
     flex: 1;
     min-width: 0;
+    min-height: 0;
     overflow: hidden;
     position: relative;
+    padding: 0 var(--space-3) var(--space-3) var(--space-2-5);
+    gap: var(--space-2-5);
+    background: var(--bg-shell);
     /* Shared by the task / files / subagent panels; overridden inline by App. */
-    --right-panel-width: var(--pane-width);
-    /* Floating content card: rounded like the macOS window shell, lifted off the
-       window edges so the shell backdrop shows around the card. overflow: hidden
-       clips the panes to the radius. */
-    border-radius: var(--radius-lg);
-    /* Top inset stays small — the topbar already separates the card from the
-       window edge, and a full gutter there reads as an empty band. The left
-       edge starts where the activity rail ends: the rail's 36px hover blocks
-       therefore have the same visual gap to the window and to this card.
-       Right and bottom are tighter still, so the card reaches closer to the
-       window edge. The topbar's right padding and the rail's bottom padding
-       track these two values. */
-    margin: 2px var(--space-1-5) var(--space-1-5) 0;
-    box-shadow: var(--card-shadow);
-    /* Third tier (rail/topbar → list column → content). Panes without a list
-       column fall through to this directly and read as two tiers. */
-    background: var(--chat-panel-bg);
+    --right-panel-width: var(--sidebar-w);
+}
+
+.sidebar-shell {
+    width: var(--sidebar-w);
+    flex: 0 0 var(--sidebar-w);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    overflow: hidden;
+    transition:
+        width var(--duration-popover) var(--ease-out),
+        flex-basis var(--duration-popover) var(--ease-out),
+        margin-right var(--duration-popover) var(--ease-out),
+        opacity var(--duration-hover) var(--ease-out),
+        visibility 0s 0s;
+}
+
+.layout[data-sidebar-collapsed="true"] .sidebar-shell {
+    width: 0;
+    flex-basis: 0;
+    margin-right: -10px;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+        width var(--duration-popover) var(--ease-out),
+        flex-basis var(--duration-popover) var(--ease-out),
+        margin-right var(--duration-popover) var(--ease-out),
+        opacity var(--duration-hover) var(--ease-out),
+        visibility 0s var(--duration-popover);
+}
+
+.main-stage {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--r-lg);
+    background: var(--bg-canvas);
+    box-shadow: var(--shadow-canvas);
+}
+
+/* ── SidebarConfigDock (bottom floating island in sidebar-shell) ── */
+.sidebar-config-dock {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    padding: var(--space-3);
+    border-radius: var(--r-lg);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-canvas);
+}
+
+.sidebar-config-dock__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.sidebar-config-dock__title {
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+}
+
+.sidebar-config-dock__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1-5);
+}
+
+.sidebar-dock-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    height: 34px;
+    padding: 0 var(--space-2-5);
+    border: none;
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    min-width: 0;
+    transition:
+        background-color var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.sidebar-dock-btn:hover {
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
+}
+
+.sidebar-dock-btn:active {
+    transform: scale(0.96);
+}
+
+.sidebar-dock-btn.is-active {
+    background: var(--selection-bg);
+    color: var(--text-primary);
+}
+
+.sidebar-dock-btn.is-active .sidebar-dock-btn__icon {
+    color: var(--accent-text);
+}
+
+.sidebar-dock-btn:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+
+.sidebar-dock-btn__icon {
+    flex-shrink: 0;
+}
+
+.sidebar-dock-btn__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.sidebar-dock-btn__count {
+    flex-shrink: 0;
+    padding: var(--space-px) var(--space-1-5);
+    border-radius: var(--r-pill);
+    background: var(--bg-surface);
+    color: var(--text-muted);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+    line-height: 1.3;
+}
+
+.sidebar-dock-btn.is-active .sidebar-dock-btn__count {
+    background: var(--accent-soft-2);
+    color: var(--accent-text);
+}
+
+.sidebar-config-dock__footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+}
+
+.sidebar-dock-settings {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 34px;
+    padding: 0 11px;
+    border: none;
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition:
+        background-color var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out),
+        transform var(--duration-press) var(--ease-out);
+}
+
+.sidebar-dock-settings:hover {
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
+}
+
+.sidebar-dock-settings:active {
+    transform: scale(0.97);
+}
+
+.sidebar-dock-settings.is-active {
+    background: var(--selection-bg);
+    color: var(--text-primary);
+}
+
+.sidebar-dock-settings.is-active > svg {
+    color: var(--accent-text);
+}
+
+.sidebar-dock-settings:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+
+.sidebar-dock-settings__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.sidebar-dock-settings__kbd {
+    flex-shrink: 0;
+    padding: var(--space-px) 5px;
+    border-radius: 5px;
+    background: var(--bg-surface);
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-micro-xs);
+}
+
+.sidebar-dock-update-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-control);
+    box-shadow: 0 0 0 2px var(--bg-surface);
+    animation: ui-badge-pop var(--duration-popover) var(--ease-out) both;
+}
+
+/* ── Collapsed-sidebar topbar settings shortcut ── */
+.topbar-settings-shortcut {
+    position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar-shell,
+    .layout[data-sidebar-collapsed="true"] .sidebar-shell {
+        transition: none;
+    }
 }
 
 /* Main-view switch — the activity rail swaps one pane for another, and
@@ -533,7 +787,7 @@ header.topbar .topbar-picker-group {
 .memory-pane,
 .checkpoints-pane,
 .skills-pane {
-    animation: ui-enter var(--motion-duration-base) var(--motion-ease-out);
+    animation: ui-enter var(--duration-hover) var(--ease-out);
 }
 
 /* Right column: topbar → content area → input, top-to-bottom filling remaining width and full height. */
@@ -577,7 +831,7 @@ header.topbar .topbar-picker-group {
 
 /* ContextIndicator — topbar context usage bar. Single-row component: bar + percentage + optional loading marker.
    Color tiers via inline modifier class (.topbar-context-indicator--neutral | --warn | --danger | --overflow).
-   Height constrained by topbar height = var(--rail-top-padding); must stay single-line. */
+   Height constrained by the topbar height (--topbar-h); must stay single-line. */
 button.topbar-context-indicator,
 .topbar-context-indicator {
     display: inline-flex;
@@ -587,7 +841,7 @@ button.topbar-context-indicator,
     font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
     height: 60%;
-    border-radius: var(--radius-xs);
+    border-radius: var(--r-xs);
     border: 1px solid transparent;
     cursor: pointer;
     user-select: none;
@@ -612,7 +866,7 @@ button.topbar-context-indicator {
 }
 
 .topbar-context-indicator__ring-track {
-    stroke: var(--fg-dim);
+    stroke: var(--text-muted);
     stroke-width: 2.5;
     opacity: 0.25;
 }
@@ -623,40 +877,40 @@ button.topbar-context-indicator {
     stroke-linecap: round;
     transition:
         stroke-dashoffset 120ms ease-out,
-        stroke var(--motion-duration-fast) var(--motion-ease-standard);
+        stroke var(--duration-press) var(--ease-out);
 }
 
 .topbar-context-indicator__ring-text {
-    fill: var(--fg);
+    fill: var(--text-primary);
     font-size: 7px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    transition: fill var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: fill var(--duration-press) var(--ease-out);
 }
 
 .topbar-context-indicator--warn .topbar-context-indicator__ring-fill {
-    stroke: var(--warning);
+    stroke: var(--warn);
 }
 .topbar-context-indicator--warn .topbar-context-indicator__ring-text {
-    fill: var(--warning);
+    fill: var(--warn);
 }
 
 .topbar-context-indicator--danger .topbar-context-indicator__ring-fill,
 .topbar-context-indicator--overflow .topbar-context-indicator__ring-fill {
-    stroke: var(--error);
+    stroke: var(--danger);
 }
 .topbar-context-indicator--danger .topbar-context-indicator__ring-text,
 .topbar-context-indicator--overflow .topbar-context-indicator__ring-text {
-    fill: var(--error);
+    fill: var(--danger);
 }
 
 /* ContextIndicator — compacting state. Number frozen, ring pulses to show activity.
    --warning color avoids false danger/overflow red alerts. */
 .topbar-context-indicator--compacting .topbar-context-indicator__ring-fill {
-    stroke: var(--warning);
+    stroke: var(--warn);
 }
 .topbar-context-indicator--compacting .topbar-context-indicator__ring-text {
-    fill: var(--warning);
+    fill: var(--warn);
 }
 
 .topbar-context-indicator--compacting .topbar-context-indicator__ring-fill {
@@ -667,10 +921,10 @@ button.topbar-context-indicator {
     margin-left: 0.2rem;
     font-size: 0.7rem;
     letter-spacing: 0.04em;
-    color: var(--warning);
+    color: var(--warn);
     /* Fades in with the label it follows. Opacity only: the label is inline
        next to the ring, so a transform would shift the ring. */
-    animation: ui-fade-in var(--motion-duration-fast) var(--motion-ease-out);
+    animation: ui-fade-in var(--duration-press) var(--ease-out);
 }
 
 /* ContextIndicator — click to open detail popover.
@@ -688,9 +942,9 @@ button.topbar-context-indicator {
     z-index: 1000;
     /* Opaque surface — the tooltip token is translucent, and text showing
        through the chat behind the usage numbers hurts readability. */
-    background: var(--bg-secondary);
-    color: var(--fg);
-    border-radius: var(--radius-sm);
+    background: var(--bg-tonal);
+    color: var(--text-primary);
+    border-radius: var(--r-sm);
     padding: 0.5rem 0.75rem;
     min-width: 180px;
     max-width: 90vw;
@@ -700,7 +954,7 @@ button.topbar-context-indicator {
     font-size: 0.78rem;
     line-height: 1.6;
     box-shadow: 0 4px 12px var(--shadow-color);
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+    animation: ui-fade-in var(--duration-hover) var(--ease-out);
 }
 
 .context-indicator-popover__row + .context-indicator-popover__row {
@@ -708,12 +962,12 @@ button.topbar-context-indicator {
 }
 
 .context-indicator-popover__row--cache {
-    color: var(--cache-hit);
+    color: var(--ok);
     font-weight: 500;
 }
 
 .context-indicator-popover__row--warn {
-    color: var(--warning);
+    color: var(--warn);
 }
 
 .context-indicator-popover__actions {
@@ -721,7 +975,7 @@ button.topbar-context-indicator {
     justify-content: flex-end;
     margin-top: 0.5rem;
     padding-top: 0.4rem;
-    border-top: 1px solid var(--divider-section);
+    border-top: 1px solid var(--border-soft);
 }
 
 .context-indicator-popover__compact {
@@ -729,10 +983,10 @@ button.topbar-context-indicator {
     align-items: center;
     gap: 0.25rem;
     padding: 0.15rem 0.4rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-xs);
     background: transparent;
-    color: var(--fg);
+    color: var(--text-primary);
     font: inherit;
     font-size: var(--text-xs);
     line-height: 1.2;
@@ -740,11 +994,11 @@ button.topbar-context-indicator {
 }
 
 .context-indicator-popover__compact:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--fg) 12%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 }
 
 .context-indicator-popover__compact:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: var(--focus-outline);
     outline-offset: 2px;
 }
 
@@ -768,11 +1022,11 @@ button.topbar-context-indicator {
 .plan-mode-indicator {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-pill);
+    gap: var(--space-1-5);
+    padding: var(--space-1) var(--space-2-5);
+    border-radius: var(--r-pill);
     background: var(--accent-soft);
-    color: var(--accent-fg);
+    color: var(--accent-text);
     font-size: var(--text-sm);
     font-weight: 500;
     line-height: 1;
@@ -781,13 +1035,13 @@ button.topbar-context-indicator {
     /* Scales in rather than sliding: the pill sits inline in the topbar, so a
        translate would shift the controls beside it. A gentler pop than the
        round badges — a wide pill shrinking to 40% reads as a glitch. */
-    animation: ui-badge-pop-soft var(--motion-duration-base) var(--motion-ease-out) both;
+    animation: ui-badge-pop-soft var(--duration-hover) var(--ease-out) both;
 }
 
 .plan-mode-indicator .plan-mode-dot {
     width: 6px;
     height: 6px;
-    border-radius: var(--radius-circle);
+    border-radius: 50%;
     background: currentColor;
 }
 
@@ -795,10 +1049,10 @@ button.topbar-context-indicator {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 2px;
-    margin-left: 2px;
+    padding: var(--space-0-5);
+    margin-left: var(--space-0-5);
     border: none;
-    border-radius: var(--radius-circle);
+    border-radius: 50%;
     background: transparent;
     color: inherit;
     opacity: 0.75;
@@ -818,12 +1072,17 @@ button.topbar-context-indicator {
     flex-shrink: 0;
     /* Top inset matches .subagent-panel's header padding so the three right
        panels don't start their headers at different heights. */
-    padding: 8px 12px 12px;
+    padding: var(--space-2) var(--space-3) var(--space-3);
     overflow-y: auto;
-    border-left: 1px solid var(--divider-chat-panel);
-    background: var(--bg-secondary);
-    font-size: 13px;
-    line-height: 1.4;
+    /* DESIGN.md logic-drawer: a floating panel inset 10px from the stage's
+       top / bottom / right edges, --r-xl corners, its own surface and shadow. */
+    margin: var(--space-2-5) var(--space-2-5) var(--space-2-5) 0;
+    border: none;
+    border-radius: var(--r-xl);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-panel);
+    font-size: var(--text-body-sm);
+    line-height: var(--leading-normal);
 }
 
 /* Drag handle on the panel's left edge: 4px hit area, 1px visual line. The
@@ -839,30 +1098,37 @@ button.topbar-context-indicator {
     z-index: 1;
 }
 
-.right-panel-resize:hover,
-.right-panel-resize:focus-visible {
-    background: var(--accent-border);
+/* The visible cue is a hairline on the panel's edge, not the whole hit strip —
+   a solid 4px accent bar reads as decoration instead of affordance. */
+.right-panel-resize::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background: transparent;
+    transition: background var(--duration-hover) var(--ease-out);
+}
+
+.right-panel-resize:hover::after,
+.right-panel-resize:focus-visible::after,
+body[data-panel-resizing="true"] .right-panel-resize::after {
+    background: var(--border-focus);
 }
 
 .right-panel-resize:focus-visible {
     outline: none;
 }
 
-.task-panel,
-.files-drawer,
-.subagent-panel {
+.right-panel-shell {
     position: relative;
-}
-
-/* The panel's width is a share of the chat area, so it changes whenever the
-   sidebar collapses or the window resizes. Transition the width with the same
-   duration the sidebar uses, or the change lands in a single frame at the end
-   of the sidebar animation. A live drag must not lag behind the pointer, so the
-   handle drops the transition while it is held. */
-.task-panel,
-.files-drawer,
-.subagent-panel {
-    transition: width var(--motion-duration-slow) var(--motion-ease-standard);
+    /* The panel's width is a share of the chat area, so it changes whenever the
+       sidebar collapses or the window resizes. Transition the width with the
+       same duration the sidebar uses, or the change lands in a single frame at
+       the end of the sidebar animation. A live drag must not lag behind the
+       pointer, so the handle drops the transition while it is held. */
+    transition: width var(--duration-popover) var(--ease-out);
 }
 
 /* Opening a panel fades its contents in. The panel unmounts while closed, so
@@ -873,36 +1139,34 @@ button.topbar-context-indicator {
    wrapper div would break .subagent-panel's flex column, where the list and
    the detail stream are direct flex children.
    Opacity only — a transform here would move the panel during the fade, and
-   the chat column would jump twice instead of once. */
+   the chat column would jump twice instead of once.
+   Keyed on the three feature classes, not the shell: .bot-config-drawer also
+   uses RightPanel and its topbar, but it mounts without an entrance fade. */
 .task-panel .right-panel-topbar ~ *,
 .files-drawer .right-panel-topbar ~ *,
 .subagent-panel .right-panel-topbar ~ * {
-    animation: ui-fade-in var(--motion-duration-base) var(--motion-ease-out);
+    animation: ui-fade-in var(--duration-hover) var(--ease-out);
 }
 
-body[data-panel-resizing="true"] .task-panel,
-body[data-panel-resizing="true"] .files-drawer,
-body[data-panel-resizing="true"] .subagent-panel {
+body[data-panel-resizing="true"] .right-panel-shell {
     transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .task-panel,
-    .files-drawer,
-    .subagent-panel {
+    .right-panel-shell {
         transition: none;
     }
 }
 
 /* ── Active list area ── */
 .task-panel-active {
-    margin-bottom: 16px;
+    margin-bottom: var(--space-4);
 }
 
 /* Placeholder shown while the panel is open but the session has no tasks. */
 .task-panel-empty {
-    color: var(--fg-dim);
-    padding: 8px 0;
+    color: var(--text-muted);
+    padding: var(--space-2) 0;
 }
 
 /* RightPanel top bar: title + close button. Shared by TaskPanel and FilesDrawer. */
@@ -910,8 +1174,8 @@ body[data-panel-resizing="true"] .subagent-panel {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    margin-bottom: 8px;
+    gap: var(--space-1-5);
+    margin-bottom: var(--space-2);
 }
 
 /* SubagentPanel hides its title while the search box is open, so the box can
@@ -919,7 +1183,7 @@ body[data-panel-resizing="true"] .subagent-panel {
 .right-panel-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1-5);
     flex: 0 0 auto;
     min-width: 0;
 }
@@ -943,7 +1207,7 @@ body[data-panel-resizing="true"] .subagent-panel {
        inherited the body size and dwarfed the other two. */
     font-size: var(--text-base);
     margin: 0;
-    color: var(--fg-primary);
+    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -965,8 +1229,8 @@ body[data-panel-resizing="true"] .subagent-panel {
 .task-row {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
-    padding: 4px 0;
+    gap: var(--space-1-5);
+    padding: var(--space-1) 0;
 }
 
 .task-row-completed .task-row-content,
@@ -983,7 +1247,7 @@ body[data-panel-resizing="true"] .subagent-panel {
 
 .task-icon {
     flex-shrink: 0;
-    margin-top: 2px;
+    margin-top: var(--space-0-5);
 }
 
 .task-icon.spinning {
@@ -991,19 +1255,19 @@ body[data-panel-resizing="true"] .subagent-panel {
 }
 
 .task-icon-done {
-    color: var(--success);
+    color: var(--ok);
 }
 
 .task-icon-failed {
-    color: var(--error);
+    color: var(--danger);
 }
 
 /* ── History list area ── */
 /* Visual separator when co-existing with active list; hidden when only history sessions exist. */
 .task-panel-history {
-    margin-top: 12px;
-    border-top: 1px solid var(--divider-section);
-    padding-top: 8px;
+    margin-top: var(--space-3);
+    border-top: 1px solid var(--border-soft);
+    padding-top: var(--space-2);
 }
 
 /* Remove separator when there's no .task-panel-active to avoid stray line above history-only sessions. */
@@ -1014,10 +1278,10 @@ body[data-panel-resizing="true"] .subagent-panel {
 }
 
 .task-history-heading {
-    margin: 0 0 6px;
+    margin: 0 0 var(--space-1-5);
     font-size: var(--text-2xs);
     font-weight: var(--weight-title);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
@@ -1029,34 +1293,34 @@ body[data-panel-resizing="true"] .subagent-panel {
 }
 
 .task-history-row-wrap {
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
 }
 
 .task-history-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1-5);
     width: 100%;
     background: none;
     border: none;
-    padding: 4px 6px;
+    padding: var(--space-1) var(--space-1-5);
     text-align: left;
     cursor: pointer;
     color: inherit;
     font: inherit;
-    font-size: 12px;
-    border-radius: var(--radius-sm);
+    font-size: var(--text-caption);
+    border-radius: var(--r-sm);
 }
 
 .task-history-row:hover {
-    background: var(--hover);
+    background: var(--bg-hover);
 }
 
 /* One chevron that rotates, rather than two icons swapped in place — the
    swap rebuilds the SVG and reads as a flicker. */
 .task-history-chevron {
     flex-shrink: 0;
-    transition: transform var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: transform var(--duration-press) var(--ease-out);
 }
 .task-history-chevron--open {
     transform: rotate(90deg);
@@ -1073,27 +1337,27 @@ body[data-panel-resizing="true"] .subagent-panel {
 /* inline status badge: "3/5 done" — same row as task name, no extra line needed. */
 .task-history-badge {
     flex-shrink: 0;
-    font-size: 11px;
-    color: var(--fg-dim);
+    font-size: var(--text-micro);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
 .task-history-detail {
     margin-left: 18px;
-    padding: 4px 0 4px 4px;
+    padding: var(--space-1) 0 var(--space-1) var(--space-1);
 }
 
 .task-history-loading,
 .task-history-empty {
-    font-size: 11px;
-    color: var(--fg-dim);
-    padding: 2px 0;
+    font-size: var(--text-micro);
+    color: var(--text-muted);
+    padding: var(--space-0-5) 0;
 }
 
 .task-history-error {
-    font-size: 11px;
-    color: var(--error);
-    padding: 2px 0;
+    font-size: var(--text-micro);
+    color: var(--danger);
+    padding: var(--space-0-5) 0;
 }
 
 @keyframes task-icon-spin {

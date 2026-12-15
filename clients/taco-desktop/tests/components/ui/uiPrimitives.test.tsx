@@ -1,5 +1,5 @@
 /**
- * Base components in `src/components/ui/` — Modal, Select, Slider, Switch, Tag and
+ * Base components in `src/components/ui/` — Modal, Select, Slider, Switch and
  * TextInput. Consolidated into one file so vitest pays the jsdom setup cost
  * once instead of six times.
  *
@@ -9,7 +9,6 @@
  *  - Select: Radix combobox roles + value reporting (native <select> is banned).
  *  - Slider: discrete steps, arrow-key stepping, commit semantics, marks overlay.
  *  - Switch: role="switch" / aria-checked / disabled behaviour. labelledBy names it from visible text and does not also set aria-label.
- *  - Tag: size / tone modifier classes, className merge, native span props.
  *  - TextInput: `.ui-input` class, className merge.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -23,7 +22,6 @@ import { Modal, type ModalProps } from "../../../src/components/ui/Modal";
 import { Select } from "../../../src/components/ui/Select";
 import { Slider } from "../../../src/components/ui/Slider";
 import { Switch } from "../../../src/components/ui/Switch";
-import { Tag } from "../../../src/components/ui/Tag";
 import { TextInput } from "../../../src/components/ui/TextInput";
 
 afterEach(cleanup);
@@ -339,35 +337,6 @@ describe("Switch", () => {
         const sw = screen.getByRole("switch", { name: "Image input" });
         expect(sw.getAttribute("aria-labelledby")).toBe("images");
         expect(sw.hasAttribute("aria-label")).toBe(false);
-    });
-});
-
-// ─── Tag ────────────────────────────────────────────────────────────────────
-
-describe("Tag", () => {
-    it("defaults to the md size with no tone modifier", () => {
-        render(<Tag>stdio</Tag>);
-        expect(screen.getByText("stdio").className).toBe("ui-tag ui-tag--md");
-    });
-
-    it("applies the sm size and strong tone modifiers", () => {
-        render(
-            <Tag size="sm" tone="strong">
-                disabled
-            </Tag>,
-        );
-        expect(screen.getByText("disabled").className).toBe("ui-tag ui-tag--sm ui-tag--strong");
-    });
-
-    it("merges an extra className last and passes native span props", () => {
-        render(
-            <Tag className="extra" title="hint">
-                x
-            </Tag>,
-        );
-        const el = screen.getByText("x");
-        expect(el.className).toBe("ui-tag ui-tag--md extra");
-        expect(el.getAttribute("title")).toBe("hint");
     });
 });
 

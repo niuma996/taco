@@ -1,23 +1,12 @@
 /**
- * TopbarQuickActions — notification bell, language / theme shortcuts, and an
- * optional `pendingApprovals` slot in the title bar.
+ * TopbarQuickActions — notification bell, language / theme shortcuts, and
+ * optional runtime popover slots (`checkpoints`, `workQueue`)
+ * in the title bar.
  *
- * The approvals surface is passed in from App as a ReactNode; this component
- * only positions it left of the bell. Language and theme each open a Radix
- * dropdown (same pattern as WorkspacePicker) and write through
- * `writeClientSettings`, so AppearanceTab, useTheme, and i18n subscribers
- * update in place — no sidecar RPC.
- *
- * The bell forwards each newly arrived notification to `onNewNotification` so
- * App can decide whether it is worth a toast; the bell itself stays a passive
- * reader of the store.
- *
- * Placement is the topbar flex flow (after the drag spacer). Windows/Linux
- * keep them left of the fixed min/max/close cluster via extra topbar
- * padding-right; macOS pins them to the window's right edge.
+ * Uses shared ui/DropdownMenu and ui/IconButton (`size="xl"`) so every topbar
+ * control shares the exact same DESIGN.md elevation, pill geometry, and motion.
  */
 
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, Languages, Monitor, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -28,8 +17,8 @@ import type { ThemePreference } from "../lib/clientSettings.ts";
 import { writeClientSettings } from "../lib/globalConfig.ts";
 import type { AppNotification, ApprovalNotificationTarget } from "../lib/notifications.ts";
 import { NotificationBell } from "./NotificationBell.tsx";
-import { IconButton } from "./ui/IconButton.tsx";
-import { BAR_ICON } from "./ui/iconSize.ts";
+import { DropdownMenu, DropdownMenuItem } from "./ui/DropdownMenu.tsx";
+import { BAR_ICON, IconButton } from "./ui/IconButton.tsx";
 
 const THEME_OPTIONS: ReadonlyArray<{
     value: ThemePreference;
@@ -63,36 +52,38 @@ function QuickMenu({
     onSelect: (value: string) => void;
 }) {
     return (
-        <DropdownMenu.Root>
-            <DropdownMenu.Trigger asChild>
-                <IconButton size="lg" aria-label={label} title={label}>
+        <DropdownMenu
+            align="end"
+            sideOffset={6}
+            trigger={
+                <IconButton
+                    size="xl"
+                    className="topbar-utility-btn"
+                    aria-label={label}
+                    title={label}
+                >
                     {icon}
                 </IconButton>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-                <DropdownMenu.Content className="topbar-quick-menu" sideOffset={4} align="end">
-                    {items.map((item) => (
-                        <DropdownMenu.Item
-                            key={item.value}
-                            className="topbar-workspace-item"
-                            onSelect={() => onSelect(item.value)}
-                        >
-                            <span className="topbar-workspace-item-check">
-                                {item.value === value && <Check size={12} aria-hidden="true" />}
-                            </span>
-                            <span className="topbar-workspace-item-label">{item.label}</span>
-                        </DropdownMenu.Item>
-                    ))}
-                </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+            }
+        >
+            {items.map((item) => (
+                <DropdownMenuItem key={item.value} onSelect={() => onSelect(item.value)}>
+                    <span className="topbar-menu-check">
+                        {item.value === value && <Check size={12} aria-hidden="true" />}
+                    </span>
+                    <span className="ui-menu-label">{item.label}</span>
+                </DropdownMenuItem>
+            ))}
+        </DropdownMenu>
     );
 }
 
 export interface TopbarQuickActionsProps {
     notifications: AppNotification[];
-    /** The pending-approvals surface, rendered left of the bell. */
-    pendingApprovals?: ReactNode;
+    /** Optional checkpoints popover (rendered only in workspace mode). */
+    checkpoints?: ReactNode;
+    /** Unified work queue + pending approvals popover. */
+    workQueue?: ReactNode;
     onOpenApproval?: (target: ApprovalNotificationTarget) => void;
     onDismissNotification: (id: number) => void;
     onClearNotifications: () => void;
@@ -105,7 +96,8 @@ export interface TopbarQuickActionsProps {
 
 export function TopbarQuickActions({
     notifications,
-    pendingApprovals,
+    checkpoints,
+    workQueue,
     onDismissNotification,
     onClearNotifications,
     onNewNotification,
@@ -117,7 +109,8 @@ export function TopbarQuickActions({
 
     return (
         <div className="topbar-quick-actions">
-            {pendingApprovals}
+            {checkpoints}
+            {workQueue}
             <NotificationBell
                 notifications={notifications}
                 onDismiss={onDismissNotification}

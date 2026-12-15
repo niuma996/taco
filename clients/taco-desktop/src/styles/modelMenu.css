@@ -1,7 +1,7 @@
-/* modelMenu.css — model selection popup menu; split from chat.css */
+/* modelMenu.css — model selection popup menu. */
 
 .model-trigger-label {
-    color: var(--fg);
+    color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -10,8 +10,8 @@
 /* The provider is a qualifier, not a second model name — it is set apart by a
    separator, a quieter ink and a smaller size, never by a badge of its own. */
 .model-trigger-provider {
-    color: var(--fg-dim);
-    font-size: var(--text-xs);
+    color: var(--text-muted);
+    font-size: var(--text-caption);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -43,7 +43,7 @@
    (--fg-dim) is for secondary menus — here it would leave the model name no
    stronger than the group header above it. */
 .model-menu-popup .ui-menu-item {
-    color: var(--fg);
+    color: var(--text-primary);
 }
 .model-menu-popup .ui-menu-item[aria-checked="true"] .ui-menu-label {
     font-weight: var(--weight-medium);
@@ -52,8 +52,8 @@
 .model-menu-search {
     flex-shrink: 0;
     padding: 0.45rem;
-    background: var(--bg-float);
-    border-bottom: 1px solid var(--divider-section);
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-soft);
 }
 .model-menu-scroll {
     flex: 1;
@@ -67,8 +67,8 @@
 }
 .model-menu-header {
     padding: 0.3rem 0.6rem;
-    font-size: 0.7rem;
-    color: var(--fg-dim);
+    font-size: var(--text-micro);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
@@ -82,10 +82,10 @@
     gap: 0.35rem;
     margin-top: 0.4rem;
     padding: 0.35rem 0.6rem 0.2rem;
-    border-top: 1px solid var(--divider-section);
-    font-size: var(--text-2xs);
+    border-top: 1px solid var(--border-soft);
+    font-size: var(--text-micro);
     font-weight: var(--weight-medium);
-    color: var(--fg-dim);
+    color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.08em;
 }
@@ -94,7 +94,7 @@
 .model-menu-group-header .provider-icon {
     width: 0.8rem;
     height: 0.8rem;
-    background-color: var(--fg-dim);
+    background-color: var(--text-muted);
 }
 /* The first group sits right under the search row — it needs no rule of its
    own, and a hairline there would read as a divider of the whole menu. */
@@ -105,8 +105,8 @@
 }
 .model-menu-empty {
     padding: 0.6rem;
-    font-size: var(--text-sm);
-    color: var(--fg-dim);
+    font-size: var(--text-body-sm);
+    color: var(--text-muted);
 }
 .ui-divider.model-menu-divider {
     margin: 0.3rem 0;

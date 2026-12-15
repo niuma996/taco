@@ -30,7 +30,7 @@
 
     ::-webkit-scrollbar-thumb {
         background: transparent;
-        border-radius: var(--radius-pill);
+        border-radius: var(--r-pill);
     }
 
     :not(:hover)::-webkit-scrollbar-thumb {
@@ -53,7 +53,7 @@
 .os-scrollbar.os-theme-taco {
     --os-size: var(--scrollbar-size);
     --os-padding-axis: var(--space-0-5);
-    --os-handle-border-radius: var(--radius-pill);
+    --os-handle-border-radius: var(--r-pill);
     --os-handle-perpendicular-size: var(--space-1);
     --os-handle-interactive-area-offset: var(--space-0-5);
     --os-handle-bg: var(--scrollbar-thumb-rest);
@@ -61,7 +61,7 @@
     --os-handle-bg-active: var(--scrollbar-thumb-active);
     box-sizing: border-box;
     opacity: 0;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+    transition: opacity var(--duration-press) var(--ease-out);
     z-index: 2;
 }
 

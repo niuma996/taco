@@ -1,214 +1,103 @@
-/* theme.css — design tokens + html/body reset — split from styles.css on 2026-07-20 */
+/* theme.css — authoritative DESIGN.md design tokens + the app's own metric and
+   semantic roles that build on them. */
 
 :root {
     color-scheme: dark;
-    --bg: #0f1115;
-    /* Chat panel + input top-half: slightly brighter than --bg, aligns with sidebar bg. */
-    --chat-panel-bg: #171a1f;
-    --fg: #d8dee9;
-    /* Secondary text. Tuned for AA (4.5:1) against the *lightest* surface it
-       lands on (--composer-chip-bg #252a32), not just --bg — the previous
-       #7a8390 fell to 3.76:1 there. */
-    --fg-dim: #9aa4b0;
-    /* Tertiary text — the quietest ink in the UI (message meta rows). A step
-       below --fg-dim so a timestamp reads as chrome rather than content. */
-    --fg-faint: #79828f;
-    --accent: #88c0d0;
-    --user: #a3be8c;
-    --assistant: #88c0d0;
-    --system: #b48ead;
-    --tool: #ebcb8b;
-    /* Container outlines. The dark theme separates surfaces by lightness, so a
-       line is a shadow rather than a highlight: it sits *below* the surface it
-       draws on. A lighter line would add a second, competing edge on top of
-       the elevation the surface already carries. */
-    --border: rgba(0, 0, 0, 0.45);
-    /* Affordance lines that have to read against the surface — a dashed drop
-       zone, a selected outline. Separation lines never use this one: a shadow
-       cannot get brighter than black, and a drop target has to be seen. */
-    --border-strong: #7a8390;
-    /* Edges that read as raised objects rather than seams between surfaces:
-       the composer card and the activity rail's short dividers. They sit *on*
-       a surface instead of splitting two, so a shadow line would swallow
-       them — the composer would lose its field, the rail would lose its
-       column. */
-    --border-raised: #2e3440;
-    --input-bg: #1a1d23;
 
-    /* ── 分割线 ────────────────────────────────────────────────
-       与容器描边（--border）分开：这里的 token 只表达「分隔」，
-       不表达「描边」。三级层次 — 面板边界 > 区块分隔 > 内联细条。
-       暗色主题里分割线走「阴影」方向：比它所处的表面更深，而不是更亮。
-       表面本身已经用亮度分层（--shell-bg → --pane-list-bg → --chat-panel-bg），
-       再叠一条亮线等于多出一道互相竞争的边。 */
-    --divider-panel: rgba(0, 0, 0, 0.55);
-    --divider-chat-panel: var(--divider-panel);
-    --divider-section: rgba(0, 0, 0, 0.34);
-    --divider-inline: rgba(0, 0, 0, 0.24);
-    /* 强调竖线（引用块 / 缩进标记）—— 与分割线不同色相，一眼能分清
-       「装饰」而非「边界」。 */
-    --accent-rail: rgba(136, 192, 208, 0.24);
+    /* ── Authoritative DESIGN.md Tokens (Dark: Neutral Cool Gray) ── */
+    --font-sans:
+        -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
+        "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-    /* Semantic tokens — consolidates scattered hardcoded colors, overridden per theme. */
-    --error: #cc727a;
-    --error-bg: rgba(191, 97, 106, 0.25);
-    /* Filled stop buttons hover lighter in dark, darker on paper. */
-    --danger-hover: #d4757e;
-    --warning: #ebcb8b; /* Same as --tool, used for ContextIndicator warn tier */
-    --code-block-border: #3a3530; /* Terminal/code block border, matches --terminal-bg */
-    --accent-contrast-fg: #eceff4;
-    --accent-bg-hover: rgba(136, 192, 208, 0.1);
-    --accent-bg-active: rgba(136, 192, 208, 0.18);
-    --accent-border: rgba(136, 192, 208, 0.55);
-    /* ActivityRail active state — brand orange at low alpha. Distinguishes
-       "primary nav active" from the neutral --hover-overlay the rail uses
-       for hover. */
-    --rail-bg-active: color-mix(in srgb, var(--brand-orange) 20%, transparent);
-    /* Active rail icon colour — brand orange desaturated toward the body text,
-       8.9:1 on --shell-bg and 6.9:1 on the active chip background. */
-    --rail-fg-active: color-mix(in srgb, var(--brand-orange) 70%, var(--fg));
-    --success: #a3be8c; /* Nord 14 green — same as --user, for task done icons etc. */
-    --success-bg: rgba(163, 190, 140, 0.08);
-    --tool-bg: rgba(235, 203, 139, 0.05);
-    --focus-ring: 0 0 0 2px rgba(120, 160, 220, 0.4);
-    /* Brand orange — use the previous light-theme palette in both themes so
-       orange accents do not shift when the appearance changes. */
-    --brand-orange: #d97a44;
-    --brand-orange-hover: #cc6f39;
-    /* Inline code background — brand orange at low alpha. Warm enough to read
-       as code, muted enough not to glare against the chat surface. */
-    --code-bg: color-mix(in srgb, var(--brand-orange) 9%, transparent);
-    /* Inline code text colour — brand orange desaturated toward the body text,
-       6.5:1 on the composited chip background. */
-    --code-fg: color-mix(in srgb, var(--brand-orange) 70%, var(--fg));
-    --overlay-scrim: rgba(0, 0, 0, 0.6);
-    --shadow-color: rgba(0, 0, 0, 0.4);
-    --shadow-color-strong: rgba(0, 0, 0, 0.35);
-    /* Surface contrast defines the main content card; the shadow is secondary. */
-    --card-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
-    /* Solid and one step above every surface it floats over: at --bg the chip
-       matched the page behind it, so the label read as loose text instead of a
-       label. --bg-float keeps a visible edge while white text stays ~14:1. */
-    --tooltip-bg: var(--bg-float);
-    --tooltip-fg: #ffffff;
-    /* Switch — two-tone pill: a recessed neutral track when off, the brand
-       fill when on, and a bright thumb that needs no ring to read. */
-    --switch-track-off: #3a4150;
-    --switch-thumb: #eceff4;
-    --bg-elevated: #262a33;
-    /* Cards and rows that sit on a panel. Now that the borders are shadow
-       lines, the surface is what makes a card readable — the tint has to be a
-       clear step above the panel, not a 3% wash that disappears into it. */
-    --surface-tint: rgba(255, 255, 255, 0.06);
-    /* Segmented control: a recessed well with a raised active segment. The
-       well sits *below* the panel, the active pill one step above it. */
-    --segment-track: var(--bg);
-    --segment-active-bg: var(--bg-card);
-    /* The active fill and dot carry selection; the shadow only adds depth. */
-    --segment-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-    /* The pill's edge is an inset line: one shade *below* the surface it sits
-       on. A lighter line would outline the pill instead of grounding it. */
-    --segment-active-border: #0d1015;
+    --bg-shell: #0d1216;
+    --bg-canvas: #181d23;
+    --bg-surface: #181d23;
+    --bg-tonal: #242a31;
+    --bg-tonal-2: #323a43;
+    /* Floating layer above the canvas (right-side panels): one quiet step up
+       so the layer reads without leaning on a heavy shadow. */
+    --bg-panel: #1f252c;
+    --bg-hover: rgba(255, 255, 255, 0.08);
+    --bg-modal-nav: #13181d;
 
-    /* Secondary content surface — a quieter inset layer used by detail panes and options. */
-    --bg-secondary: #1c2027;
-    /* A card raised off the page it sits on. The panel is --chat-panel-bg
-       (#171a1f) and --input-bg is only a hair above it, so a card built on
-       either disappeared into the page once the borders became shadow lines.
-       A card gets its own step. */
-    --bg-card: #20252d;
-    /* Composer typing band — brighter than the controls row, matching the
-       two-tone input card in both themes. */
-    --composer-input-bg: var(--bg-card);
-    /* Floating surfaces — menus, popovers, dropdown panels — one step above
-       the card they open from, so an open menu never reads as the same
-       surface as the control under it. */
-    --bg-float: #262a33;
-    /* Composer chips — the model trigger and the permission-mode pill sit on
-       --input-bg, which is near-black in dark. --pane-list-bg is a
-       near-neighbour of it, so the chips carry their own surface: a step wide
-       enough to read as raised, and the same step as the light theme's. */
-    --composer-chip-bg: #252a32;
-    /* List row hover overlay — fainter than --accent-bg-hover, pure transparent white. */
-    --hover-overlay: rgba(255, 255, 255, 0.05);
-    /* Error text color — same as --error but as a distinct token for semantic clarity. */
-    --danger: var(--error);
+    --border-soft: rgba(255, 255, 255, 0.1);
+    --border-focus: rgba(219, 143, 108, 0.48);
+    --focus-ring-strong: var(--accent);
+    --focus-outline: 2px solid var(--focus-ring-strong);
 
-    /* Sidebar/tools-list/skills-list width — between --bg and the floating surface.
-       Clamps: 220px floor, 340px ceiling. */
-    --pane-width: clamp(220px, 20vw, 340px);
-    --pane-bg: #15171c;
-    /* Three-tier shell: --shell-bg (rail + topbar + gutter behind the content card)
-       → --pane-list-bg (list column) → --chat-panel-bg (content). Each tier one step
-       lighter (~7 per RGB channel); on dark surfaces smaller steps are illegible. */
-    --shell-bg: #050608;
-    --pane-list-bg: #12151b;
+    --text-primary: #f0f4f9;
+    --text-secondary: #babec3;
+    --text-muted: #9ba1a7;
+    --text-faint: #787d82;
 
-    /* User message background — solid deep-blue, same family as --accent. */
-    --user-msg-bg: #1a2a3a;
-    /* Assistant message background — the chat panel's own surface. The turn is
-       full-bleed (no horizontal padding, no side margin), so a fill of its own
-       reads as a rounded frame one shade off the panel, not as a turn. */
-    --assistant-msg-bg: var(--chat-panel-bg);
+    /* Three-state OKLCH accent family (lifted for dark floor) */
+    --accent: #db8f6c;
+    --accent-bright: #eb9a75;
+    --accent-text: #e09675;
+    --accent-control: #c27856;
+    --accent-control-hover: #c87f5b;
+    --on-accent-control: #141413;
+    --accent-soft: rgba(219, 143, 108, 0.13);
+    --accent-soft-2: rgba(219, 143, 108, 0.21);
+    /* Selected surfaces are neutral; orange is reserved for small state cues. */
+    --selection-bg: #3c4249;
+    --selection-border: rgba(240, 244, 249, 0.18);
 
-    /* Diff colors (Nord palette) — track with the theme. fg for left mark/gutter, bg for row fill. */
-    --diff-old-fg: #bf616a; /* Nord 11, red */
-    --diff-old-bg: rgba(191, 97, 106, 0.18);
-    --diff-new-fg: #a3be8c; /* Nord 14, green */
-    --diff-new-bg: rgba(163, 190, 140, 0.16);
-    --diff-gutter-fg: rgba(216, 222, 233, 0.35);
+    --brand-blue: #81a9d2;
+    --brand-blue-soft: rgba(129, 169, 210, 0.13);
 
-    /* Topbar / session-info / activity-rail-top share this height to keep their
-       first-row baselines aligned. The window is frameless (decorations:false),
-       so the topbar IS the title bar and hosts our custom window controls
-       (WindowControls) plus the drag region. macOS uses 36px to give the
-       traffic-light dots native vertical breathing room; Windows/Linux use
-       32px, matching the typical Windows 11 title-bar height and leaving room
-       for the square min/max/close buttons. */
-    --rail-top-padding: 32px;
-    /* Leading inset for the topbar only — macOS draws native traffic lights
-       over the window's top-left corner, so the topbar's leading control has
-       to clear them. Windows/Linux draw no traffic lights and use no inset:
-       the topbar starts flush at the icon rail's edge. */
-    --topbar-leading-inset: 0px;
+    --brand-navy: #6e93c4;
+    --brand-navy-soft: rgba(110, 147, 196, 0.13);
 
-    /* ActivityRail geometry. The rail carries no inline labels (they live in
-       tooltips), so it only has to fit an icon plus its hover/active block. */
-    --rail-width: 56px;
-    --rail-item-size: 36px;
+    --ok: #7ac689;
+    --ok-soft: rgba(122, 198, 137, 0.13);
+    --warn: #ddb050;
+    --warn-soft: rgba(221, 176, 80, 0.13);
+    --on-warn: #141413;
+    --danger: #eb7671;
+    --danger-soft: rgba(235, 118, 113, 0.13);
+    --on-danger: #141413;
 
-    /* User message guide — the rail of user-message markers in the left
-       reading gutter. The rail is narrow: it must not eat the margin the
-       gutter provides. */
-    --guide-width: 1.5rem;
-    /* Marker hit area — bigger than the dot so the rail stays clickable. */
-    --guide-marker-size: 1.25rem;
-    /* The visible mark is a capsule. Hover grows it from its left edge so the
-       right side carries the interaction without shifting the rail. */
-    --guide-line-width: 0.5rem;
-    --guide-line-height: 0.1875rem;
-    --guide-line-active-scale: 1.2;
-    --guide-line-hover-scale: 1.65;
-    /* Rail height before it starts scrolling on its own. */
-    --guide-max-height: 60vh;
-    --guide-preview-width: 20rem;
-    --guide-preview-image-size: 3rem;
-    /* The preview body is bounded so it never grows past a screenful. */
-    --guide-preview-text-max-height: 12rem;
-    --guide-preview-shadow: 0 4px 16px var(--shadow-color);
-    --guide-z-index: 4;
-    --guide-motion-duration: 150ms;
+    /* Elevation (Dark) */
+    --shadow-pill: 0 2px 8px rgba(0, 0, 0, 0.36);
+    --shadow-canvas: 0 2px 16px rgba(0, 0, 0, 0.32);
+    /* Floating panels already separate from the canvas by --bg-panel, so the
+       shadow only needs to lift the edge, not carry the layering alone. */
+    --shadow-panel: 0 2px 10px rgba(0, 0, 0, 0.24);
+    --shadow-popover: 0 20px 48px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-modal: 0 36px 88px -18px rgba(0, 0, 0, 0.74), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --backdrop: rgba(8, 9, 11, 0.62);
 
-    /* Motion — weak transitions only (opacity, transform, color). Tiers follow
-       interaction weight: fast for paint-only state changes, base for overlay
-       entrance, slow for height collapse. */
-    --motion-duration-fast: 120ms;
-    --motion-duration-base: 160ms;
-    --motion-duration-slow: 220ms;
-    --motion-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
-    --motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+    /* Generous Rounded Geometry (DESIGN.md) */
+    --r-xs: 8px;
+    --r-sm: 11px;
+    --r-md: 15px;
+    --r-lg: 20px;
+    --r-xl: 24px;
+    --r-bubble: 16px;
+    --r-avatar: 12px;
+    --r-pill: 999px;
 
-    /* Spacing scale (4px base). Hairline borders stay literal 1px. */
+    /* Layout Constants (DESIGN.md) */
+    --topbar-h: 54px;
+    --sidebar-w: 280px;
+    --modal-nav-w: 242px;
+
+    /* Motion (DESIGN.md — 9-tier scale + unified ease-out) */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --duration-press: 120ms;
+    --duration-hover: 150ms;
+    --duration-control: 180ms;
+    --duration-modal-out: 200ms;
+    --duration-popover: 220ms;
+    --duration-view-enter: 220ms;
+    --duration-mode-switch: 240ms;
+    --duration-modal-in: 260ms;
+    --duration-drawer: 280ms;
+    --duration-budget: 320ms;
+
+    /* Spacing Scale (4px base) */
     --space-px: 1px;
     --space-0-5: 0.125rem;
     --space-0-75: 0.1875rem;
@@ -217,291 +106,286 @@
     --space-2: 0.5rem;
     --space-2-5: 0.625rem;
     --space-3: 0.75rem;
+    --space-3-5: 0.875rem;
     --space-4: 1rem;
     --space-5: 1.25rem;
     --space-6: 1.5rem;
+    --space-xxs: 4px;
+    --space-xs: 6px;
+    --space-sm: 8px;
+    --space-md: 12px;
+    --space-lg: 16px;
+    --space-xl: 20px;
+    --space-xxl: 24px;
+    --space-section: 32px;
 
-    /* Scroll chrome shares neutral ink with the active theme, not its accent. */
+    /* Authoritative DESIGN.md Typography Scale */
+    --text-title-lg: 17px;
+    --text-title-md: 15px;
+    --text-title-sm: 14.5px;
+    --text-section: 13px;
+    --text-row: 13.5px;
+    --text-body: 13.5px;
+    --text-body-sm: 13px;
+    --text-body-xs: 12.5px;
+    --text-caption: 12px;
+    --text-label: 11.5px;
+    --text-micro: 11px;
+    --text-micro-xs: 10px;
+    --text-code: 12px;
+    --text-code-sm: 11.5px;
+    --text-btn: 12.5px;
+    --text-btn-sm: 12px;
+    --text-nav-item: 13px;
+    --text-mode-tab: 12.5px;
+    --text-control-label: 12.5px;
+    --text-code-editor: 12.5px;
+
+    /* ── App tokens ──
+       Metric and semantic roles built on the authoritative DESIGN.md tokens
+       above. Values that do not change with the theme live here in :root and
+       are inherited by both themes; theme-aware roles are restated in the
+       light block. */
+    --system: #b48ead;
+    --accent-rail: rgba(219, 143, 108, 0.28);
+    --danger-hover: #f08985;
+    --mention-fg: var(--brand-blue);
+    --mention-bg: var(--brand-blue-soft);
+    --mention-bg-hover: rgba(129, 169, 210, 0.24);
+    --avatar-eye: var(--bg-shell);
+    --avatar-palette-ink: #8fb0e0;
+    --avatar-palette-frost: #88c0d0;
+    --avatar-palette-aurora: #a3be8c;
+    --avatar-palette-amber: #ebcb8b;
+    --avatar-palette-ember: #eb9a75;
+    --avatar-palette-plum: #c39ec0;
+    --avatar-palette-slate: #a4aeb9;
+    --avatar-palette-snow: #d8dee9;
+    --code-bg: color-mix(in srgb, var(--accent-control) 10%, transparent);
+    --code-fg: color-mix(in srgb, var(--accent-bright) 72%, var(--text-primary));
+    --focus-ring: 0 0 0 2px var(--border-focus);
+    --shadow-color: rgba(0, 0, 0, 0.4);
+    --shadow-color-strong: rgba(0, 0, 0, 0.35);
+    --tooltip-bg: var(--bg-tonal-2);
+    --tooltip-fg: #ffffff;
+    --switch-thumb: #ffffff;
+    --segment-track: var(--bg-shell);
+    --segment-active-bg: var(--bg-tonal);
+    --topbar-mode-track: var(--bg-tonal);
+    --diff-old-fg: var(--danger);
+    --diff-old-bg: rgba(235, 118, 113, 0.16);
+    --diff-new-fg: var(--ok);
+    --diff-new-bg: rgba(122, 198, 137, 0.15);
+    --diff-gutter-fg: rgba(240, 244, 249, 0.35);
+    --topbar-pad-left: 12px;
+    --topbar-pad-right: 150px;
+    --guide-width: 1.5rem;
+    --guide-marker-size: 1.25rem;
+    --guide-line-width: 0.5rem;
+    --guide-line-height: 0.1875rem;
+    --guide-line-active-scale: 1.2;
+    --guide-line-hover-scale: 1.65;
+    --guide-max-height: 60vh;
+    --guide-preview-width: 20rem;
+    --guide-preview-image-size: 3rem;
+    --guide-preview-text-max-height: 12rem;
+    --guide-preview-shadow: 0 4px 16px var(--shadow-color);
+    --guide-z-index: 4;
+    --guide-motion-duration: 150ms;
     --scrollbar-size: var(--space-1-5);
-    --scrollbar-thumb-rest: color-mix(in srgb, var(--fg-dim) 25%, transparent);
-    --scrollbar-thumb-hover: color-mix(in srgb, var(--fg-dim) 48%, transparent);
-    --scrollbar-thumb-active: color-mix(in srgb, var(--fg-dim) 68%, transparent);
-
-    /* Radius scale — macOS HIG continuous-corner inspired. Semantic tiers:
-       xs < sm < md < lg; pill for badges/switches; circle for avatars/icons; line for hairline borders. */
-    --radius-xs: 3px;
-    --radius-sm: 6px;
-    --radius-md: 10px;
-    --radius-lg: 14px;
-    --radius-pill: 999px;
-    /* One height for every control in the composer row (attach, model, mode, send/stop). */
+    --scrollbar-thumb-rest: color-mix(in srgb, var(--text-muted) 25%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--text-muted) 48%, transparent);
+    --scrollbar-thumb-active: color-mix(in srgb, var(--text-muted) 68%, transparent);
     --composer-control-height: 1.5rem;
-    /* Control row height including its 0.4rem top/bottom padding and top line. */
     --composer-controls-row-height: calc(var(--composer-control-height) + 0.8rem + 1px);
-    /* One height for a dialog form row (input + icon button + text button). */
     --control-height-md: 2rem;
-    --control-height-compact: 1.5rem;
     --content-gutter: var(--space-5);
     --field-gap: var(--space-1-5);
     --form-field-min-width: 12rem;
     --catalog-list-min-width: 20rem;
     --catalog-list-max-width: 30rem;
     --catalog-card-min-width: 12rem;
+    --list-row-padding: 13px 15px;
+    --detail-card-padding: 16px 18px;
+    --detail-kv-key-width: 88px;
+    --detail-kv-gap: 6px 12px;
+    --code-preview-padding: 12px 14px;
+    --data-table-row-gap: 5px;
+    --data-table-row-padding: 11px 13px;
+    --control-height-search-sm: 30px;
+    --control-height-filter-chip: 26px;
+    --focus-outline-width: 2px;
+    --focus-ring-inset-width: 1.5px;
     --section-gap: var(--space-6);
     --settings-content-width: 45rem;
     --option-card-min-width: 8rem;
-    /* Brand mark on a provider card: the square the vendored SVG is painted in. */
     --provider-icon-size: 1.35rem;
-    --provider-status-ready: #34d399;
-    --radius-circle: 50%;
-    --radius-line: 1px;
-
-    /* Font size scale — consolidates scattered 0.65rem~1.2rem hardcoded values. Tiers:
-       2xs (badge/metadata) < xs (compact metadata) < sm (secondary text)
-       < base (body default) < md (subheading) < lg (section heading)
-       < xl (page heading). 2xs stays above the 11px functional-text floor. */
+    /* The app's only logo (about block) and its surrounding surface. */
+    --about-logo-size: 28px;
+    --about-block-padding: 16px 18px;
     --text-2xs: 0.7rem;
     --text-xs: 0.75rem;
     --text-sm: 0.8rem;
     --text-base: 0.85rem;
     --text-md: 0.95rem;
     --text-lg: 1.15rem;
-
     --weight-normal: 400;
     --weight-medium: 500;
     --weight-semibold: 600;
-    /* Title role weight — pane titles, item titles and the uppercase micro
-       labels all share it, so a title reads as structure rather than
-       emphasis. Separate from --weight-normal so titles can be retuned
-       without touching ordinary body text. */
-    --weight-title: 400;
-
-    /* Tight headings, normal controls and metadata, relaxed reading prose. */
+    --weight-title: 600;
     --leading-tight: 1.3;
     --leading-normal: 1.5;
-    --leading-relaxed: 1.7;
-
-    /* Small control heights: chips / filter pills, and inline badges. */
+    --leading-relaxed: 1.65;
     --control-height-xs: 1.25rem;
     --control-height-sm: 1.375rem;
-    /* Status dot on a button (pending / unread marker). */
-    --dot-size: 0.375rem;
-    /* Comfortable reading measure for prose columns. */
+    --control-min-width-action: 8.5rem;
+    --dot-size: 0.4375rem;
     --reading-width: 42rem;
-
-    /* Mono font stack — consolidates scattered ui-monospace,... hardcoded values. */
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --font-mono: var(--mono);
-
-    /* Soft semantic aliases — maps undefined tokens that leaked into component
-       CSS back to the existing palette so fallbacks can be removed. */
-    --bg-hover: var(--hover-overlay);
-    --fg-primary: var(--fg);
-    --fg-muted: var(--fg-dim);
-    --muted: var(--fg-dim);
-    --hover: var(--hover-overlay);
-    /* Container outlines only — separation between two regions is a
-       --divider-* token, never these. */
-    --border-subtle: color-mix(in srgb, var(--border) 60%, transparent);
-    --border-soft: color-mix(in srgb, var(--border) 40%, transparent);
-    --info: var(--accent);
-    /* Deferred-loading tag — a brighter cyan than --info so "lazy" reads
-       distinct from plain informational. */
-    --info-deferred: #5ec8e8;
-    --cache-hit: var(--success);
-    --accent-soft: rgba(136, 192, 208, 0.15);
-    --accent-fg: var(--accent);
-
-    /* Terminal output colors — dark theme defaults. */
-    --terminal-bg: #1e1e1e;
-    --terminal-fg: #d4d4d4;
-    --fg-streaming: #e8e8e8;
-
-    /* QR plates and orange-surface text stay consistent across themes. */
+    --terminal-bg: #181d23;
+    --terminal-fg: #d8dee9;
+    --fg-streaming: #e8ecf2;
     --qr-bg: #ffffff;
     --qr-hint-fg: #57606a;
-    --brand-orange-fg: #171a1f;
+    --artifact-frame-bg: #ffffff;
+    /* Windows title-bar close control: the same red and white in both themes. */
+    --window-close-hover-bg: #e81123;
+    --window-close-hover-fg: #ffffff;
+    /* Mask alphas for the scroll fade. Identical in both themes — a mask
+       carries coverage, not a palette color. */
+    --mask-fade-strong: rgba(0, 0, 0, 0.8);
+    --mask-fade-mid: rgba(0, 0, 0, 0.5);
+    --mask-fade-soft: rgba(0, 0, 0, 0.22);
 }
 
-/* Light theme — neutral warm-gray surfaces + Nord blue accent. Same hue as dark theme (no cross-theme hue shift).
-   Dark uses #88c0d0 (Nord 8), light uses #5e81ac (Nord 10): brightness increases, saturation decreases.
-   --assistant uses deeper blue #4078c0 to distinguish from --accent. Only theme-varying tokens
-   are overridden here; layout tokens inherit from :root. */
+/* ── Light Theme (DESIGN.md: Cream Canvas + Warm Ink + Terracotta/Blue Family) ── */
 :root[data-theme="light"] {
     color-scheme: light;
-    /* Four low-saturation warm-gray surfaces. Keep light mode neutral while avoiding pure white. */
-    --warm-gray-1: #f7f6f3;
-    --warm-gray-2: #f3f1ee;
-    --warm-gray-3: #eeece8;
-    --warm-gray-4: #e8e5e0;
 
-    --bg: var(--warm-gray-2);
-    --chat-panel-bg: var(--warm-gray-1);
-    --fg: #2b2620;
-    /* Secondary text. Darker than the dark theme's --fg-dim because the
-       light surfaces it lands on (--warm-gray-4 #e8e5e0) need more ink to
-       clear AA; the old #8a8177 fell to 3.05:1 there. */
-    --fg-dim: #6b6359;
-    /* Tertiary text — one step below --fg-dim, but still AA (4.7:1) against
-       --chat-panel-bg: the meta row is 11px type, so it has little room to
-       fade without dropping below the contrast floor. */
-    --fg-faint: #756e64;
-    --accent: #5e81ac; /* Nord 10, deep blue — matches dark #88c0d0 family */
-    --user: #5b8a3c;
-    --assistant: #4078c0; /* darker than --accent for role differentiation */
-    --system: #8a5aa8;
-    --tool: #a8760a;
-    --border: #dedbd5;
-    --border-strong: #8a8177;
-    /* On paper a raised edge is already a line below the surface. */
-    --border-raised: var(--border);
-    --input-bg: var(--warm-gray-4);
+    /* Authoritative DESIGN.md Tokens (Light) */
+    --bg-shell: #f4f2ee;
+    --bg-canvas: #faf9f5;
+    --bg-surface: #faf9f5;
+    --bg-tonal: #f0ede9;
+    --bg-tonal-2: #e8e5df;
+    /* Floating layer above the canvas (right-side panels): white lifts off the
+       cream canvas without leaning on a heavy shadow. */
+    --bg-panel: #ffffff;
+    --bg-hover: rgba(20, 20, 19, 0.04);
+    --bg-modal-nav: #f4f2ee;
 
-    /* 分割线 — 浅色主题上「更重」= 更深。三级层次与暗色一一对应。 */
-    --divider-panel: #cfcac1;
-    /* Let the adjacent surfaces define the chat panes, not a darker outline. */
-    --divider-chat-panel: var(--shell-bg);
-    --divider-section: #dcd9d3;
-    --divider-inline: #e3e0db;
-    --accent-rail: rgba(94, 129, 172, 0.4);
+    --border-soft: #e2dfda;
+    --border-focus: rgba(194, 120, 86, 0.36);
+    --focus-ring-strong: var(--accent-text);
+    --focus-outline: 2px solid var(--focus-ring-strong);
 
-    --error: #c0392b;
-    --error-bg: rgba(192, 57, 43, 0.12);
-    --danger-hover: #a93226;
-    --warning: #a8760a; /* Same as --tool, used for ContextIndicator warn tier */
-    --code-block-border: #d4c9b0; /* Warm border for terminal/code block, matches warm paper bg */
-    --accent-contrast-fg: #2b2620;
-    --accent-bg-hover: rgba(94, 129, 172, 0.1);
-    --accent-bg-active: rgba(94, 129, 172, 0.18);
-    --accent-border: rgba(94, 129, 172, 0.5);
-    /* Light theme uses deeper alpha for orange to ensure readability on light bg. */
-    --rail-bg-active: color-mix(in srgb, var(--brand-orange) 18%, transparent);
-    /* Active rail icon colour — same 70/30 mix as the dark theme, so the two
-       themes stay in step; 4.2:1 on --shell-bg, 3.5:1 on the active chip. */
-    --rail-fg-active: color-mix(in srgb, var(--brand-orange) 70%, var(--fg));
-    --provider-status-ready: #059669;
-    --success: #5b8a3c; /* Same as --user, for task done icons etc. */
-    --success-bg: rgba(91, 138, 60, 0.12);
-    --tool-bg: rgba(168, 118, 10, 0.08);
-    --focus-ring: 0 0 0 2px rgba(94, 129, 172, 0.5);
-    /* Same palette as dark mode: the brand accent stays consistent across
-       appearance modes. */
-    --brand-orange: #d97a44;
-    --brand-orange-hover: #cc6f39;
-    /* Inline code background — brand orange tint on warm paper bg. */
-    --code-bg: color-mix(in srgb, var(--brand-orange) 8%, transparent);
-    /* Inline code text — same 70/30 mix as the dark theme, 4.5:1 on the
-       composited chip background. */
-    --code-fg: color-mix(in srgb, var(--brand-orange) 70%, var(--fg));
-    --overlay-scrim: rgba(0, 0, 0, 0.6);
-    --shadow-color: rgba(43, 38, 32, 0.18);
-    --shadow-color-strong: rgba(43, 38, 32, 0.22);
-    --card-shadow: 0 1px 4px rgba(43, 38, 32, 0.04);
-    --tooltip-bg: #2b2620;
-    --tooltip-fg: var(--warm-gray-1);
-    /* Switch — same two-tone pill as dark mode; the off track sits just
-       under --border so it reads on warm paper without a dark rim. */
-    --switch-track-off: #dad6d0;
+    --text-primary: #141413;
+    --text-secondary: #3d3d3a;
+    --text-muted: #6c6a64;
+    --text-faint: #8e8b82;
+
+    --accent: #c27856;
+    --accent-bright: #d78863;
+    --accent-text: #914f2f;
+    --accent-control: #c27856;
+    --accent-control-hover: #a75f3d;
+    --on-accent-control: #ffffff;
+    --accent-soft: rgba(194, 120, 86, 0.09);
+    --accent-soft-2: rgba(194, 120, 86, 0.16);
+    /* Selected surfaces are neutral; orange is reserved for small state cues. */
+    --selection-bg: #dad7d4;
+    --selection-border: rgba(20, 20, 19, 0.18);
+
+    --brand-blue: #4975a1;
+    --brand-blue-soft: rgba(73, 117, 161, 0.095);
+
+    --brand-navy: #365c8c;
+    --brand-navy-soft: rgba(54, 92, 140, 0.095);
+
+    --ok: #2e7b43;
+    --ok-soft: rgba(46, 123, 67, 0.1);
+    --warn: #8a6100;
+    --warn-soft: rgba(138, 97, 0, 0.1);
+    --on-warn: #ffffff;
+    --danger: #ad3e3e;
+    --danger-soft: rgba(173, 62, 62, 0.1);
+    --on-danger: #ffffff;
+
+    --shadow-pill: 0 2px 6px rgba(20, 20, 19, 0.065);
+    --shadow-canvas: 0 2px 14px rgba(20, 20, 19, 0.045);
+    /* See the dark-theme note on the same token. */
+    --shadow-panel: 0 1px 8px rgba(20, 20, 19, 0.04);
+    --shadow-popover: 0 18px 42px -10px rgba(20, 20, 19, 0.16), 0 0 0 1px rgba(20, 20, 19, 0.07);
+    --shadow-modal: 0 32px 84px -18px rgba(20, 20, 19, 0.24), 0 0 0 1px rgba(20, 20, 19, 0.08);
+    --backdrop: rgba(20, 20, 19, 0.32);
+
+    /* ── App tokens (light) ── */
+    --system: #7c4d76;
+    --accent-rail: rgba(194, 120, 86, 0.35);
+    --danger-hover: #973434;
+    --mention-fg: var(--brand-navy);
+    --mention-bg: var(--brand-navy-soft);
+    --mention-bg-hover: rgba(54, 92, 140, 0.2);
+    --avatar-eye: var(--bg-shell);
+    /* Same hues as the dark palette, only darkened enough to clear 3:1 on cream.
+       Snow stays lighter than slate so the two grays remain distinct swatches. */
+    --avatar-palette-ink: #6483b1;
+    --avatar-palette-frost: #528998;
+    --avatar-palette-aurora: #708959;
+    --avatar-palette-amber: #9b7d3f;
+    --avatar-palette-ember: #ba6e4a;
+    --avatar-palette-plum: #9a7697;
+    --avatar-palette-slate: #5e6773;
+    --avatar-palette-snow: #7c818b;
+    --code-bg: color-mix(in srgb, var(--accent-control) 9%, transparent);
+    --code-fg: var(--accent-text);
+    --focus-ring: 0 0 0 2px var(--border-focus);
+    --shadow-color: rgba(20, 20, 19, 0.16);
+    --shadow-color-strong: rgba(20, 20, 19, 0.22);
+    --tooltip-bg: var(--text-primary);
+    --tooltip-fg: var(--bg-surface);
     --switch-thumb: #ffffff;
-    --bg-elevated: var(--bg-float);
-    /* Segmented control: a recessed well with a raised active segment. On
-       paper the well is the darker warm step, the pill one shade up. */
-    --segment-track: var(--input-bg);
-    --segment-active-bg: var(--warm-gray-3);
-    /* Keep the pill nearly flat on the light toolbar. */
-    --segment-active-shadow: 0 1px 2px rgba(43, 38, 32, 0.06);
-    /* On paper the edge already reads deeper than the surface it outlines. */
-    --segment-active-border: var(--border);
-    --surface-tint: rgba(0, 0, 0, 0.02);
-
-    /* Secondary surface — same neutral scale as the main application surfaces. */
-    --bg-secondary: var(--warm-gray-3);
-    /* On paper a card is already a step below the page, and a float is the
-       lighter surface it casts its shadow onto. */
-    --bg-card: var(--warm-gray-4);
-    /* The typing band rises above both the chat panel and the controls row. */
-    --composer-input-bg: #fbfaf8;
-    --bg-float: var(--warm-gray-1);
-    /* Composer chips — one step above --input-bg, matching the dark theme's step. */
-    --composer-chip-bg: var(--warm-gray-2);
-    /* Hover overlay on light theme — light gray semi-transparent. */
-    --hover-overlay: rgba(0, 0, 0, 0.04);
-    --danger: var(--error);
-
-    /* Second column bg: darker than --bg, lighter than --input-bg. */
-    --pane-bg: var(--warm-gray-3);
-    /* Three-tier shell, darkest to lightest: rail/topbar → list column → content. */
-    --shell-bg: var(--warm-gray-4);
-    --pane-list-bg: var(--warm-gray-3);
-
-    /* User message background — solid light blue, same family as --accent. Mirror of dark theme #1a2a3a. */
-    --user-msg-bg: #dbe5ee;
-    /* Assistant message background — the chat panel's own surface. Mirror of dark theme. */
-    --assistant-msg-bg: var(--chat-panel-bg);
-
-    /* Diff colors — more saturated red/green for light theme readability. */
-    --diff-old-fg: #c0392b;
-    --diff-old-bg: rgba(192, 57, 43, 0.1);
-    --diff-new-fg: #5b8a3c;
-    --diff-new-bg: rgba(91, 138, 60, 0.1);
-    --diff-gutter-fg: rgba(43, 38, 32, 0.45);
-
-    /* Soft semantic aliases for light theme. */
-    --bg-hover: var(--hover-overlay);
-    --fg-primary: var(--fg);
-    --fg-muted: var(--fg-dim);
-    --muted: var(--fg-dim);
-    --hover: var(--hover-overlay);
-    /* Container outlines only — separation between two regions is a
-       --divider-* token, never these. */
-    --border-subtle: color-mix(in srgb, var(--border) 60%, transparent);
-    --border-soft: color-mix(in srgb, var(--border) 40%, transparent);
-    --info: var(--accent);
-    /* Deepened counterpart of the dark theme's #5ec8e8 for light surfaces. */
-    --info-deferred: #1888aa;
-    --cache-hit: var(--success);
-    --accent-soft: rgba(94, 129, 172, 0.15);
-    --accent-fg: var(--accent);
-
-    /* Terminal output colors for light theme. */
+    --segment-track: var(--bg-tonal-2);
+    --segment-active-bg: var(--bg-surface);
+    --topbar-mode-track: var(--bg-tonal-2);
+    --diff-old-fg: var(--danger);
+    --diff-old-bg: rgba(173, 62, 62, 0.1);
+    --diff-new-fg: var(--ok);
+    --diff-new-bg: rgba(46, 123, 67, 0.1);
+    --diff-gutter-fg: rgba(20, 20, 19, 0.45);
     --terminal-bg: #2a2722;
     --terminal-fg: #d8d3cc;
     --fg-streaming: #e8e3dc;
-
-    /* QR plates stay light across themes — scanners need reliable contrast
-       regardless of the app's appearance. */
     --qr-bg: #ffffff;
-    /* Hint text rendered on the QR plate. Needs to be darker than the
-       ambient --fg-dim (which is tuned for dark surfaces) so it stays
-       legible on white. */
     --qr-hint-fg: #57606a;
-    /* Foreground color for content rendered on --brand-orange surfaces
-       (the toolbar buttons in overlays.css). */
-    --brand-orange-fg: #171a1f;
+    --artifact-frame-bg: #ffffff;
+    /* Windows title-bar close control: the same red and white in both themes. */
+    --window-close-hover-bg: #e81123;
+    --window-close-hover-fg: #ffffff;
+    /* Mask alphas for the scroll fade. Identical in both themes — a mask
+       carries coverage, not a palette color. */
+    --mask-fade-strong: rgba(0, 0, 0, 0.8);
+    --mask-fade-mid: rgba(0, 0, 0, 0.5);
+    --mask-fade-soft: rgba(0, 0, 0, 0.22);
 }
 
 :root[data-platform="macos"] {
-    --rail-top-padding: 36px;
-    /* The native traffic lights sit above the rail's first item (which starts at
-       --rail-top-padding), so no extra rail clearance is needed. This inset pushes
-       the topbar's leading control past the lights. */
-    --topbar-leading-inset: 18px;
+    --topbar-pad-left: 96px;
+    --topbar-pad-right: 12px;
 }
 
-* {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
 }
 
-/* Inline code outside markdown: the borderless chip .md-assistant uses for
-   :not(pre) > code. Without it the default fg reads gray on the tinted chip
-   background in dark mode. Block code containers reset their own styling. */
 :not(pre) > code {
     background: var(--code-bg);
     color: var(--code-fg);
-    border-radius: var(--radius-xs);
+    border-radius: var(--r-xs);
     padding: 0.1em 0.4em;
     font-size: 0.92em;
-    font-family: var(--mono);
+    font-family: var(--font-mono);
 }
 
 html,
@@ -509,13 +393,12 @@ body,
 #root {
     margin: 0;
     height: 100%;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background: var(--bg);
-    color: var(--fg);
+    font-family: var(--font-sans);
+    background: var(--bg-shell);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
 }
 
-/* Motion is decorative: honour the OS setting once for every animation and
-   transition rather than repeating a reduce branch per stylesheet. */
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -525,8 +408,7 @@ body,
         transition-duration: 0.01ms !important;
     }
 
-    /* A spinner reports "this is still running", which is information rather
-       than decoration — freezing it makes a live task look stalled. */
+    /* A spinner reports live task progress rather than decoration. */
     .spin,
     .task-icon.spinning {
         animation-duration: 1s !important;
