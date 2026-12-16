@@ -3,12 +3,13 @@
  * sections inside ConfigModal, keeping App.tsx focused on top-level chat state.
  */
 
-import {
-    asWorkspaceId,
-    type BotProfile,
-    type BotsUpdateParams,
-    type ImConversationEntry,
+import type {
+    BotProfile,
+    BotsUpdateParams,
+    ImConversationEntry,
+    ProviderView,
 } from "@taco-ai/protocol";
+import { asWorkspaceId } from "@taco-ai/protocol";
 import type { ConfigModalSection, ConfigModalState } from "../../hooks/useConfigModalState";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import type { MemoryEditState } from "../../lib/memoryPaneTypes";
@@ -44,6 +45,8 @@ export interface ConfigModalContentProps {
     conversationsUnread: number;
     hasRunningTasks: boolean;
     modelOptions: ModelOption[];
+    classifierOptions?: ModelOption[];
+    decisionProviders?: ProviderView[];
     updateAvailable: { version: string } | null;
     updateChecking: boolean;
     updateError: string | null;
@@ -72,6 +75,8 @@ export function ConfigModalContent({
     conversationsUnread,
     hasRunningTasks,
     modelOptions,
+    classifierOptions,
+    decisionProviders,
     updateAvailable,
     updateChecking,
     updateError,
@@ -213,7 +218,12 @@ export function ConfigModalContent({
             return (
                 <div className="config-modal-scroll-section">
                     <div className="config-modal-scroll-section__inner">
-                        <PermissionsTab client={client} />
+                        <PermissionsTab
+                            client={client}
+                            classifierOptions={classifierOptions}
+                            decisionProviders={decisionProviders}
+                            onRefreshModels={onRefreshModels}
+                        />
                     </div>
                 </div>
             );

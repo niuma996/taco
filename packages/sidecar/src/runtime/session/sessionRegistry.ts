@@ -1733,6 +1733,19 @@ export class SessionRegistry extends EventEmitter {
         return "main";
     }
 
+    /** Return the live catalog model for an attached session, if any. */
+    async getAttachedModel(sessionId: SessionId): Promise<Model<Api> | undefined> {
+        const attached = this.attached.get(sessionId);
+        if (!attached) return undefined;
+        try {
+            const identity = await attached.getModelIdentity();
+            if (!identity) return undefined;
+            return this.models.getModel(identity.provider, identity.modelId);
+        } catch {
+            return undefined;
+        }
+    }
+
     async dispose(): Promise<void> {
         await disposeInOrder([
             ...[...this.attached.keys()].map(

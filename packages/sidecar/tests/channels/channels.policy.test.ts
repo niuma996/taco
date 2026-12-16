@@ -107,6 +107,10 @@ describe("imWorkspacePolicy", () => {
 
         it("validate rejects bad tool verdicts and bad command modes", () => {
             assert.throws(
+                () => validateImWorkspacePolicy({ commands: { mode: "full" } }, "t"),
+                /commands\.mode/,
+            );
+            assert.throws(
                 () => validateImWorkspacePolicy({ tools: { shell: "maybe" } }, "t"),
                 /shell/,
             );

@@ -50,6 +50,17 @@ describe("CommandPermissionModeSelector", () => {
             }),
         );
         await waitFor(() => expect(trigger.textContent).toContain("settings.permissionsAuto"));
+
+        await user.click(trigger);
+        await user.click(await screen.findByRole("option", { name: "settings.permissionsFull" }));
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: {
+                    commandPermissionsEdit: { mode: "full" },
+                },
+            }),
+        );
+        await waitFor(() => expect(trigger.textContent).toContain("settings.permissionsFull"));
     });
 
     it("keeps the saved mode and displays a failed save", async () => {

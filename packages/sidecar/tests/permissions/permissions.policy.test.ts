@@ -294,6 +294,70 @@ describe("commandPolicy", () => {
             assert.equal(leadingSpace.behavior, "allow");
         });
 
+        describe("full access mode", () => {
+            it("allows high-risk, dynamic, wrapper, cd, and unparseable commands", () => {
+                for (const command of [
+                    "rm -rf ./dist",
+                    "git push --force origin main",
+                    "curl -d x http://example.test",
+                    'bash -c "echo hi"',
+                    "for f in *; do echo $f; done",
+                    "cd /etc && ls",
+                    "./script.sh",
+                    "echo $(date)",
+                    "if [[ -f a ]]; then ls; fi",
+                    'cmd /d /c "echo hi && ./other.cmd"',
+                ]) {
+                    const result = evaluateCommand(command, { mode: "full", allow: [], deny: [] });
+                    assert.equal(result.behavior, "allow", command);
+                    assert.equal(result.source, "mode", command);
+                }
+            });
+
+            it("still asks on user deny rules in full access mode", () => {
+                const config = { mode: "full" as const, deny: ["git push *", "rm -rf /"] };
+                for (const command of [
+                    "git push origin main",
+                    "git push --force origin main",
+                    "rm -rf /",
+                    'cmd /d /c "echo ok && git push origin main"',
+                    'find . -exec rm -rf / ";"',
+                    "if [[ -f a ]]; then git push origin main; fi",
+                ]) {
+                    const result = evaluateCommand(command, config);
+                    assert.equal(result.behavior, "ask", command);
+                    assert.equal(result.matchedList, "deny", command);
+                    assert.equal(result.source, "rule", command);
+                }
+                const wholeIncomplete = evaluateCommand("for f in *; do git push; done", {
+                    mode: "full",
+                    deny: ["for f in *; do git push; done"],
+                });
+                assert.equal(wholeIncomplete.behavior, "ask");
+                assert.equal(wholeIncomplete.matchedList, "deny");
+            });
+
+            it("still hard-denies privilege escalation in full access mode", () => {
+                for (const command of [
+                    "sudo rm -rf /",
+                    'bash -c "sudo id"',
+                    'cmd /c "echo hi && sudo id"',
+                ]) {
+                    const result = evaluateCommand(command, { mode: "full", allow: [], deny: [] });
+                    assert.equal(result.behavior, "deny", command);
+                    assert.equal(result.risk, "privilegeEscape", command);
+                }
+            });
+
+            it("ignores full access mode in evaluateReadOnlyCommand", () => {
+                assert.equal(evaluateReadOnlyCommand("rm -rf ./dist").behavior, "deny");
+                assert.equal(
+                    evaluateReadOnlyCommand("for f in *; do echo $f; done").behavior,
+                    "deny",
+                );
+            });
+        });
+
         it("upgrades a compound command to its highest risk", () => {
             const result = evaluateCommand("git status && terraform destroy", askConfig);
 

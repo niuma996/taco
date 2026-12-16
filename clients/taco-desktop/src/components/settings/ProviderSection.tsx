@@ -27,10 +27,18 @@ import { invalidateCatalogQueries } from "../../lib/queries/queryClient";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
+import { ProviderCard } from "../ui/ProviderCard.tsx";
 import { SettingsSection } from "../ui/SettingsSection";
-import { StatusDot } from "../ui/StatusDot.tsx";
 import { ProviderDetailModal } from "./ProviderDetailModal.tsx";
 import { ProviderIcon } from "./ProviderIcon.tsx";
+
+function isClassifierOnlyProvider(provider: ProviderView): boolean {
+    return (
+        !provider.custom &&
+        provider.models.length === 0 &&
+        (provider.classifierModels?.length ?? 0) > 0
+    );
+}
 
 export interface ProviderSectionProps {
     client: TacoClient;
@@ -145,6 +153,8 @@ export function ProviderSection(props: ProviderSectionProps) {
         await invalidateCatalogQueries(queryClient, props.client);
     };
 
+    const chatProviders = providers.filter((p) => !isClassifierOnlyProvider(p));
+
     return (
         <SettingsSection
             title={t("settings.providersTitle")}
@@ -156,7 +166,7 @@ export function ProviderSection(props: ProviderSectionProps) {
         >
             <p className="settings-tab-desc">{t("settings.providersDesc")}</p>
             <div className="provider-grid">
-                {providers.map((p) => {
+                {chatProviders.map((p) => {
                     const cfg = p.custom
                         ? (customProviders.find((c) => c.id === p.id) ?? {
                               id: p.id,
@@ -167,12 +177,13 @@ export function ProviderSection(props: ProviderSectionProps) {
                           })
                         : undefined;
                     return (
-                        <button
+                        <ProviderCard
                             key={p.id}
-                            type="button"
-                            className="provider-card"
+                            icon={<ProviderIcon providerId={p.id} name={p.name} />}
+                            name={p.name}
+                            configured={p.configured}
                             disabled={saving}
-                            aria-label={`${p.name} — ${
+                            ariaLabel={`${p.name} — ${
                                 p.configured
                                     ? t("settings.providerConfigured")
                                     : t("settings.providerNotConfigured")
@@ -184,31 +195,25 @@ export function ProviderSection(props: ProviderSectionProps) {
                                         : { kind: "builtin", provider: p },
                                 )
                             }
-                        >
-                            <span className="provider-card__icon">
-                                <ProviderIcon providerId={p.id} name={p.name} />
-                            </span>
-                            <span className="provider-card__name">{p.name}</span>
-                            <StatusDot
-                                tone={p.configured ? "ok" : "muted"}
-                                className="provider-card__status"
-                            />
-                            <span className="provider-card__meta">
-                                <span className="provider-card__count">
-                                    {t("settings.providerModelCount", {
-                                        // Hidden statics ride along in the view for restore,
-                                        // but they are not selectable — don't count them.
-                                        count: p.models.filter((m) => m.origin !== "hidden").length,
-                                    })}
-                                </span>
-                                {p.custom && cfg && (
-                                    <Badge tone="neutral" size="xs">
-                                        {t("settings.customBadge")} ·{" "}
-                                        {t(`settings.providerApiShort_${cfg.api}`)}
-                                    </Badge>
-                                )}
-                            </span>
-                        </button>
+                            meta={
+                                <>
+                                    <span className="provider-card__count">
+                                        {t("settings.providerModelCount", {
+                                            // Hidden statics ride along in the view for restore,
+                                            // but they are not selectable — don't count them.
+                                            count: p.models.filter((m) => m.origin !== "hidden")
+                                                .length,
+                                        })}
+                                    </span>
+                                    {p.custom && cfg && (
+                                        <Badge tone="neutral" size="xs">
+                                            {t("settings.customBadge")} ·{" "}
+                                            {t(`settings.providerApiShort_${cfg.api}`)}
+                                        </Badge>
+                                    )}
+                                </>
+                            }
+                        />
                     );
                 })}
             </div>

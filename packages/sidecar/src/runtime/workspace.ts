@@ -40,6 +40,7 @@ import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { MemoryStore } from "../memory/index.ts";
 import type { MemoryContextSource } from "../memory/types.ts";
+import { createCommandDecisionReviewer } from "../permissions/commandDecisionReviewer.ts";
 import type { PermissionBroker } from "../permissions/permissionBroker.ts";
 import {
     NoopPlanPushAdapter,
@@ -679,6 +680,12 @@ export class WorkspaceRuntime extends EventEmitter {
                 if (gov.mode === "queue-approval" && gov.workTracked) return false;
                 return "unattended_bot";
             },
+            commandDecisionReviewer: createCommandDecisionReviewer({
+                models: this.models,
+                resolveSessionModel: (sid) =>
+                    this.sessionRegistry.getAttachedModel(asSessionId(sid)),
+                getDefaultModel: () => this.defaultModel,
+            }),
         });
         const toolContext = createWorkspaceToolContext({
             env: this.env,

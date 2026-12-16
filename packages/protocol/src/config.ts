@@ -144,7 +144,7 @@ export interface TacoGlobalConfigShape {
     userAgent?: string;
 }
 
-export type CommandPermissionMode = "ask" | "auto";
+export type CommandPermissionMode = "ask" | "auto" | "full";
 export type CommandPermissionScope = "once" | "session" | "global";
 export type CommandRisk =
     | "readOnly"
@@ -154,10 +154,11 @@ export type CommandRisk =
     | "privilegeEscape";
 
 /** Runtime value domain of `CommandPermissionMode`. Single source of truth for
- *  both the global config validator and the IM workspace policy validator. */
+ *  the global config validator. */
 export const COMMAND_PERMISSION_MODES: ReadonlySet<CommandPermissionMode> = new Set([
     "ask",
     "auto",
+    "full",
 ]);
 /**
  * A single pattern. Syntax is auto-detected:
@@ -173,12 +174,15 @@ export interface CommandPermissionConfig {
     deny?: CommandPermissionRule[];
     /** Additional absolute directory roots authorized for static shell directory changes. */
     allowedDirectories?: string[];
+    /** Optional model (`provider/id` or id) used in `auto` mode to review commands
+     *  that static analysis cannot approve (`decisionModel -> liteModel -> session/defaultModel`). */
+    decisionModel?: string;
 }
 export interface CommandEvaluation {
     behavior: "allow" | "ask" | "deny";
     risk: CommandRisk;
     reason: string;
-    source?: "mode" | "rule" | "channel";
+    source?: "mode" | "rule" | "channel" | "model";
     matchedList?: "allow" | "deny";
     matchedRule?: CommandPermissionRule;
     triggeringCommand?: string;

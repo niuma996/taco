@@ -15,6 +15,10 @@
 export type {
     Api,
     AssistantMessage,
+    ClassifierApi,
+    ClassifierContext,
+    ClassifierModel,
+    ClassifierResult,
     Context as ApiContext,
     Credential,
     CredentialInfo,

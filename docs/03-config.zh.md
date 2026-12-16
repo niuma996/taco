@@ -180,6 +180,20 @@ Windows 上规则匹配遵循命令解析语义：裸名规则（如 `mycli *`�
 带扩展名的规则也反向匹配裸名调用。`cmd /c "…"` 包装内的命令行按同样规则
 评估；deny 规则对称放宽。
 
+`commandPermissions.mode` 支持 `"ask"`（手动审批）、`"auto"`（自动审批）与
+`"full"`（完全访问；仅限本地桌面设置面板，IM 频道策略与 `config.patch` 工具仅支持
+`"ask"` / `"auto"`，`decisionModel` 也仅支持在桌面设置中配置）。
+在 `"auto"` 模式下，静态分析判定为需询问的命令（用户 `deny` 黑名单、提权拦截、
+受保护 Taco 配置与凭据路径如 `taco.json` / `channels/` / `signing/` / `desktop.json`
+以及只读执行上下文除外）会先按
+`commandPermissions.decisionModel`（从已配置的 `pi-ai` 原生决策分类模型中选择，
+如 TypeSafe Jev、OpenAI Decisions、OpenRouter System One、Cloudflare Workers AI、
+Baseten、Vercel AI Gateway）→ `liteModel` → 当前会话模型 → 默认模型
+的优先级交给模型评估；未配置或不可用时直接降级到 `liteModel` → 当前会话模型 → 默认模型。若原生分类模型返回有效的 `"ask"` 裁决，该结果视为权威结论，
+不再继续向下回退；仅当该层未配置、不可用或调用失败/返回畸形结果时才沿链回退，且仅
+当模型明确判定放行时才自动执行，否则仍保留确认流程。在 `"full"`
+模式下，除命中用户 `deny` 黑名单会询问、提权命令仍硬拒绝外，其余命令全部放行。
+
 支持的 key：
 
 | Key               | 类型     | 说明                                             |

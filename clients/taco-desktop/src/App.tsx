@@ -390,6 +390,18 @@ export default function App() {
     );
     const configuredProviderIds = new Set(providers.filter((p) => p.configured).map((p) => p.id));
     const filteredOptions = modelOptions.filter((o) => configuredProviderIds.has(o.provider));
+    const classifierOptions = providers
+        .filter((p) => p.configured)
+        .flatMap((p) =>
+            (p.classifierModels ?? []).map((m) => ({
+                provider: m.provider,
+                id: m.id,
+                name: m.name ?? m.id,
+            })),
+        );
+    const decisionProviders = providers
+        .filter((p) => (p.classifierModels?.length ?? 0) > 0)
+        .sort((a, b) => Number(a.models.length > 0) - Number(b.models.length > 0));
     const refreshModelCatalog = () => {
         void invalidateCatalogQueries(queryClient, client, activeCwd);
         void contextInfo.refresh();
@@ -1280,6 +1292,8 @@ export default function App() {
                 conversationsError={conversationsError}
                 conversationsUnread={conversationsUnread}
                 modelOptions={filteredOptions}
+                classifierOptions={classifierOptions}
+                decisionProviders={decisionProviders}
                 updateAvailable={lifecycle.updateStatus.available}
                 updateChecking={lifecycle.updateStatus.checking}
                 updateError={lifecycle.updateStatus.error}

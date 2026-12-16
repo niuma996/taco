@@ -20,6 +20,8 @@ import type {
     ApiContext,
     ApiThinkingLevel,
     AssistantMessage,
+    ClassifierApi,
+    ClassifierModel,
     Model,
     Models,
     MutableModels,
@@ -42,14 +44,69 @@ const MIN_OUTPUT_TOKENS = 1024;
  * feeds in. A lite model whose declared window cannot hold the budget (plus
  * prompt overhead) is skipped for that scenario — the main model keeps it.
  */
-export type LiteScenario = "title" | "memory" | "ambient";
+export type LiteScenario = "title" | "memory" | "ambient" | "permission";
 
 export const LITE_BUDGET_CHARS: Record<LiteScenario, number> = {
     title: 4000,
     memory: 8000,
     /** Roster + recent group messages for the ambient wake-up router. */
     ambient: 3000,
+    /** Structured command-permission review prompt and context. */
+    permission: 4000,
 };
+
+function parseModelRef(configured: string): { provider?: string; id: string } {
+    const slash = configured.indexOf("/");
+    return slash > 0
+        ? { provider: configured.slice(0, slash), id: configured.slice(slash + 1) }
+        : { id: configured };
+}
+
+function fitsScenarioBudget(contextWindow: number, scenario: LiteScenario): boolean {
+    // The registry fills a default window for custom models, so every model
+    // has a usable value. An explicitly small window disqualifies this scenario.
+    const neededChars = LITE_BUDGET_CHARS[scenario] + PROMPT_OVERHEAD_CHARS;
+    return contextWindow * CHARS_PER_TOKEN >= neededChars;
+}
+
+/**
+ * Resolve an explicit `provider/id` or bare model id against the live catalog
+ * when its context window can hold `scenario`. Returns `undefined` when unset,
+ * unresolvable, or too small for the scenario budget.
+ */
+function resolveModelRef(
+    models: MutableModels,
+    configured: string | undefined,
+    scenario: LiteScenario,
+): Model<Api> | undefined {
+    if (!configured) return undefined;
+
+    const ref = parseModelRef(configured);
+    const model = ref.provider
+        ? models.getModel(ref.provider, ref.id)
+        : findModelById(models, ref.id);
+    if (!model || !fitsScenarioBudget(model.contextWindow, scenario)) return undefined;
+    return model;
+}
+
+/**
+ * Resolve an explicit `provider/id` or bare classifier model id against the
+ * live catalog when its context window can hold `scenario`.
+ */
+export function resolveClassifierModelRef(
+    models: MutableModels,
+    configured: string | undefined,
+    scenario: LiteScenario,
+): ClassifierModel<ClassifierApi> | undefined {
+    if (!configured) return undefined;
+
+    const ref = parseModelRef(configured);
+    const model = ref.provider
+        ? models.getModelOfType("classifier", ref.provider, ref.id)
+        : models.getModelsOfType("classifier").find((m) => m.id === ref.id);
+    if (!model || !fitsScenarioBudget(model.contextWindow, scenario)) return undefined;
+    return model;
+}
 
 /**
  * Resolve the configured lite model against the workspace's live catalog.
@@ -64,23 +121,7 @@ export function resolveLiteModel(
     models: MutableModels,
     scenario: LiteScenario,
 ): Model<Api> | undefined {
-    const configured = readGlobalConfig().liteModel;
-    if (!configured) return undefined;
-
-    const slash = configured.indexOf("/");
-    const model =
-        slash > 0
-            ? models.getModel(configured.slice(0, slash), configured.slice(slash + 1))
-            : findModelById(models, configured);
-    if (!model) return undefined;
-
-    // The registry fills a default window for custom models, so every model
-    // has a usable value. An explicitly small window disqualifies this scenario.
-    const neededChars = LITE_BUDGET_CHARS[scenario] + PROMPT_OVERHEAD_CHARS;
-    if (model.contextWindow * CHARS_PER_TOKEN < neededChars) {
-        return undefined;
-    }
-    return model;
+    return resolveModelRef(models, readGlobalConfig().liteModel, scenario);
 }
 
 /**

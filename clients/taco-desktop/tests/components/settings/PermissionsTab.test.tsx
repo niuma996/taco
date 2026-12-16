@@ -261,6 +261,7 @@ describe("PermissionsTab — shared primitives", () => {
         const group = screen.getByRole("radiogroup", { name: "settings.permissionsMode" });
         expect(group).toBeTruthy();
         expect(within(group).getByRole("radio", { name: "settings.permissionsAuto" })).toBeTruthy();
+        expect(within(group).getByRole("radio", { name: "settings.permissionsFull" })).toBeTruthy();
 
         await userEvent
             .setup({ delay: null })
@@ -271,6 +272,158 @@ describe("PermissionsTab — shared primitives", () => {
                 global: { commandPermissionsEdit: { mode: "ask" } },
             }),
         );
+    });
+
+    it("shows full-access warning, defaults without configured classifiers, and picks a configured classifier", async () => {
+        const settingsWrite = vi.fn(async () => ({
+            global: {
+                commandPermissions: {
+                    mode: "auto",
+                    allow: [],
+                    deny: [],
+                    decisionModel: "typesafe/jev-latest",
+                },
+            },
+        }));
+        const fullClient = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "full", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(fullClient);
+        render(<PermissionsTab client={fullClient} />);
+        expect(screen.getByText("settings.permissionsFullWarn")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsDecisionModelTitle")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsDecisionModelEmptyDesc")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsDecisionModelDefault")).toBeTruthy();
+        expect(
+            screen.queryByRole("button", { name: "settings.permissionsDecisionModelDefault" }),
+        ).toBeNull();
+
+        cleanup();
+        const autoClient = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        await loadGlobalConfig(autoClient);
+        const user = userEvent.setup({ delay: null });
+        render(
+            <PermissionsTab
+                client={autoClient}
+                classifierOptions={[{ provider: "typesafe", id: "jev-latest", name: "Jev" }]}
+            />,
+        );
+        expect(screen.getByText("settings.permissionsDecisionModelDesc")).toBeTruthy();
+        await user.click(
+            screen.getByRole("button", { name: "settings.permissionsDecisionModelDefault" }),
+        );
+        await user.click(await screen.findByText("Jev"));
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: {
+                    commandPermissionsEdit: { decisionModel: "typesafe/jev-latest" },
+                },
+            }),
+        );
+    });
+
+    it("renders optional decision section and configures a dedicated decision provider", async () => {
+        const settingsWrite = vi.fn(async () => ({
+            global: {
+                commandPermissions: {
+                    mode: "auto",
+                    allow: [],
+                    deny: [],
+                    decisionModel: "typesafe/jev-latest",
+                },
+            },
+        }));
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        const onRefreshModels = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        const { container } = render(
+            <PermissionsTab
+                client={client}
+                onRefreshModels={onRefreshModels}
+                decisionProviders={[
+                    {
+                        id: "typesafe",
+                        name: "TypeSafe",
+                        configured: false,
+                        custom: false,
+                        baseUrl: "https://api.typesafe.ai/v1/",
+                        models: [],
+                        classifierModels: [
+                            {
+                                provider: "typesafe",
+                                id: "jev-latest",
+                                name: "Jev",
+                                api: "typesafe-system-one",
+                            },
+                        ],
+                    },
+                    {
+                        id: "openai",
+                        name: "OpenAI",
+                        configured: true,
+                        custom: false,
+                        models: [{ provider: "openai", id: "gpt-5", origin: "builtin" }],
+                        classifierModels: [
+                            {
+                                provider: "openai",
+                                id: "gpt-6-luna",
+                                name: "GPT-6 Luna",
+                                api: "openai-decisions",
+                            },
+                        ],
+                    },
+                ]}
+            />,
+        );
+
+        expect(screen.getByText("settings.optionalBadge")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsDecisionIntro")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsDecisionChain")).toBeTruthy();
+
+        const details = container.querySelector(
+            ".permission-decision-providers",
+        ) as HTMLDetailsElement;
+        expect(details).toBeTruthy();
+        expect(details.open).toBe(false);
+
+        await user.click(screen.getByText("settings.decisionProvidersToggle"));
+        expect(details.open).toBe(true);
+        expect(screen.getByText("settings.decisionProviderDedicated")).toBeTruthy();
+        expect(screen.getByText("settings.decisionProviderSharedKey")).toBeTruthy();
+
+        await user.click(screen.getByLabelText("TypeSafe — settings.providerNotConfigured"));
+        const keyInput = screen.getByPlaceholderText("settings.providerKeyPlaceholder");
+        await user.type(keyInput, "ts-secret");
+        await user.click(
+            screen.getByRole("button", { name: "settings.decisionProviderSaveAndUse" }),
+        );
+
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: {
+                    apiKeys: { typesafe: "ts-secret" },
+                    commandPermissionsEdit: { decisionModel: "typesafe/jev-latest" },
+                },
+            }),
+        );
+        expect(onRefreshModels).toHaveBeenCalled();
     });
 
     it("shows every rule as a rule chip", async () => {
@@ -332,5 +485,78 @@ describe("PermissionsTab — approval mode while saving", () => {
             }) as HTMLButtonElement;
             expect(ask.disabled).toBe(true);
         });
+    });
+
+    it("lets users select any displayed classifier model chip and keeps modal open on save failure", async () => {
+        const settingsWrite = vi
+            .fn()
+            .mockRejectedValueOnce(new Error("invalid key"))
+            .mockResolvedValueOnce({
+                global: {
+                    commandPermissions: {
+                        mode: "auto",
+                        allow: [],
+                        deny: [],
+                        decisionModel: "typesafe/jev-fast",
+                    },
+                },
+            });
+        const client = {
+            settingsGet: async () => ({
+                global: { commandPermissions: { mode: "auto", allow: [], deny: [] } },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        const user = userEvent.setup({ delay: null });
+        render(
+            <PermissionsTab
+                client={client}
+                decisionProviders={[
+                    {
+                        id: "typesafe",
+                        name: "TypeSafe",
+                        configured: false,
+                        custom: false,
+                        models: [],
+                        classifierModels: [
+                            { provider: "typesafe", id: "jev-latest", name: "Jev Latest" },
+                            { provider: "typesafe", id: "jev-fast", name: "Jev Fast" },
+                        ],
+                    },
+                ]}
+            />,
+        );
+
+        await user.click(screen.getByText("settings.decisionProvidersToggle"));
+        await user.click(screen.getByLabelText("TypeSafe — settings.providerNotConfigured"));
+        await user.type(
+            screen.getByPlaceholderText("settings.providerKeyPlaceholder"),
+            "ts-secret",
+        );
+        await user.click(screen.getByRole("button", { name: "Jev Fast" }));
+
+        await user.click(
+            screen.getByRole("button", { name: "settings.decisionProviderSaveAndUse" }),
+        );
+        await waitFor(() =>
+            expect(within(screen.getByRole("dialog")).getByText("invalid key")).toBeTruthy(),
+        );
+        // Modal remains open on save failure.
+        expect(screen.getByPlaceholderText("settings.providerKeyPlaceholder")).toBeTruthy();
+
+        await user.click(
+            screen.getByRole("button", { name: "settings.decisionProviderSaveAndUse" }),
+        );
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenLastCalledWith({
+                global: {
+                    apiKeys: { typesafe: "ts-secret" },
+                    commandPermissionsEdit: { decisionModel: "typesafe/jev-fast" },
+                },
+            }),
+        );
     });
 });

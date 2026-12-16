@@ -1,4 +1,8 @@
-import { BUILTIN_READ_ONLY_COMMANDS } from "@taco-ai/protocol";
+import {
+    BUILTIN_READ_ONLY_COMMANDS,
+    type GlobalConfigPatch,
+    type ProviderView,
+} from "@taco-ai/protocol";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { useGlobalConfig } from "../../hooks/primitives/useGlobalConfig.ts";
@@ -6,24 +10,40 @@ import { useSaveConfigPatch } from "../../hooks/primitives/useSaveConfigPatch.ts
 import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import type { ClientRuleValidationError } from "../../lib/commandPermissionRuleClient.ts";
-import { validatePermissionRuleClient } from "../../lib/commandPermissionRuleClient.ts";
+import {
+    normalizePermissionMode,
+    validatePermissionRuleClient,
+} from "../../lib/commandPermissionRuleClient.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
 import { EmptyState } from "../ui/EmptyState";
 import { IconButton } from "../ui/IconButton.tsx";
+import { ProviderCard } from "../ui/ProviderCard.tsx";
 import { RuleChip } from "../ui/RuleChip.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
+import { DecisionProviderModal } from "./DecisionProviderModal.tsx";
+import { ModelMenu } from "./ModelMenu";
+import type { ModelOption, ModelSelection } from "./ModelPicker";
+import { ProviderIcon } from "./ProviderIcon.tsx";
 
 export interface PermissionsTabProps {
     client: TacoClient;
+    classifierOptions?: ModelOption[];
+    decisionProviders?: ProviderView[];
+    onRefreshModels?: () => void;
 }
 
-export function PermissionsTab({ client }: PermissionsTabProps) {
+export function PermissionsTab({
+    client,
+    classifierOptions,
+    decisionProviders,
+    onRefreshModels,
+}: PermissionsTabProps) {
     const { global } = useGlobalConfig();
     const { save, saving, error } = useSaveConfigPatch(client);
     const { t } = useT();
@@ -31,13 +51,37 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
     const allow = config.allow ?? [];
     const deny = config.deny ?? [];
 
-    const safeMode: "ask" | "auto" = config.mode === "auto" ? "auto" : "ask";
+    const permissionMode = normalizePermissionMode(config.mode);
+
+    const decisionOptions = classifierOptions ?? [];
+    const configuredDecision = config.decisionModel;
+    const hasDecisionOptions = decisionOptions.length > 0;
+    const showDecisionMenu = hasDecisionOptions || configuredDecision !== undefined;
+    const decisionOption =
+        decisionOptions.find((o) => `${o.provider}/${o.id}` === configuredDecision) ??
+        decisionOptions.find((o) => o.id === configuredDecision);
+    const decisionSelection: ModelSelection | undefined = decisionOption
+        ? { provider: decisionOption.provider, id: decisionOption.id }
+        : configuredDecision
+          ? { provider: "", id: configuredDecision }
+          : undefined;
+    const chainParts = [
+        configuredDecision,
+        global.liteModel
+            ? t("settings.permissionsDecisionChainLite", { model: global.liteModel })
+            : undefined,
+        t("settings.permissionsDecisionChainDefault"),
+    ].filter((part): part is string => Boolean(part));
+    const configuredDecisionProviders = (decisionProviders ?? []).filter(
+        (p) => p.configured,
+    ).length;
 
     const [newRule, setNewRule] = useState("");
     const [ruleError, setRuleError] = useState<ClientRuleValidationError | null>(null);
     const [list, setList] = useState<"allow" | "deny">("allow");
     /** Rule text awaiting the shared confirm dialog — removal edits config. */
     const [pendingRemove, setPendingRemove] = useState<string | null>(null);
+    const [activeDecisionProvider, setActiveDecisionProvider] = useState<ProviderView | null>(null);
 
     function addRule() {
         const result = validatePermissionRuleClient(newRule, {
@@ -78,10 +122,11 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
                 <p className="settings-tab-desc">{t("settings.permissionsDesc")}</p>
                 <SegmentedControl
                     label={t("settings.permissionsMode")}
-                    value={safeMode}
+                    value={permissionMode}
                     options={[
                         { value: "ask", label: t("settings.permissionsAsk"), disabled: saving },
                         { value: "auto", label: t("settings.permissionsAuto"), disabled: saving },
+                        { value: "full", label: t("settings.permissionsFull"), disabled: saving },
                     ]}
                     onValueChange={(mode) =>
                         void save({
@@ -93,10 +138,124 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
                     }
                 />
                 <p className="settings-tab-desc">
-                    {safeMode === "auto"
-                        ? t("settings.permissionsAutoDesc")
-                        : t("settings.permissionsAskDesc")}
+                    {permissionMode === "full"
+                        ? t("settings.permissionsFullDesc")
+                        : permissionMode === "auto"
+                          ? t("settings.permissionsAutoDesc")
+                          : t("settings.permissionsAskDesc")}
                 </p>
+                {permissionMode === "full" && (
+                    <Callout tone="warn" role="alert">
+                        {t("settings.permissionsFullWarn")}
+                    </Callout>
+                )}
+            </SettingsSection>
+            <SettingsSection
+                title={t("settings.permissionsDecisionSectionTitle")}
+                action={
+                    <Badge tone="neutral" size="xs">
+                        {t("settings.optionalBadge")}
+                    </Badge>
+                }
+            >
+                <Callout tone="info">{t("settings.permissionsDecisionIntro")}</Callout>
+                <SettingsRow
+                    title={t("settings.permissionsDecisionModelTitle")}
+                    description={
+                        hasDecisionOptions
+                            ? t("settings.permissionsDecisionModelDesc")
+                            : t("settings.permissionsDecisionModelEmptyDesc")
+                    }
+                    control={
+                        showDecisionMenu ? (
+                            <ModelMenu
+                                value={decisionSelection}
+                                options={decisionOptions}
+                                onModelChange={(next) =>
+                                    void save({
+                                        kind: "global",
+                                        patch: {
+                                            commandPermissionsEdit: {
+                                                decisionModel: `${next.provider}/${next.id}`,
+                                            },
+                                        },
+                                    }).catch(() => {})
+                                }
+                                onClear={() =>
+                                    void save({
+                                        kind: "global",
+                                        patch: {
+                                            commandPermissionsEdit: { decisionModel: null },
+                                        },
+                                    }).catch(() => {})
+                                }
+                                clearLabel={t("settings.permissionsDecisionModelDefault")}
+                                disabled={saving}
+                                onOpen={onRefreshModels}
+                                placement="down"
+                            />
+                        ) : (
+                            <Badge tone="neutral">
+                                {t("settings.permissionsDecisionModelDefault")}
+                            </Badge>
+                        )
+                    }
+                />
+                <p className="permission-decision-chain">
+                    {t("settings.permissionsDecisionChain", { chain: chainParts.join(" → ") })}
+                    {permissionMode !== "auto" &&
+                        ` · ${t("settings.permissionsDecisionInactiveHint")}`}
+                </p>
+                {decisionProviders && decisionProviders.length > 0 && (
+                    <details className="permission-builtin permission-decision-providers">
+                        <summary className="permission-decision-providers__summary">
+                            <span>{t("settings.decisionProvidersToggle")}</span>
+                            <Badge tone="neutral" size="xs">
+                                {t("settings.decisionProvidersCount", {
+                                    configured: configuredDecisionProviders,
+                                    total: decisionProviders.length,
+                                })}
+                            </Badge>
+                        </summary>
+                        <p className="settings-tab-desc">{t("settings.decisionProvidersDesc")}</p>
+                        <div className="provider-grid">
+                            {decisionProviders.map((provider) => (
+                                <ProviderCard
+                                    key={provider.id}
+                                    icon={
+                                        <ProviderIcon
+                                            providerId={provider.id}
+                                            name={provider.name}
+                                        />
+                                    }
+                                    name={provider.name}
+                                    configured={provider.configured}
+                                    disabled={saving}
+                                    ariaLabel={`${provider.name} — ${
+                                        provider.configured
+                                            ? t("settings.providerConfigured")
+                                            : t("settings.providerNotConfigured")
+                                    }`}
+                                    onClick={() => setActiveDecisionProvider(provider)}
+                                    meta={
+                                        <>
+                                            <span className="provider-card__count">
+                                                {t("settings.decisionProviderModelCount", {
+                                                    count: provider.classifierModels?.length ?? 0,
+                                                })}
+                                            </span>
+                                            <Badge tone="neutral" size="xs">
+                                                {provider.models.length === 0
+                                                    ? t("settings.decisionProviderDedicated")
+                                                    : t("settings.decisionProviderSharedKey")}
+                                            </Badge>
+                                        </>
+                                    }
+                                />
+                            ))}
+                        </div>
+                    </details>
+                )}
             </SettingsSection>
             <SettingsSection title={t("settings.permissionsRulesSection")}>
                 <p className="settings-tab-desc">{t("settings.permissionsRules")}</p>
@@ -199,6 +358,32 @@ export function PermissionsTab({ client }: PermissionsTabProps) {
                 }}
                 onCancel={() => setPendingRemove(null)}
             />
+            {activeDecisionProvider !== null && (
+                <DecisionProviderModal
+                    provider={activeDecisionProvider}
+                    mask={global.apiKeys?.[activeDecisionProvider.id]?.mask}
+                    currentDecisionModel={configuredDecision}
+                    saving={saving}
+                    saveError={error}
+                    onSave={async (apiKey, selectDecisionModel) => {
+                        const patch: GlobalConfigPatch = {};
+                        if (apiKey) patch.apiKeys = { [activeDecisionProvider.id]: apiKey };
+                        if (selectDecisionModel) {
+                            patch.commandPermissionsEdit = { decisionModel: selectDecisionModel };
+                        }
+                        try {
+                            if (Object.keys(patch).length > 0) {
+                                await save({ kind: "global", patch });
+                                onRefreshModels?.();
+                            }
+                            setActiveDecisionProvider(null);
+                        } catch {
+                            // Keep modal open on failure so saveError stays visible without an unhandled rejection.
+                        }
+                    }}
+                    onClose={() => setActiveDecisionProvider(null)}
+                />
+            )}
         </section>
     );
 }

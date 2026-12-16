@@ -131,6 +131,60 @@
     gap: var(--space-1-5);
     margin: 0;
 }
+.permission-decision-chain {
+    margin: var(--space-2) var(--space-4) var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: var(--leading-normal);
+}
+.permission-decision-providers__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+.permission-decision-providers .provider-grid {
+    margin-top: var(--space-2-5);
+}
+.decision-provider-models {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+}
+.decision-provider-model-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-0-5) var(--space-2);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
+    background: var(--bg-tonal);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    line-height: var(--leading-normal);
+    cursor: pointer;
+    transition:
+        background var(--duration-press) var(--ease-out),
+        border-color var(--duration-press) var(--ease-out),
+        color var(--duration-press) var(--ease-out);
+}
+.decision-provider-model-chip:hover:not(:disabled) {
+    background: var(--bg-tonal-2);
+    color: var(--text-primary);
+}
+.decision-provider-model-chip[aria-pressed="true"] {
+    border-color: var(--accent-control);
+    background: color-mix(in srgb, var(--accent-control) 14%, var(--bg-tonal));
+    color: var(--accent-text);
+}
+.decision-provider-model-chip:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
+.decision-provider-model-chip:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
 .settings-saving {
     font-size: var(--text-xs);
     color: var(--text-muted);

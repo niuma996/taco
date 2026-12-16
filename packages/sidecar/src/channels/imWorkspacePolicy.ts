@@ -14,8 +14,6 @@
 import { createHash } from "node:crypto";
 import * as path from "node:path";
 import {
-    COMMAND_PERMISSION_MODES,
-    type CommandPermissionMode,
     type CommandPermissionRule,
     type ImCommandPolicy,
     type ImCommandPolicyPatch,
@@ -80,6 +78,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
     return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+const IM_COMMAND_PERMISSION_MODES: ReadonlySet<ImCommandPolicy["mode"]> = new Set(["ask", "auto"]);
+
 function invalid(source: string, field: string, detail: unknown): never {
     throw new Error(`invalid im policy ${field} from ${source}: ${String(detail)}`);
 }
@@ -141,7 +141,7 @@ export function validatePartial(raw: unknown, source: string): ImWorkspacePolicy
         if (
             c.mode !== undefined &&
             c.mode !== null &&
-            !COMMAND_PERMISSION_MODES.has(c.mode as CommandPermissionMode)
+            !IM_COMMAND_PERMISSION_MODES.has(c.mode as ImCommandPolicy["mode"])
         )
             invalid(source, "commands.mode", c.mode);
         commands = {

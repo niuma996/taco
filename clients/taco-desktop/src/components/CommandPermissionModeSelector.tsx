@@ -1,8 +1,10 @@
+import type { CommandPermissionMode } from "@taco-ai/protocol";
 import { useState } from "react";
 import { useGlobalConfig } from "../hooks/primitives/useGlobalConfig";
 import { useSaveConfigPatch } from "../hooks/primitives/useSaveConfigPatch";
 import { useT } from "../i18n/useI18n";
 import type { TacoClient } from "../lib/clients/tacoClient";
+import { normalizePermissionMode } from "../lib/commandPermissionRuleClient";
 import { Select } from "./ui/Select";
 
 /** Changes the shared shell approval mode from the composer. */
@@ -13,9 +15,9 @@ export function CommandPermissionModeSelector({ client }: { client: TacoClient }
     const [reading, setReading] = useState(false);
     const [readError, setReadError] = useState<string | null>(null);
     const config = global.commandPermissions;
-    const mode = config?.mode === "auto" ? "auto" : "ask";
+    const mode: CommandPermissionMode = normalizePermissionMode(config?.mode);
 
-    async function changeMode(next: "ask" | "auto") {
+    async function changeMode(next: CommandPermissionMode) {
         setReading(true);
         setReadError(null);
         try {
@@ -42,9 +44,10 @@ export function CommandPermissionModeSelector({ client }: { client: TacoClient }
                 options={[
                     { value: "ask", label: t("settings.permissionsAsk") },
                     { value: "auto", label: t("settings.permissionsAuto") },
+                    { value: "full", label: t("settings.permissionsFull") },
                 ]}
                 onValueChange={(next) => {
-                    if (next !== "ask" && next !== "auto") return;
+                    if (next !== "ask" && next !== "auto" && next !== "full") return;
                     void changeMode(next);
                 }}
             />

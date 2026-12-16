@@ -97,7 +97,8 @@ const configPatchSchema = Type.Object({
                 "fields. Explicit allow/deny arrays REPLACE the stored list; [] clears it. " +
                 "Omitted arrays stay unchanged. Any other field is refused — API keys, " +
                 "providers, MCP servers, channels and the outbound User-Agent are entered in " +
-                "the desktop settings pane. Authorized directories cannot be changed here.",
+                'Authorized directories, `commandPermissions.mode: "full"`, and ' +
+                "`commandPermissions.decisionModel` cannot be changed here (desktop settings only).",
         },
     ),
 });
@@ -112,7 +113,9 @@ type ConfigPatchToolInput = Static<typeof configPatchSchema>;
  * carries secret material that `configGet` masks on read. A model that could
  * write those would replace a stored secret with a value it never saw, and
  * the whole-array replaces (MCP servers, channels) would drop the secrets of
- * entries it did not know about.
+ * entries it did not know about. `commandPermissions.mode: "full"` and
+ * `commandPermissions.decisionModel` are likewise desktop-only so the model
+ * cannot escalate its own shell mode or weaken safety review.
  *
  * The boundary is here, in the tool, and not in the `config.patch` handler:
  * the desktop writes the same fields through `settings.write`, where the

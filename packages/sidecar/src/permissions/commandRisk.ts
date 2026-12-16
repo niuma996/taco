@@ -1,0 +1,531 @@
+import type { CommandEvaluation, CommandRisk } from "@taco-ai/protocol";
+import { BUILTIN_READ_ONLY_COMMANDS } from "@taco-ai/protocol";
+import { executableName, nestedExecution } from "./commandExecution.ts";
+import type { ParsedShellNode, ShellLanguage } from "./shellParser.ts";
+import { parseShellCommand } from "./shellParser.ts";
+import { isShellWrapperCommand } from "./shellRuleMatching.ts";
+
+export const RISK_ORDER: Record<CommandRisk, number> = {
+    readOnly: 0,
+    workspaceWrite: 1,
+    externalSideEffect: 2,
+    destructive: 3,
+    privilegeEscape: 4,
+};
+
+export const RISK_FLOOR: ReadonlySet<CommandRisk> = new Set(["destructive", "externalSideEffect"]);
+
+/**
+ * Exact command prefixes considered read-only. Remaining arguments still have
+ * to be safe literals; mutating flags are rejected by
+ * {@link READ_ONLY_FORBIDDEN_FLAGS} regardless of the base.
+ */
+const READ_ONLY = new Set<string>(BUILTIN_READ_ONLY_COMMANDS);
+
+/**
+ * Flags that mutate the filesystem or execute arbitrary commands. Listed
+ * here (rather than per-base) because flag values like `-mtime -7` or
+ * `-size +1k` legitimately start with `-`/`+` and a per-base whitelist
+ * cannot distinguish them from flags. `find`'s mutating predicates and
+ * `git cat-file`'s filter/command-stream flags share this set.
+ */
+const READ_ONLY_FORBIDDEN_FLAGS: ReadonlySet<string> = new Set([
+    "-delete",
+    "-exec",
+    "-execdir",
+    "-ok",
+    "-okdir",
+    "-fprint",
+    "-fprint0",
+    "-fls",
+    "-fprintf",
+    // git cat-file: these spawn filters / read a command stream from stdin.
+    "--textconv",
+    "--filters",
+    "--batch-command",
+    // git diff/log: writes the diff to a file instead of stdout.
+    "--output",
+    "--ext-diff",
+    "--exec-path",
+    "-o",
+    "--set",
+]);
+
+/**
+ * Dual-use git prefixes (`git branch`, `git stash show`, `git config --get`,
+ * …) auto-allow only while extra tokens stay non-mutating. Positional names
+ * after `git branch` create a branch, so that parent additionally requires
+ * remaining tokens to be flags.
+ *
+ * Matched against the token's stem (`--set-upstream-to=x` → `--set-upstream-to`)
+ * so an attached value cannot dodge the check.
+ */
+const GIT_DUAL_USE_MUTATING_TOKENS: ReadonlySet<string> = new Set([
+    "-D",
+    "-d",
+    "-m",
+    "-M",
+    "-f",
+    "-c",
+    "-C",
+    "--force",
+    "--delete",
+    "--edit",
+    "--unset",
+    "--unset-all",
+    "--replace-all",
+    "--add",
+    "--remove",
+    "--track",
+    "--copy",
+    "--move",
+    // `git branch` upstream/description flags write branch config or spawn $EDITOR.
+    "--set-upstream",
+    "--set-upstream-to",
+    "--unset-upstream",
+    "--edit-description",
+    // `git help -w` opens a browser. Scoped to the dual-use bases so plain
+    // `-w` (grep word-match, `git log -w` whitespace) is unaffected.
+    "-w",
+    "--web",
+    "expire",
+    "delete",
+    "apply",
+    "drop",
+    "pop",
+    "push",
+    "add",
+    "remove",
+    "update",
+    "prune",
+    "move",
+    "rename",
+    "edit",
+    "create",
+    "set-url",
+    "set-head",
+]);
+
+/**
+ * Phrase-level destructive patterns. They run on the canonical argv string,
+ * whose quotes are already decoded, so they also see inside payloads the
+ * structured checks cannot reach — `bash -c 'rm -rf /'`, `find -exec sh -c …`.
+ * The `rm` row is therefore NOT redundant with {@link argvRisk}: argv covers
+ * combined/split/long flag forms of a direct `rm`, the text row keeps a
+ * destructive intent wrapped in an opaque command on the risk floor.
+ */
+const DESTRUCTIVE: Array<[RegExp, string]> = [
+    [/\bgit\s+reset\s+--hard\b/, "may discard uncommitted changes"],
+    [/\bgit\s+clean\b[^\n;&|]*-[a-zA-Z]*f/, "may permanently delete untracked files"],
+    [/\bgit\s+push\b[^\n;&|]*(--force|--force-with-lease|-f)\b/, "may overwrite remote history"],
+    [
+        /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r/i,
+        "may recursively force-remove files",
+    ],
+    [/\b(drop|truncate)\s+(table|database|schema)\b/i, "may drop database objects"],
+    [/\bterraform\s+destroy\b/, "may destroy infrastructure"],
+    [/\bkubectl\s+delete\b/, "may delete Kubernetes resources"],
+];
+
+export const PRIVILEGE_ESCAPE: Array<[RegExp, string]> = [
+    [/^(?:sudo|doas)\b/i, "requires elevated system privileges"],
+    [/^(?:mkfs|diskutil\s+eraseDisk)\b/i, "may erase a disk"],
+    [/^chmod\s+(-R\s+)?777\b/i, "may make files world-writable"],
+];
+
+export function normalize(command: string): string {
+    return command.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Drop the common `git --no-pager` global so inspection commands still match
+ * the read-only set. Other globals (`-C`, `-c`, `--git-dir`) stay: they can
+ * retarget the repo or inject aliases.
+ */
+export function stripSafeGitGlobals(command: string): string {
+    return command.replace(/^git --no-pager /, "git ");
+}
+
+/**
+ * `--output=/tmp/x` → `--output`; bare tokens unchanged. Flag checks match on
+ * the stem so an attached value cannot dodge them.
+ */
+function flagStem(token: string): string {
+    const eq = token.indexOf("=");
+    return eq === -1 ? token : token.slice(0, eq);
+}
+
+const SHELL_METACHARACTERS = /[<>|;&$`\n(){}[\]*?]/;
+
+// Colon / tilde / caret / at / percent show up in git revisions
+// (`HEAD:path`, `HEAD~1`, `main^2`, `@`, `--pretty=format:%s`). None of
+// these are shell metacharacters, so they stay in the literal class.
+//
+// `\p{L}\p{N}` admits non-ASCII text: `echo "=== 说明 ==="` and
+// `grep "中文"` are ordinary inspection commands, and rejecting them made
+// plan mode refuse read-only checks written in a non-English language.
+// `containsShellSyntax` has already rejected the metacharacters that could
+// change what the command does, so a letter or digit is never a control.
+const SAFE_LITERAL = /^--?[\p{L}\p{N}_+/,+=:@^~%.#-]+$|^[\p{L}\p{N}_./,+=:@^~%.#-]+$/u;
+
+function containsShellSyntax(command: string): boolean {
+    return SHELL_METACHARACTERS.test(command);
+}
+
+function evaluatePart(command: string): Pick<CommandEvaluation, "risk" | "reason"> {
+    command = stripSafeGitGlobals(normalize(command));
+    // Risk tables run before the metacharacter short-circuit: canonical argv
+    // has quotes decoded, so `psql -c 'DROP TABLE t;'` must still classify.
+    for (const [pattern, reason] of PRIVILEGE_ESCAPE) {
+        if (pattern.test(command)) return { risk: "privilegeEscape", reason };
+    }
+    for (const [pattern, reason] of DESTRUCTIVE) {
+        if (pattern.test(command)) return { risk: "destructive", reason };
+    }
+    if (
+        /\b(git\s+push|npm\s+publish|pnpm\s+publish|yarn\s+publish|curl\s+.*-X\s*(POST|PUT|PATCH|DELETE)|curl\s+(.*\s)?(-d\S*|--data\S*|-F\S*|--form\S*|-T\S*|--upload-file|--json)(\s|=|$)|wget\s+)/i.test(
+            command,
+        )
+    ) {
+        return {
+            risk: "externalSideEffect",
+            reason: "may change remote state or send network data",
+        };
+    }
+    if (command.includes("$(") || command.includes("`")) {
+        return {
+            risk: "workspaceWrite",
+            reason: "command substitution may execute arbitrary code",
+        };
+    }
+    // Shell metacharacters change the base command's behavior (redirects,
+    // globs, subshells). A read-only base with a `>` redirect still writes,
+    // so report workspaceWrite instead of inheriting the base's risk.
+    if (containsShellSyntax(command)) {
+        return {
+            risk: "workspaceWrite",
+            reason: "shell metacharacters change the base command's behavior",
+        };
+    }
+    // Longest-prefix READ_ONLY match: mirrors isStrictReadOnly's base
+    // detection so `find . -name foo` reports the base command's risk
+    // (readOnly) instead of failing to find a multi-token entry.
+    const parts = command.split(/\s+/);
+    let matchedPrefix = "";
+    for (let i = 1; i <= parts.length; i++) {
+        const candidate = parts.slice(0, i).join(" ");
+        if (READ_ONLY.has(candidate)) matchedPrefix = candidate;
+    }
+    if (matchedPrefix) {
+        return { risk: "readOnly", reason: "recognized read-only command" };
+    }
+    return { risk: "workspaceWrite", reason: "command may change the workspace" };
+}
+
+/**
+ * Commands whose base form is read-only but whose arguments can change risk.
+ * `git checkout` is not in {@link READ_ONLY}; it lives here so a future
+ * listing still cannot auto-allow `git checkout -- .`. `git branch` used to
+ * sit here too — it now auto-allows when remaining tokens are non-mutating
+ * flags (see {@link extraGitArgsAreSafe}).
+ */
+const READ_ONLY_BASES = new Set(["git checkout"]);
+
+// Strict read-only Git inspection runs without a prompt even in manual mode;
+// other read-only utilities remain approval-gated there.
+export const MANUAL_SAFE =
+    /^(git\s+(status|diff|log|show|branch|remote|blame|rev-parse|ls-files|ls-tree|describe|merge-base|rev-list|shortlog|cat-file|show-ref|for-each-ref|name-rev|check-ignore|version|help|reflog|stash\s+(list|show)|config\s+--(?:get|get-all|get-regexp|list)|config\s+-l|worktree\s+list|submodule\s+status|tag\s+(--list|-l)))(?:\s|$)/;
+
+function isGitDualUseBase(base: string): boolean {
+    return (
+        base.startsWith("git help") ||
+        base.startsWith("git branch") ||
+        base.startsWith("git tag") ||
+        base.startsWith("git config") ||
+        base.startsWith("git stash") ||
+        base.startsWith("git worktree") ||
+        base.startsWith("git submodule") ||
+        base.startsWith("git remote") ||
+        base.startsWith("git reflog")
+    );
+}
+
+function extraGitArgsAreSafe(base: string, remaining: readonly string[]): boolean {
+    if (!isGitDualUseBase(base)) return true;
+    for (const part of remaining) {
+        if (GIT_DUAL_USE_MUTATING_TOKENS.has(flagStem(part))) return false;
+    }
+    // `git branch newbranch` creates a branch; `git remote show` contacts the
+    // remote. Remaining tokens on those short parents must be flags.
+    if (base === "git branch" || base === "git remote") {
+        return remaining.every((part) => part.startsWith("-"));
+    }
+    return true;
+}
+
+/**
+ * Returns true if the command is an exact, safe form of a known read-only
+ * command with no shell metacharacters. Benign literal flags are allowed after
+ * the recognized base command.
+ */
+export function isStrictReadOnly(command: string): boolean {
+    const normalized = stripSafeGitGlobals(normalize(command));
+    if (containsShellSyntax(normalized)) return false;
+
+    const parts = normalized.split(/\s+/);
+    if (
+        (parts[0] === "date" && parts.length > 1) ||
+        (parts[0] === "xxd" && parts.includes("-r")) ||
+        (parts[0] === "uniq" && parts.filter((part) => !part.startsWith("-")).length > 2)
+    )
+        return false;
+    if (parts.length === 0) return false;
+
+    const first = parts[0] ?? "";
+    if (isShellWrapperCommand(first)) return false;
+
+    // Longest READ_ONLY prefix, e.g. "git remote get-url" over "git remote".
+    let matchedTokens = 0;
+    for (let i = 1; i <= parts.length; i++) {
+        if (READ_ONLY.has(parts.slice(0, i).join(" "))) matchedTokens = i;
+    }
+    if (matchedTokens === 0) return false;
+
+    const base = parts.slice(0, matchedTokens).join(" ");
+    // Read-only bases with mutating flags remain ask-only.
+    if (READ_ONLY_BASES.has(base)) return false;
+
+    const remaining = parts.slice(matchedTokens);
+    if (!extraGitArgsAreSafe(base, remaining)) return false;
+
+    // Remaining tokens must be simple literals. The blacklist covers find's
+    // mutating predicates and git cat-file's filter/command-stream flags.
+    for (const part of remaining) {
+        if (containsShellSyntax(part)) return false;
+        if (READ_ONLY_FORBIDDEN_FLAGS.has(flagStem(part))) return false;
+        if (!SAFE_LITERAL.test(part)) return false;
+    }
+    return true;
+}
+
+/**
+ * Commands that execute their arguments as another command. The inner command
+ * is invisible to risk classification, so they always ask, like shell wrappers.
+ */
+const COMMAND_RUNNERS: ReadonlySet<string> = new Set([
+    "eval",
+    "exec",
+    "source",
+    ".",
+    "xargs",
+    "nohup",
+    "time",
+    "nice",
+    "timeout",
+    "watch",
+    "command",
+    "builtin",
+    "parallel",
+    "stdbuf",
+    "setsid",
+    "caffeinate",
+    "script",
+    "flock",
+    "chroot",
+    "unshare",
+    "nsenter",
+    "ionice",
+    "taskset",
+    "chrt",
+    "sg",
+    "systemd-run",
+    "invoke-expression",
+    "iex",
+    "invoke-command",
+    "icm",
+    "start-process",
+    "saps",
+    "start",
+    "start-job",
+]);
+
+export function isCommandRunner(argv: readonly string[]): boolean {
+    const first = argv[0]?.toLowerCase() ?? "";
+    // `command -v node` only looks a command up.
+    if (first === "command" && /^-[vV]$/.test(argv[1] ?? "")) return false;
+    return COMMAND_RUNNERS.has(first);
+}
+
+// Git globals whose value is a separate token; the subcommand follows them.
+const GIT_GLOBALS_WITH_VALUE: ReadonlySet<string> = new Set([
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--exec-path",
+    "--super-prefix",
+    "--config-env",
+]);
+
+/** `git -C . push` → `git push`, so global options cannot hide a risky subcommand. */
+export function withoutGitGlobals(argv: readonly string[]): string[] {
+    if (argv[0]?.toLowerCase() !== "git") return [...argv];
+    let index = 1;
+    for (let arg = argv[index]; arg?.startsWith("-"); arg = argv[index]) {
+        index += GIT_GLOBALS_WITH_VALUE.has(arg) ? 2 : 1;
+    }
+    return ["git", ...argv.slice(index)];
+}
+
+const PRIVILEGE_COMMANDS: ReadonlySet<string> = new Set([
+    "sudo",
+    "doas",
+    "su",
+    "pkexec",
+    "runuser",
+]);
+
+// curl short options that consume the rest of their cluster (or the next
+// token) as a value; `-d`/`-F`/`-T`/`-X` are handled explicitly.
+const CURL_SHORT_WITH_VALUE = new Set("AbcDeEHKmoPQrtuUwxYyzC");
+
+/** Argv-level curl check: combined short options (`-sd x`, `-sXPOST`) hide from the regex. */
+function curlSendsData(args: readonly string[]): string | undefined {
+    const reason = "may change remote state or send network data";
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i] ?? "";
+        if (arg === "--") break;
+        if (arg.startsWith("--")) {
+            const stem = flagStem(arg);
+            if (/^--(?:data.*|form.*|upload-file|json|post301|post302|post303)$/.test(stem))
+                return reason;
+            if (stem === "--request") {
+                const method = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : args[++i];
+                if (!/^(?:get|head|options)$/i.test(method ?? "")) return reason;
+            }
+            continue;
+        }
+        if (!/^-[^-]/.test(arg)) continue;
+        for (let index = 1; index < arg.length; index++) {
+            const flag = arg[index] ?? "";
+            if (flag === "d" || flag === "F" || flag === "T") return reason;
+            if (flag === "X") {
+                const method = arg.slice(index + 1) || args[++i];
+                if (!/^(?:get|head|options)$/i.test(method ?? "")) return reason;
+                break;
+            }
+            if (CURL_SHORT_WITH_VALUE.has(flag)) {
+                if (index === arg.length - 1) i++;
+                break;
+            }
+        }
+    }
+    return undefined;
+}
+
+const POWERSHELL_REMOVE = new Set(["remove-item", "ri", "rm", "rmdir", "rd", "del", "erase"]);
+const CMD_RECURSIVE_REMOVE = new Set(["rmdir", "rd", "del", "erase"]);
+const POWERSHELL_WEB = new Set(["invoke-webrequest", "iwr", "invoke-restmethod", "irm"]);
+
+/** Argument-order-insensitive checks the regex tables cannot express. */
+function argvRisk(
+    argv: readonly string[],
+    language: ShellLanguage,
+): Pick<CommandEvaluation, "risk" | "reason"> | undefined {
+    const first = argv[0]?.toLowerCase() ?? "";
+    const args = argv.slice(1);
+    if (PRIVILEGE_COMMANDS.has(first))
+        return { risk: "privilegeEscape", reason: "requires elevated system privileges" };
+    if (
+        (isShellWrapperCommand(first) || isCommandRunner(argv)) &&
+        args.some(
+            (arg) => /^(?:sudo|doas)\b/i.test(arg) || PRIVILEGE_COMMANDS.has(executableName(arg)),
+        )
+    ) {
+        return { risk: "privilegeEscape", reason: "requires elevated system privileges" };
+    }
+    if (first === "curl") {
+        const sends = curlSendsData(args);
+        if (sends) return { risk: "externalSideEffect", reason: sends };
+    }
+    if (CMD_RECURSIVE_REMOVE.has(first) && args.some((arg) => /^\/s$/i.test(arg))) {
+        return { risk: "destructive", reason: "may recursively remove files" };
+    }
+    if (language === "powershell") {
+        const params = args.map((arg) => arg.toLowerCase());
+        if (first === "format-volume" || first === "clear-disk")
+            return { risk: "privilegeEscape", reason: "may erase a disk" };
+        if (
+            POWERSHELL_REMOVE.has(first) &&
+            params.some((p) => p.length > 1 && "-recurse".startsWith(p))
+        ) {
+            return { risk: "destructive", reason: "may recursively remove files" };
+        }
+        if (
+            POWERSHELL_WEB.has(first) &&
+            params.some(
+                (p, i) =>
+                    p === "-body" ||
+                    p === "-infile" ||
+                    (p === "-method" && !/^(get|head|options)$/i.test(params[i + 1] ?? "")),
+            )
+        ) {
+            return {
+                risk: "externalSideEffect",
+                reason: "may change remote state or send network data",
+            };
+        }
+        return undefined;
+    }
+    if (first === "find" && args.includes("-delete"))
+        return { risk: "destructive", reason: "may delete every matched file" };
+    if (first === "rm") {
+        const end = args.indexOf("--");
+        const flags = (end === -1 ? args : args.slice(0, end)).filter((arg) => arg.startsWith("-"));
+        const short = flags.filter((flag) => !flag.startsWith("--")).join("");
+        const recursive = /[rR]/.test(short) || flags.includes("--recursive");
+        const force = short.includes("f") || flags.includes("--force");
+        if (recursive && force)
+            return { risk: "destructive", reason: "may recursively force-remove files" };
+    }
+    return undefined;
+}
+
+export function canonical(node: ParsedShellNode): string {
+    return node.argv.join(" ");
+}
+
+function higherRisk<T extends Pick<CommandEvaluation, "risk">>(a: T, b: T | undefined): T {
+    return b && RISK_ORDER[b.risk] > RISK_ORDER[a.risk] ? b : a;
+}
+
+/** Classify the highest execution risk of a parsed AST node and any nested shells. */
+export function nodeRisk(
+    node: ParsedShellNode,
+    language: ShellLanguage,
+    depth = 0,
+): Pick<CommandEvaluation, "risk" | "reason"> {
+    const stripped = withoutGitGlobals([executableName(node.argv[0] ?? ""), ...node.argv.slice(1)]);
+    let value = evaluatePart(canonical(node));
+    const base = executableName(node.argv[0] ?? "");
+    value = higherRisk(value, evaluatePart([base, ...node.argv.slice(1)].join(" ")));
+    const nested = nestedExecution(node.argv);
+    if (nested.command && depth < 8) {
+        for (const child of parseShellCommand(nested.command, language).nodes) {
+            value = higherRisk(value, nodeRisk(child, language, depth + 1));
+        }
+    }
+    if (stripped.length !== node.argv.length)
+        value = higherRisk(value, evaluatePart(stripped.join(" ")));
+    value = higherRisk(value, argvRisk(stripped, language));
+    if (
+        value.risk === "privilegeEscape" ||
+        value.risk === "destructive" ||
+        value.risk === "externalSideEffect"
+    )
+        return value;
+    return node.redirects || node.dynamic
+        ? { risk: "workspaceWrite", reason: "shell syntax can change state" }
+        : value;
+}

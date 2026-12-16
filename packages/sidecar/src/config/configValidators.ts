@@ -627,8 +627,9 @@ export function validateMcpServers(value: unknown, source: string): McpServerCon
  * Validate and normalize the `commandPermissions` field.
  *  - null/undefined returns the default { mode: "ask", allow: [], deny: [] }
  *  - non-object / array throws (caller surfaces as invalid_value)
- *  - mode must be "ask" or "auto"; any other value coerces to "ask"
+ *  - mode must be "ask", "auto", or "full"; any other value coerces to "ask"
  *  - allow/deny are strings; object-shaped rules are rejected
+ *  - decisionModel is an optional non-empty model string
  *  - a legacy `rules` field is ignored and warned once
  */
 export function validateCommandPermissions(
@@ -694,6 +695,16 @@ export function validateCommandPermissions(
             allowedDirectories.push(directory.trim());
         }
     }
+    let decisionModel: string | undefined;
+    if (obj.decisionModel !== undefined && obj.decisionModel !== null) {
+        if (typeof obj.decisionModel !== "string") {
+            throw new Error(
+                `invalid commandPermissions from ${source}: decisionModel must be a string`,
+            );
+        }
+        const trimmed = obj.decisionModel.trim();
+        if (trimmed) decisionModel = trimmed;
+    }
     return {
         mode,
         allow: Array.from(new Set(allow)),
@@ -701,5 +712,6 @@ export function validateCommandPermissions(
         ...(allowedDirectories
             ? { allowedDirectories: Array.from(new Set(allowedDirectories)) }
             : {}),
+        ...(decisionModel ? { decisionModel } : {}),
     };
 }

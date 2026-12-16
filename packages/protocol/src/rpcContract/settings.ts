@@ -285,6 +285,15 @@ export interface ExtensionsStatusResult {
 /** `providers.list` RPC params. */
 export type ProvidersListParams = ParamsOf<typeof providersListSchema>;
 
+/** Classifier / decision model summary (pi `type: "classifier"`), kept separate from chat `models`. */
+export interface ClassifierModelView {
+    provider: string;
+    id: string;
+    name?: string;
+    api?: string;
+    contextWindow?: number;
+}
+
 /** Provider availability view (one entry in `providers.list` result). */
 export interface ProviderView {
     id: string;
@@ -333,6 +342,8 @@ export interface ProviderView {
          */
         input?: ModelInputKind[];
     }>;
+    /** Decision/classifier models (pi `type: "classifier"`), kept separate from chat `models`. */
+    classifierModels?: ClassifierModelView[];
 }
 
 /** `providers.list` RPC result — built-in + custom provider availability. */

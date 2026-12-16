@@ -1,9 +1,4 @@
-/**
- * Client-side mirror of `shellRuleMatching.validatePermissionRule` — runs in the
- * renderer before we call settingsWrite so the user sees an immediate error
- * instead of a silently dropped rule. Keep in sync with the sidecar version;
- * any new shell wrapper added there must be added here too.
- */
+import type { CommandPermissionMode } from "@taco-ai/protocol";
 
 const SHELL_WRAPPERS = new Set([
     "bash",
@@ -19,8 +14,20 @@ const SHELL_WRAPPERS = new Set([
 
 const WINDOWS_EXECUTABLE_EXTENSIONS = [".exe", ".cmd", ".bat", ".ps1"] as const;
 
+/**
+ * Client-side mirror of `shellRuleMatching.validatePermissionRule` — runs in the
+ * renderer before we call settingsWrite so the user sees an immediate error
+ * instead of a silently dropped rule. Keep in sync with the sidecar version;
+ * any new shell wrapper added there must be added here too.
+ */
+
+export function normalizePermissionMode(mode: string | undefined): CommandPermissionMode {
+    return mode === "auto" || mode === "full" ? mode : "ask";
+}
+
 function stripWindowsExecutableExtension(token: string): string {
-    const ext = WINDOWS_EXECUTABLE_EXTENSIONS.find((candidate) => token.endsWith(candidate));
+    const lower = token.toLowerCase();
+    const ext = WINDOWS_EXECUTABLE_EXTENSIONS.find((candidate) => lower.endsWith(candidate));
     if (!ext) return token;
     const stem = token.slice(0, -ext.length);
     return stem && !stem.endsWith("/") && !stem.endsWith("\\") ? stem : token;

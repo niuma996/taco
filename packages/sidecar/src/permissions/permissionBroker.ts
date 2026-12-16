@@ -11,6 +11,7 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId, asToolCallId } from "@taco-ai/protocol";
 import type { ImCommandPolicy } from "../channels/imWorkspacePolicy.ts";
+import type { CommandDecisionReviewer } from "./commandDecisionReviewer.ts";
 import {
     type CommandEvaluationContext,
     evaluateCommand,
@@ -76,6 +77,12 @@ export interface PermissionBrokerOptions {
      * (e.g. `"unattended_bot"`) surfaces that exact reason to tools and UI.
      */
     refuseApprovals?: boolean | (() => boolean | CommandPermissionDenialReason | undefined);
+    /**
+     * Optional LLM reviewer invoked in `auto` mode when static analysis yields
+     * `ask` (except user deny rules, privilege escapes, sensitive paths, and
+     * read-only contexts).
+     */
+    commandDecisionReviewer?: CommandDecisionReviewer;
 }
 
 export class PermissionBroker extends EventEmitter {
@@ -90,6 +97,7 @@ export class PermissionBroker extends EventEmitter {
     private readonly commandContext: PermissionBrokerOptions["commandContext"];
     private readonly hasApprover: () => boolean;
     private readonly resolveRefusalReason: () => CommandPermissionDenialReason | undefined;
+    private readonly commandDecisionReviewer?: CommandDecisionReviewer;
 
     constructor(
         private readonly globalConfig: () => CommandPermissionConfig,
@@ -104,6 +112,7 @@ export class PermissionBroker extends EventEmitter {
         this.shouldForceAsk = options?.shouldForceAsk;
         this.commandContext = options?.commandContext;
         this.hasApprover = options?.hasApprover ?? (() => true);
+        this.commandDecisionReviewer = options?.commandDecisionReviewer;
         const refuse = options?.refuseApprovals ?? false;
         this.resolveRefusalReason =
             typeof refuse === "function"
@@ -148,11 +157,12 @@ export class PermissionBroker extends EventEmitter {
                 ? (this.sessionRules.get(displaySessionId) ?? [])
                 : [];
         const effectiveReadOnly = this.readOnly || this.isReadOnlyTurn?.() === true;
+        const sessionApprovedCommands = effectiveReadOnly ? [] : [...ownRules, ...inheritedRules];
         // readOnly: drop every rule source so a user's allowlist cannot leak
         // into read-only subagents or unattended read-only bot turns.
         const allow = effectiveReadOnly
             ? []
-            : [...(config.allow ?? []), ...ownRules, ...inheritedRules];
+            : [...(config.allow ?? []), ...sessionApprovedCommands];
         const baseConfig = { ...config, allow };
         const imPolicy = this.imCommandPolicy?.();
         const context = {
@@ -166,11 +176,13 @@ export class PermissionBroker extends EventEmitter {
             : imPolicy
               ? evaluateCommandForImWorkspace(args.command, baseConfig, imPolicy, context)
               : evaluateCommand(args.command, baseConfig, context);
-        // Sensitive-path guardrail: never silently auto-allow a command that
-        // references a protected credential/config path (e.g. Master auto mode
-        // touching `taco.json` or `channels/`).
-        const evaluation: CommandEvaluation =
-            rawEvaluation.behavior === "allow" && this.shouldForceAsk?.(args.command) === true
+        const effectiveMode = imPolicy ? imPolicy.mode : baseConfig.mode;
+        // Sensitive-path guardrail: in `auto` mode, never silently auto-allow a command
+        // that references a protected credential/config path (`taco.json`, `channels/`).
+        // `full` mode intentionally permits commands unless blocked by user deny or privilegeEscape.
+        const isSensitivePath = this.shouldForceAsk?.(args.command) === true;
+        let evaluation: CommandEvaluation =
+            rawEvaluation.behavior === "allow" && effectiveMode !== "full" && isSensitivePath
                 ? {
                       ...rawEvaluation,
                       behavior: "ask",
@@ -178,6 +190,24 @@ export class PermissionBroker extends EventEmitter {
                       persistentAllowed: false,
                   }
                 : rawEvaluation;
+        const isUserDenyRule = evaluation.matchedList === "deny" && evaluation.source === "rule";
+        if (
+            !effectiveReadOnly &&
+            !isSensitivePath &&
+            !isUserDenyRule &&
+            !args.signal?.aborted &&
+            effectiveMode === "auto" &&
+            evaluation.behavior === "ask"
+        ) {
+            evaluation = await this.maybeReviewWithModel({
+                args,
+                evaluation,
+                globalConfig: config,
+                sessionApprovedCommands,
+                imPolicy,
+                context,
+            });
+        }
         if (args.signal?.aborted) {
             return {
                 approved: false,
@@ -452,6 +482,59 @@ export class PermissionBroker extends EventEmitter {
                     request.sessionId === sessionId || request.displaySessionId === sessionId,
             )
             .map(({ request }) => structuredClone(request));
+    }
+
+    private async maybeReviewWithModel(params: {
+        args: {
+            sessionId: string;
+            command: string;
+            signal?: AbortSignal;
+        };
+        evaluation: CommandEvaluation;
+        globalConfig: CommandPermissionConfig;
+        sessionApprovedCommands: readonly CommandPermissionRule[];
+        imPolicy: ImCommandPolicy | undefined;
+        context: {
+            cwd?: string;
+            allowedRoots?: readonly string[];
+            language?: ShellLanguage;
+        };
+    }): Promise<CommandEvaluation> {
+        if (!this.commandDecisionReviewer) return params.evaluation;
+        const { args, evaluation, globalConfig, sessionApprovedCommands, imPolicy, context } =
+            params;
+        const allowedRoots = Array.from(
+            new Set([...(context.allowedRoots ?? []), ...(globalConfig.allowedDirectories ?? [])]),
+        );
+        const verdict = await this.commandDecisionReviewer({
+            command: args.command,
+            cwd: context.cwd,
+            allowedRoots,
+            language: context.language,
+            evaluation,
+            config: imPolicy
+                ? {
+                      ...globalConfig,
+                      mode: imPolicy.mode,
+                      allow: [...(globalConfig.allow ?? []), ...(imPolicy.allow ?? [])],
+                      deny: [...(globalConfig.deny ?? []), ...(imPolicy.deny ?? [])],
+                  }
+                : globalConfig,
+            sessionApprovedCommands,
+            isImChannel: imPolicy !== undefined,
+            sessionId: args.sessionId,
+            signal: args.signal,
+        });
+        if (verdict?.decision !== "allow") return evaluation;
+        return {
+            ...evaluation,
+            behavior: "allow",
+            source: "model",
+            reason: `approved by ${verdict.model}: ${verdict.reason}`,
+            matchedList: undefined,
+            matchedRule: undefined,
+            persistentAllowed: false,
+        };
     }
 
     /** Reject all pending requests for a session and remove its in-memory rules. */

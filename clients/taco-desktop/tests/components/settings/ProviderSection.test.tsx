@@ -245,4 +245,38 @@ describe("ProviderSection — provider card grid", () => {
         expect(container.querySelector(".provider-grid")).toBeTruthy();
         expect(container.querySelectorAll(".provider-card")).toHaveLength(2);
     });
+
+    it("hides classifier-only providers while keeping shared providers", async () => {
+        applyGlobalConfig({ customProviders: [] } as never);
+        const client = {
+            settingsWrite: vi.fn().mockResolvedValue({ global: {} }),
+            providersList: () =>
+                Promise.resolve({
+                    providers: [
+                        BUILTIN_VIEW,
+                        {
+                            id: "typesafe",
+                            name: "TypeSafe",
+                            configured: false,
+                            custom: false,
+                            models: [],
+                            classifierModels: [{ provider: "typesafe", id: "jev-latest" }],
+                        },
+                        {
+                            id: "baseten",
+                            name: "Baseten",
+                            configured: false,
+                            custom: false,
+                            models: [{ provider: "baseten", id: "llama-3", origin: "builtin" }],
+                            classifierModels: [{ provider: "baseten", id: "bison-1" }],
+                        },
+                    ],
+                }),
+        } as unknown as TacoClient;
+        const { container } = render(<ProviderSection client={client} workspace={WS} />);
+        await screen.findByLabelText("Anthropic — settings.providerConfigured");
+        expect(screen.queryByLabelText(/TypeSafe/)).toBeNull();
+        expect(screen.getByLabelText("Baseten — settings.providerNotConfigured")).toBeTruthy();
+        expect(container.querySelectorAll(".provider-card")).toHaveLength(2);
+    });
 });

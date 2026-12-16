@@ -436,6 +436,7 @@ export type {
 } from "./rpcContract/session.js";
 // providers.* / mcp.* / settings.* / config.* RPC types — the configuration surface.
 export type {
+    ClassifierModelView,
     CommandPermissionResolveParams,
     CommandPermissionResolveResult,
     ConfigPatchResult,

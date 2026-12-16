@@ -306,7 +306,7 @@ export function createWorkspaceCommandPermissionResolver(
         // would silently approve commands no one is watching, and string-based
         // sensitive-path guards (`shouldForceAsk`) are a hint, not a boundary.
         const interactive = resolveGovernance?.().origin === "desktop-dm";
-        return isMasterBot?.() && interactive
+        return isMasterBot?.() && interactive && withExtensions.mode === "ask"
             ? { ...withExtensions, mode: "auto" as const }
             : withExtensions;
     };
@@ -325,6 +325,7 @@ export function createWorkspacePermissionBroker(options: {
     isMasterBot?: () => boolean;
     /** Live bot-turn governance (origin), read per command evaluation. */
     resolveGovernance?: () => { readonly origin: string };
+    commandDecisionReviewer?: PermissionBrokerOptions["commandDecisionReviewer"];
 }): PermissionBroker {
     return new PermissionBroker(
         createWorkspaceCommandPermissionResolver(
@@ -354,8 +355,10 @@ export function createWorkspacePermissionBroker(options: {
             hasApprover: options.hasApprover,
             refuseApprovals: options.refuseApprovals,
             isReadOnlyTurn: options.isReadOnlyTurn,
-            shouldForceAsk: (command) =>
-                options.isMasterBot?.() === true && commandTouchesMasterDeniedPath(command),
+            // Protected `$TACO_HOME` config/credential paths force `ask` and skip LLM
+            // review in `auto` mode across desktop workspaces; `full` mode bypasses this in PermissionBroker.
+            shouldForceAsk: (command) => commandTouchesMasterDeniedPath(command),
+            commandDecisionReviewer: options.commandDecisionReviewer,
         },
     );
 }

@@ -69,8 +69,9 @@ export function resolveMasterTacoHomeAccess(home: string = tacoHome()): MasterTa
  * True when a shell command string references a Tier 3 sensitive `$TACO_HOME`
  * entry (`taco.json`, `channels/`, `signing/`, `desktop.json`).
  *
- * Used by Master's `auto` shell mode to downgrade those commands back to `ask`
- * so credentials and global permission rules are never silently accessed.
+ * Used in `auto` mode to force confirmation on sensitive `$TACO_HOME` paths
+ * (skipping silent auto-allow and model review) so credentials and global
+ * permission rules are never silently accessed.
  */
 export function commandTouchesMasterDeniedPath(
     command: string,

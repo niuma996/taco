@@ -898,5 +898,45 @@ describe("ModelRegistry — pi-native all-resident catalog", () => {
                 ["model-a"],
             );
         });
+
+        it("exposes classifierModels separately from chat models for built-in classifier providers", () => {
+            const store = new ProviderKeyStore({});
+            const mr = new ModelRegistry({
+                models,
+                sessionRegistry: makeSessionRegistry(),
+                providerKeyStore: store,
+            });
+            const listed = mr.listConfiguredProviders();
+            for (const id of [
+                "typesafe",
+                "openai",
+                "openrouter",
+                "cloudflare-workers-ai",
+                "baseten",
+                "vercel-ai-gateway",
+            ]) {
+                const view = listed.find((p) => p.id === id);
+                assert.ok(view, `expected built-in provider ${id}`);
+                assert.ok(
+                    (view.classifierModels?.length ?? 0) > 0,
+                    `expected classifierModels on ${id}`,
+                );
+                const chatIds = new Set(view.models.map((m) => m.id));
+                if (id !== "openai") {
+                    for (const cls of view.classifierModels ?? []) {
+                        assert.equal(
+                            chatIds.has(cls.id),
+                            false,
+                            `classifier ${cls.id} must not appear in chat models`,
+                        );
+                    }
+                }
+            }
+            const openai = listed.find((p) => p.id === "openai");
+            assert.ok(openai?.classifierModels?.some((m) => m.id === "gpt-6-luna"));
+            const typesafe = listed.find((p) => p.id === "typesafe");
+            assert.equal(typesafe?.models.length, 0);
+            assert.equal(typesafe?.classifierModels?.[0]?.id, "jev-latest");
+        });
     });
 });

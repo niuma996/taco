@@ -9,6 +9,7 @@
 
 import { isAbsolute, resolve as resolvePath } from "node:path";
 import {
+    COMMAND_PERMISSION_MODES,
     type CompactionConfig,
     type CustomModelEntry,
     type CustomProviderConfig,
@@ -313,8 +314,15 @@ function mergeGlobalConfigPatch(
         const edit = patch.commandPermissionsEdit;
         if (!edit || typeof edit !== "object" || Array.isArray(edit))
             throw new Error("Invalid command permission edit");
-        if (edit.mode !== undefined && edit.mode !== "ask" && edit.mode !== "auto")
+        if (edit.mode !== undefined && !COMMAND_PERMISSION_MODES.has(edit.mode))
             throw new Error("Invalid command permission mode");
+        if (
+            "decisionModel" in edit &&
+            edit.decisionModel !== undefined &&
+            edit.decisionModel !== null &&
+            typeof edit.decisionModel !== "string"
+        )
+            throw new Error("Invalid permission edit: decisionModel");
         for (const key of ["addAllow", "removeAllow", "addDeny", "removeDeny"] as const) {
             if (
                 edit[key] !== undefined &&
@@ -332,6 +340,12 @@ function mergeGlobalConfigPatch(
                 mode: edit.mode ?? latest.mode,
                 allow: update(latest.allow ?? [], edit.addAllow, edit.removeAllow),
                 deny: update(latest.deny ?? [], edit.addDeny, edit.removeDeny),
+                decisionModel:
+                    "decisionModel" in edit
+                        ? edit.decisionModel === null
+                            ? undefined
+                            : edit.decisionModel
+                        : latest.decisionModel,
             },
             "patch",
         );

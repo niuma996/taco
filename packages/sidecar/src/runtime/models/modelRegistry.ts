@@ -11,6 +11,8 @@
 
 import type { MutableModels, Provider } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+import { basetenProvider } from "@earendil-works/pi-ai/providers/baseten";
+import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { minimaxProvider } from "@earendil-works/pi-ai/providers/minimax";
@@ -19,11 +21,14 @@ import { moonshotaiProvider } from "@earendil-works/pi-ai/providers/moonshotai";
 import { moonshotaiCnProvider } from "@earendil-works/pi-ai/providers/moonshotai-cn";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import { typesafeProvider } from "@earendil-works/pi-ai/providers/typesafe";
+import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-ai-gateway";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
 import { zaiProvider } from "@earendil-works/pi-ai/providers/zai";
 import { zaiCodingCnProvider } from "@earendil-works/pi-ai/providers/zai-coding-cn";
 import type { ThinkingLevel } from "@taco-ai/pi-harness";
 import type {
+    ClassifierModelView,
     CustomModelEntry,
     CustomProviderApi,
     CustomProviderConfig,
@@ -58,6 +63,8 @@ export interface ModelInfo {
     input?: ModelInputKind[];
 }
 
+export type ClassifierModelInfo = ClassifierModelView;
+
 /** Per-provider availability view (used by the UI to render provider rows and filter models). */
 export interface ProviderInfo {
     /** Provider id. */
@@ -74,6 +81,8 @@ export interface ProviderInfo {
     api?: CustomProviderApi;
     /** Models under this provider. */
     models: ModelInfo[];
+    /** Decision/classifier models (pi `type: "classifier"`), kept separate from chat `models`. */
+    classifierModels?: ClassifierModelInfo[];
 }
 
 export interface BuiltinProviderEntry {
@@ -105,6 +114,18 @@ const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
     { id: "minimax", name: "MiniMax", factory: () => minimaxProvider() },
     { id: "minimax-cn", name: "MiniMax CN", factory: () => minimaxCnProvider() },
     { id: "openrouter", name: "OpenRouter", factory: () => openrouterProvider() },
+    { id: "typesafe", name: "TypeSafe", factory: () => typesafeProvider() },
+    {
+        id: "cloudflare-workers-ai",
+        name: "Cloudflare Workers AI",
+        factory: () => cloudflareWorkersAIProvider(),
+    },
+    { id: "baseten", name: "Baseten", factory: () => basetenProvider() },
+    {
+        id: "vercel-ai-gateway",
+        name: "Vercel AI Gateway",
+        factory: () => vercelAIGatewayProvider(),
+    },
 ];
 
 /**
@@ -463,7 +484,17 @@ export class ModelRegistry {
             const built = factory();
             const template = built.getModels()[0];
             const api = template ? fromPiApi(template.api) : undefined;
-            const baseUrl = built.baseUrl ?? template?.baseUrl;
+            const baseUrl =
+                built.baseUrl ?? template?.baseUrl ?? built.getAllModels?.()?.[0]?.baseUrl;
+            const classifierModels: ClassifierModelInfo[] = this.models
+                .getModelsOfType("classifier", id)
+                .map((m) => ({
+                    provider: m.provider,
+                    id: m.id,
+                    name: m.name,
+                    api: m.api,
+                    contextWindow: m.contextWindow,
+                }));
             // Hidden statics are filtered out of the catalog, so read them off
             // the factory's own list — the settings UI offers them for restore.
             const hiddenIds = this.hiddenModels[id] ?? [];
@@ -491,6 +522,7 @@ export class ModelRegistry {
                 baseUrl,
                 api,
                 models,
+                ...(classifierModels.length > 0 ? { classifierModels } : {}),
             };
         });
         const customs: ProviderInfo[] = this.customProviders.map((cfg) => {

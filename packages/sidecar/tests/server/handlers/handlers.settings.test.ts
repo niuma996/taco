@@ -120,6 +120,14 @@ describe("settings.write on a real server", () => {
         const denylisted = await evaluate(next, "ls -a");
         assert.equal(denylisted.evaluation.behavior, "ask");
         assert.equal(denylisted.evaluation.matchedList, "deny");
+
+        await write({
+            commandPermissionsEdit: { mode: "full", decisionModel: "typesafe/jev-latest" },
+        });
+        assert.equal(readGlobalConfig().commandPermissions?.mode, "full");
+        assert.equal(readGlobalConfig().commandPermissions?.decisionModel, "typesafe/jev-latest");
+        await write({ commandPermissionsEdit: { decisionModel: null } });
+        assert.equal(readGlobalConfig().commandPermissions?.decisionModel, undefined);
     });
 
     it("announces custom-provider changes once and ignores identical writes", async (t) => {

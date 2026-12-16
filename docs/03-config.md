@@ -190,6 +190,25 @@ extension-qualified rule matches the bare invocation. This applies inside
 `cmd /c "…"` wrappers as well, whose inner command line is evaluated with the
 same rules; deny rules widen symmetrically.
 
+`commandPermissions.mode` supports `"ask"`, `"auto"`, and `"full"` (desktop
+settings only; IM channel policies and `config.patch` only allow `"ask"` and
+`"auto"`, and `decisionModel` is also configured only in desktop settings). In
+`"auto"` mode, commands that static analysis marks `ask` (except user `deny`
+rules, privilege-escalation blocks, protected Taco config paths such as
+`taco.json`/`channels/`/`signing/`/`desktop.json`, and read-only contexts) are
+first reviewed by a model using the fallback chain
+`commandPermissions.decisionModel` (a configured native `pi-ai` classifier
+model such as TypeSafe Jev, OpenAI Decisions, OpenRouter System One,
+Cloudflare Workers AI, Baseten, or Vercel AI Gateway via `classify()`) →
+`liteModel` → active session model → default model. When `decisionModel` is
+unset or unavailable, Taco automatically falls back directly to `liteModel` →
+active session model → default model. A valid
+classifier `"ask"` verdict is authoritative and stops fallback; only missing,
+unavailable, or failing classifier calls fall back down the chain, and only
+explicit `"allow"` verdicts run without prompting. In `"full"` mode, all commands
+run without prompting except user `deny` rules (`ask`) and privilege-escalation
+commands (`deny`).
+
 ### Safe view (returned by `settings.get` / `settings.write`)
 
 `TacoGlobalConfigView` strips secret-bearing fields before the value

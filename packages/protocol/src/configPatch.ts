@@ -49,6 +49,7 @@ export type GlobalConfigPatch = Partial<
         removeAllow?: CommandPermissionRule[];
         addDeny?: CommandPermissionRule[];
         removeDeny?: CommandPermissionRule[];
+        decisionModel?: string | null;
     };
     defaultModel?: string | null;
     defaultProvider?: string | null;
