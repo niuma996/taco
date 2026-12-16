@@ -18,12 +18,16 @@ const outFile = join(here, "..", "src", "components", "settings", "providerIconP
 /** Files to extract, in the order they appear in the generated module. */
 const FILES = [
     "anthropic.svg",
+    "baseten.svg",
     "deepseek.svg",
     "gemini.svg",
     "minimax.svg",
     "moonshot.svg",
     "openai.svg",
     "openrouter.svg",
+    "typesafeai.svg",
+    "vercel.svg",
+    "workersai.svg",
     "xai.svg",
     "zai.svg",
 ];

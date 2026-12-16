@@ -23,6 +23,10 @@ icons stay legible in both dark and light mode.
 | `zai.svg` | `zai`, `zai-coding-cn` |
 | `minimax.svg` | `minimax`, `minimax-cn` |
 | `openrouter.svg` | `openrouter` |
+| `typesafeai.svg` | `typesafe` |
+| `workersai.svg` | `cloudflare-workers-ai` |
+| `baseten.svg` | `baseten` |
+| `vercel.svg` | `vercel-ai-gateway` |
 
 ## Trademarks
 

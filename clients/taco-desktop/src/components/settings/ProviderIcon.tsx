@@ -13,38 +13,10 @@
  * `assets/provider-icons/` by `scripts/generate-provider-icons.mjs`.
  *
  * Providers without a vendored mark — every custom provider, and any built-in
- * added later — get a letter badge taken from the provider name. Names without
+ * added later — get a plain initial taken from the provider name. Names without
  * an ASCII letter (e.g. Chinese-only) fall back to a neutral glyph.
  */
-import {
-    Box,
-    CircleLetterA,
-    CircleLetterB,
-    CircleLetterC,
-    CircleLetterD,
-    CircleLetterE,
-    CircleLetterF,
-    CircleLetterG,
-    CircleLetterH,
-    CircleLetterI,
-    CircleLetterJ,
-    CircleLetterK,
-    CircleLetterL,
-    CircleLetterM,
-    CircleLetterN,
-    CircleLetterO,
-    CircleLetterP,
-    CircleLetterQ,
-    CircleLetterR,
-    CircleLetterS,
-    CircleLetterT,
-    CircleLetterU,
-    CircleLetterV,
-    CircleLetterW,
-    CircleLetterX,
-    CircleLetterY,
-    CircleLetterZ,
-} from "lucide-react";
+import { Box } from "lucide-react";
 import { PROVIDER_ICON_SHAPES } from "./providerIconPaths.ts";
 
 /** Provider id → shape. Chinese-region variants reuse the global brand. */
@@ -61,6 +33,10 @@ const PROVIDER_SHAPES: Readonly<Record<string, keyof typeof PROVIDER_ICON_SHAPES
     minimax: "minimax",
     "minimax-cn": "minimax",
     openrouter: "openrouter",
+    typesafe: "typesafeai",
+    "cloudflare-workers-ai": "workersai",
+    baseten: "baseten",
+    "vercel-ai-gateway": "vercel",
 };
 
 /**
@@ -78,47 +54,17 @@ function maskFor(shape: (typeof PROVIDER_ICON_SHAPES)[string]): string {
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
-/** Letter badges keyed by uppercase initial. Explicit so bundlers tree-shake. */
-const LETTER_MARKS = {
-    A: CircleLetterA,
-    B: CircleLetterB,
-    C: CircleLetterC,
-    D: CircleLetterD,
-    E: CircleLetterE,
-    F: CircleLetterF,
-    G: CircleLetterG,
-    H: CircleLetterH,
-    I: CircleLetterI,
-    J: CircleLetterJ,
-    K: CircleLetterK,
-    L: CircleLetterL,
-    M: CircleLetterM,
-    N: CircleLetterN,
-    O: CircleLetterO,
-    P: CircleLetterP,
-    Q: CircleLetterQ,
-    R: CircleLetterR,
-    S: CircleLetterS,
-    T: CircleLetterT,
-    U: CircleLetterU,
-    V: CircleLetterV,
-    W: CircleLetterW,
-    X: CircleLetterX,
-    Y: CircleLetterY,
-    Z: CircleLetterZ,
-} as const;
-
 /**
  * The first ASCII letter of `name`, uppercased. A `custom:` provider id
  * standing in for the name (the model menu groups by id) is stripped first,
  * otherwise every custom provider would badge as "C".
  */
-function letterMarkOf(name: string): (typeof LETTER_MARKS)[keyof typeof LETTER_MARKS] | undefined {
+function letterOf(name: string): string | undefined {
     const letter = name
         .replace(/^custom:/, "")
         .match(/[a-z]/i)?.[0]
         ?.toUpperCase();
-    return letter ? LETTER_MARKS[letter as keyof typeof LETTER_MARKS] : undefined;
+    return letter;
 }
 
 export interface ProviderIconProps {
@@ -131,7 +77,7 @@ export interface ProviderIconProps {
 }
 
 /**
- * Render the provider's brand mark, or a letter badge when the provider has
+ * Render the provider's brand mark, or a plain initial when the provider has
  * none. The card is a button that already carries an accessible name, so the
  * mark itself is decorative.
  */
@@ -139,10 +85,14 @@ export function ProviderIcon(props: ProviderIconProps) {
     const key = PROVIDER_SHAPES[props.providerId];
     const shape = key ? PROVIDER_ICON_SHAPES[key] : undefined;
     if (!shape) {
-        const Mark = letterMarkOf(props.name) ?? Box;
+        const letter = letterOf(props.name);
         return (
             <span className="provider-icon provider-icon--fallback" aria-hidden="true">
-                <Mark size={props.size ?? 16} strokeWidth={1.7} />
+                {letter ? (
+                    <span className="provider-icon-letter">{letter}</span>
+                ) : (
+                    <Box size={props.size ?? 16} strokeWidth={1.7} />
+                )}
             </span>
         );
     }

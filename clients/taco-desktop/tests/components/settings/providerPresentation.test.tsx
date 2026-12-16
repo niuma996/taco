@@ -59,13 +59,13 @@ describe("AppearanceTab option cards", () => {
 describe("ProviderIcon", () => {
     it("badges a custom provider with its name's initial", () => {
         const { container } = render(<ProviderIcon providerId="custom:acme" name="Acme Corp" />);
-        expect(container.querySelector(".lucide-circle-letter-a")).not.toBeNull();
+        expect(container.querySelector(".provider-icon-letter")?.textContent).toBe("A");
     });
 
     it("derives the letter past a custom: id used as the name", () => {
         // The model menu groups by provider id and passes it as `name`.
         const { container } = render(<ProviderIcon providerId="custom:foo" name="custom:foo" />);
-        expect(container.querySelector(".lucide-circle-letter-f")).not.toBeNull();
+        expect(container.querySelector(".provider-icon-letter")?.textContent).toBe("F");
     });
 
     it("falls back to the neutral glyph when the name has no ASCII letter", () => {
