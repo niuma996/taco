@@ -1070,9 +1070,9 @@ button.topbar-context-indicator {
 .task-panel {
     width: var(--right-panel-width);
     flex-shrink: 0;
-    /* Top inset matches .subagent-panel's header padding so the three right
-       panels don't start their headers at different heights. */
-    padding: var(--space-2) var(--space-3) var(--space-3);
+    /* Top inset matches the other right panels' header gutters so all four
+       headers start at the same height and clear the --r-xl corners. */
+    padding: var(--space-3);
     overflow-y: auto;
     /* DESIGN.md logic-drawer: a floating panel inset 10px from the stage's
        top / bottom / right edges, --r-xl corners, its own surface and shadow. */
@@ -1099,12 +1099,13 @@ button.topbar-context-indicator {
 }
 
 /* The visible cue is a hairline on the panel's edge, not the whole hit strip —
-   a solid 4px accent bar reads as decoration instead of affordance. */
+   a solid 4px accent bar reads as decoration instead of affordance. Inset
+   from the top and bottom so the --r-xl corners don't clip it. */
 .right-panel-resize::after {
     content: "";
     position: absolute;
-    top: 0;
-    bottom: 0;
+    top: var(--space-3);
+    bottom: var(--space-3);
     left: 0;
     width: 1px;
     background: transparent;

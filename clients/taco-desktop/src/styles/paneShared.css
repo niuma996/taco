@@ -108,9 +108,10 @@
     background: var(--bg-tonal);
 }
 
-/* Closed search sits beside a 22x22 IconButton in the pane header; match its
-   box so the two icons share one center line. */
-.pane-header .pane-search:not(.open) {
+/* Closed search sits beside a 22x22 IconButton in the pane header and in the
+   right-panel topbar; match its box so the two icons share one center line. */
+.pane-header .pane-search:not(.open),
+.right-panel-actions .pane-search:not(.open) {
     height: 22px;
 }
 
@@ -178,6 +179,13 @@
 
 .pane-search-toggle.active {
     color: var(--accent-control);
+}
+
+/* ui-icon-btn--sm pins the toggle to 18px, which also defeats its stretch;
+   size and center it to the 22x22 close button beside it instead. */
+.right-panel-actions .pane-search-toggle {
+    height: 22px;
+    align-self: center;
 }
 
 /* Open state: hover only shifts the icon colour — no background, so nothing

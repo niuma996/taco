@@ -619,8 +619,8 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    /* Top inset matches .subagent-panel's header padding — see .task-panel. */
-    padding: 8px 12px 12px;
+    /* Top inset matches the other right panels' header gutters — see .task-panel. */
+    padding: 12px;
     /* Same floating logic-drawer geometry as .task-panel. */
     margin: 10px 10px 10px 0;
     border: none;

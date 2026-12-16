@@ -1134,6 +1134,13 @@ button .bot-avatar-animated-host svg > g {
     overflow: hidden;
 }
 
+/* Same header gutter as .subagent-panel: RightPanel's topbar has no padding of
+   its own, and without one the title and close button sit inside the --r-xl
+   corner radius. */
+.bot-config-drawer .right-panel-topbar {
+    padding: var(--space-3) var(--space-3) 0;
+}
+
 .bot-config-drawer__body {
     flex: 1;
     min-height: 0;
