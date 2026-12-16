@@ -550,21 +550,26 @@ describe("ChatPane 用户消息导轨", () => {
         assert.equal(screen.queryByTestId("user-message-rail"), null);
     });
 
-    it("点击未挂载的条目会展开窗口并滚动到那条消息", async () => {
+    it("展开更早的窗口后导轨纳入新加载的条目并支持跳转", async () => {
         const scrollIntoView = vi
             .spyOn(Element.prototype, "scrollIntoView")
             .mockImplementation(() => {});
         try {
             renderPane(workspace({}, { messages: conversation(30) }));
             stubGeometry(chatColumn());
-            // The render window dropped the head of the conversation.
+            // The render window dropped the head of the conversation, so the
+            // guide only lists loaded rows while the count keeps the full total.
             assert.equal(document.querySelectorAll("[data-message-id]").length, 20);
+            assert.ok(screen.getByText("message.guideCountValue 30"));
+            assert.ok(screen.getByRole("button", { name: "message.guideItem 11" }));
+            assert.equal(screen.queryByRole("button", { name: "message.guideItem 1" }), null);
 
+            fireEvent.click(screen.getByRole("button", { name: "message.showEarlier 20" }));
             fireEvent.click(screen.getByRole("button", { name: "message.guideItem 1" }));
 
             await waitFor(() => assert.equal(scrollIntoView.mock.calls.length, 1));
             assert.deepEqual(scrollIntoView.mock.calls[0], [
-                { block: "center", behavior: "instant" },
+                { block: "center", behavior: "smooth" },
             ]);
             const target = scrollIntoView.mock.instances[0] as HTMLElement;
             assert.equal(target.dataset.messageId, "u0");

@@ -1,6 +1,6 @@
 {
   "name": "@taco-ai/acp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": false,
   "description": "ACP (Agent Client Protocol) bridge — serves editors over stdio JSON-RPC and forwards to the Taco daemon over its NDJSON socket.",
   "type": "module",

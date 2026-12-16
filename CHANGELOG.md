@@ -8,6 +8,46 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-16
+
+This release adds model-reviewed automatic command approvals, full-access mode,
+dedicated decision providers, and Windows permission rule improvements, plus
+fixes for context compaction and subagent error reporting.
+
+### Added
+
+- Model-reviewed auto approvals and full access: `auto` mode now uses a
+  decision model (`commandPermissions.decisionModel` → auxiliary → session →
+  default model) to approve safe commands and ask on uncertain ones. The new
+  `full` mode allows everything except your denylist (privilege escalation
+  stays blocked); both are configured in desktop settings. — `sidecar` +
+  `desktop` + `protocol`
+- Dedicated decision providers: supports decision models from TypeSafe,
+  Cloudflare Workers AI, Baseten, and Vercel AI Gateway, configured in Settings
+  → Permissions (existing chat providers reuse their API key). — `desktop` +
+  `sidecar`
+- Windows permission rules: checks commands inside `cmd /c "…"` wrappers, and
+  lets bare rules like `mycli *` match `.exe` / `.cmd` / `.bat` / `.ps1`
+  variants for both allow and deny lists. — `sidecar`
+
+### Fixed
+
+- Context compaction: recovers replies and Work results when compaction
+  finishes at the end of a turn, and skips empty automatic or pinned
+  compactions. — `sidecar`
+- Claude Code subagents: surfaces real API and compaction errors from the CLI
+  instead of a generic non-zero exit message, and shows live compaction
+  progress in the tool card. — `sidecar`
+- IM notices and message guide: redacts local paths and credentials in
+  background Work failure notices; the desktop message guide indexes the
+  loaded window and keeps its hover preview open. — `sidecar` + `desktop`
+
+### Upgrade notes
+
+- Wire protocol remains `3.0` (compatible with `0.5.0`). `full` mode and
+  `decisionModel` are desktop-only settings and cannot be enabled by agents or
+  IM policies. — `all`
+
 ## [0.5.0] — 2026-12-15
 
 This release moves the sidecar wire to JSON-RPC 2.0 (protocol 3.0), adds
