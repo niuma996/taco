@@ -55,7 +55,7 @@ describe("useStableUserMessageGuide", () => {
         messages = [userMessage("u1", "hello again")];
         rerender();
         assert.notEqual(result.current, first);
-        assert.equal(result.current[0]?.text, "hello again");
+        assert.equal(result.current.entries[0]?.text, "hello again");
     });
 
     it("derives new entries when the message indexes shift", () => {
@@ -67,7 +67,7 @@ describe("useStableUserMessageGuide", () => {
         messages = [assistantMessage("a0", "earlier"), userMessage("u1", "hello")];
         rerender();
         assert.notEqual(result.current, first);
-        assert.equal(result.current[0]?.messageIndex, 1);
+        assert.equal(result.current.entries[0]?.messageIndex, 1);
     });
 
     it("derives new entries when an image changes", () => {
@@ -88,6 +88,42 @@ describe("useStableUserMessageGuide", () => {
         rerender();
         assert.notEqual(result.current, first);
     });
+
+    it("only indexes the loaded window while keeping session-wide ordinals and total", () => {
+        const messages: UiMessage[] = [
+            userMessage("u1", "one"),
+            assistantMessage("a1", "reply"),
+            userMessage("u2", "two"),
+            assistantMessage("a2", "reply"),
+            userMessage("u3", "three"),
+        ];
+        let start = 2;
+        const { result, rerender } = renderHook(() => useStableUserMessageGuide(messages, start));
+
+        assert.deepEqual(
+            result.current.entries.map((entry) => [entry.id, entry.messageIndex, entry.ordinal]),
+            [
+                ["u2", 2, 2],
+                ["u3", 4, 3],
+            ],
+        );
+        assert.equal(result.current.total, 3);
+
+        // The window expanding upward adds the older entry and keeps identity
+        // until something in the guide actually changes.
+        const before = result.current;
+        rerender();
+        assert.equal(result.current, before);
+
+        start = 0;
+        rerender();
+        assert.notEqual(result.current, before);
+        assert.deepEqual(
+            result.current.entries.map((entry) => entry.id),
+            ["u1", "u2", "u3"],
+        );
+        assert.equal(result.current.total, 3);
+    });
 });
 
 describe("UserMessageGuide — 渲染次数", () => {
@@ -99,7 +135,7 @@ describe("UserMessageGuide — 渲染次数", () => {
                 userMessage("u1", "hello"),
                 assistantMessage("a1", "hi"),
             ]);
-            const entries = useStableUserMessageGuide(messages);
+            const { entries } = useStableUserMessageGuide(messages);
             return (
                 <>
                     <UserMessageGuide entries={entries} activeId="u1" onNavigate={onNavigate} />
@@ -147,7 +183,7 @@ describe("UserMessageGuide — 渲染次数", () => {
                 revealTo,
                 unpin,
             });
-            const entries = useStableUserMessageGuide(messages);
+            const { entries } = useStableUserMessageGuide(messages, start);
             return (
                 <>
                     <div ref={ref} />

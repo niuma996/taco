@@ -296,7 +296,7 @@ describe("user message guide", () => {
             },
             { id: "u2", kind: "user", text: "plain", ts: 2 },
         ];
-        const entries = buildUserMessageGuide(messages);
+        const { entries } = buildUserMessageGuide(messages);
         assert.equal(entries[0]?.attachments.length, 1);
         assert.deepEqual(entries[1]?.attachments, []);
     });

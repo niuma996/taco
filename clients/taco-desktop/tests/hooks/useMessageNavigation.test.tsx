@@ -62,7 +62,7 @@ class FakeResizeObserver {
 }
 
 function entry(id: string, messageIndex: number): UserMessageGuideEntry {
-    return { id, messageIndex, text: id, images: [], attachments: [] };
+    return { id, messageIndex, ordinal: messageIndex + 1, text: id, images: [], attachments: [] };
 }
 
 interface HarnessProps {

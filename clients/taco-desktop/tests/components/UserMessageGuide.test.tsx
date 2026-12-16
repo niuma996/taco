@@ -26,9 +26,9 @@ afterEach(cleanup);
 const IMAGE = { type: "image", data: "QUJD", mimeType: "image/png" } as const;
 
 const ENTRIES: UserMessageGuideEntry[] = [
-    { id: "u1", messageIndex: 1, text: "hello", images: [], attachments: [] },
-    { id: "u2", messageIndex: 2, text: "", images: [IMAGE], attachments: [] },
-    { id: "u3", messageIndex: 3, text: "after", images: [], attachments: [] },
+    { id: "u1", messageIndex: 1, ordinal: 1, text: "hello", images: [], attachments: [] },
+    { id: "u2", messageIndex: 2, ordinal: 2, text: "", images: [IMAGE], attachments: [] },
+    { id: "u3", messageIndex: 3, ordinal: 3, text: "after", images: [], attachments: [] },
 ];
 
 function marker(index: number): HTMLElement {
@@ -67,6 +67,24 @@ describe("UserMessageGuide — 计数与当前项", () => {
         render(<UserMessageGuide entries={ENTRIES} onNavigate={vi.fn()} />);
         expect(marker(1).getAttribute("aria-current")).toBeNull();
         expect(marker(2).getAttribute("aria-current")).toBeNull();
+    });
+
+    it("窗口条目的标签与预览沿用会话内的序号和总数", async () => {
+        const user = userEvent.setup({ delay: null });
+        const windowed: UserMessageGuideEntry[] = [
+            { id: "u6", messageIndex: 20, ordinal: 6, text: "six", images: [], attachments: [] },
+            { id: "u7", messageIndex: 22, ordinal: 7, text: "seven", images: [], attachments: [] },
+        ];
+        render(
+            <UserMessageGuide entries={windowed} total={9} activeId="u6" onNavigate={vi.fn()} />,
+        );
+        expect(screen.getByText("message.guideCountValue 9")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "message.guideItem 1" })).toBeNull();
+        expect(screen.getByRole("button", { name: "message.guideItem 6" })).toBeTruthy();
+
+        await user.hover(marker(7));
+        const preview = await screen.findByTestId("user-message-preview-u7");
+        expect(within(preview).getByText("message.guidePosition 7 9")).toBeTruthy();
     });
 });
 
@@ -115,6 +133,7 @@ describe("UserMessageGuide — 键盘交互", () => {
         const many: UserMessageGuideEntry[] = Array.from({ length: 10 }, (_, i) => ({
             id: `u${i}`,
             messageIndex: i,
+            ordinal: i + 1,
             text: "",
             images: [],
             attachments: [],
@@ -137,7 +156,14 @@ describe("UserMessageGuide — 悬停预览", () => {
     it("预览保留原始多行文本", async () => {
         const user = userEvent.setup({ delay: null });
         const entries: UserMessageGuideEntry[] = [
-            { id: "u1", messageIndex: 0, text: "line one\nline two", images: [], attachments: [] },
+            {
+                id: "u1",
+                messageIndex: 0,
+                ordinal: 1,
+                text: "line one\nline two",
+                images: [],
+                attachments: [],
+            },
         ];
         render(<UserMessageGuide entries={entries} onNavigate={vi.fn()} />);
 
@@ -173,7 +199,7 @@ describe("UserMessageGuide — 悬停预览", () => {
                 text: "",
                 userSegments: [{ type: "quote", kind: "text", text: "prior message" }],
             },
-        ]);
+        ]).entries;
         render(<UserMessageGuide entries={entries} onNavigate={vi.fn()} />);
         await user.hover(marker(1));
         const preview = await screen.findByTestId("user-message-preview-u1");
@@ -183,7 +209,7 @@ describe("UserMessageGuide — 悬停预览", () => {
     it("空消息显示空占位", async () => {
         const user = userEvent.setup({ delay: null });
         const entries: UserMessageGuideEntry[] = [
-            { id: "u1", messageIndex: 0, text: "", images: [], attachments: [] },
+            { id: "u1", messageIndex: 0, ordinal: 1, text: "", images: [], attachments: [] },
         ];
         render(<UserMessageGuide entries={entries} onNavigate={vi.fn()} />);
 
@@ -197,7 +223,14 @@ describe("UserMessageGuide — 悬停预览", () => {
     it("超长文本被截断并给出提示", async () => {
         const user = userEvent.setup({ delay: null });
         const entries: UserMessageGuideEntry[] = [
-            { id: "u1", messageIndex: 0, text: "x".repeat(900), images: [], attachments: [] },
+            {
+                id: "u1",
+                messageIndex: 0,
+                ordinal: 1,
+                text: "x".repeat(900),
+                images: [],
+                attachments: [],
+            },
         ];
         render(<UserMessageGuide entries={entries} onNavigate={vi.fn()} />);
 
@@ -253,6 +286,29 @@ describe("UserMessageGuide — 悬停预览", () => {
 
         expect(screen.queryByTestId("user-message-preview-u2")).toBeNull();
         expect(await screen.findByTestId("user-message-preview-u1")).toBeTruthy();
+    });
+
+    it("从标记移向预览卡时预览保持可点选", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onNavigate = vi.fn();
+        render(<UserMessageGuide entries={ENTRIES} activeId="u2" onNavigate={onNavigate} />);
+
+        await user.hover(marker(2));
+        const preview = await screen.findByTestId("user-message-preview-u2");
+
+        // Leave the marker, cross the gap, then enter the card: the close
+        // timer has to survive the travel and stop once the card is hovered.
+        fireEvent.pointerLeave(marker(2));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(screen.queryByTestId("user-message-preview-u2")).toBeTruthy();
+
+        fireEvent.pointerEnter(preview);
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        expect(screen.queryByTestId("user-message-preview-u2")).toBeTruthy();
+        await user.click(
+            within(preview).getByRole("button", { name: "message.guidePreviewAction 2" }),
+        );
+        expect(onNavigate).toHaveBeenCalledTimes(1);
     });
 
     it("导轨滚动时关闭当前预览", async () => {

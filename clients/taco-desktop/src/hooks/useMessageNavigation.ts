@@ -1,12 +1,11 @@
 /**
  * useMessageNavigation — jump the chat to a user message picked in the guide.
  *
- * The guide indexes every user message of the session, including rows the
- * render window has not mounted, so a jump has two shapes: the target is
- * already on screen, or it still has to be revealed. This hook owns both. It
- * releases the bottom follow, reveals the target when the window does not
- * cover it, scrolls it into the middle of the viewport and keeps it there
- * while the revealed rows finish rendering.
+ * The guide indexes the loaded window's user messages, so a jump normally
+ * lands on a mounted row; the reveal path stays for a target the window does
+ * not cover. This hook owns both. It releases the bottom follow, reveals the
+ * target when the window does not cover it, scrolls it into the middle of the
+ * viewport and keeps it there while the revealed rows finish rendering.
  *
  * Two positions come out of it. `activeId` is the message the chat is
  * showing: it follows the scroll position, but a jump holds it, so the guide

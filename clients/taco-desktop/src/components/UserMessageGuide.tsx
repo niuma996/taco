@@ -3,8 +3,8 @@
  * session.
  *
  * The rail is a controlled component: `entries` is derived by the caller from
- * the full message list (so the rail lists messages the render window has not
- * mounted yet), `activeId` names the message the chat is currently showing,
+ * the loaded render window (so the rail only lists the user messages the chat
+ * has revealed), `activeId` names the message the chat is currently showing,
  * and `onNavigate` is the only way to ask for a jump. Scrolling the chat is
  * not this component's business — it only moves its own rail.
  *
@@ -31,17 +31,19 @@ const PREVIEW_TEXT_LIMIT = 800;
 const PREVIEW_IMAGE_LIMIT = 4;
 
 export interface UserMessageGuideProps {
-    /** Every user message of the session, in order. */
+    /** User messages of the loaded window, in order. */
     entries: readonly UserMessageGuideEntry[];
     /** Id of the message the chat is currently showing. */
     activeId?: string;
+    /** Total user messages of the session; defaults to the loaded entries' count. */
+    total?: number;
     /** Called with the entry the user picked. */
     onNavigate: (entry: UserMessageGuideEntry) => void;
 }
 
 interface GuidePreviewProps {
     entry: UserMessageGuideEntry;
-    /** 1-based position of the entry in the rail. */
+    /** 1-based position of the entry among the session's user messages. */
     index: number;
     total: number;
     onNavigate: (entry: UserMessageGuideEntry) => void;
@@ -133,6 +135,7 @@ function GuidePreview({ entry, index, total, onNavigate }: GuidePreviewProps) {
 export const UserMessageGuide = memo(function UserMessageGuide({
     entries,
     activeId,
+    total = entries.length,
     onNavigate,
 }: UserMessageGuideProps) {
     const { t } = useT();
@@ -235,9 +238,7 @@ export const UserMessageGuide = memo(function UserMessageGuide({
 
     return (
         <nav className="user-message-guide" aria-label={t("message.guideLabel")}>
-            <span className="sr-only">
-                {t("message.guideCountValue", { count: entries.length })}
-            </span>
+            <span className="sr-only">{t("message.guideCountValue", { count: total })}</span>
             <div
                 className="user-message-guide__rail"
                 data-testid="user-message-rail"
@@ -252,13 +253,17 @@ export const UserMessageGuide = memo(function UserMessageGuide({
                             if (!open) handlePreviewClose(entry.id);
                         }}
                         openDelay={0}
-                        closeDelay={0}
+                        // The card sits a sideOffset away from the marker; a
+                        // zero close delay unmounts it while the pointer is
+                        // crossing that gap. Entering the card cancels this
+                        // timer, so the delay only covers the travel.
+                        closeDelay={300}
                     >
                         <HoverCard.Trigger asChild>
                             <button
                                 type="button"
                                 className="user-message-guide__marker"
-                                aria-label={t("message.guideItem", { index: index + 1 })}
+                                aria-label={t("message.guideItem", { index: entry.ordinal })}
                                 aria-current={activeId === entry.id ? "location" : undefined}
                                 tabIndex={index === focusIndex ? 0 : -1}
                                 onFocus={() => setPreviewId(entry.id)}
@@ -285,8 +290,8 @@ export const UserMessageGuide = memo(function UserMessageGuide({
                                 >
                                     <GuidePreview
                                         entry={entry}
-                                        index={index + 1}
-                                        total={entries.length}
+                                        index={entry.ordinal}
+                                        total={total}
                                         onNavigate={navigateFromPreview}
                                     />
                                 </HoverCard.Content>

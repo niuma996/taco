@@ -364,9 +364,12 @@ export function ChatPane(props: ChatPaneProps) {
         revealTo,
     } = useMessageWindow(messages, ws?.activeSession, mainRef);
 
-    // The guide indexes every user message of the session, including the rows
-    // the render window has not mounted yet.
-    const guideEntries = useStableUserMessageGuide(messages);
+    // The guide indexes the loaded window's user messages, so it grows upward
+    // with the render window instead of carrying the whole session.
+    const { entries: guideEntries, total: guideTotal } = useStableUserMessageGuide(
+        messages,
+        windowStart,
+    );
     // The rail belongs to a real conversation: the skeleton and the empty chat
     // have no user messages to index.
     const guideEnabled = !showSkeleton && !isEmptyChat;
@@ -807,14 +810,15 @@ export function ChatPane(props: ChatPaneProps) {
                     </footer>
                 </main>
             </div>
-            {/* The rail is an overlay of .main-col: it indexes the session's
-                user messages without taking part in the chat's scroll. One
-                user message leaves nothing to jump between, so the rail
-                only appears once there is a choice to make. */}
+            {/* The rail is an overlay of .main-col: it indexes the loaded
+                window's user messages without taking part in the chat's
+                scroll. One user message leaves nothing to jump between, so
+                the rail only appears once there is a choice to make. */}
             {guideEnabled && guideEntries.length > 1 && (
                 <UserMessageGuide
                     entries={guideEntries}
                     activeId={activeId}
+                    total={guideTotal}
                     onNavigate={navigate}
                 />
             )}
