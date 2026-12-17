@@ -127,6 +127,12 @@ function within(root: string, target: string): boolean {
     return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+function mapIntoRoot(lexicalRoot: string, realRoot: string, candidate: string): string | undefined {
+    if (within(realRoot, candidate)) return candidate;
+    if (within(lexicalRoot, candidate)) return resolve(realRoot, relative(lexicalRoot, candidate));
+    return undefined;
+}
+
 function checkName(name: string): void {
     if (SENSITIVE.test(name)) throw new Error("Artifact contains a sensitive path.");
     if (
@@ -341,6 +347,19 @@ export class ArtifactStore {
         return join(this.root, artifactKey(workspace, sessionId));
     }
 
+    private async withStaging<T>(
+        scope: string,
+        body: (temporary: string, content: string) => Promise<T>,
+    ): Promise<T> {
+        const temporary = await mkdtemp(join(scope, ".staging-"));
+        const content = join(temporary, "content");
+        try {
+            return await body(temporary, content);
+        } finally {
+            await rm(temporary, { recursive: true, force: true });
+        }
+    }
+
     private recordDir(workspace: string, sessionId: string, id: string): string {
         if (!ID.test(id)) throw new Error("Invalid artifact ID.");
         return join(this.scope(workspace, sessionId), id);
@@ -416,17 +435,16 @@ export class ArtifactStore {
                 if (!realStaging) {
                     throw new Error("Use a workspace-relative artifact path.");
                 }
-                const lexicalStaging = resolve(input.stagingRoot);
-                const candidate = resolve(input.path);
-                if (within(realStaging, candidate)) {
-                    root = realStaging;
-                    source = candidate;
-                } else if (within(lexicalStaging, candidate)) {
-                    root = realStaging;
-                    source = resolve(realStaging, relative(lexicalStaging, candidate));
-                } else {
+                const mapped = mapIntoRoot(
+                    resolve(input.stagingRoot),
+                    realStaging,
+                    resolve(input.path),
+                );
+                if (!mapped) {
                     throw new Error("Use a workspace-relative artifact path.");
                 }
+                root = realStaging;
+                source = mapped;
             } else {
                 root = await realpath(input.cwd);
                 source = resolve(root, input.path);
@@ -450,56 +468,59 @@ export class ArtifactStore {
             const managed: ManagedItem[] = [];
             const scope = this.scope(workspace, sessionId);
             const budget = await this.computeBudget(scope);
-            const temporary = await mkdtemp(join(scope, ".staging-"));
-            const content = join(temporary, "content");
-            const entries: string[] = [];
-            let size = 0;
-            const copy = async (from: string, to: string, relativeName: string, depth: number) => {
-                signal?.throwIfAborted();
-                if (
-                    depth > 32 ||
-                    entries.length >= MAX_ENTRIES ||
-                    Buffer.byteLength(relativeName) > 1024
-                )
-                    throw new Error("Artifact exceeds the directory entry limit.");
-                const desc = await checkedPath(root, from);
-                // If the turn wrapper itself was published, only its snapshotted top-level children are managed.
-                if (
-                    rootIdentity &&
-                    outbound &&
-                    (source === outbound.root ? depth === 1 : depth === 0)
-                ) {
-                    managed.push({
-                        path: relative(outbound.root, from),
-                        kind: desc.isDirectory() ? "directory" : "file",
-                        identity: fileIdentity(desc),
-                    });
-                }
-                if (desc.isDirectory()) {
-                    if (relativeName) entries.push(`${relativeName}/`);
-                    await mkdir(to, { mode: 0o700 });
-                    const listing = await readdir(from);
-                    const portableNames = new Set<string>();
-                    for (const child of listing.sort()) {
-                        const folded = child.normalize("NFC").toLowerCase();
-                        if (portableNames.has(folded))
-                            throw new Error(
-                                "Artifact contains filenames that collide on other platforms.",
-                            );
-                        portableNames.add(folded);
-                        await copy(
-                            join(from, child),
-                            join(to, child),
-                            relativeName ? `${relativeName}/${child}` : child,
-                            depth + 1,
-                        );
+            return this.withStaging(scope, async (temporary, content) => {
+                const entries: string[] = [];
+                let size = 0;
+                const copy = async (
+                    from: string,
+                    to: string,
+                    relativeName: string,
+                    depth: number,
+                ) => {
+                    signal?.throwIfAborted();
+                    if (
+                        depth > 32 ||
+                        entries.length >= MAX_ENTRIES ||
+                        Buffer.byteLength(relativeName) > 1024
+                    )
+                        throw new Error("Artifact exceeds the directory entry limit.");
+                    const desc = await checkedPath(root, from);
+                    // If the turn wrapper itself was published, only its snapshotted top-level children are managed.
+                    if (
+                        rootIdentity &&
+                        outbound &&
+                        (source === outbound.root ? depth === 1 : depth === 0)
+                    ) {
+                        managed.push({
+                            path: relative(outbound.root, from),
+                            kind: desc.isDirectory() ? "directory" : "file",
+                            identity: fileIdentity(desc),
+                        });
                     }
-                    return;
-                }
-                size += await this.copyRegularFile(from, to, desc, budget - size, signal);
-                if (relativeName) entries.push(relativeName);
-            };
-            try {
+                    if (desc.isDirectory()) {
+                        if (relativeName) entries.push(`${relativeName}/`);
+                        await mkdir(to, { mode: 0o700 });
+                        const listing = await readdir(from);
+                        const portableNames = new Set<string>();
+                        for (const child of listing.sort()) {
+                            const folded = child.normalize("NFC").toLowerCase();
+                            if (portableNames.has(folded))
+                                throw new Error(
+                                    "Artifact contains filenames that collide on other platforms.",
+                                );
+                            portableNames.add(folded);
+                            await copy(
+                                join(from, child),
+                                join(to, child),
+                                relativeName ? `${relativeName}/${child}` : child,
+                                depth + 1,
+                            );
+                        }
+                        return;
+                    }
+                    size += await this.copyRegularFile(from, to, desc, budget - size, signal);
+                    if (relativeName) entries.push(relativeName);
+                };
                 await copy(source, content, "", 0);
                 const name = basename(source);
                 const title = input.title?.replace(/\p{Cc}/gu, "").trim();
@@ -553,9 +574,7 @@ export class ArtifactStore {
                         );
                 }
                 return record;
-            } finally {
-                await rm(temporary, { recursive: true, force: true });
-            }
+            });
         });
         if (result.delivery?.status === "pending") this.onPending?.();
         return result;
@@ -578,13 +597,8 @@ export class ArtifactStore {
 
             const lexicalPlansRoot = resolve(getPlansDir(input.cwd));
             const plansRoot = await realpath(lexicalPlansRoot);
-            const candidate = resolve(input.planPath);
-            let source: string;
-            if (within(plansRoot, candidate) && candidate !== plansRoot) {
-                source = candidate;
-            } else if (within(lexicalPlansRoot, candidate) && candidate !== lexicalPlansRoot) {
-                source = resolve(plansRoot, relative(lexicalPlansRoot, candidate));
-            } else {
+            const source = mapIntoRoot(lexicalPlansRoot, plansRoot, resolve(input.planPath));
+            if (source === undefined || source === plansRoot) {
                 throw new Error("Plan artifact path must be inside the plans directory.");
             }
             const name = basename(source);
@@ -611,9 +625,7 @@ export class ArtifactStore {
 
             const scope = this.scope(workspace, sessionId);
             const budget = await this.computeBudget(scope);
-            const temporary = await mkdtemp(join(scope, ".staging-"));
-            const content = join(temporary, "content");
-            try {
+            return this.withStaging(scope, async (temporary, content) => {
                 const size = await this.copyRegularFile(source, content, desc, budget, signal);
 
                 const title = input.title?.replace(/\p{Cc}/gu, "").trim();
@@ -640,9 +652,7 @@ export class ArtifactStore {
                 signal?.throwIfAborted();
                 await rename(temporary, dir);
                 return record;
-            } finally {
-                await rm(temporary, { recursive: true, force: true });
-            }
+            });
         });
     }
 
