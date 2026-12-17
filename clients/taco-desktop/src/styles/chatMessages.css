@@ -78,7 +78,9 @@
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-    padding: 0.25rem 0;
+    /* Horizontal inset matches the textarea's padding so the quote items stay
+       clear of the card's edges and rounded top corners. */
+    padding: var(--space-2) var(--space-3) var(--space-1);
     animation: ui-enter var(--duration-press) var(--ease-out);
 }
 
@@ -89,7 +91,6 @@
     padding: 0.35rem 0.5rem;
     border-radius: var(--r-sm);
     border: 1px solid var(--border-soft);
-    border-inline-start: 2px solid var(--text-faint);
     background: var(--bg-shell);
 }
 
