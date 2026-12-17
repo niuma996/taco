@@ -7,26 +7,14 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { scrubbedProcessEnv } from "../../models/providerKeyStore.ts";
+import { resolveCmdShimTarget, windowsPathDirs } from "../windowsShim.ts";
 
 const STDERR_TAIL_BYTES = 8192;
-
-/** Parse an npm/cmd-shim `.cmd` wrapper on Windows so Node can spawn it without a shell. */
-function resolveWindowsShim(shim: string): string | undefined {
-    let content: string;
-    try {
-        content = readFileSync(shim, "utf8");
-    } catch {
-        return undefined;
-    }
-    let target: string | undefined;
-    for (const match of content.matchAll(/"%(?:dp0%|~dp0)\\?([^"]+)"/gi)) target = match[1];
-    if (target === undefined) return undefined;
-    const resolved = resolve(dirname(shim), target.split("\\").join("/"));
-    return existsSync(resolved) && /\.(exe|js|mjs|cjs)$/i.test(resolved) ? resolved : undefined;
-}
+// Only JS files are routed through node (`process.execPath`); native binaries run directly.
+const ACP_LAUNCHABLE = /\.(exe|js|mjs|cjs)$/i;
 
 function resolveWindowsLaunch(
     command: string,
@@ -40,16 +28,12 @@ function resolveWindowsLaunch(
 
     if (/[\\/]/.test(command)) {
         if (/\.cmd$/i.test(command) && existsSync(command)) {
-            const target = resolveWindowsShim(command);
+            const target = resolveCmdShimTarget(command, ACP_LAUNCHABLE);
             if (target !== undefined) return launchResolved(target);
         }
         return { command, args };
     }
-    const rawPath = env.PATH ?? env.Path ?? "";
-    const dirs = rawPath
-        .split(";")
-        .map((dir) => dir.replace(/^"(.*)"$/, "$1"))
-        .filter(Boolean);
+    const dirs = windowsPathDirs(env);
     const hasExt = /\.[a-z0-9]+$/i.test(command);
     const names = hasExt ? [command] : [`${command}.exe`, `${command}.cmd`];
     for (const name of names) {
@@ -57,7 +41,7 @@ function resolveWindowsLaunch(
             const candidate = join(dir, name);
             if (!existsSync(candidate)) continue;
             if (!/\.cmd$/i.test(candidate)) return { command: candidate, args };
-            const target = resolveWindowsShim(candidate);
+            const target = resolveCmdShimTarget(candidate, ACP_LAUNCHABLE);
             if (target !== undefined) return launchResolved(target);
         }
     }

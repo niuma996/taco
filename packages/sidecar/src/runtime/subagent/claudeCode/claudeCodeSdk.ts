@@ -9,11 +9,12 @@
  * SDK 0.3.295.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { vendorPackageRoot, vendorPrefix } from "../../../lib/vendorPackage.ts";
+import { resolveCmdShimTarget, windowsPathDirs } from "../windowsShim.ts";
 
 const CLAUDE_CODE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
@@ -158,30 +159,9 @@ const CLI_MISSING_PROBLEM =
     "Claude Code subagents need the Claude Code CLI (`claude`) on PATH. " +
     "Install Claude Code and sign in, then retry.";
 
-/**
- * Resolve a Windows cmd-shim to the program it launches. Node refuses to
- * spawn a `.cmd` without a shell (CVE-2024-27980) and the SDK spawns without
- * one, so the shim's target is what has to be handed over. The last
- * `"%dp0%\…"` / `"%~dp0\…"` is the target: an earlier one belongs to the
- * node-executable probe cmd-shim writes when the target has a shebang.
- */
-function resolveWindowsShim(shim: string): string | undefined {
-    let content: string;
-    try {
-        content = readFileSync(shim, "utf8");
-    } catch {
-        return undefined;
-    }
-    let target: string | undefined;
-    for (const match of content.matchAll(/"%(?:dp0%|~dp0)\\?([^"]+)"/gi)) target = match[1];
-    if (target === undefined) return undefined;
-    const resolved = resolve(dirname(shim), target.split("\\").join("/"));
-    // The SDK launches a JS target through node and anything else as a native
-    // binary, so a target it cannot launch is no better than the shim itself.
-    return existsSync(resolved) && /\.(exe|js|mjs|cjs|ts|tsx|jsx)$/i.test(resolved)
-        ? resolved
-        : undefined;
-}
+// The SDK launches a JS/TS target through node and anything else as a native
+// binary, so a target it cannot launch is no better than the shim itself.
+const CLAUDE_LAUNCHABLE = /\.(exe|js|mjs|cjs|ts|tsx|jsx)$/i;
 
 /**
  * Locate `claude` on PATH. The sidecar merges the login-shell PATH into
@@ -193,11 +173,7 @@ export function findClaudeExecutable(
     platform: NodeJS.Platform = process.platform,
 ): ClaudeExecutableLookup {
     const isWin = platform === "win32";
-    const rawPath = env.PATH ?? (isWin ? env.Path : undefined) ?? "";
-    const dirs = rawPath
-        .split(isWin ? ";" : ":")
-        .map((dir) => (isWin ? dir.replace(/^"(.*)"$/, "$1") : dir))
-        .filter(Boolean);
+    const dirs = isWin ? windowsPathDirs(env) : (env.PATH ?? "").split(":").filter(Boolean);
     const names = isWin ? ["claude.exe", "claude.cmd"] : ["claude"];
     let unusable: string | undefined;
     // One whole-PATH pass per name, so a `claude.exe` further down wins over a
@@ -207,7 +183,7 @@ export function findClaudeExecutable(
             const candidate = join(dir, name);
             if (!existsSync(candidate)) continue;
             if (!name.endsWith(".cmd")) return { path: candidate };
-            const target = resolveWindowsShim(candidate);
+            const target = resolveCmdShimTarget(candidate, CLAUDE_LAUNCHABLE);
             if (target !== undefined) return { path: target };
             unusable ??= candidate;
         }
