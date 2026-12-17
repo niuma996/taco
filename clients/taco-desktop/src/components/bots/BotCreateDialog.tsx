@@ -1,12 +1,8 @@
-import type {
-    BotsCreateParams,
-    BotTemplateDefaultJob,
-    BotTemplateSummary,
-    BotUnattendedPolicy,
-} from "@taco-ai/protocol";
+import type { BotsCreateParams, BotTemplateSummary, BotUnattendedPolicy } from "@taco-ai/protocol";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n/useI18n";
 import { pickDefaultBotAvatar } from "../../lib/botAvatar";
+import { formatJobSchedule } from "../../lib/formatJobSchedule";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
 import { Modal } from "../ui/Modal";
@@ -15,17 +11,6 @@ import { Switch } from "../ui/Switch";
 import { Textarea } from "../ui/Textarea";
 import { TextInput } from "../ui/TextInput";
 import { BotAvatarPicker } from "./BotAvatarPicker";
-
-function formatDefaultJobSchedule(
-    job: BotTemplateDefaultJob,
-    formatEvery: (mins: number) => string,
-): string {
-    if (job.schedule.kind === "cron") {
-        return job.schedule.tz ? `${job.schedule.expr} (${job.schedule.tz})` : job.schedule.expr;
-    }
-    const mins = Math.max(1, Math.round(job.schedule.ms / 60_000));
-    return formatEvery(mins);
-}
 
 export interface BotCreateDialogProps {
     open: boolean;
@@ -211,7 +196,7 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                                         {job.name}
                                     </span>
                                     <code className="bot-template-jobs-preview__sched">
-                                        {formatDefaultJobSchedule(job, (mins) =>
+                                        {formatJobSchedule(job.schedule, (mins) =>
                                             t("bots.scheduleEveryMinutes", { count: mins }),
                                         )}
                                     </code>

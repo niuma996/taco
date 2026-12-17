@@ -15,6 +15,7 @@
 import { IMAGE_INPUT_MAX_BASE64_LENGTH } from "@taco-ai/protocol";
 import type { TSchema } from "typebox";
 import { isModelImageMime, sniffImageMime } from "../attachments/mimeType.ts";
+import { errorMessage } from "../lib/errorMessage.ts";
 import type {
     AgentHarnessTool,
     AgentToolResult,
@@ -206,10 +207,10 @@ export function createMcpToolAdapter(
                     content: [
                         {
                             type: "text",
-                            text: `[mcp ${serverId} ${rawName} failed] ${messageOf(err)}`,
+                            text: `[mcp ${serverId} ${rawName} failed] ${errorMessage(err)}`,
                         },
                     ],
-                    details: { isError: true, error: messageOf(err) },
+                    details: { isError: true, error: errorMessage(err) },
                 };
             }
             return {
@@ -218,8 +219,4 @@ export function createMcpToolAdapter(
             };
         },
     };
-}
-
-function messageOf(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
 }

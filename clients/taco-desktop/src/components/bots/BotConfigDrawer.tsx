@@ -32,6 +32,7 @@ import { useWorkspaceAssociations } from "../../hooks/useWorkspaceAssociations";
 import { useT } from "../../i18n/useI18n";
 import { createJobsClient } from "../../lib/clients/jobsClient";
 import type { TacoClient } from "../../lib/clients/tacoClient";
+import { formatJobSchedule } from "../../lib/formatJobSchedule";
 import { RightPanel } from "../panels/RightPanel";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
@@ -93,14 +94,6 @@ export interface BotConfigDrawerProps {
     readonly onOpenConfigView: (
         view: "agents" | "skills" | "memory" | "schedules" | "channels",
     ) => void;
-}
-
-function formatSchedule(job: Job, formatEvery: (mins: number) => string): string {
-    if (job.schedule.kind === "cron") {
-        return job.schedule.tz ? `${job.schedule.expr} (${job.schedule.tz})` : job.schedule.expr;
-    }
-    const mins = Math.max(1, Math.round(job.schedule.ms / 60_000));
-    return formatEvery(mins);
 }
 
 export function BotConfigDrawer({
@@ -494,7 +487,7 @@ export function BotConfigDrawer({
                                             {job.name}
                                         </span>
                                         <code className="bot-config-drawer__job-sched">
-                                            {formatSchedule(job, (mins) =>
+                                            {formatJobSchedule(job.schedule, (mins) =>
                                                 t("bots.scheduleEveryMinutes", { count: mins }),
                                             )}
                                         </code>

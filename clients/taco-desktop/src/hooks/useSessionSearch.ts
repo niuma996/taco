@@ -12,10 +12,10 @@
  * store for every character.
  */
 
-import { asSessionId, asWorkspaceId, type SessionListResult } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SessionMeta } from "../lib/chat/workspaceReducer.ts";
+import { type SessionMeta, toSessionMeta } from "../lib/chat/workspaceReducer.ts";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 
@@ -61,16 +61,6 @@ export interface UseSessionSearchResult {
     loadMore: () => void;
     /** Re-run the current query, e.g. after a rename or delete. */
     refresh: () => void;
-}
-function toSessionMeta(s: NonNullable<SessionListResult["sessions"]>[number]): SessionMeta {
-    return {
-        id: s.id,
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt,
-        filePath: s.filePath,
-        name: s.name,
-        messageCount: s.messageCount,
-    };
 }
 
 export function useSessionSearch(

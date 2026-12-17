@@ -42,6 +42,7 @@ import {
     botChannelBindingsPath,
 } from "./botChannelBindingStore.ts";
 import { makeBotGroupCwd } from "./botGroupPaths.ts";
+import { IM_BRIDGE_SESSION_PREFIX } from "./botPaths.ts";
 import { BotNotFoundError, BotValidationError } from "./botStore.ts";
 import { withBotTurnGovernance } from "./botTurnContext.ts";
 
@@ -58,13 +59,6 @@ const ECHO_FINGERPRINT_MAX_PER_ROUTE = 50;
 const DEFAULT_INBOUND_RATE_LIMIT_PER_MIN = 12;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const MIRROR_PREFIX_RE = /^【[^】\n]+】\n/;
-
-export const IM_BRIDGE_SESSION_PREFIX = "im-bridge-";
-
-/** True when a session id was created by the external IM channel bridge (not a user desktop DM). */
-export function isImBridgeSessionId(sessionId: string): boolean {
-    return sessionId.startsWith(IM_BRIDGE_SESSION_PREFIX);
-}
 
 export interface BotChannelOutboundResult {
     readonly delivered: boolean;

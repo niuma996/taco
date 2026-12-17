@@ -11,6 +11,7 @@ import type {
     AgentMessage,
     CommandPermissionRequest,
     PlanStateUpdatedParams,
+    SessionListResult,
     SessionSnapshot,
     SubagentStartedPayload,
     TaskItem,
@@ -53,6 +54,18 @@ export interface SessionMeta {
     name?: string;
     /** Estimated message count (server-supplied), for sizing the loading skeleton. */
     messageCount?: number;
+}
+
+/** Map a server session entry to client SessionMeta. */
+export function toSessionMeta(s: NonNullable<SessionListResult["sessions"]>[number]): SessionMeta {
+    return {
+        id: s.id,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
+        filePath: s.filePath,
+        name: s.name,
+        messageCount: s.messageCount,
+    };
 }
 
 export type { BackgroundSubagentState } from "./sessionState";

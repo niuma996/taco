@@ -60,9 +60,11 @@ export function botSessionsRoot(botId: string, home: string = tacoHome()): strin
     return join(home, "sessions", "bots", botId);
 }
 
+export const IM_BRIDGE_SESSION_PREFIX = "im-bridge-";
+
 /** True when a session ID belongs to an external IM-bridged conversation on a bot workspace. */
 export function isImBridgeSessionId(sessionId: string): boolean {
-    return sessionId.startsWith("im-bridge-");
+    return sessionId.startsWith(IM_BRIDGE_SESSION_PREFIX);
 }
 
 /**

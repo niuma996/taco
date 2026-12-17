@@ -7,6 +7,7 @@
  */
 
 import type { McpServerConfig } from "@taco-ai/protocol";
+import { stableJson } from "../lib/stableJson.ts";
 import {
     createMcpToolProvider,
     type DiscoverMcpToolsArgs,
@@ -82,15 +83,4 @@ function transportIdentity(server: McpServerConfig): McpServerConfig {
     if (server.transport === "stdio" || server.cwd === undefined) return server;
     const { cwd: _cwd, ...rest } = server;
     return rest;
-}
-
-function stableJson(value: unknown): string {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-    if (value && typeof value === "object") {
-        return `{${Object.entries(value)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child)}`)
-            .join(",")}}`;
-    }
-    return JSON.stringify(value);
 }

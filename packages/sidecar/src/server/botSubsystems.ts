@@ -25,7 +25,6 @@ import {
     BotChannelBridge,
     type BotChannelRegistryPort,
     type BotChannelsControl,
-    isImBridgeSessionId,
 } from "../bots/botChannelBridge.ts";
 import { type BotControl, BotCoordinator } from "../bots/botCoordinator.ts";
 import {
@@ -40,7 +39,7 @@ import {
     createRuntimeBotTurnExecutor,
 } from "../bots/botGroupCoordinator.ts";
 import { botGroupsRoot, isBotGroupSessionId } from "../bots/botGroupPaths.ts";
-import { botsRoot } from "../bots/botPaths.ts";
+import { botsRoot, isImBridgeSessionId } from "../bots/botPaths.ts";
 import type { BotTemplateControl } from "../bots/botTemplateStore.ts";
 import { withBotTurnGovernance } from "../bots/botTurnContext.ts";
 import { isMasterBot } from "../bots/masterAccessPolicy.ts";

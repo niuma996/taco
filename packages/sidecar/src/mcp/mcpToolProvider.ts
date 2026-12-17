@@ -9,6 +9,7 @@
  */
 
 import type { McpServerConfig } from "@taco-ai/protocol";
+import { errorMessage } from "../lib/errorMessage.ts";
 import type { Logger } from "../lib/logger.ts";
 import type { ToolCandidate, ToolLoadingMode } from "../runtime/harness/deferredToolRegistry.ts";
 import {
@@ -82,7 +83,7 @@ export function createMcpToolProvider(args: DiscoverMcpToolsArgs): McpToolProvid
                     return { cfg, handle, tools };
                 } catch (err) {
                     if (handle) await handle.close().catch(() => undefined);
-                    args.log.warn(`mcp server ${cfg.id} discovery failed: ${messageOf(err)}`);
+                    args.log.warn(`mcp server ${cfg.id} discovery failed: ${errorMessage(err)}`);
                     return undefined;
                 }
             }),
@@ -133,8 +134,4 @@ function emptyProvider(): McpToolProvider {
         candidates: () => [],
         dispose: async () => {},
     };
-}
-
-function messageOf(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
 }

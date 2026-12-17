@@ -38,6 +38,7 @@ import type { ResolvedCompaction } from "../../config/config.ts";
 import type { SessionExtensionSet, WorkspaceExtensionSet } from "../../extensions/index.ts";
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
+import { stableJson } from "../../lib/stableJson.ts";
 import { SessionMcpToolRegistry } from "../../mcp/sessionMcpRegistry.ts";
 import type { MemoryStore } from "../../memory/index.ts";
 import type {
@@ -1757,18 +1758,6 @@ export class SessionRegistry extends EventEmitter {
             },
         ]);
     }
-}
-
-function stableJson(value: unknown): string {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-    if (value && typeof value === "object") {
-        const entries = Object.entries(value as Record<string, unknown>)
-            .filter(([, v]) => v !== undefined)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-            .map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`);
-        return `{${entries.join(",")}}`;
-    }
-    return JSON.stringify(value);
 }
 
 /** Compare two ephemeral server lists regardless of object key insertion order. */

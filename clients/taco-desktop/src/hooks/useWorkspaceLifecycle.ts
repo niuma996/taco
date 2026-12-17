@@ -27,7 +27,11 @@ import { bootMark, bootPhase } from "../lib/bootTrace";
 import { findPendingAskUserIds, historyToUiMessages } from "../lib/chat/chatUtils";
 import { snapshotToUiMessages } from "../lib/chat/sessionSnapshot";
 import { getSessionState } from "../lib/chat/sessionState";
-import type { SessionMeta, WorkspaceAction, WorkspaceState } from "../lib/chat/workspaceReducer";
+import {
+    toSessionMeta,
+    type WorkspaceAction,
+    type WorkspaceState,
+} from "../lib/chat/workspaceReducer";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { loadGlobalConfig } from "../lib/globalConfig";
 import type { PushNotificationOptions } from "../lib/notifications";
@@ -44,18 +48,6 @@ import {
     resolveActiveCwd,
 } from "../lib/workspaceStorage";
 import { sidecarLogListenerReady } from "./useSidecarStream";
-
-/** Map a server session entry to client SessionMeta. */
-function toSessionMeta(s: NonNullable<SessionListResult["sessions"]>[number]): SessionMeta {
-    return {
-        id: s.id,
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt,
-        filePath: s.filePath,
-        name: s.name,
-        messageCount: s.messageCount,
-    };
-}
 
 export interface UseWorkspaceLifecycleApi {
     /** Invalidate pending navigation when the caller opens a draft or another pane. */

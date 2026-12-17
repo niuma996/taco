@@ -31,14 +31,11 @@ import {
     updateGlobalConfigAsync,
     validateMcpServers,
 } from "../../config/config.ts";
+import { errorMessage } from "../../lib/errorMessage.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { createMcpClient, type McpClientFactory } from "../../mcp/mcpClient.ts";
 import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { mcpServerToView } from "./mcpView.ts";
-
-function messageOf(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Probe every configured MCP server in parallel and return a per-server
@@ -96,7 +93,7 @@ export async function probeMcpServers(
                     status: "error",
                     toolCount: 0,
                     tools: [],
-                    connectError: messageOf(err),
+                    connectError: errorMessage(err),
                 };
             }
         }),
