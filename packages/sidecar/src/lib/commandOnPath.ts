@@ -6,23 +6,39 @@
  * separator are rejected — this is a command lookup, not a file open.
  */
 
-import { accessSync, constants } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { join } from "node:path";
 
-const WIN_EXTS = [".exe", ".cmd", ".bat"];
+const DEFAULT_WIN_PATHEXT = ".COM;.EXE;.BAT;.CMD";
 
-export function commandOnPath(name: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function commandOnPath(
+    name: string,
+    env: NodeJS.ProcessEnv = process.env,
+    platform: NodeJS.Platform = process.platform,
+): boolean {
     if (!name || name.includes("/") || name.includes("\\")) return false;
-    const names =
-        process.platform === "win32" ? [name, ...WIN_EXTS.map((ext) => `${name}${ext}`)] : [name];
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-        if (!dir) continue;
+    const isWin = platform === "win32";
+    const winExts = isWin
+        ? (env.PATHEXT ?? DEFAULT_WIN_PATHEXT)
+              .split(";")
+              .map((ext) => ext.trim().toLowerCase())
+              .filter(Boolean)
+        : [];
+    const names = isWin ? [name, ...winExts.map((ext) => `${name}${ext}`)] : [name];
+    const rawPath = isWin ? (env.PATH ?? env.Path ?? "") : (env.PATH ?? "");
+    const dirs = rawPath
+        .split(isWin ? ";" : ":")
+        .map((dir) => (isWin ? dir.replace(/^"(.*)"$/, "$1") : dir))
+        .filter(Boolean);
+    for (const dir of dirs) {
         for (const candidate of names) {
+            const fullPath = join(dir, candidate);
             try {
-                accessSync(join(dir, candidate), constants.X_OK);
+                if (!statSync(fullPath).isFile()) continue;
+                if (!isWin) accessSync(fullPath, constants.X_OK);
                 return true;
             } catch {
-                // Not in this directory.
+                // Not present or not executable in this directory.
             }
         }
     }
