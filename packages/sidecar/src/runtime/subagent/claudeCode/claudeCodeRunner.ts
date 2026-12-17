@@ -44,6 +44,7 @@ import {
     type SdkMessage,
 } from "./claudeCodeSdk.ts";
 import { ClaudeCodeTranscript } from "./claudeCodeTranscript.ts";
+import { turnBudgetHint } from "./turnBudgetHint.ts";
 
 export type { ClaudeCodeInputHandle } from "./claudeCodeInput.ts";
 
@@ -284,7 +285,10 @@ export async function runClaudeCodeSubagent(
                 systemPrompt: {
                     type: "preset",
                     preset: "claude_code",
-                    ...(args.rolePrompt ? { append: args.rolePrompt } : {}),
+                    // Local only: never write the hint back into rolePrompt.
+                    append: [args.rolePrompt, turnBudgetHint(maxTurns)]
+                        .filter((s): s is string => !!s)
+                        .join("\n\n"),
                 },
                 stderr: (data) => log.debug("claude stderr", { subSessionId, data }),
             },
@@ -347,6 +351,17 @@ export async function runClaudeCodeSubagent(
     }
     const lastText = transcript.lastAssistantText;
     const resumability = savedSessionId ? "resumable" : "not_resumable";
+    // Reaching maxTurns makes the CLI exit nonzero after yielding its result
+    // frame, so the SDK throws a process-exit error. Check the capped result
+    // first: its `result` field holds the last assistant text, not an error,
+    // and the thrown path would otherwise report the answer as the failure.
+    if (result?.subtype === "error_max_turns") {
+        return {
+            subSessionId,
+            resultText: partialResult(result.lastText, maxTurns),
+            isError: false,
+        };
+    }
     // A run can fail after real work (an API error mid-task), so the failure
     // carries how far it got and offers recovery only after the host saved the ID.
     if (thrown !== undefined) {
@@ -366,13 +381,6 @@ export async function runClaudeCodeSubagent(
             lastText,
             resumability,
         });
-    }
-    if (result?.subtype === "error_max_turns") {
-        return {
-            subSessionId,
-            resultText: partialResult(result.lastText, maxTurns),
-            isError: false,
-        };
     }
     if (result === undefined)
         return failAfter(compactFailure ?? "Claude Code ended without a result", {

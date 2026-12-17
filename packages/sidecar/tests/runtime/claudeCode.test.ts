@@ -19,6 +19,7 @@ import type {
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
 import { ClaudeCodeTranscript } from "../../src/runtime/subagent/claudeCode/claudeCodeTranscript.ts";
+import { turnBudgetHint } from "../../src/runtime/subagent/claudeCode/turnBudgetHint.ts";
 
 const subSessionId = asSessionId("child-1");
 
@@ -110,8 +111,23 @@ describe("runClaudeCodeSubagent", () => {
         assert.deepEqual(o.mcpServers, {});
         assert.equal(o.cwd, "/work");
         assert.equal(o.maxTurns, DEFAULT_CLAUDE_CODE_MAX_TURNS);
-        assert.equal(o.systemPrompt.append, "be brief");
+        // Role prompt first, then the static turn-budget hint for the effective cap.
+        assert.equal(
+            o.systemPrompt.append,
+            `be brief\n\n${turnBudgetHint(DEFAULT_CLAUDE_CODE_MAX_TURNS)}`,
+        );
         assert.equal(typeof seen.prompt, "object");
+    });
+
+    it("appends only the turn-budget hint when there is no role prompt", async () => {
+        const seen: { options?: SdkQueryOptions } = {};
+        await runClaudeCodeSubagent({
+            ...baseArgs(fakeSdk(() => reply("ok"), seen)),
+            maxTurns: 7,
+        });
+        assert.equal(seen.options?.systemPrompt.append, turnBudgetHint(7));
+        assert.match(turnBudgetHint(7), /capped at 7 assistant turns/);
+        assert.equal(turnBudgetHint(7), turnBudgetHint(7));
     });
 
     it("narrows tools to an explicit list when the definition names one", async () => {
@@ -200,6 +216,33 @@ describe("runClaudeCodeSubagent", () => {
         const r = await runClaudeCodeSubagent({ ...baseArgs(fakeSdk(capped)), maxTurns: 3 });
         assert.equal(r.isError, false);
         assert.match(r.resultText, /^\[partial: stopped after reaching the 3-turn limit\]\nhalf$/);
+    });
+
+    it("treats a turn-capped run as partial even when the CLI exits nonzero after the result", async () => {
+        const report = "# report\n\nfinal finding";
+        async function* cappedThenExits(): AsyncIterable<SdkMessage> {
+            yield {
+                type: "assistant",
+                message: { id: "a1", content: [{ type: "text", text: report }] },
+            };
+            yield {
+                type: "result",
+                subtype: "error_max_turns",
+                is_error: true,
+                result: report,
+                num_turns: 20,
+            };
+            throw new Error("Claude Code process exited with code 1. stderr: max turns");
+        }
+        const r = await runClaudeCodeSubagent({
+            ...baseArgs(fakeSdk(cappedThenExits)),
+            maxTurns: 20,
+        });
+        assert.equal(r.isError, false);
+        assert.equal(
+            r.resultText,
+            `[partial: stopped after reaching the 20-turn limit]\n${report}`,
+        );
     });
 
     it("stops when the controller aborts mid-run and reports a deliberate stop", async () => {
