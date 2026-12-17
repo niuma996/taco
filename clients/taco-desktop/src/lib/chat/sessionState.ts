@@ -62,6 +62,7 @@ interface SessionWorkspace {
     activeSession?: string;
     sessionStatesById: Record<string, SessionState>;
     pendingCommandPermissions: Record<string, CommandPermissionRequest>;
+    sessionCachePins?: Record<string, number>;
 }
 
 export const SESSION_CACHE_MAX_IDLE = 10;
@@ -126,10 +127,10 @@ export function transcriptBytes(messages: UiMessage[]): number {
 export function updateSessionMessages(session: SessionState, messages: UiMessage[]): SessionState {
     if (session.messages === messages) return session;
     const revision = session.revision + 1;
-    const previous = new Map(session.messages.map((m) => [messageKey(m), m]));
+    const previous = new Map(session.messages.map((m) => [messageIdentityKey(m), m]));
     const messageVersions: Record<string, number> = {};
     for (const message of messages) {
-        const key = messageKey(message);
+        const key = messageIdentityKey(message);
         messageVersions[key] =
             previous.get(key) === message ? (session.messageVersions[key] ?? 0) : revision;
     }
@@ -143,7 +144,7 @@ export function updateSessionMessages(session: SessionState, messages: UiMessage
 }
 
 // History and live streams use different entry ids for the same role/timestamp.
-function messageKey(message: UiMessage): string {
+export function messageIdentityKey(message: UiMessage): string {
     if (message.kind === "user" && message.agentProvenance?.messageId)
         return `user-agent:${message.agentProvenance.messageId}`;
     return `${message.kind}:${message.kind === "assistant" || message.kind === "user" ? (message.ts ?? message.id) : message.id}`;
@@ -151,10 +152,10 @@ function messageKey(message: UiMessage): string {
 
 /** Only messages changed after the history request may override an overlapping history entry. */
 export function mergeSessionHistory(session: SessionState, history: UiMessage[]): SessionState {
-    const live = new Map(session.messages.map((m) => [messageKey(m), m]));
+    const live = new Map(session.messages.map((m) => [messageIdentityKey(m), m]));
     const seen = new Set<string>();
     const messages = history.map((message) => {
-        const key = messageKey(message);
+        const key = messageIdentityKey(message);
         seen.add(key);
         const cached = live.get(key);
         if (session.truncated && cached && message.text.endsWith(cached.text)) {
@@ -182,11 +183,11 @@ export function mergeSessionHistory(session: SessionState, history: UiMessage[])
             : message;
     });
     for (const message of session.messages) {
-        const changedSinceRead = (session.messageVersions[messageKey(message)] ?? 0) > 0;
+        const changedSinceRead = (session.messageVersions[messageIdentityKey(message)] ?? 0) > 0;
         const pendingInteraction =
             message.kind === "assistant" &&
             (message.tools ?? []).some((t) => session.askUserPending[t.id]);
-        if (!seen.has(messageKey(message)) && (changedSinceRead || pendingInteraction))
+        if (!seen.has(messageIdentityKey(message)) && (changedSinceRead || pendingInteraction))
             messages.push(message);
     }
     const merged = updateSessionMessages(
@@ -222,7 +223,9 @@ export function mergeSessionHistory(session: SessionState, history: UiMessage[])
         !session.truncated ||
         session.messages.every((message) =>
             history.some(
-                (h) => messageKey(h) === messageKey(message) && h.text.endsWith(message.text),
+                (h) =>
+                    messageIdentityKey(h) === messageIdentityKey(message) &&
+                    h.text.endsWith(message.text),
             ),
         );
     return {
@@ -244,6 +247,7 @@ export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
     };
     const protectedSession = (sid: string, s: SessionState) =>
         sid === ws.activeSession ||
+        (ws.sessionCachePins?.[sid] ?? 0) > 0 ||
         s.pending ||
         s.execution !== "idle" ||
         s.sync !== "current" ||

@@ -191,6 +191,23 @@ test("idle transcript LRU retains ten and evicted pending slots do not resurrect
     assert.equal(Object.keys(state["/w"]?.sessionStatesById ?? {}).length, SESSION_CACHE_MAX_IDLE);
 });
 
+test("pinned session survives idle eviction until the last pin is released", () => {
+    let state = cached(initial(), "viewed");
+    state = reduce(
+        state,
+        { type: "PIN_SESSION_CACHE", cwd: "/w", sid: "viewed" },
+        { type: "PIN_SESSION_CACHE", cwd: "/w", sid: "viewed" },
+    );
+    for (let i = 0; i < SESSION_CACHE_MAX_IDLE + 2; i++) state = cached(state, `other-${i}`);
+    assert.equal(hasSessionCache(state["/w"], "viewed"), true);
+
+    state = reduce(state, { type: "UNPIN_SESSION_CACHE", cwd: "/w", sid: "viewed" });
+    assert.equal(hasSessionCache(state["/w"], "viewed"), true);
+
+    state = reduce(state, { type: "UNPIN_SESSION_CACHE", cwd: "/w", sid: "viewed" });
+    assert.equal(getSessionState(state["/w"], "viewed"), undefined);
+});
+
 test("waiting, running, incomplete and current sessions are protected from idle eviction", () => {
     let state = cached(
         cached(cached(cached(initial(), "waiting"), "running"), "incomplete"),

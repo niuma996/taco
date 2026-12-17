@@ -39,6 +39,24 @@ function agentTool(over: Partial<UiToolCall> = {}): UiToolCall {
 
 const userMsg: UiMessage = { id: "cm1", kind: "user", text: "子会话消息", ts: 0 };
 
+function longConversation(turns: number): UiMessage[] {
+    const messages: UiMessage[] = [];
+    for (let i = 0; i < turns; i++) {
+        messages.push(
+            { id: `u-${i}`, kind: "user", text: `question ${i}`, ts: i * 2 },
+            {
+                id: `a-${i}`,
+                kind: "assistant",
+                text: `answer ${i}`,
+                ts: i * 2 + 1,
+                tools: [],
+                thinking: [],
+            },
+        );
+    }
+    return messages;
+}
+
 afterEach(cleanup);
 
 interface HarnessOpts {
@@ -47,6 +65,7 @@ interface HarnessOpts {
     live?: Record<string, UiMessage[]>;
     history?: Record<string, UiMessage[]>;
     loadHistory?: (subSessionId: string) => Promise<void>;
+    holdSubagentSession?: (subSessionId: string) => () => void;
     onSelect?: (id: string) => void;
     onClose?: () => void;
 }
@@ -58,6 +77,7 @@ function renderPanel(opts: HarnessOpts = {}) {
         live = {},
         history = {},
         loadHistory = async () => {},
+        holdSubagentSession,
         onSelect = () => {},
         onClose = () => {},
     } = opts;
@@ -69,6 +89,7 @@ function renderPanel(opts: HarnessOpts = {}) {
             liveMessagesFor={(id) => live[id] ?? []}
             historyMessagesFor={(id) => history[id] ?? []}
             openInPanel={() => {}}
+            holdSubagentSession={holdSubagentSession}
         >
             <SubagentPanel
                 messages={messages}
@@ -254,6 +275,188 @@ describe("SubagentPanel — 详情", () => {
         await waitFor(() => {
             assert.ok(screen.getByText("完成了"));
         });
+    });
+
+    it("选中详情挂载期间持有子会话缓存，卸载时释放", async () => {
+        const released: string[] = [];
+        const holdSubagentSession = vi.fn((id: string) => {
+            return () => {
+                released.push(id);
+            };
+        });
+        const view = renderPanel({ selected: "sub-1", holdSubagentSession });
+        await waitFor(() => {
+            assert.deepEqual(holdSubagentSession.mock.calls, [["sub-1"]]);
+        });
+        view.unmount();
+        assert.deepEqual(released, ["sub-1"]);
+    });
+
+    it("长 transcript 只挂载尾部，并可展开更早的消息", async () => {
+        renderPanel({ selected: "sub-1", live: { "sub-1": longConversation(60) } });
+        assert.ok(screen.getByText("question 59"));
+        assert.equal(screen.queryByText("question 20"), null);
+        assert.equal(screen.queryByText("question 0"), null);
+
+        await userEvent.click(screen.getByRole("button", { name: /message\.showEarlier/ }));
+        assert.ok(await screen.findByText("question 20"));
+        assert.equal(screen.queryByText("question 0"), null);
+    });
+
+    it("history 到达不会重置用户已展开的消息窗口", async () => {
+        const messages = longConversation(60);
+        const live: Record<string, UiMessage[]> = { "sub-1": messages };
+        const history: Record<string, UiMessage[]> = {};
+        const loadHistory = async () => {};
+        const scene = () => (
+            <SubagentProvider
+                cwd="/proj"
+                loadSubagentHistory={loadHistory}
+                liveMessagesFor={(id) => live[id] ?? []}
+                historyMessagesFor={(id) => history[id] ?? []}
+                openInPanel={() => {}}
+            >
+                <SubagentPanel
+                    messages={[asst("m1", [agentTool()])]}
+                    open={true}
+                    selectedSubSessionId="sub-1"
+                    onSelect={() => {}}
+                    onClose={() => {}}
+                />
+            </SubagentProvider>
+        );
+        const view = render(scene());
+        await userEvent.click(screen.getByRole("button", { name: /message\.showEarlier/ }));
+        assert.ok(await screen.findByText("question 20"));
+
+        history["sub-1"] = messages;
+        view.rerender(scene());
+        assert.ok(screen.getByText("question 20"));
+        assert.ok(screen.getByText("question 59"));
+    });
+
+    it("history 在用户未展开时到达会把窗口重置到尾部", () => {
+        const messages = longConversation(60);
+        const live: Record<string, UiMessage[]> = {
+            "sub-1": [{ id: "seed", kind: "user", text: "seed", ts: 0 }],
+        };
+        const history: Record<string, UiMessage[]> = {};
+        const loadHistory = async () => {};
+        const scene = () => (
+            <SubagentProvider
+                cwd="/proj"
+                loadSubagentHistory={loadHistory}
+                liveMessagesFor={(id) => live[id] ?? []}
+                historyMessagesFor={(id) => history[id] ?? []}
+                openInPanel={() => {}}
+            >
+                <SubagentPanel
+                    messages={[asst("m1", [agentTool()])]}
+                    open={true}
+                    selectedSubSessionId="sub-1"
+                    onSelect={() => {}}
+                    onClose={() => {}}
+                />
+            </SubagentProvider>
+        );
+        const view = render(scene());
+        assert.ok(screen.getByText("seed"));
+
+        live["sub-1"] = messages;
+        history["sub-1"] = messages;
+        view.rerender(scene());
+        assert.ok(screen.getByText("question 59"));
+        assert.equal(screen.queryByText("question 20"), null);
+    });
+
+    it("同毫秒同类型消息不会产生重复渲染 key", () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            renderPanel({
+                selected: "sub-1",
+                live: {
+                    "sub-1": [
+                        {
+                            id: "a-1",
+                            kind: "assistant",
+                            text: "first",
+                            ts: 1,
+                            tools: [],
+                            thinking: [],
+                        },
+                        {
+                            id: "a-2",
+                            kind: "assistant",
+                            text: "second",
+                            ts: 1,
+                            tools: [],
+                            thinking: [],
+                        },
+                    ],
+                },
+            });
+            assert.ok(screen.getByText("first"));
+            assert.ok(screen.getByText("second"));
+            assert.equal(
+                consoleError.mock.calls.some((call) => String(call[0]).includes("same key")),
+                false,
+            );
+        } finally {
+            consoleError.mockRestore();
+        }
+    });
+
+    it("live 替换为 history 时保留已渲染的消息节点", () => {
+        const live: Record<string, UiMessage[]> = {
+            "sub-1": [
+                {
+                    id: "live-asst-1",
+                    kind: "assistant",
+                    text: "live report",
+                    ts: 1,
+                    tools: [],
+                    thinking: [],
+                },
+            ],
+        };
+        const history: Record<string, UiMessage[]> = {};
+        const loadHistory = async () => {};
+        const scene = () => (
+            <SubagentProvider
+                cwd="/proj"
+                loadSubagentHistory={loadHistory}
+                liveMessagesFor={(id) => live[id] ?? []}
+                historyMessagesFor={(id) => history[id] ?? []}
+                openInPanel={() => {}}
+            >
+                <SubagentPanel
+                    messages={[asst("m1", [agentTool()])]}
+                    open={true}
+                    selectedSubSessionId="sub-1"
+                    onSelect={() => {}}
+                    onClose={() => {}}
+                />
+            </SubagentProvider>
+        );
+        const view = render(scene());
+        const node = view.container.querySelector(".message.assistant");
+        assert.ok(node);
+        assert.equal(node.textContent, "live report");
+
+        live["sub-1"] = [];
+        history["sub-1"] = [
+            {
+                id: "history-entry",
+                kind: "assistant",
+                text: "full report",
+                ts: 1,
+                tools: [],
+                thinking: [],
+            },
+        ];
+        view.rerender(scene());
+        assert.equal(view.container.querySelector(".message.assistant"), node);
+        assert.equal(node.textContent, "full report");
     });
 });
 

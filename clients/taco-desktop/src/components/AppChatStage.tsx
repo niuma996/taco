@@ -9,6 +9,7 @@
  */
 import { asWorkspaceId, BOT_CWD_PREFIX, IM_CWD_PREFIX, makeImCwd } from "@taco-ai/protocol";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
+import { useCallback } from "react";
 import type { UseChatInputStateResult } from "../hooks/primitives/useChatInputState";
 import type { UseAppLifecycleResult } from "../hooks/useAppLifecycle";
 import { AskUserProvider } from "../hooks/useAskUser";
@@ -124,6 +125,17 @@ export function AppChatStage(props: AppChatStageProps) {
         onCommandPermission,
         topSubBar,
     } = props;
+    const holdSubagentSession = useCallback(
+        (subSessionId: string) => {
+            if (!activeCwd) return () => {};
+            const cwd = activeCwd;
+            wsApi.dispatchWs({ type: "PIN_SESSION_CACHE", cwd, sid: subSessionId });
+            return () => {
+                wsApi.dispatchWs({ type: "UNPIN_SESSION_CACHE", cwd, sid: subSessionId });
+            };
+        },
+        [activeCwd, wsApi.dispatchWs],
+    );
     return (
         <FilePreviewOpenerProvider
             cwd={activeCwd}
@@ -140,6 +152,7 @@ export function AppChatStage(props: AppChatStageProps) {
                 liveMessagesFor={liveMessagesFor}
                 historyMessagesFor={historyMessagesFor}
                 openInPanel={openInPanel}
+                holdSubagentSession={holdSubagentSession}
             >
                 <AskUserProvider
                     cwd={activeCwd}

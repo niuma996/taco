@@ -77,6 +77,7 @@ export interface WorkspaceState {
     activeSession?: string;
     draftId?: string;
     sessionStatesById: Record<string, SessionState>;
+    sessionCachePins: Record<string, number>;
     subagentSpawned: Record<string, SubagentSpawnedEntry>;
     pendingCommandPermissions: Record<string, CommandPermissionRequest>;
     listCursor?: { updatedAt: string; id: string };
@@ -118,6 +119,7 @@ export function createEmptyWorkspace(cwd: string, active = false): WorkspaceStat
         activeSession: undefined,
         sessions: [],
         sessionStatesById: {},
+        sessionCachePins: {},
         subagentSpawned: {},
         pendingCommandPermissions: {},
         listCursor: undefined,
@@ -132,6 +134,8 @@ export type WorkspaceAction =
     | { type: "SESSION_UNCERTAIN"; cwd: string; sid: string }
     | { type: "SET_SESSION_SYNC"; cwd: string; sid: string; sync: SessionSync }
     | { type: "SET_SESSION_EXECUTION"; cwd: string; sid: string; execution: SessionExecution }
+    | { type: "PIN_SESSION_CACHE"; cwd: string; sid: string }
+    | { type: "UNPIN_SESSION_CACHE"; cwd: string; sid: string }
     | { type: "REMOVE_WORKSPACE"; cwd: string }
     | { type: "SIDECAR_RESTARTED"; cwd: string }
     | { type: "SET_ACTIVE"; cwd: string }
@@ -777,6 +781,22 @@ export function workspacesReducer(
                     pending: action.execution === "running",
                 }),
             );
+        case "PIN_SESSION_CACHE":
+            return updateWs(state, action.cwd, (ws) => ({
+                sessionCachePins: {
+                    ...ws.sessionCachePins,
+                    [action.sid]: (ws.sessionCachePins[action.sid] ?? 0) + 1,
+                },
+            }));
+        case "UNPIN_SESSION_CACHE":
+            return updateWs(state, action.cwd, (ws) => {
+                const count = ws.sessionCachePins[action.sid] ?? 0;
+                if (count <= 0) return undefined;
+                const sessionCachePins = { ...ws.sessionCachePins };
+                if (count === 1) delete sessionCachePins[action.sid];
+                else sessionCachePins[action.sid] = count - 1;
+                return { sessionCachePins };
+            });
         case "LOAD_SESSIONS": {
             const ws = state[action.cwd] ?? createEmptyWorkspace(action.cwd);
             return updateWs({ ...state, [action.cwd]: ws }, action.cwd, (existing) => ({
@@ -955,6 +975,7 @@ export function workspacesReducer(
             return updateWs(state, action.cwd, (ws) => ({
                 sessions: ws.sessions.filter((s) => s.id !== action.sid),
                 sessionStatesById: omitKey(ws.sessionStatesById, action.sid),
+                sessionCachePins: omitKey(ws.sessionCachePins, action.sid),
                 ...(ws.activeSession === action.sid ? { activeSession: undefined } : {}),
                 ...(ws.loadingSessionId === action.sid ? { loadingSessionId: undefined } : {}),
                 // The cursor is a keyset boundary (updatedAt + id), not a row

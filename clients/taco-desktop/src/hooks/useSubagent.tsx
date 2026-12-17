@@ -31,6 +31,8 @@ export interface SubagentContextValue {
      */
     openInPanel: (subSessionId: string) => void;
     agentTypeFor: (subSessionId: string) => string | undefined;
+    /** Keep the selected child's cache alive until the returned release runs. */
+    holdSubagentSession?: (subSessionId: string) => () => void;
 }
 
 const SubagentContext = createContext<SubagentContextValue | null>(null);
@@ -44,6 +46,7 @@ export interface SubagentProviderProps {
     liveMessagesFor: (subSessionId: string) => UiMessage[];
     historyMessagesFor: (subSessionId: string) => UiMessage[];
     openInPanel: (subSessionId: string) => void;
+    holdSubagentSession?: (subSessionId: string) => () => void;
     children: ReactNode;
     entries?: readonly SubagentEntry[];
 }
@@ -54,6 +57,7 @@ export function SubagentProvider({
     liveMessagesFor,
     historyMessagesFor,
     openInPanel,
+    holdSubagentSession,
     children,
     entries,
 }: SubagentProviderProps) {
@@ -65,10 +69,19 @@ export function SubagentProvider({
             liveMessagesFor,
             historyMessagesFor,
             openInPanel,
+            holdSubagentSession,
             agentTypeFor: (id: string) =>
                 entries?.find((entry) => entry.subSessionId === id)?.agentType,
         }),
-        [cwd, loadSubagentHistory, liveMessagesFor, historyMessagesFor, openInPanel, entries],
+        [
+            cwd,
+            loadSubagentHistory,
+            liveMessagesFor,
+            historyMessagesFor,
+            openInPanel,
+            holdSubagentSession,
+            entries,
+        ],
     );
     return <SubagentContext.Provider value={value}>{children}</SubagentContext.Provider>;
 }

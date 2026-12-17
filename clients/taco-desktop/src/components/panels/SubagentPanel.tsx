@@ -8,12 +8,22 @@
  * on open and whenever the selected conversation starts or settles another run.
  */
 
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    type ReactElement,
+    type RefObject,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import type { DragHandleProps } from "../../hooks/primitives/useDragResize";
 import { useStickToBottom } from "../../hooks/primitives/useStickToBottom";
+import { useMessageWindow } from "../../hooks/useMessageWindow";
 import { useSubagent } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
 import type { UiMessage } from "../../lib/chat/chatUtils";
+import { messageIdentityKey } from "../../lib/chat/sessionState";
 import { deriveSubagents, filterSubagents, type SubagentEntry } from "../../lib/chat/subagentList";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Message } from "../Message";
@@ -129,7 +139,11 @@ export function SubagentPanel({
                     // Keyed by subSessionId so switching subagents resets the
                     // detail's own load / error state instead of carrying it over.
                     <ErrorBoundary key={selected.subSessionId}>
-                        <SubagentDetail entry={selected} subSessionId={selected.subSessionId} />
+                        <SubagentDetail
+                            entry={selected}
+                            subSessionId={selected.subSessionId}
+                            scrollRef={detailRef}
+                        />
                     </ErrorBoundary>
                 )}
             </div>
@@ -144,17 +158,43 @@ export function SubagentPanel({
 function SubagentDetail({
     entry,
     subSessionId,
+    scrollRef,
 }: {
     entry: SubagentEntry;
     subSessionId: string;
+    scrollRef: RefObject<HTMLElement | null>;
 }): ReactElement {
     const { t } = useT();
-    const { liveMessagesFor, historyMessagesFor, loadSubagentHistory } = useSubagent();
+    const { liveMessagesFor, historyMessagesFor, loadSubagentHistory, holdSubagentSession } =
+        useSubagent();
+
+    useEffect(() => holdSubagentSession?.(subSessionId), [holdSubagentSession, subSessionId]);
 
     const live = liveMessagesFor(subSessionId);
     const history = historyMessagesFor(subSessionId);
     const shown = live.length > 0 ? live : history;
     const hasContent = shown.length > 0;
+    // Reset the render window once loaded history arrives, because its older
+    // rows precede the live tail and would otherwise all mount at once. Once
+    // the user expanded earlier rows, leave their window where it is.
+    const expandedEarlier = useRef(false);
+    const [windowPhase, setWindowPhase] = useState<"live" | "history">(() =>
+        history.length > 0 ? "history" : "live",
+    );
+    if (windowPhase === "live" && history.length > 0 && !expandedEarlier.current) {
+        setWindowPhase("history");
+    }
+    const windowKey = windowPhase === "history" ? `${subSessionId}:history` : subSessionId;
+    const { start: windowStart, showEarlier } = useMessageWindow(shown, windowKey, scrollRef);
+    const messageKeys = useMemo(() => {
+        const occurrences = new Map<string, number>();
+        return shown.map((message) => {
+            const identity = messageIdentityKey(message);
+            const occurrence = occurrences.get(identity) ?? 0;
+            occurrences.set(identity, occurrence + 1);
+            return occurrence === 0 ? identity : `${identity}#${occurrence}`;
+        });
+    }, [shown]);
 
     const settled = entry.status === "ok" || entry.status === "error" || entry.status === "aborted";
     const pullKey = `${settled ? "settled" : "open"}:${entry.conversationRunId ?? ""}:${entry.conversationStatus ?? ""}:${entry.conversationToolCallId ?? ""}`;
@@ -221,9 +261,29 @@ function SubagentDetail({
             )}
             {hasContent && (
                 <div className="subagent-detail-stream">
-                    {shown.map((m) => (
-                        <Message key={m.id} m={m} clampLines={PROMPT_MAX_LINES} />
-                    ))}
+                    {windowStart > 0 && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="chat-show-earlier"
+                            onClick={() => {
+                                expandedEarlier.current = true;
+                                showEarlier();
+                            }}
+                        >
+                            {t("message.showEarlier", { count: windowStart })}
+                        </Button>
+                    )}
+                    {shown.slice(windowStart).map((m, offset) => {
+                        const index = windowStart + offset;
+                        return (
+                            <Message
+                                key={messageKeys[index] ?? messageIdentityKey(m)}
+                                m={m}
+                                clampLines={PROMPT_MAX_LINES}
+                            />
+                        );
+                    })}
                 </div>
             )}
         </>
