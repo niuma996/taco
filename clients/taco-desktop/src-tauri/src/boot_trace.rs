@@ -26,7 +26,8 @@
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
+use time::macros::format_description;
 
 use crate::log_file::LogFile;
 
@@ -50,31 +51,14 @@ fn offset_ms() -> u128 {
     process_start().elapsed().as_millis()
 }
 
-/// Best-effort RFC3339-ish UTC stamp without pulling in `chrono`. Only used for
-/// correlating with other logs, so second precision plus the millisecond offset
-/// on the same line is enough.
+/// Best-effort RFC3339-ish UTC stamp for correlating with other logs. Second
+/// precision plus the millisecond offset on the same line is enough.
 fn wall_clock() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    // Civil-time conversion from a Unix timestamp (days-since-epoch algorithm,
-    // Howard Hinnant's `civil_from_days`). Avoids a date dependency for what is
-    // ultimately a correlation aid.
-    let days = (secs / 86_400) as i64;
-    let rem = secs % 86_400;
-    let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, h, mi, s)
+    const FMT: &[time::format_description::FormatItem<'_>] =
+        format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
+    time::OffsetDateTime::now_utc()
+        .format(FMT)
+        .unwrap_or_else(|_| "unknown".to_owned())
 }
 
 /// Resolve `<TACO_HOME>/logs/boot.log`, creating the directory if needed.

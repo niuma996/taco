@@ -106,15 +106,21 @@ pub(crate) async fn desktop_config_read(app: AppHandle) -> Result<String, String
 #[tauri::command]
 pub(crate) async fn desktop_config_write(app: AppHandle, contents: String) -> Result<(), String> {
     let dir = resolve_taco_home(&app)?;
-    let path = dir.join("desktop.json");
-    let tmp = dir.join("desktop.json.tmp");
-    tokio::fs::write(&tmp, contents)
-        .await
-        .map_err(|e| format!("failed to write desktop.json.tmp: {e}"))?;
-    tokio::fs::rename(&tmp, &path)
-        .await
-        .map_err(|e| format!("failed to rename desktop.json.tmp: {e}"))?;
-    Ok(())
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        use std::io::Write;
+
+        let path = dir.join("desktop.json");
+        let mut tmp = tempfile::NamedTempFile::new_in(&dir)
+            .map_err(|e| format!("failed to write desktop.json: {e}"))?;
+        tmp.write_all(contents.as_bytes())
+            .and_then(|()| tmp.flush())
+            .map_err(|e| format!("failed to write desktop.json: {e}"))?;
+        tmp.persist(&path)
+            .map_err(|e| format!("failed to write desktop.json: {}", e.error))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("failed to write desktop.json: {e}"))?
 }
 
 /// Frontend → boot trace bridge. The webview's own console never reaches disk,
