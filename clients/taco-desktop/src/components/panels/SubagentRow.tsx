@@ -10,6 +10,7 @@ import { Circle, CircleCheck, CircleX, LoaderCircle, Square } from "lucide-react
 import type { ReactElement } from "react";
 import { useT } from "../../i18n/useI18n";
 import type { SubagentEntry, SubagentStatus } from "../../lib/chat/subagentList";
+import { Badge } from "../ui/Badge";
 import { IconButton } from "../ui/IconButton";
 
 function StatusIcon({ status }: { status: SubagentStatus }): ReactElement {
@@ -103,6 +104,11 @@ export function SubagentRow({
                 <span className="subagent-row-type">{entry.agentType}</span>
                 {entry.description !== "" && (
                     <span className="subagent-row-desc">{entry.description}</span>
+                )}
+                {entry.isCurrentTurn && (
+                    <Badge size="xs" tone="accent" className="subagent-row-current">
+                        {t("subagents.currentTurn")}
+                    </Badge>
                 )}
             </button>
             {stoppable && entry.subSessionId !== null && onStop !== undefined && (

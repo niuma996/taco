@@ -166,6 +166,10 @@
     white-space: nowrap;
 }
 
+.subagent-row-current {
+    flex: 0 0 auto;
+}
+
 /* ── Detail area ── */
 /* Label and text share one recessed box: one tonal step below the panel's
    surface, which reads in both themes. */

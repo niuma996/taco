@@ -40,6 +40,8 @@ export interface SubagentEntry {
     status: SubagentStatus;
     /** Tool call that first introduced this subagent; used as a stable React key. */
     firstToolCallId: string;
+    /** True when any occurrence follows the latest user message. */
+    isCurrentTurn: boolean;
     conversationStatus?: string;
     conversationRunId?: string;
     conversationToolCallId?: string;
@@ -60,6 +62,7 @@ function readString(source: unknown, key: string): string {
 function entryFromTool(
     tool: UiToolCall,
     backgroundSubagents: Readonly<Record<string, BackgroundSubagentState>>,
+    isCurrentTurn: boolean,
 ): SubagentEntry | null {
     if (!AGENT_TOOL_NAMES.has(tool.name)) return null;
     // A call without a real id or status is malformed — throw so the caller's
@@ -86,6 +89,7 @@ function entryFromTool(
                   ? "aborted"
                   : backgroundStatus(tool.id, backgroundSubagents, tool.status),
         firstToolCallId: tool.id,
+        isCurrentTurn,
         ...(readString(tool.details, "runId")
             ? { conversationRunId: readString(tool.details, "runId") }
             : {}),
@@ -140,11 +144,16 @@ export function deriveSubagents(
     const indexBySubSessionId = new Map<string, number>();
     const currentRuns = new Map<string, { status: SubagentStatus; runId: string }>();
     const conversations = new Map<string, { status: string; runId?: string; toolCallId: string }>();
+    let lastUserIndex = -1;
+    for (const [index, message] of messages.entries()) {
+        if (message.kind === "user") lastUserIndex = index;
+    }
 
-    for (const message of messages) {
+    for (const [messageIndex, message] of messages.entries()) {
         if (message.kind !== "assistant") continue;
         const tools = message.tools;
         if (!Array.isArray(tools)) continue;
+        const inCurrentTurn = lastUserIndex >= 0 && messageIndex > lastUserIndex;
 
         for (const tool of tools) {
             if (tool.name === "chatToAgent") {
@@ -162,7 +171,7 @@ export function deriveSubagents(
             }
             let entry: SubagentEntry | null = null;
             try {
-                entry = entryFromTool(tool, backgroundSubagents);
+                entry = entryFromTool(tool, backgroundSubagents, inCurrentTurn);
             } catch {
                 continue;
             }
@@ -192,7 +201,12 @@ export function deriveSubagents(
             }
 
             const existing = out[existingIndex];
-            if (existing !== undefined) out[existingIndex] = { ...existing, status: entry.status };
+            if (existing !== undefined)
+                out[existingIndex] = {
+                    ...existing,
+                    status: entry.status,
+                    isCurrentTurn: existing.isCurrentTurn || entry.isCurrentTurn,
+                };
         }
     }
 

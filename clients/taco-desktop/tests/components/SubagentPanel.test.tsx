@@ -113,6 +113,44 @@ describe("SubagentPanel — 列表", () => {
         assert.ok(screen.getByText("查找配置"));
     });
 
+    it("marks only subagents from the latest user turn", () => {
+        renderPanel({
+            messages: [
+                { id: "u1", kind: "user", text: "old question", ts: 0 },
+                asst("a1", [
+                    agentTool({
+                        id: "old",
+                        args: { subagent_type: "Explore", description: "旧任务", prompt: "旧" },
+                        details: { subSessionId: "sub-old", agentType: "Explore" },
+                    }),
+                ]),
+                { id: "u2", kind: "user", text: "new question", ts: 1 },
+                asst("a2", [
+                    agentTool({
+                        id: "new",
+                        args: { subagent_type: "Explore", description: "新任务", prompt: "新" },
+                        details: { subSessionId: "sub-new", agentType: "Explore" },
+                    }),
+                ]),
+            ],
+        });
+        assert.equal(screen.getAllByText("subagents.currentTurn").length, 1);
+        assert.equal(
+            screen
+                .getByText("旧任务")
+                .closest("button")
+                ?.textContent?.includes("subagents.currentTurn"),
+            false,
+        );
+        assert.equal(
+            screen
+                .getByText("新任务")
+                .closest("button")
+                ?.textContent?.includes("subagents.currentTurn"),
+            true,
+        );
+    });
+
     it("无子代理时显示空态", () => {
         renderPanel({ messages: [] });
         assert.ok(screen.getByText("subagents.empty"));

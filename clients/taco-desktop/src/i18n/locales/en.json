@@ -112,6 +112,7 @@
       "aborted": "Stopped"
     },
     "title": "Subagents",
+    "currentTurn": "This turn",
     "empty": "No subagents in this chat yet.",
     "noMatch": "No subagents match your search.",
     "detached": "Subagent detached (chat interrupted); messages unavailable.",

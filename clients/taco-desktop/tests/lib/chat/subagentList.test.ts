@@ -44,6 +44,7 @@ describe("deriveSubagents — 基本抽取", () => {
             prompt: "去找 xx",
             status: "running",
             firstToolCallId: "call-1",
+            isCurrentTurn: false,
         });
     });
 
@@ -238,6 +239,61 @@ describe("deriveSubagents — 容错与顺序", () => {
     });
 });
 
+describe("deriveSubagents — current turn marking", () => {
+    const user = (id: string): UiMessage => ({ id, kind: "user", text: "go", ts: 0 });
+
+    it("marks subagents spawned after the latest user message only", () => {
+        const out = deriveSubagents([
+            user("u1"),
+            asst("a1", [
+                agentTool({
+                    id: "old",
+                    details: { subSessionId: "sub-old", agentType: "Explore" },
+                }),
+            ]),
+            user("u2"),
+            asst("a2", [
+                agentTool({
+                    id: "new",
+                    details: { subSessionId: "sub-new", agentType: "Explore" },
+                }),
+            ]),
+        ]);
+        assert.deepEqual(
+            out.map((e) => [e.subSessionId, e.isCurrentTurn]),
+            [
+                ["sub-old", false],
+                ["sub-new", true],
+            ],
+        );
+    });
+
+    it("marks a child current when any occurrence follows the latest user message", () => {
+        const out = deriveSubagents([
+            asst("a1", [
+                agentTool({
+                    id: "old",
+                    details: { subSessionId: "sub-1", agentType: "Explore" },
+                }),
+            ]),
+            user("u1"),
+            asst("a2", [
+                agentTool({
+                    id: "again",
+                    details: { subSessionId: "sub-1", agentType: "Explore" },
+                }),
+            ]),
+        ]);
+        assert.equal(out.length, 1);
+        assert.equal(out[0]?.isCurrentTurn, true);
+    });
+
+    it("marks nothing current when there is no user message", () => {
+        const out = deriveSubagents([asst("a1", [agentTool()])]);
+        assert.equal(out[0]?.isCurrentTurn, false);
+    });
+});
+
 describe("filterSubagents", () => {
     const entries: SubagentEntry[] = [
         {
@@ -247,6 +303,7 @@ describe("filterSubagents", () => {
             prompt: "",
             status: "ok",
             firstToolCallId: "c1",
+            isCurrentTurn: false,
         },
         {
             subSessionId: "s2",
@@ -255,6 +312,7 @@ describe("filterSubagents", () => {
             prompt: "",
             status: "running",
             firstToolCallId: "c2",
+            isCurrentTurn: false,
         },
     ];
 
@@ -284,6 +342,7 @@ describe("subagentDotState", () => {
         prompt: "",
         status,
         firstToolCallId: "c",
+        isCurrentTurn: false,
     });
 
     it("空列表 → none", () => {
@@ -307,6 +366,7 @@ describe("shouldAutoOpen", () => {
         prompt: "",
         status: "running",
         firstToolCallId: `c-${id}`,
+        isCurrentTurn: false,
     });
     const done = (id: string): SubagentEntry => ({ ...running(id), status: "ok" });
     const background = (id: string): SubagentEntry => ({ ...running(id), status: "background" });
@@ -317,6 +377,7 @@ describe("shouldAutoOpen", () => {
         prompt: "",
         status: "detached",
         firstToolCallId: "c-x",
+        isCurrentTurn: false,
     };
 
     it("新出现的 running 子代理 → 返回其 id", () => {
