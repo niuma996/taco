@@ -12,9 +12,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, open, rm, stat } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { extract } from "tar";
 import { TACO_HOME } from "./paths.ts";
 import { createLogger } from "./upgradeLogger.ts";
@@ -54,50 +56,27 @@ async function fetchMetadata(
 ): Promise<PackageMetadata> {
     const url =
         version === "latest" ? `${registry}/${pkg}/latest` : `${registry}/${pkg}/${version}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    try {
-        const res = await fetcher(url, { signal: controller.signal });
-        if (!res.ok) {
-            throw new Error(
-                `registry returned ${res.status} ${res.statusText} for ${pkg}@${version}`,
-            );
-        }
-        return (await res.json()) as PackageMetadata;
-    } finally {
-        clearTimeout(timer);
+    const res = await fetcher(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) {
+        throw new Error(`registry returned ${res.status} ${res.statusText} for ${pkg}@${version}`);
     }
+    return (await res.json()) as PackageMetadata;
 }
 
 /** Stream a URL into `dest` and return the total bytes written. Throws
  *  on non-2xx; the caller decides whether to retry. */
 async function downloadToFile(url: string, dest: string, fetcher: Fetcher): Promise<number> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    try {
-        const res = await fetcher(url, { signal: controller.signal });
-        if (!res.ok) {
-            throw new Error(`tarball download ${res.status} ${res.statusText} for ${url}`);
-        }
-        if (!res.body) throw new Error(`tarball response had no body for ${url}`);
-        await mkdir(dirname(dest), { recursive: true });
-        const file = await open(dest, "w");
-        try {
-            let total = 0;
-            const reader = res.body.getReader();
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                await file.write(value);
-                total += value.byteLength;
-            }
-            return total;
-        } finally {
-            await file.close();
-        }
-    } finally {
-        clearTimeout(timer);
+    const res = await fetcher(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) {
+        throw new Error(`tarball download ${res.status} ${res.statusText} for ${url}`);
     }
+    if (!res.body) throw new Error(`tarball response had no body for ${url}`);
+    await mkdir(dirname(dest), { recursive: true });
+    await pipeline(
+        Readable.fromWeb(res.body as import("node:stream/web").ReadableStream),
+        createWriteStream(dest),
+    );
+    return (await stat(dest)).size;
 }
 
 /** Verify the downloaded file against `sha512-<base64>`. Throws on mismatch. */
@@ -107,12 +86,9 @@ async function verifyIntegrity(filePath: string, integrity: string): Promise<voi
         throw new Error(`unsupported integrity algorithm: ${algo}`);
     }
     const hash = createHash("sha512");
-    await new Promise<void>((resolve, reject) => {
-        const stream = createReadStream(filePath);
-        stream.on("data", (chunk) => hash.update(chunk));
-        stream.on("end", () => resolve());
-        stream.on("error", reject);
-    });
+    for await (const chunk of createReadStream(filePath)) {
+        hash.update(chunk as Buffer);
+    }
     const actual = hash.digest("base64");
     if (actual !== expected) {
         throw new Error(`integrity mismatch: expected ${expected}, got ${actual}`);
