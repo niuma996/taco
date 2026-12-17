@@ -10,9 +10,10 @@
  *   ratio < threshold → neutral; r ≥ threshold → warn; r > threshold + 0.15 → danger; r > 1 → overflow.
  */
 
+import * as Popover from "@radix-ui/react-popover";
 import type { SessionContextInfoResult } from "@taco-ai/protocol";
 import { Minimize2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useNow } from "../hooks/useNow.ts";
 import { useT, useUiLanguage } from "../i18n/useI18n.ts";
 import { formatRelativeTime } from "../lib/relativeTime.ts";
@@ -69,21 +70,6 @@ export function ContextIndicator(props: ContextIndicatorProps) {
     const lng = useUiLanguage();
     const nowMs = useNow();
     const [popoverOpen, setPopoverOpen] = useState(false);
-    const rootRef = useRef<HTMLDivElement>(null);
-
-    // Close the popover on outside clicks. Use mousedown rather than click to
-    // avoid the "open then immediately close" race against the button's
-    // onClick in the same event loop tick.
-    useEffect(() => {
-        if (!popoverOpen) return undefined;
-        const onPointerDown = (e: MouseEvent) => {
-            if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-                setPopoverOpen(false);
-            }
-        };
-        document.addEventListener("mousedown", onPointerDown);
-        return () => document.removeEventListener("mousedown", onPointerDown);
-    }, [popoverOpen]);
 
     const cls = (local: string) => [local, className].filter(Boolean).join(" ");
 
@@ -119,105 +105,112 @@ export function ContextIndicator(props: ContextIndicatorProps) {
     const read = info.cacheRead !== undefined ? formatTokens(info.cacheRead) : "—";
 
     return (
-        <div ref={rootRef} className="context-indicator-root">
-            <button
-                type="button"
-                className={cls(
-                    `topbar-context-indicator topbar-context-indicator--${klass}${compacting ? " topbar-context-indicator--compacting" : ""}`,
-                )}
-                aria-label={`${t("context.indicatorLabel")} ${pct}%${compacting ? ` (${t("context.compactingInProgress")})` : ""}`}
-                aria-busy={compacting || loading || undefined}
-                aria-haspopup="true"
-                aria-expanded={popoverOpen}
-                onClick={() => setPopoverOpen((v) => !v)}
-            >
-                <svg
-                    className="topbar-context-indicator__ring"
-                    viewBox="0 0 20 20"
-                    aria-hidden="true"
-                >
-                    {/* Track ring */}
-                    <circle
-                        className="topbar-context-indicator__ring-track"
-                        cx="10"
-                        cy="10"
-                        r={ringR}
-                        fill="none"
-                    />
-                    {/* Progress ring: starts at 12 o'clock, fills clockwise. */}
-                    <circle
-                        className="topbar-context-indicator__ring-fill"
-                        cx="10"
-                        cy="10"
-                        r={ringR}
-                        fill="none"
-                        strokeDasharray={ringC}
-                        strokeDashoffset={ringC * (1 - ringFill)}
-                        transform="rotate(-90 10 10)"
-                    />
-                    <text
-                        className="topbar-context-indicator__ring-text"
-                        x="10"
-                        y="10"
-                        textAnchor="middle"
-                        dominantBaseline="central"
+        <div className="context-indicator-root">
+            <Popover.Root open={popoverOpen} onOpenChange={setPopoverOpen}>
+                <Popover.Trigger asChild>
+                    <button
+                        type="button"
+                        className={cls(
+                            `topbar-context-indicator topbar-context-indicator--${klass}${compacting ? " topbar-context-indicator--compacting" : ""}`,
+                        )}
+                        aria-label={`${t("context.indicatorLabel")} ${pct}%${compacting ? ` (${t("context.compactingInProgress")})` : ""}`}
+                        aria-busy={compacting || loading || undefined}
                     >
-                        {pct}
-                    </text>
-                </svg>
-                {compacting && (
-                    <span className="topbar-context-indicator__compacting-label">
-                        {t("context.compacting")}
-                    </span>
-                )}
-            </button>
-
-            {popoverOpen && (
-                <output className="context-indicator-popover">
-                    <div className="context-indicator-popover__row">
-                        {info.modelId} · {info.provider}
-                    </div>
-                    <div className="context-indicator-popover__row">
-                        {formatTokens(info.usedTokens)} / {formatTokens(info.contextWindow)}
-                    </div>
-                    {info.lastCompactionAt && (
-                        <div className="context-indicator-popover__row">
-                            {t("context.lastCompaction")}:{" "}
-                            {formatRelativeTime(info.lastCompactionAt, lng, nowMs) ||
-                                info.lastCompactionAt}
-                        </div>
-                    )}
-                    <div className="context-indicator-popover__row context-indicator-popover__row--cache">
-                        {t("context.cacheHit", { pct: hitPct, read })}
-                    </div>
-                    {turnsPct !== undefined && turnsPct !== hitPct && (
-                        <div className="context-indicator-popover__row context-indicator-popover__row--cache">
-                            {t("context.cacheHitTurns", { pct: turnsPct })}
-                        </div>
-                    )}
-                    {compacting && (
-                        <div className="context-indicator-popover__row context-indicator-popover__row--warn">
-                            {t("context.compactingInProgress")}
-                        </div>
-                    )}
-                    {onCompact && (
-                        <div className="context-indicator-popover__actions">
-                            <button
-                                type="button"
-                                className="context-indicator-popover__compact"
-                                disabled={compacting || sessionBusy}
-                                onClick={() => {
-                                    onCompact();
-                                    setPopoverOpen(false);
-                                }}
+                        <svg
+                            className="topbar-context-indicator__ring"
+                            viewBox="0 0 20 20"
+                            aria-hidden="true"
+                        >
+                            {/* Track ring */}
+                            <circle
+                                className="topbar-context-indicator__ring-track"
+                                cx="10"
+                                cy="10"
+                                r={ringR}
+                                fill="none"
+                            />
+                            {/* Progress ring: starts at 12 o'clock, fills clockwise. */}
+                            <circle
+                                className="topbar-context-indicator__ring-fill"
+                                cx="10"
+                                cy="10"
+                                r={ringR}
+                                fill="none"
+                                strokeDasharray={ringC}
+                                strokeDashoffset={ringC * (1 - ringFill)}
+                                transform="rotate(-90 10 10)"
+                            />
+                            <text
+                                className="topbar-context-indicator__ring-text"
+                                x="10"
+                                y="10"
+                                textAnchor="middle"
+                                dominantBaseline="central"
                             >
-                                <Minimize2 size={12} aria-hidden="true" />
-                                {t("context.compactNow")}
-                            </button>
+                                {pct}
+                            </text>
+                        </svg>
+                        {compacting && (
+                            <span className="topbar-context-indicator__compacting-label">
+                                {t("context.compacting")}
+                            </span>
+                        )}
+                    </button>
+                </Popover.Trigger>
+
+                <Popover.Portal>
+                    <Popover.Content
+                        className="context-indicator-popover"
+                        side="top"
+                        align="end"
+                        sideOffset={6}
+                        collisionPadding={8}
+                    >
+                        <div className="context-indicator-popover__row">
+                            {info.modelId} · {info.provider}
                         </div>
-                    )}
-                </output>
-            )}
+                        <div className="context-indicator-popover__row">
+                            {formatTokens(info.usedTokens)} / {formatTokens(info.contextWindow)}
+                        </div>
+                        {info.lastCompactionAt && (
+                            <div className="context-indicator-popover__row">
+                                {t("context.lastCompaction")}:{" "}
+                                {formatRelativeTime(info.lastCompactionAt, lng, nowMs) ||
+                                    info.lastCompactionAt}
+                            </div>
+                        )}
+                        <div className="context-indicator-popover__row context-indicator-popover__row--cache">
+                            {t("context.cacheHit", { pct: hitPct, read })}
+                        </div>
+                        {turnsPct !== undefined && turnsPct !== hitPct && (
+                            <div className="context-indicator-popover__row context-indicator-popover__row--cache">
+                                {t("context.cacheHitTurns", { pct: turnsPct })}
+                            </div>
+                        )}
+                        {compacting && (
+                            <div className="context-indicator-popover__row context-indicator-popover__row--warn">
+                                {t("context.compactingInProgress")}
+                            </div>
+                        )}
+                        {onCompact && (
+                            <div className="context-indicator-popover__actions">
+                                <button
+                                    type="button"
+                                    className="context-indicator-popover__compact"
+                                    disabled={compacting || sessionBusy}
+                                    onClick={() => {
+                                        onCompact();
+                                        setPopoverOpen(false);
+                                    }}
+                                >
+                                    <Minimize2 size={12} aria-hidden="true" />
+                                    {t("context.compactNow")}
+                                </button>
+                            </div>
+                        )}
+                    </Popover.Content>
+                </Popover.Portal>
+            </Popover.Root>
         </div>
     );
 }

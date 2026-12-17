@@ -86,4 +86,13 @@ describe("ContextIndicator — manual compact", () => {
         expect(row.textContent).toMatch(/context.lastCompaction: .+:.+/);
         expect(row.textContent).not.toContain("1789719368952");
     });
+
+    it("closes the popover when pressing Escape", async () => {
+        const user = userEvent.setup({ delay: null });
+        renderIndicator();
+        await openPopover(user);
+        expect(screen.getByText("claude-sonnet · anthropic")).toBeTruthy();
+        await user.keyboard("{Escape}");
+        expect(screen.queryByText("claude-sonnet · anthropic")).toBeNull();
+    });
 });

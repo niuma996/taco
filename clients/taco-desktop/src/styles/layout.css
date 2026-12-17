@@ -927,18 +927,12 @@ button.topbar-context-indicator {
     animation: ui-fade-in var(--duration-press) var(--ease-out);
 }
 
-/* ContextIndicator — click to open detail popover.
-   Root establishes positioning context; popover is absolutely positioned below the button. */
+/* ContextIndicator — click to open detail popover (positioned by Radix Popover). */
 .context-indicator-root {
-    position: relative;
     display: inline-flex;
 }
 
 .context-indicator-popover {
-    position: absolute;
-    /* Popover flips upward so it stays within the viewport when the input is at screen bottom. */
-    bottom: calc(100% + 6px);
-    right: 0;
     z-index: 1000;
     /* Opaque surface — the tooltip token is translucent, and text showing
        through the chat behind the usage numbers hurts readability. */
