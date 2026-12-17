@@ -425,7 +425,7 @@ The on-disk `taco.json` shape is `TacoGlobalConfigShape` in
 - `compaction` — `{ enabled, threshold }` (defaults `true` / `0.7`)
 - `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`; deny matches require approval and take precedence over allow, while unmatched commands ask in `ask` mode and auto-pass in `auto` mode. A built-in denylist (recursive force-delete, `git reset --hard`, force push, publish, uploads, infrastructure teardown) always asks once, in both modes, and no allow rule overrides it. Allow wildcards match each command of a compound command separately; only an exact rule can allow the whole text. Commands that run another command (`eval`, `xargs`, `nohup`, …) ask unless exactly allowed. In `ask` mode, strict read-only Git inspection runs without a prompt. Legacy `rules` is ignored — it is never read as `allow` — with a warning in the log. `allowedDirectories` adds absolute roots that `cd` may enter besides the working directory.
 - `customProviders` — third-party OpenAI/Anthropic-compatible endpoints (id must have `custom:` prefix)
-- `mcpServers` — per-server stdio / Streamable HTTP MCP config
+- `mcpServers` — per-server stdio / Streamable HTTP / SSE MCP config
 - `channels` — IM channel instances (manifest + channel-specific config)
 - `extensions` / `disabledExtensions` / `extensionConfig` — npm extension allowlist, a disable list shared by all extension sources, and per-extension values validated by each manifest's `taco.configSchema` (validation only: schema defaults are not applied; values stay out of safe RPC views)
 - `instructions` — project-context instruction file toggles (CLAUDE.md / AGENTS.md / DESIGN.md)
@@ -477,7 +477,7 @@ plus `channels[i].config` are dropped.
 ### 2.7 MCP tool integration
 
 `mcpServers` is a top-level field. Each server entry has `transport:
-"stdio" | "http"` plus connection params. The lifecycle:
+"stdio" | "http" | "sse"` plus connection params. The lifecycle:
 
 1. **Discover** — at workspace attach, `discoverMcpTools` parallel-connects
    and lists tools, mapping each as a `ToolCandidate` named

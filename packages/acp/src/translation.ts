@@ -7,18 +7,17 @@
  */
 
 import { resolve } from "node:path";
-import {
-    type McpServer as AcpMcpServer,
-    type ContentBlock,
-    type PlanEntry,
-    RequestError,
-    type SessionUpdate,
-    type StopReason,
-    type ToolCall,
-    type ToolCallContent,
-    type ToolCallLocation,
-    type ToolCallUpdate,
-    type ToolKind,
+import type {
+    McpServer as AcpMcpServer,
+    ContentBlock,
+    PlanEntry,
+    SessionUpdate,
+    StopReason,
+    ToolCall,
+    ToolCallContent,
+    ToolCallLocation,
+    ToolCallUpdate,
+    ToolKind,
 } from "@agentclientprotocol/sdk";
 import type {
     AgentMessage,
@@ -48,21 +47,8 @@ function mcpServerId(name: string, taken: Set<string>): string {
     return id;
 }
 
-/**
- * Convert the session's ACP `mcpServers` into Taco configs. SSE has no Taco
- * transport, so a single unsupported server fails the whole request by name —
- * silently dropping it would leave the model without tools the user configured.
- */
+/** Convert the session's ACP `mcpServers` into Taco configs. */
 export function toTacoMcpServers(servers: readonly AcpMcpServer[]): McpServerConfig[] {
-    const unsupported = servers
-        .filter((s): s is Extract<AcpMcpServer, { type: "sse" }> => "type" in s && s.type === "sse")
-        .map((s) => s.name);
-    if (unsupported.length > 0) {
-        throw RequestError.invalidParams(
-            { unsupported },
-            `unsupported MCP transport (sse): ${unsupported.join(", ")}`,
-        );
-    }
     const taken = new Set<string>();
     return servers.map((server): McpServerConfig => {
         const id = mcpServerId(server.name, taken);
@@ -78,7 +64,7 @@ export function toTacoMcpServers(servers: readonly AcpMcpServer[]): McpServerCon
         }
         return {
             id,
-            transport: "http",
+            transport: server.type,
             url: server.url,
             headers: pickHeaders(server.headers),
         };

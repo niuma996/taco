@@ -43,7 +43,7 @@
 | **Memory 系统** | `~/.taco/memory/MEMORY.md` + `projects/<id>/<slug>.md` 按主题分文件存储、基于 hash 的乐观并发、自动抽取 hook |
 | **权限 broker** | 5 级风险分级（readOnly / workspaceWrite / externalSideEffect / destructive / privilegeEscape）、基于规则的 ask/allow/deny、作用域（once / session / global）、subagent 继承、IM workspace policy 覆盖 |
 | **IM 渠道** | 渠道 SDK 框架；`channels.*` 管理接口 + `imPolicy.*` 按 workspace 覆盖；`channels.status_changed` 与 `im.*` push |
-| **MCP** | stdio + Streamable HTTP 两种 transport、经 `DeferredToolRegistry` 动态注册工具、`mcp.listServers` 健康探测、`alwaysLoaded` 常驻集合 |
+| **MCP** | stdio + Streamable HTTP + SSE 三种 transport、经 `DeferredToolRegistry` 动态注册工具、`mcp.listServers` 健康探测、`alwaysLoaded` 常驻集合 |
 | **检查点** | turn 级的写前文件快照；`checkpoints.list` / `checkpoints.restore` 供客户端驱动撤销 |
 | **配置** | `$TACO_HOME` 下的 `taco.json`（默认 `~/.taco/`）；settings view 屏蔽秘密字段（API key → `MaskedKey`；`mcpServers[i].{env,headers,command,args,url,cwd}` 与 `channels[i].config` 被剥离） |
 | **桌面客户端** | Tauri 2 + React（`@taco-ai/desktop`）；Node.js TUI 示例（复用 `@taco-ai/protocol` 共享类型） |

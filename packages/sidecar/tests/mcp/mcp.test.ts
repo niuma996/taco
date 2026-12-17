@@ -1,9 +1,13 @@
 import { strict as assert } from "node:assert";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServerConfig } from "@taco-ai/protocol";
 import { Value } from "typebox/value";
 import type { Logger } from "../../src/lib/logger.ts";
@@ -860,5 +864,100 @@ await server.connect(transport);
             assert.equal(tools.length, 1);
             await client.close();
         });
+    });
+});
+
+describe("mcpSse.e2e", () => {
+    const silentLogger = {
+        info: () => {},
+        warn: () => {},
+        error: () => {},
+        debug: () => {},
+    };
+
+    it("connects over SSE, forwards headers to the stream and POSTs, and calls tools", async () => {
+        const seen: { method?: string; path?: string; authorization?: string }[] = [];
+        const transports = new Map<string, SSEServerTransport>();
+        const echoServer = () => {
+            const mcp = new Server(
+                { name: "echo-sse", version: "1.0.0" },
+                { capabilities: { tools: {} } },
+            );
+            mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+                tools: [
+                    {
+                        name: "echo",
+                        description: "Echo the provided message back.",
+                        inputSchema: {
+                            type: "object",
+                            properties: { message: { type: "string" } },
+                            required: ["message"],
+                        },
+                    },
+                ],
+            }));
+            mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
+                const args = request.params.arguments ?? {};
+                return { content: [{ type: "text", text: "echo:" + String(args.message) }] };
+            });
+            return mcp;
+        };
+
+        const httpServer = createServer(async (req, res) => {
+            const url = new URL(req.url ?? "/", "http://127.0.0.1");
+            seen.push({
+                method: req.method,
+                path: url.pathname,
+                authorization: req.headers.authorization,
+            });
+            if (req.method === "GET" && url.pathname === "/sse") {
+                const transport = new SSEServerTransport("/messages", res);
+                transports.set(transport.sessionId, transport);
+                res.on("close", () => transports.delete(transport.sessionId));
+                await echoServer().connect(transport);
+                return;
+            }
+            if (req.method === "POST" && url.pathname === "/messages") {
+                const transport = transports.get(url.searchParams.get("sessionId") ?? "");
+                if (!transport) {
+                    res.writeHead(404).end();
+                    return;
+                }
+                await transport.handlePostMessage(req, res);
+                return;
+            }
+            res.writeHead(404).end();
+        });
+
+        await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+        try {
+            const address = httpServer.address();
+            assert.ok(address && typeof address === "object");
+            const cfg: McpServerConfig = {
+                id: "echo-sse",
+                transport: "sse",
+                url: `http://127.0.0.1:${address.port}/sse`,
+                headers: { Authorization: "Bearer sse-secret" },
+                timeoutMs: 10_000,
+            };
+
+            const client = await createMcpClient(cfg, silentLogger as unknown as Logger);
+            const tools = await client.listTools();
+            assert.deepEqual(
+                tools.map((t) => t.name),
+                ["echo"],
+            );
+            const result = await client.callTool("echo", { message: "hi" });
+            assert.deepEqual(result.content, [{ type: "text", text: "echo:hi" }]);
+            await client.close();
+
+            const stream = seen.find((r) => r.method === "GET" && r.path === "/sse");
+            const post = seen.find((r) => r.method === "POST" && r.path === "/messages");
+            assert.equal(stream?.authorization, "Bearer sse-secret");
+            assert.equal(post?.authorization, "Bearer sse-secret");
+        } finally {
+            httpServer.closeAllConnections();
+            httpServer.close();
+        }
     });
 });

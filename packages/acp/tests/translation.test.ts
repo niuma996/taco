@@ -58,14 +58,23 @@ describe("toTacoMcpServers", () => {
         assert.deepEqual(mapped[1]?.headers, { "X-Key": "k" });
     });
 
-    it("rejects sse servers by name instead of dropping them", () => {
-        assert.throws(
-            () =>
-                toTacoMcpServers([
-                    { type: "sse", name: "legacy", url: "https://x.example/sse", headers: [] },
-                ]),
-            /sse/,
-        );
+    it("maps sse servers with their headers", () => {
+        const mapped = toTacoMcpServers([
+            {
+                type: "sse",
+                name: "legacy",
+                url: "https://x.example/sse",
+                headers: [{ name: "Authorization", value: "Bearer k" }],
+            },
+        ]);
+        assert.deepEqual(mapped, [
+            {
+                id: "legacy",
+                transport: "sse",
+                url: "https://x.example/sse",
+                headers: { Authorization: "Bearer k" },
+            },
+        ]);
     });
 });
 

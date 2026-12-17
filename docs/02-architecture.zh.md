@@ -323,7 +323,7 @@ env (TACO_*, ANTHROPIC_API_KEY, ...)
 - `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`；黑名单命中需要审批且优先于白名单，未命中在 `ask` 模式审批、在 `auto` 模式自动通过。内置黑名单（递归强制删除、`git reset --hard`、强推、发布、上传、基础设施销毁）在两种模式下都要单次审批，白名单无法覆盖。白名单通配符按复合命令中的每条命令分别匹配，只有完全相同的规则才能放行整段文本。执行其他命令的命令（`eval`、`xargs`、`nohup` 等）除非被完全匹配放行，否则需要审批。`ask` 模式下严格只读的 Git 查看命令免审批。旧 `rules` 会被忽略，绝不按白名单读取，并在日志里给出告警。`allowedDirectories` 在工作目录之外追加 `cd` 可进入的绝对路径根。
 - `customProviders` — 第三方 OpenAI / Anthropic 兼容端点（id 必须
   带 `custom:` 前缀）
-- `mcpServers` — 每服务器 stdio / Streamable HTTP MCP 配置
+- `mcpServers` — 每服务器 stdio / Streamable HTTP / SSE MCP 配置
 - `channels` — IM 渠道实例（manifest + 渠道专属 config）
 - `extensions` / `disabledExtensions` / `extensionConfig` — npm 扩展白名单、作用于所有来源的禁用列表，以及按插件 manifest 的 `taco.configSchema` 校验的独立配置（只校验，不填充 schema 默认值；配置值不会进入安全 RPC 视图）
 - `instructions` — 项目上下文指令开关（CLAUDE.md / AGENTS.md /
@@ -380,7 +380,7 @@ Git 和项目清单在每次构建上下文时重新读取，支持工作区打�
 
 ### 2.7 MCP 工具动态接入
 
-`mcpServers` 数组是 `TacoGlobalConfigShape` 的可选字段，每项是一份独立的 stdio / Streamable HTTP MCP server 配置。接入路径：
+`mcpServers` 数组是 `TacoGlobalConfigShape` 的可选字段，每项是一份独立的 stdio / Streamable HTTP / SSE MCP server 配置。接入路径：
 
 1. **发现**：每个 workspace attach 时由 `discoverMcpTools` 并行 connect + listTools，把每把工具映射为 `ToolCandidate`，按 `mcp__<serverId>__<toolName>` 命名（sanitize + dedupe）后挂到 `DeferredToolRegistry`。
 2. **调用**：`McpToolAdapter` 把 `McpToolInfo` 转成 `AgentHarnessTool`。`inputSchema` 直接透传为 pi 的 `parameters`（Anthropic provider 只读 `schema.properties` / `schema.required`，typebox `Value.Check` 对裸 JSON Schema 也工作）。调用走 `McpClientHandle.callTool` 复用已开的连接。

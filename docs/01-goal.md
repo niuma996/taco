@@ -47,7 +47,7 @@ Taco started as a greenfield repository. The motivation:
 | **Memory system** | `~/.taco/memory/MEMORY.md` + per-topic files in `projects/<id>/<slug>.md`, hash-based optimistic concurrency, automatic extraction hook. |
 | **Permission broker** | 5-level risk classification (readOnly / workspaceWrite / externalSideEffect / destructive / privilegeEscape), rule-based ask/allow/deny, scope (once / session / global), subagent inheritance, IM workspace policy overrides. |
 | **IM channels** | Channel SDK framework; `channels.*` admin + `imPolicy.*` per-workspace overrides; `channels.status_changed` and `im.*` pushes. |
-| **MCP** | stdio + Streamable HTTP transports, dynamic tool registration via `DeferredToolRegistry`, `mcp.listServers` health probe, `alwaysLoaded` resident set. |
+| **MCP** | stdio + Streamable HTTP + SSE transports, dynamic tool registration via `DeferredToolRegistry`, `mcp.listServers` health probe, `alwaysLoaded` resident set. |
 | **Checkpoints** | Turn-scoped pre-write file snapshots; `checkpoints.list` / `checkpoints.restore` for client-driven undo. |
 | **Config** | `taco.json` under `$TACO_HOME` (default `~/.taco/`); settings view masks secrets (API keys → `MaskedKey`; `mcpServers[i].{env,headers,command,args,url,cwd}` and `channels[i].config` are stripped). |
 | **Desktop client** | Tauri 2 + React (`@taco-ai/desktop`); Node.js TUI example (`@taco-ai/protocol` shared types). |

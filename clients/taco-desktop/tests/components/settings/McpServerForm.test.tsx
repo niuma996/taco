@@ -81,6 +81,31 @@ describe("MCP form payload and lifecycle", () => {
         );
         await waitFor(() => expect(saveButton().hasAttribute("disabled")).toBe(false));
     });
+    it("emits sse servers with url and headers", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onSave = mount();
+        await user.click(screen.getByRole("combobox", { name: "settings.mcpServerTransport" }));
+        await user.click(screen.getByRole("option", { name: "settings.mcpServerTransportSse" }));
+        fireEvent.change(screen.getByLabelText("settings.mcpServerUrl"), {
+            target: { value: "https://example.com/sse" },
+        });
+        fireEvent.change(screen.getByLabelText("settings.mcpServerHeaders"), {
+            target: { value: "Authorization: Bearer secret" },
+        });
+        await waitFor(() => expect(saveButton().hasAttribute("disabled")).toBe(false));
+        await user.click(saveButton());
+        await waitFor(() =>
+            expect(onSave).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: existing.id,
+                    transport: "sse",
+                    command: undefined,
+                    url: "https://example.com/sse",
+                    headers: { Authorization: "Bearer secret" },
+                }),
+            ),
+        );
+    });
     it("cleared optional fields are omitted from the wire payload", async () => {
         const onSave = mount();
         for (const label of ["Args", "Env", "Cwd", "Timeout", "AlwaysLoaded"]) {

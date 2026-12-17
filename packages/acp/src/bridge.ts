@@ -168,7 +168,7 @@ export class TacoAcpBridge {
             agentCapabilities: {
                 loadSession: true,
                 promptCapabilities: { image: true, embeddedContext: true },
-                mcpCapabilities: { http: true },
+                mcpCapabilities: { http: true, sse: true },
                 sessionCapabilities: { close: {} },
             },
             agentInfo: { name: "taco", version: AGENT_VERSION },

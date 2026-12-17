@@ -533,6 +533,7 @@
     "mcpServerTransport": "Transport",
     "mcpServerTransportStdio": "stdio (local process)",
     "mcpServerTransportHttp": "Streamable HTTP (remote)",
+    "mcpServerTransportSse": "SSE (legacy remote)",
     "mcpServerCommand": "Command",
     "mcpServerCommandHint": "Executable or npx invocation.",
     "mcpServerArgs": "Arguments (one per line)",

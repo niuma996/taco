@@ -90,9 +90,9 @@ export function mcpServerConfig(values: McpServerDraft): McpServerConfig {
                   )
                 : undefined,
         cwd: transport === "stdio" && cwd.trim() !== "" ? cwd.trim() : undefined,
-        url: transport === "http" ? url.trim() : undefined,
+        url: transport !== "stdio" ? url.trim() : undefined,
         headers:
-            transport === "http" && headers.trim() !== ""
+            transport !== "stdio" && headers.trim() !== ""
                 ? Object.fromEntries(
                       headers
                           .split("\n")

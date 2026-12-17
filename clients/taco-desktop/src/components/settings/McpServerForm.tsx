@@ -28,6 +28,7 @@ import {
 const TRANSPORT_LABEL_KEYS = {
     stdio: "settings.mcpServerTransportStdio",
     http: "settings.mcpServerTransportHttp",
+    sse: "settings.mcpServerTransportSse",
 } satisfies Record<McpTransportKind, string>;
 
 const TRANSPORT_OPTIONS = MCP_TRANSPORT_KINDS.map((value) => ({
@@ -182,7 +183,7 @@ export function McpServerForm(props: McpServerFormProps) {
                 </>
             )}
 
-            {transport === "http" && (
+            {transport !== "stdio" && (
                 <>
                     <FormField
                         label={t("settings.mcpServerUrl")}

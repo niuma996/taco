@@ -328,9 +328,10 @@ export interface CustomProviderConfig {
 
 /**
  * Transport kinds for MCP servers. "stdio" spawns a child process;
- * "http" connects to a Streamable HTTP endpoint.
+ * "http" connects to a Streamable HTTP endpoint; "sse" connects to the legacy
+ * SSE (HTTP + Server-Sent Events) endpoint.
  */
-export const MCP_TRANSPORT_KINDS = ["stdio", "http"] as const;
+export const MCP_TRANSPORT_KINDS = ["stdio", "http", "sse"] as const;
 export type McpTransportKind = (typeof MCP_TRANSPORT_KINDS)[number];
 
 /**
@@ -359,7 +360,7 @@ export interface McpServerConfig {
     env?: Record<string, string>;
     /** Defaults to the workspace cwd. */
     cwd?: string;
-    /** Required for http. */
+    /** Required for http and sse. */
     url?: string;
     headers?: Record<string, string>;
     /** Timeout for connect / listTools / callTool, default 15000. */

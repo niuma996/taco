@@ -282,8 +282,19 @@ describe("validateMcpServers", () => {
 
     it("rejects an unknown transport", () => {
         assert.throws(
-            () => validateMcpServers([{ id: "a", transport: "sse", command: "echo" }], "t"),
-            /transport must be "stdio" or "http"/,
+            () => validateMcpServers([{ id: "a", transport: "websocket", command: "echo" }], "t"),
+            /transport must be "stdio", "http", or "sse"/,
+        );
+    });
+
+    it("accepts sse with a url and rejects it without one", () => {
+        assert.deepEqual(
+            validateMcpServers([{ id: "a", transport: "sse", url: "https://x.example/sse" }], "t"),
+            [{ id: "a", transport: "sse", url: "https://x.example/sse" }],
+        );
+        assert.throws(
+            () => validateMcpServers([{ id: "a", transport: "sse" }], "t"),
+            /sse server needs a non-empty url/,
         );
     });
 

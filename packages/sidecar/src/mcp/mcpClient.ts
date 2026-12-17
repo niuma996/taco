@@ -1,11 +1,12 @@
 /**
  * MCP client — thin wrapper over @modelcontextprotocol/sdk for the transport
- * kinds we support (stdio + Streamable HTTP). The `McpClientHandle` interface
- * keeps this module injectable in unit tests.
+ * kinds we support (stdio, Streamable HTTP, legacy SSE). The `McpClientHandle`
+ * interface keeps this module injectable in unit tests.
  */
 
 import { existsSync, statSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { McpServerConfig } from "@taco-ai/protocol";
@@ -163,12 +164,16 @@ export async function createMcpClient(cfg: McpServerConfig, log: Logger): Promis
             });
         } else {
             if (!cfg.url) {
-                throw new Error(`mcp server ${cfg.id}: http transport requires a url`);
+                throw new Error(`mcp server ${cfg.id}: ${cfg.transport} transport requires a url`);
             }
-            const http = new StreamableHTTPClientTransport(new URL(cfg.url), {
-                requestInit: cfg.headers ? { headers: cfg.headers } : undefined,
-            });
-            await mcpDeadline(client.connect(http), {
+            const requestInit = cfg.headers ? { headers: cfg.headers } : undefined;
+            // SSE headers ride on requestInit: the SDK merges them into both the
+            // initial GET stream and the POST message requests.
+            const transport =
+                cfg.transport === "sse"
+                    ? new SSEClientTransport(new URL(cfg.url), { requestInit })
+                    : new StreamableHTTPClientTransport(new URL(cfg.url), { requestInit });
+            await mcpDeadline(client.connect(transport), {
                 timeoutMs,
                 serverId: cfg.id,
                 op: "connect",

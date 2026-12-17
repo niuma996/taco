@@ -532,6 +532,7 @@
     "mcpServerTransport": "传输方式",
     "mcpServerTransportStdio": "stdio (本地进程)",
     "mcpServerTransportHttp": "Streamable HTTP (远程)",
+    "mcpServerTransportSse": "SSE (旧式远程)",
     "mcpServerCommand": "命令",
     "mcpServerCommandHint": "可执行文件或 npx 调用。",
     "mcpServerArgs": "参数(每行一个)",

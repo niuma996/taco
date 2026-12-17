@@ -566,7 +566,7 @@ export function validateMcpServers(value: unknown, source: string): McpServerCon
             !MCP_TRANSPORT_KINDS.includes(e.transport as McpTransportKind)
         ) {
             throw new Error(
-                `invalid mcpServers from ${source}: transport must be "stdio" or "http" (${e.id})`,
+                `invalid mcpServers from ${source}: transport must be "stdio", "http", or "sse" (${e.id})`,
             );
         }
         if (e.transport === "stdio") {
@@ -578,7 +578,7 @@ export function validateMcpServers(value: unknown, source: string): McpServerCon
         } else {
             if (typeof e.url !== "string" || e.url.trim() === "") {
                 throw new Error(
-                    `invalid mcpServers from ${source}: http server needs a non-empty url (${e.id})`,
+                    `invalid mcpServers from ${source}: ${e.transport} server needs a non-empty url (${e.id})`,
                 );
             }
             try {
