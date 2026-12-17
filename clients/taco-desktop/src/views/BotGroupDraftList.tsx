@@ -16,7 +16,7 @@ import type { BotGroupDraftStore } from "../lib/botGroupDraftStore";
 const NOOP_DRAFT_SUBSCRIBE = (): (() => void) => () => undefined;
 const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({});
 
-export interface BotGroupActiveEntry {
+interface BotGroupActiveEntry {
     readonly botId: string;
     readonly bot: BotProfile | undefined;
     readonly status: BotGroupMemberLiveState;

@@ -53,7 +53,7 @@ export interface BotControl {
     onboard(params: BotsOnboardParams): Promise<BotsOnboardResult>;
 }
 
-export interface BotOnboardingTurnParams {
+interface BotOnboardingTurnParams {
     readonly botId: string;
     readonly sessionId: SessionId;
     readonly promptText: string;

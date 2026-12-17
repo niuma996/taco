@@ -8,7 +8,7 @@ import { tacoHome } from "../config/tacoHome.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 
 /** Prefix identifying bot group member sessions so they are never confused with user DM sessions. */
-export const BOT_GROUP_SESSION_PREFIX = "bg-";
+const BOT_GROUP_SESSION_PREFIX = "bg-";
 
 /** Create a new group-scoped session id for a bot member. */
 export function makeBotGroupSessionId(): SessionId {

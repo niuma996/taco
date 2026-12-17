@@ -88,7 +88,7 @@ export async function addPendingSubagentResult(
  * A no-op when the entry is already gone, which is the normal outcome of a
  * flush racing a live delivery for the same child.
  */
-export async function clearPendingSubagentResult(
+async function clearPendingSubagentResult(
     session: Session,
     parentToolCallId: string,
     context: Context = harnessContext,

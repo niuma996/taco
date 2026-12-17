@@ -63,7 +63,7 @@ export interface ModelInfo {
     input?: ModelInputKind[];
 }
 
-export type ClassifierModelInfo = ClassifierModelView;
+type ClassifierModelInfo = ClassifierModelView;
 
 /** Per-provider availability view (used by the UI to render provider rows and filter models). */
 export interface ProviderInfo {

@@ -15,9 +15,9 @@ import { createSkillBodyMessage } from "./skillMessages.ts";
 
 const PENDING_TTL_MS = 5 * 60 * 1000; // 5 minutes
 /** Default number of compactions an invoked skill survives before becoming compressible. */
-export const DEFAULT_MAX_SKILL_COMPACTIONS = 1;
+const DEFAULT_MAX_SKILL_COMPACTIONS = 1;
 /** Default number of idle user turns after which an invoked skill stops auto-reinjecting. */
-export const DEFAULT_MAX_SKILL_IDLE_TURNS = 8;
+const DEFAULT_MAX_SKILL_IDLE_TURNS = 8;
 
 // ─── content text extraction ───────────────────────────────────────────────────
 

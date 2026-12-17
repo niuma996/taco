@@ -74,10 +74,7 @@ const _republishMatchesWire: [MissingFromRepublish, UnexpectedOnWire] extends [n
     : never = true;
 
 /** The harness events that reach a client — the republish set, narrowed by the list above. */
-export type RepublishedHarnessEvent = Extract<
-    HarnessEvent,
-    { type: (typeof REPUBLISHED_EVENTS)[number] }
->;
+type RepublishedHarnessEvent = Extract<HarnessEvent, { type: (typeof REPUBLISHED_EVENTS)[number] }>;
 
 export interface TurnBookkeepingArgs {
     readonly harness: AgentHarness<TacoToolContext>;

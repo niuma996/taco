@@ -14,7 +14,7 @@ import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { escapeTagText, tagWrap } from "./builder.ts";
 
-export interface BotGroupTurnMember {
+interface BotGroupTurnMember {
     readonly id: string;
     readonly name: string;
     readonly handle: string;

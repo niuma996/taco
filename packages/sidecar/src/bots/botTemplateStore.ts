@@ -56,7 +56,7 @@ const DEFAULT_TEMPLATE_TOOLS_POLICY: BotToolsPolicy = {
     subagents: "allow",
 };
 
-export class BotTemplateNotFoundError extends DomainError {
+class BotTemplateNotFoundError extends DomainError {
     constructor(readonly templateId: string) {
         super(ErrorCodes.NotFound, `Bot template not found: ${templateId}`);
     }

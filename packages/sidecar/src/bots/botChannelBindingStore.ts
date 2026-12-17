@@ -32,7 +32,7 @@ interface StoredBindingsDocument {
     readonly bindings: readonly BotChannelBinding[];
 }
 
-export function botChannelBindingsPath(home: string = tacoHome()): string {
+function botChannelBindingsPath(home: string = tacoHome()): string {
     return join(home, "bot-channel-bindings.json");
 }
 

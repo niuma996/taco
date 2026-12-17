@@ -24,7 +24,7 @@ const log = createLogger("plan");
 /** Approval question shown on the desktop; the server matches these labels. */
 export const PLAN_APPROVAL_QUESTION = "Approve this plan?";
 export const PLAN_APPROVAL_LABEL = "Approve";
-export const PLAN_REJECT_LABEL = "Reject";
+const PLAN_REJECT_LABEL = "Reject";
 export const PLAN_CANCEL_LABEL = "Cancel";
 
 /**

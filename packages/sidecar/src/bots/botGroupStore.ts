@@ -35,7 +35,7 @@ import { deriveBotSlug } from "./botPaths.ts";
 
 const log = createLogger("bots:groupStore");
 
-export const DEFAULT_GROUP_RELAY_LIMIT = 4;
+const DEFAULT_GROUP_RELAY_LIMIT = 4;
 const MAX_GROUP_RELAY_LIMIT = 10;
 /** Cap on historical messages replayed when a member has no cursor or its cursor was pruned. */
 const DEFAULT_CATCHUP_LIMIT = 20;

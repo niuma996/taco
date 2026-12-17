@@ -36,17 +36,13 @@ import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import { KeyedQueue } from "../store/serial.ts";
 import { tagWrap } from "../tags/builder.ts";
 import type { QueueInboundWork } from "../work/workService.ts";
-import {
-    BotChannelBindingStore,
-    type BotChannelsControl,
-    botChannelBindingsPath,
-} from "./botChannelBindingStore.ts";
+import { BotChannelBindingStore, type BotChannelsControl } from "./botChannelBindingStore.ts";
 import { makeBotGroupCwd } from "./botGroupPaths.ts";
 import { IM_BRIDGE_SESSION_PREFIX } from "./botPaths.ts";
 import { BotNotFoundError, BotValidationError } from "./botStore.ts";
 import { withBotTurnGovernance } from "./botTurnContext.ts";
 
-export { BotChannelBindingStore, type BotChannelsControl, botChannelBindingsPath };
+export { BotChannelBindingStore, type BotChannelsControl };
 
 const log = createLogger("bots:channelBridge");
 

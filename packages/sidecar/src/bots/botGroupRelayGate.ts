@@ -42,7 +42,7 @@ export function resolveEffectiveTriggerDepth(
 }
 
 /** Max bot-to-bot relay turns allowed within one user-initiated wave. */
-export function waveRelayBudget(group: BotGroupProfile, memberCount: number): number {
+function waveRelayBudget(group: BotGroupProfile, memberCount: number): number {
     if (group.relayLimit <= 0) return 0;
     return group.relayLimit + Math.max(0, memberCount - 1);
 }

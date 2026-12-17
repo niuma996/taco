@@ -45,7 +45,7 @@ export interface CommandDecisionInput {
     signal?: AbortSignal;
 }
 
-export interface CommandDecisionResult {
+interface CommandDecisionResult {
     decision: "allow" | "ask";
     reason: string;
     model: string;

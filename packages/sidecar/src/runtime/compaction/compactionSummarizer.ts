@@ -67,14 +67,14 @@ const CHUNK_WINDOW_RATIO = 0.6;
 /** Estimated tokens per image block for chunk sizing. */
 const ESTIMATED_IMAGE_TOKENS = 1_200;
 
-export const SUMMARIZATION_SYSTEM_PROMPT =
+const SUMMARIZATION_SYSTEM_PROMPT =
     "You are a context summarization assistant. Read the conversation between a user and an AI assistant and produce a high-density structured checkpoint summary.\n\n" +
     "Rules:\n" +
     "- Do NOT continue the conversation or answer user questions.\n" +
     "- Output ONLY the structured summary.\n" +
     "- Write in the primary language of the conversation, keeping file paths, code identifiers, commands, config keys, and verbatim error messages untranslated.";
 
-export const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize into a structured context checkpoint for continuing the work.
+const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize into a structured context checkpoint for continuing the work.
 
 Use these sections (omit any section that genuinely does not apply — do not invent items or write filler):
 
@@ -103,7 +103,7 @@ Density rules:
 - Fold superseded hypotheses, resolved errors, and intermediate debugging dead-ends into brief outcomes or drop them.
 - Keep the summary concise and substantially shorter than the source conversation.`;
 
-export const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation messages to merge into the existing summary in <previous-summary>.
+const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation messages to merge into the existing summary in <previous-summary>.
 
 Update the structured checkpoint with state-machine semantics:
 - CURRENT STATE WINS: Replace outdated status, superseded approaches, and resolved errors/blockers with the latest confirmed state.
@@ -115,7 +115,7 @@ Update the structured checkpoint with state-machine semantics:
 
 Use the same section structure (## Goal, ## Constraints & Preferences, ## Progress, ## Key Decisions, ## Next Steps, ## Critical Context — omitting inapplicable sections).`;
 
-export const TURN_PREFIX_SUMMARIZATION_PROMPT = `This is the PREFIX of an in-progress turn whose recent SUFFIX is retained verbatim.
+const TURN_PREFIX_SUMMARIZATION_PROMPT = `This is the PREFIX of an in-progress turn whose recent SUFFIX is retained verbatim.
 
 Summarize only what is needed to understand the retained suffix (write in the primary language of the conversation; omit empty sections):
 

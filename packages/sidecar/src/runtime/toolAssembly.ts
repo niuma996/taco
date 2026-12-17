@@ -62,7 +62,7 @@ function dedupOverride(
 }
 
 /** Session-level subagent tools, filtered by `filterToolsForPolicy` and by `SessionRegistry.attach()`. */
-export const SUBAGENT_TOOL_NAMES = new Set([
+const SUBAGENT_TOOL_NAMES = new Set([
     "agent",
     "chatToAgent",
     "listAgentSessions",

@@ -25,7 +25,7 @@ import { createLogger } from "../lib/logger.ts";
 
 const log = createLogger("sidecar.upgrader");
 
-export { clearUpgradeMarker, sameInstallPath, type UpgradeMarker, writeUpgradeMarker };
+export { type UpgradeMarker, writeUpgradeMarker };
 
 /** Read + parse the upgrade marker. Missing / malformed → null. */
 export function readUpgradeMarker(path: string): Promise<UpgradeMarker | null> {
