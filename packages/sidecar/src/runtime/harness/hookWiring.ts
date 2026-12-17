@@ -60,6 +60,10 @@ import {
 } from "../../tags/subagentBudget.ts";
 import { type ActiveTasksState, buildActiveTasksContextHook } from "../../tasks/activeTasksTag.ts";
 import { buildTodoWriteReminderContextHook } from "../../tasks/todoWriteReminder.ts";
+import {
+    estimateCjkAwareMessageTokens,
+    estimateCjkAwareStringTokens,
+} from "../compaction/compactionSummarizer.ts";
 import type { PinOnceConsumer } from "../compaction/pinOnceConsumer.ts";
 import type {
     AgentHarness,
@@ -72,8 +76,9 @@ import type {
     Skill,
     ThinkingLevel,
 } from "../pi/types.ts";
+import { isContextOverflow } from "../pi/values.ts";
 import { recordPromptCacheFingerprint } from "./promptCacheFingerprint.ts";
-import { capToolResult } from "./toolResultCap.ts";
+import { capToolResult, measureToolResult } from "./toolResultCap.ts";
 
 const log = createLogger("taco-ext");
 
@@ -696,9 +701,134 @@ function wireToolResultHooks(
         disposers.push(onToolResult(wrapHook(hook, "tool_result:external")));
     }
     // Registered last so nothing after it can re-inflate the tool result.
-    disposers.push(onToolResult((event) => capToolResult(event)));
+    disposers.push(
+        onToolResult((event) => {
+            const orig = measureToolResult(event);
+            const patch = capToolResult(event);
+            if (patch || orig.cjkEstTokens >= 10_000) {
+                const capped = patch?.content
+                    ? measureToolResult({ content: patch.content })
+                    : orig;
+                log.info("tool_result size", {
+                    toolName: event.toolName,
+                    origChars: orig.chars,
+                    cappedChars: capped.chars,
+                    charsDiv4Tokens: orig.charsDiv4Tokens,
+                    cjkEstTokens: orig.cjkEstTokens,
+                    capped: Boolean(patch),
+                });
+            }
+            return patch;
+        }),
+    );
 
     return disposers;
+}
+
+const RESPONSE_DIAG_RATIO_THRESHOLD = 0.85;
+const RESPONSE_DIAG_OVERCOUNT_RATIO = 1.8;
+const RESPONSE_DIAG_ERROR_PREVIEW_CHARS = 200;
+
+/**
+ * Read-only diagnostics for anomalous responses (errors, length stops, context
+ * overflow, high window pressure, or usage/estimate divergence).
+ */
+function wireResponseDiagnosticsHooks(
+    harness: AgentHarness<ExecutionToolContext>,
+    opts: HookWiringOptions,
+): Array<() => void> {
+    let lastRequestContext: { messages: AgentMessage[]; systemPrompt: string } | undefined;
+
+    const offTransform = harness.hooks.on("transform_context", (event) => {
+        lastRequestContext = { messages: event.messages, systemPrompt: event.systemPrompt };
+        return undefined;
+    });
+
+    const offResponse = harness.hooks.on("after_response", (event) => {
+        try {
+            const msg = event.message;
+            const usage = msg.usage;
+            const resolvedModel =
+                typeof opts.models?.getModel === "function"
+                    ? opts.models.getModel(msg.provider, msg.model)
+                    : undefined;
+            const contextWindow =
+                resolvedModel &&
+                "contextWindow" in resolvedModel &&
+                typeof resolvedModel.contextWindow === "number"
+                    ? resolvedModel.contextWindow
+                    : 0;
+            const input = usage?.input ?? 0;
+            const output = usage?.output ?? 0;
+            const cacheRead = usage?.cacheRead ?? 0;
+            const cacheWrite = usage?.cacheWrite ?? 0;
+            const totalTokens = usage?.totalTokens || input + output + cacheRead + cacheWrite;
+            const usageRatio = contextWindow > 0 ? totalTokens / contextWindow : 0;
+            const overflow = isContextOverflow(msg, contextWindow > 0 ? contextWindow : undefined);
+
+            const shouldLog =
+                msg.stopReason === "error" ||
+                msg.stopReason === "length" ||
+                overflow ||
+                usageRatio > RESPONSE_DIAG_RATIO_THRESHOLD ||
+                (cacheRead > 0 && input >= cacheRead && usageRatio > 0.5);
+            if (!shouldLog) return undefined;
+
+            let localCjkEstTokens = 0;
+            if (lastRequestContext) {
+                if (lastRequestContext.systemPrompt) {
+                    localCjkEstTokens += estimateCjkAwareStringTokens(
+                        lastRequestContext.systemPrompt,
+                    );
+                }
+                for (const m of lastRequestContext.messages) {
+                    localCjkEstTokens += estimateCjkAwareMessageTokens(m);
+                }
+            }
+
+            let errorPreview: string | undefined;
+            if (msg.errorMessage) {
+                const [scrubbed] = redactString(msg.errorMessage);
+                errorPreview =
+                    scrubbed.length > RESPONSE_DIAG_ERROR_PREVIEW_CHARS
+                        ? `${scrubbed.slice(0, RESPONSE_DIAG_ERROR_PREVIEW_CHARS)}…`
+                        : scrubbed;
+            }
+
+            const hint =
+                localCjkEstTokens > 0 &&
+                totalTokens / localCjkEstTokens > RESPONSE_DIAG_OVERCOUNT_RATIO &&
+                cacheRead > 0 &&
+                input >= cacheRead
+                    ? "provider_usage_exceeds_local_estimate"
+                    : undefined;
+
+            log.warn("response diagnostic", {
+                provider: msg.provider,
+                modelId: msg.model,
+                api: msg.api,
+                ...(event.status === undefined ? {} : { status: event.status }),
+                stopReason: msg.stopReason,
+                ...(msg.rawStopReason === undefined ? {} : { rawStopReason: msg.rawStopReason }),
+                input,
+                output,
+                cacheRead,
+                cacheWrite,
+                totalTokens,
+                contextWindow,
+                usageRatio: Number(usageRatio.toFixed(3)),
+                localCjkEstTokens,
+                overflow,
+                ...(hint ? { hint } : {}),
+                ...(errorPreview ? { errorPreview } : {}),
+            });
+        } catch (e) {
+            log.debug("response diagnostic hook failed:", e);
+        }
+        return undefined;
+    });
+
+    return [offTransform, offResponse];
 }
 
 function wirePayloadHooks(
@@ -763,6 +893,7 @@ export async function wireHarnessHooks(
         ...wireTailContextHooks(opts, adapters.onContext, compaction.compactionReminderHook),
         ...wireToolCallHooks(harness, opts, adapters.onToolCall),
         ...wireToolResultHooks(harness, lane, opts, adapters.onToolResult),
+        ...wireResponseDiagnosticsHooks(harness, opts),
         ...wirePayloadHooks(harness, opts),
     ];
 

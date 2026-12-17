@@ -33,6 +33,7 @@ import {
     CompactionError,
     LaneBusy,
     NothingToCompact,
+    prepareCompaction,
     Result,
 } from "../../src/runtime/pi/values.ts";
 import { CompactionPushAdapter } from "../../src/server/compactionPushAdapter.ts";
@@ -893,5 +894,126 @@ describe("session.compact failure classification", () => {
             pushed.map((s) => s.keepRecentTokens),
             [560],
         );
+    });
+
+    it("auto-compaction tightens keepRecentTokens temporarily when default window budget leaves nothing to cut", async () => {
+        const msg = (
+            id: string,
+            parentId: string | null,
+            seq: number,
+            role: "user" | "assistant",
+            text: string,
+        ): Entry =>
+            ({
+                type: "message",
+                id,
+                parentId,
+                seq,
+                timestamp: seq,
+                message: {
+                    role,
+                    content: [{ type: "text", text }],
+                    timestamp: seq,
+                },
+            }) as unknown as Entry;
+        // 4 messages totaling ~8,000 est tokens — >= MIN_ADAPTIVE_AUTO_MESSAGES/TOKENS,
+        // yet below the 100k-window keepRecentTokens=35,000 if un-tightened.
+        const entries = [
+            msg("u0", null, 1, "user", "a".repeat(8_000)),
+            msg("a0", "u0", 2, "assistant", "b".repeat(8_000)),
+            msg("u1", "a0", 3, "user", "c".repeat(8_000)),
+            msg("a1", "u1", 4, "assistant", "d".repeat(8_000)),
+        ];
+        const { adapter, frames } = newAdapter();
+        let compactCalls = 0;
+        const { controller, pushed, emitRunEnd, compactionEnded } = newController(
+            adapter,
+            async () => {
+                compactCalls += 1;
+            },
+            undefined,
+            COMPACTED_ENTRY_ID,
+            entries,
+            async () => {},
+            900,
+        );
+        // Raise keepRecentTokens above 8,000 so default preparation cuts 0 messages.
+        const harness = (controller as unknown as { harness: AgentHarness<ExecutionToolContext> })
+            .harness;
+        await harness.setCompactionSettings(
+            { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 },
+            undefined as never,
+        );
+        pushed.length = 0;
+
+        emitRunEnd();
+        await compactionEnded;
+        await new Promise((resolve) => setImmediate(resolve));
+
+        assert.equal(compactCalls, 1);
+        assert.equal(frames[0]?.method, "session.compaction_started");
+        assert.equal(frames[1]?.method, "session.compaction_finished");
+        // Tightened to 30% of compactable tokens (~2,400), then restored to 44,800.
+        assert.equal(pushed.length, 2);
+        assert.ok(pushed[0].keepRecentTokens < 44_800);
+        assert.equal(pushed[1].keepRecentTokens, 44_800);
+    });
+
+    it("prepareCompaction cuts before trailing tool batch instead of collapsing to index 0", () => {
+        const msg = (
+            id: string,
+            parentId: string | null,
+            seq: number,
+            message: Record<string, unknown>,
+        ): Entry =>
+            ({
+                type: "message",
+                id,
+                parentId,
+                seq,
+                timestamp: seq,
+                message,
+            }) as unknown as Entry;
+        const entries = [
+            msg("u0", null, 1, {
+                role: "user",
+                content: [{ type: "text", text: "first" }],
+                timestamp: 1,
+            }),
+            msg("a0", "u0", 2, {
+                role: "assistant",
+                content: [{ type: "text", text: "reply" }],
+                timestamp: 2,
+            }),
+            msg("u1", "a0", 3, {
+                role: "user",
+                content: [{ type: "text", text: "second" }],
+                timestamp: 3,
+            }),
+            msg("a1", "u1", 4, {
+                role: "assistant",
+                content: [{ type: "toolCall", id: "tc1", name: "shell", arguments: {} }],
+                timestamp: 4,
+            }),
+            msg("t1", "a1", 5, {
+                role: "toolResult",
+                toolCallId: "tc1",
+                toolName: "shell",
+                content: [{ type: "text", text: "z".repeat(80_000) }],
+                isError: false,
+                timestamp: 5,
+            }),
+        ];
+        const prepared = prepareCompaction(entries, {
+            enabled: true,
+            reserveTokens: 16_384,
+            keepRecentTokens: 100,
+        });
+        assert.equal(prepared.ok, true);
+        assert.ok(prepared.value !== undefined);
+        assert.equal(prepared.value.messagesToSummarize.length, 2);
+        assert.equal(prepared.value.isSplitTurn, true);
+        assert.equal(prepared.value.turnPrefixMessages.length, 1);
+        assert.equal(prepared.value.retainedTail.length, 2);
     });
 });

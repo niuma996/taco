@@ -753,6 +753,33 @@ describe("toolResultCap", () => {
             );
             assert.deepEqual((patch?.content as Part[])[0], image);
         });
+
+        it("caps CJK output by weighted token budget and preserves surrogate pairs", () => {
+            const text = `头${"中".repeat(29_998)}尾`;
+            const patch = capToolResult({ content: [{ type: "text", text }] });
+            assert.ok(patch !== undefined);
+            const out = textOf(patch.content as Part[]);
+            assert.ok(out.startsWith("头"));
+            assert.ok(out.endsWith("尾"));
+            assert.match(out, /chars omitted/);
+            assert.ok(out.length < 21_000, `expected CJK cap near 20k chars, got ${out.length}`);
+
+            const emojiText = "😀".repeat(2_000);
+            const emojiPatch = capToolResult(
+                { content: [{ type: "text", text: emojiText }] },
+                1_000,
+            );
+            assert.ok(emojiPatch !== undefined);
+            const emojiOut = textOf(emojiPatch.content as Part[]);
+            assert.equal(emojiOut.includes("\uFFFD"), false);
+            assert.equal(
+                /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+                    emojiOut,
+                ),
+                false,
+                "must not leave lone UTF-16 surrogates",
+            );
+        });
     });
 
     describe("wireHarnessHooks — tool result cap", () => {
@@ -791,6 +818,62 @@ describe("toolResultCap", () => {
                 if (patch?.content !== undefined) current = { ...current, content: patch.content };
             }
             assert.ok(textOf(current.content as Part[]).length < 101_000);
+        });
+
+        it("wires after_response diagnostics without throwing or mutating responses", async () => {
+            const { createModels } = await import("@earendil-works/pi-ai/compat");
+            const { wireHarnessHooks } = await import("../../src/runtime/harness/hookWiring.ts");
+            type Handler = (event: Record<string, unknown>) => unknown;
+            const hooksByType = new Map<string, Handler[]>();
+            const harness = {
+                hooks: {
+                    on(type: string, handler: Handler) {
+                        const list = hooksByType.get(type) ?? [];
+                        list.push(handler);
+                        hooksByType.set(type, list);
+                        return () => {};
+                    },
+                },
+            };
+            await wireHarnessHooks(harness as never, {} as never, {
+                cwd: "/tmp/ws",
+                getThinkingLevel: () => "off",
+                models: createModels(),
+            });
+            const transformHandlers = hooksByType.get("transform_context") ?? [];
+            const responseHandlers = hooksByType.get("after_response") ?? [];
+            assert.ok(responseHandlers.length > 0);
+
+            for (const h of transformHandlers) {
+                await h({
+                    messages: [{ role: "user", content: "hello", timestamp: 1 }],
+                    systemPrompt: "sys",
+                });
+            }
+            for (const h of responseHandlers) {
+                const res = await h({
+                    status: 200,
+                    message: {
+                        role: "assistant",
+                        content: [],
+                        api: "anthropic-messages",
+                        provider: "custom",
+                        model: "m",
+                        stopReason: "length",
+                        rawStopReason: "max_tokens",
+                        usage: {
+                            input: 77_000,
+                            output: 1,
+                            cacheRead: 65_000,
+                            cacheWrite: 0,
+                            totalTokens: 142_001,
+                            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                        },
+                        timestamp: 1,
+                    },
+                });
+                assert.equal(res, undefined);
+            }
         });
     });
 });

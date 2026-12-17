@@ -18,6 +18,8 @@ import { CompactionError, NothingToCompact, prepareCompaction } from "../pi/valu
 import {
     deriveCompactionSettings,
     estimateCompactableTokens,
+    MIN_ADAPTIVE_AUTO_MESSAGES,
+    MIN_ADAPTIVE_AUTO_TOKENS,
     manualKeepRecentTokens,
     triggerTokens,
 } from "./compactionSettings.ts";
@@ -185,7 +187,7 @@ type CompactRequest =
           customInstructions?: string;
           signal?: AbortSignal;
       }
-    | { kind: "auto"; signal: AbortSignal };
+    | { kind: "auto"; signal: AbortSignal; keepRecentTokensOverride?: number };
 
 function countToSummarize(
     prep:
@@ -337,6 +339,15 @@ export class CompactionController {
                 if (current.keepRecentTokens !== keepRecentTokens) {
                     await this.harness.setCompactionSettings(
                         { ...current, keepRecentTokens },
+                        harnessContext,
+                    );
+                }
+            } else if (request.keepRecentTokensOverride !== undefined) {
+                const current = await this.harness.getCompactionSettings(harnessContext);
+                if (current.keepRecentTokens !== request.keepRecentTokensOverride) {
+                    previousKeep = current.keepRecentTokens;
+                    await this.harness.setCompactionSettings(
+                        { ...current, keepRecentTokens: request.keepRecentTokensOverride },
                         harnessContext,
                     );
                 }
@@ -533,7 +544,31 @@ export class CompactionController {
         );
 
         disposers.push(
-            this.harness.events.on("compaction_end", () => {
+            this.harness.events.on("compaction_start", (event) => {
+                log.info("compaction_start", {
+                    lane: event.lane,
+                    runId: event.runId,
+                    reason: event.reason,
+                });
+            }),
+        );
+
+        disposers.push(
+            this.harness.events.on("compaction_end", (event) => {
+                const fields = {
+                    lane: event.lane,
+                    runId: event.runId,
+                    reason: event.reason,
+                    status: event.status,
+                    ...(event.status === "failed" && event.error
+                        ? { errorCode: event.error.code, errorMessage: event.error.message }
+                        : {}),
+                };
+                if (event.status === "completed") {
+                    log.info("compaction_end", fields);
+                } else {
+                    log.warn("compaction_end", fields);
+                }
                 // Maintain the consumed set for pinOnce tenants (e.g. `skill_body`)
                 // so subsequent compactions retire them to a 1-line index unless
                 // freshly re-invoked.
@@ -631,7 +666,9 @@ export class CompactionController {
         // through `shouldCompact`: `reserveTokens` carries the summary output
         // budget (see compactionSettings.ts), so borrowing it to express the
         // trigger would re-couple the two budgets this module just split.
-        if (usedTokens <= triggerTokens(contextWindow, threshold)) return;
+        const trigger = triggerTokens(contextWindow, threshold);
+        if (usedTokens <= trigger) return;
+        let keepRecentTokensOverride: number | undefined;
         try {
             const [current, entries] = await Promise.all([
                 this.harness.getCompactionSettings(harnessContext),
@@ -644,8 +681,55 @@ export class CompactionController {
                 return;
             }
             if (prepared.value === undefined || countToSummarize(prepared.value) === 0) {
-                log.debug("maybeCompact: skipping empty compaction under current keepRecentTokens");
-                return;
+                const compactableTokens = estimateCompactableTokens(entries);
+                const retainedTailLen = prepared.value?.retainedTail.length ?? 0;
+                if (
+                    prepared.value !== undefined &&
+                    retainedTailLen >= MIN_ADAPTIVE_AUTO_MESSAGES &&
+                    compactableTokens >= MIN_ADAPTIVE_AUTO_TOKENS
+                ) {
+                    const adaptiveKeep = manualKeepRecentTokens(compactableTokens);
+                    if (adaptiveKeep < current.keepRecentTokens) {
+                        const adaptivePrepared = prepareCompaction(entries, {
+                            ...current,
+                            keepRecentTokens: adaptiveKeep,
+                        });
+                        if (
+                            adaptivePrepared.ok &&
+                            adaptivePrepared.value !== undefined &&
+                            countToSummarize(adaptivePrepared.value) > 0
+                        ) {
+                            keepRecentTokensOverride = adaptiveKeep;
+                            log.info(
+                                "maybeCompact: tightening keepRecentTokens for adaptive auto-compaction",
+                                {
+                                    usedTokens,
+                                    contextWindow,
+                                    triggerTokens: trigger,
+                                    prevKeepRecentTokens: current.keepRecentTokens,
+                                    nextKeepRecentTokens: adaptiveKeep,
+                                    compactableTokens,
+                                    retainedTailLen,
+                                    toSummarize: countToSummarize(adaptivePrepared.value),
+                                },
+                            );
+                        }
+                    }
+                }
+                if (keepRecentTokensOverride === undefined) {
+                    log.warn(
+                        "maybeCompact: skipping empty compaction under current keepRecentTokens",
+                        {
+                            usedTokens,
+                            contextWindow,
+                            triggerTokens: trigger,
+                            keepRecentTokens: current.keepRecentTokens,
+                            compactableTokens,
+                            retainedTailLen,
+                        },
+                    );
+                    return;
+                }
             }
         } catch (e) {
             if (!signal.aborted) log.error("maybeCompact: failed to prepare compaction:", e);
@@ -653,7 +737,11 @@ export class CompactionController {
         }
         // Busy / another run_end already triggered it — log and retry on the
         // next run_end. `runCompact` reports rather than throws.
-        const outcome = await this.runCompact({ kind: "auto", signal });
+        const outcome = await this.runCompact({
+            kind: "auto",
+            signal,
+            ...(keepRecentTokensOverride === undefined ? {} : { keepRecentTokensOverride }),
+        });
         if (!outcome.ok) {
             if (outcome.reason === "busy") {
                 log.debug("maybeCompact: lane became busy before compaction admission");

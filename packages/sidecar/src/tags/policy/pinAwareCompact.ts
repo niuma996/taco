@@ -13,6 +13,12 @@
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
 import {
+    MIN_ADAPTIVE_AUTO_MESSAGES,
+    MIN_ADAPTIVE_AUTO_TOKENS,
+    manualKeepRecentTokens,
+} from "../../runtime/compaction/compactionSettings.ts";
+import {
+    estimateCjkAwareMessageTokens,
     NO_MESSAGES_TO_SUMMARIZE,
     summarizeCompaction,
 } from "../../runtime/compaction/compactionSummarizer.ts";
@@ -21,12 +27,17 @@ import type {
     AgentMessage,
     CompactionPreparation,
     CompactResult,
+    Entry,
     JsonValue,
     Model,
     Models,
     RetryPolicy,
 } from "../../runtime/pi/types.ts";
-import type { compact as defaultCompact } from "../../runtime/pi/values.ts";
+import {
+    type compact as defaultCompact,
+    estimateTokens,
+    prepareCompaction,
+} from "../../runtime/pi/values.ts";
 import { extractAndStripPinned } from "../extractors.ts";
 import { findBalancedTagsSkippingFences } from "../fenceAware.ts";
 import { tagRegistry } from "../registry.ts";
@@ -206,24 +217,157 @@ export type PinAwareCompactHookResult =
     | { decline: true }
     | undefined;
 
+type CompactionReason = "manual" | "threshold" | "overflow";
+
+/**
+ * Re-cut an empty preparation when pi already detected threshold or overflow
+ * pressure, so fixed window-proportional `keepRecentTokens` cannot deadlock
+ * compaction when provider `usage` outpaces `chars/4` estimation.
+ */
+function recutEmptyPreparation(
+    preparation: CompactionPreparation,
+    reason: CompactionReason | undefined,
+): { preparation: CompactionPreparation; keepRecentTokens: number } | undefined {
+    if (reason !== "overflow" && reason !== "threshold") return undefined;
+    if (preparation.retainedTail.length === 0) return undefined;
+
+    const compactableTokens = preparation.retainedTail.reduce(
+        (sum, message) => sum + estimateTokens(message),
+        0,
+    );
+    if (
+        reason === "threshold" &&
+        (preparation.retainedTail.length < MIN_ADAPTIVE_AUTO_MESSAGES ||
+            compactableTokens < MIN_ADAPTIVE_AUTO_TOKENS)
+    ) {
+        return undefined;
+    }
+
+    const syntheticEntries: Entry[] = preparation.retainedTail.map((message, index) => ({
+        type: "message",
+        id: `recut:${index}`,
+        parentId: index === 0 ? null : `recut:${index - 1}`,
+        seq: index + 1,
+        timestamp:
+            typeof (message as { timestamp?: unknown }).timestamp === "number"
+                ? (message as { timestamp: number }).timestamp
+                : index + 1,
+        message,
+    }));
+
+    const adaptiveKeep = manualKeepRecentTokens(compactableTokens);
+    const rawCandidates = reason === "overflow" ? [adaptiveKeep, 1, 0] : [adaptiveKeep];
+    const seen = new Set<number>();
+    const candidates: number[] = [];
+    for (const keep of rawCandidates) {
+        if (keep < preparation.settings.keepRecentTokens && !seen.has(keep)) {
+            seen.add(keep);
+            candidates.push(keep);
+        }
+    }
+
+    for (const keepRecentTokens of candidates) {
+        const res = prepareCompaction(syntheticEntries, {
+            ...preparation.settings,
+            keepRecentTokens,
+        });
+        if (!res.ok || res.value === undefined) continue;
+        if (
+            res.value.messagesToSummarize.length === 0 &&
+            res.value.turnPrefixMessages.length === 0
+        ) {
+            continue;
+        }
+        const mergedFileOps = {
+            read: new Set([...preparation.fileOps.read, ...res.value.fileOps.read]),
+            written: new Set([...preparation.fileOps.written, ...res.value.fileOps.written]),
+            edited: new Set([...preparation.fileOps.edited, ...res.value.fileOps.edited]),
+        };
+        return {
+            preparation: {
+                ...res.value,
+                tokensBefore: preparation.tokensBefore,
+                previousSummary: preparation.previousSummary,
+                fileOps: mergedFileOps,
+            },
+            keepRecentTokens,
+        };
+    }
+    return undefined;
+}
+
 export function buildPinAwareCompactHook(
     opts: PinAwareCompactHookOptions,
 ): (event: {
+    reason?: CompactionReason;
     preparation: CompactionPreparation;
     customInstructions?: string;
 }) => Promise<PinAwareCompactHookResult> {
     return async (event) => {
         try {
             // pi's preparation already reflects the shared settings, so the
-            // cut-point is taken as-is rather than recomputed.
-            const preparation = event.preparation;
+            // cut-point is taken as-is unless threshold/overflow pressure left
+            // an empty cut that adaptive re-cutting can salvage.
+            const reason = event.reason ?? "unknown";
+            let preparation = event.preparation;
+            const retainedTailLen = preparation.retainedTail.length;
+            const retainedTailEstTokens = preparation.retainedTail.reduce(
+                (sum, m) => sum + estimateTokens(m),
+                0,
+            );
+            const retainedTailCjkTokens = preparation.retainedTail.reduce(
+                (sum, m) => sum + estimateCjkAwareMessageTokens(m),
+                0,
+            );
+            const lastEntryRole = preparation.retainedTail.at(-1)?.role ?? "none";
+            const diagFields = {
+                reason,
+                tokensBefore: preparation.tokensBefore,
+                keepRecentTokens: preparation.settings.keepRecentTokens,
+                retainedTailLen,
+                retainedTailEstTokens,
+                retainedTailCjkTokens,
+                lastEntryRole,
+            };
+
             if (
                 preparation.messagesToSummarize.length === 0 &&
                 preparation.turnPrefixMessages.length === 0
             ) {
-                log.debug("declining compaction: no messages to summarize");
-                return { decline: true };
+                const recut = recutEmptyPreparation(preparation, event.reason);
+                if (recut) {
+                    const prevKeepRecentTokens = preparation.settings.keepRecentTokens;
+                    preparation = recut.preparation;
+                    log.info("before_compaction: adaptive re-cut recovered empty cut", {
+                        ...diagFields,
+                        prevKeepRecentTokens,
+                        nextKeepRecentTokens: recut.keepRecentTokens,
+                        toSummarize: preparation.messagesToSummarize.length,
+                        turnPrefix: preparation.turnPrefixMessages.length,
+                        retainedTailLen: preparation.retainedTail.length,
+                    });
+                } else {
+                    if (event.reason === "overflow") {
+                        log.error(
+                            "declining overflow compaction: no messages to summarize",
+                            diagFields,
+                        );
+                    } else {
+                        log.warn("declining compaction: no messages to summarize", diagFields);
+                    }
+                    return { decline: true };
+                }
             }
+
+            log.info("before_compaction: summarizing", {
+                reason,
+                tokensBefore: preparation.tokensBefore,
+                keepRecentTokens: preparation.settings.keepRecentTokens,
+                toSummarize: preparation.messagesToSummarize.length,
+                turnPrefix: preparation.turnPrefixMessages.length,
+                retainedTailLen: preparation.retainedTail.length,
+                lastEntryRole,
+            });
 
             const model = await opts.getModel();
             if (model === undefined) {
@@ -317,9 +461,17 @@ export function buildPinAwareCompactHook(
                   );
             if (!compactRes.ok) {
                 if (compactRes.error.message === NO_MESSAGES_TO_SUMMARIZE) {
-                    log.debug(
-                        "declining compaction after pin extraction: no messages to summarize",
-                    );
+                    if (event.reason === "overflow") {
+                        log.error(
+                            "declining overflow compaction after pin extraction: no messages to summarize",
+                            diagFields,
+                        );
+                    } else {
+                        log.warn(
+                            "declining compaction after pin extraction: no messages to summarize",
+                            diagFields,
+                        );
+                    }
                     return { decline: true };
                 }
                 log.error("compaction summarizer failed:", compactRes.error);

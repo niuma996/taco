@@ -45,6 +45,9 @@ minimumReleaseAgeExclude:
   - '@earendil-works/pi-schema@1.8.0'
   - '@earendil-works/pi-telemetry@1.8.0'
   - '@taco-ai/pi-harness@0.3.0'
+  # pi-harness 0.4.0 was published less than 24h before this upgrade landed.
+  # Drop this entry once that version is older.
+  - '@taco-ai/pi-harness@0.4.0'
 peerDependencyRules:
   ignoreMissing:
     - "@earendil-works/*"
@@ -59,5 +62,3 @@ peerDependencyRules:
     # madge declares typescript ^5.4.4 but works fine on 7.x; the warning is
     # noise on every install. Revisit when madge widens its own range.
     madge>typescript: ">=5"
-patchedDependencies:
-  '@taco-ai/pi-harness@0.3.0': patches/@taco-ai__pi-harness@0.3.0.patch

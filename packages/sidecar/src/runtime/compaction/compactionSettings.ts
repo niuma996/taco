@@ -30,6 +30,12 @@ const MIN_RESERVE_TOKENS = 4096;
 /** Floor for retained recent context, itself bounded by KEEP_CEILING_RATIO. */
 const MIN_KEEP_RECENT_TOKENS = 4096;
 
+/** Minimum retained messages before adaptive threshold/auto-compaction tightens keepRecentTokens. */
+export const MIN_ADAPTIVE_AUTO_MESSAGES = 4;
+
+/** Minimum compactable tokens before adaptive threshold/auto-compaction tightens keepRecentTokens. */
+export const MIN_ADAPTIVE_AUTO_TOKENS = 4096;
+
 /** Retain half the allowed budget so the next turn has room before re-triggering. */
 const KEEP_RATIO = 0.5;
 

@@ -621,6 +621,124 @@ describe("buildPinAwareCompactHook customInstructions", () => {
         const result = await hook({ preparation: plainPrep() });
         assert.deepEqual(result, { decline: true });
     });
+
+    it("re-cuts empty overflow preparation adaptively when retainedTail has multiple messages", async () => {
+        let capturedPrep: CompactionPreparation | undefined;
+        const prep = emptyPrep();
+        prep.settings = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 };
+        prep.tokensBefore = 135_000;
+        prep.retainedTail = [
+            { role: "user", content: "q1 " + "a".repeat(8_000), timestamp: 1 } as never,
+            {
+                role: "assistant",
+                content: [{ type: "text", text: "a1 " + "b".repeat(8_000) }],
+                timestamp: 2,
+            } as never,
+            { role: "user", content: "q2 " + "c".repeat(8_000), timestamp: 3 } as never,
+            {
+                role: "assistant",
+                content: [{ type: "text", text: "a2 " + "d".repeat(8_000) }],
+                timestamp: 4,
+            } as never,
+        ];
+        const hook = hookFor((async (p) => {
+            capturedPrep = p;
+            return Result.ok({
+                summary: "recovered-summary",
+                tokensBefore: p.tokensBefore,
+                retainedTail: p.retainedTail,
+                details: { readFiles: [], modifiedFiles: [] },
+            });
+        }) as typeof import("../../src/runtime/pi/values.ts").compact);
+
+        const result = await hook({ reason: "overflow", preparation: prep });
+        assert.ok(result && "compaction" in result);
+        assert.ok(capturedPrep && capturedPrep.messagesToSummarize.length > 0);
+        assert.ok(result.compaction.retainedTail.length < prep.retainedTail.length);
+        assert.equal(result.compaction.tokensBefore, 135_000);
+    });
+
+    it("re-cuts overflow preparation ending in a huge toolResult into a split turn", async () => {
+        let capturedPrep: CompactionPreparation | undefined;
+        const prep = emptyPrep();
+        prep.settings = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 };
+        prep.tokensBefore = 130_000;
+        prep.retainedTail = [
+            { role: "user", content: "run the diagnostics", timestamp: 1 } as never,
+            {
+                role: "assistant",
+                content: [{ type: "toolCall", id: "tc1", name: "shell", arguments: {} }],
+                timestamp: 2,
+            } as never,
+            {
+                role: "toolResult",
+                toolCallId: "tc1",
+                toolName: "shell",
+                content: [{ type: "text", text: "x".repeat(80_000) }],
+                isError: false,
+                timestamp: 3,
+            } as never,
+        ];
+        const hook = hookFor((async (p) => {
+            capturedPrep = p;
+            return Result.ok({
+                summary: "split-turn-summary",
+                tokensBefore: p.tokensBefore,
+                retainedTail: p.retainedTail,
+                details: { readFiles: [], modifiedFiles: [] },
+            });
+        }) as typeof import("../../src/runtime/pi/values.ts").compact);
+
+        const result = await hook({ reason: "overflow", preparation: prep });
+        assert.ok(result && "compaction" in result);
+        assert.equal(capturedPrep?.isSplitTurn, true);
+        assert.equal(capturedPrep?.turnPrefixMessages.length, 1);
+        assert.equal(result.compaction.retainedTail.length, 2);
+    });
+
+    it("re-cuts threshold preparation when retainedTail meets anti-thrash minimums", async () => {
+        const prep = emptyPrep();
+        prep.settings = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 };
+        prep.tokensBefore = 115_000;
+        prep.retainedTail = [
+            { role: "user", content: "m1 " + "a".repeat(6_000), timestamp: 1 } as never,
+            {
+                role: "assistant",
+                content: [{ type: "text", text: "r1 " + "b".repeat(6_000) }],
+                timestamp: 2,
+            } as never,
+            { role: "user", content: "m2 " + "c".repeat(6_000), timestamp: 3 } as never,
+            {
+                role: "assistant",
+                content: [{ type: "text", text: "r2 " + "d".repeat(6_000) }],
+                timestamp: 4,
+            } as never,
+        ];
+        const hook = hookFor(stubCompact({}));
+        const result = await hook({ reason: "threshold", preparation: prep });
+        assert.ok(result && "compaction" in result);
+    });
+
+    it("declines threshold preparation when retainedTail is below anti-thrash minimums", async () => {
+        const prep = emptyPrep();
+        prep.settings = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 };
+        prep.retainedTail = [
+            { role: "user", content: "short", timestamp: 1 } as never,
+            { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 } as never,
+        ];
+        const hook = hookFor(stubCompact({}));
+        const result = await hook({ reason: "threshold", preparation: prep });
+        assert.deepEqual(result, { decline: true });
+    });
+
+    it("declines overflow preparation when only one uncuttable user message exists", async () => {
+        const prep = emptyPrep();
+        prep.settings = { enabled: true, reserveTokens: 16_384, keepRecentTokens: 44_800 };
+        prep.retainedTail = [{ role: "user", content: "only message", timestamp: 1 } as never];
+        const hook = hookFor(stubCompact({}));
+        const result = await hook({ reason: "overflow", preparation: prep });
+        assert.deepEqual(result, { decline: true });
+    });
 });
 
 function makeImUserMessage(text: string): AgentMessage {
