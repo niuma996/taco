@@ -2,6 +2,8 @@ import { type OverflowBehavior, OverlayScrollbars } from "overlayscrollbars";
 
 const BAR_ATTRIBUTE = "data-taco-scrollbar";
 const CHAT_HOST = ".chat-scroll-host";
+const SUBAGENT_DETAIL_HOST = ".subagent-panel-detail-host";
+const HOSTED_VIEWPORTS = `${CHAT_HOST}, ${SUBAGENT_DETAIL_HOST}`;
 
 // App-owned scrollports only. Native form controls and deliberately hidden
 // rails keep their existing scrolling affordances.
@@ -9,7 +11,7 @@ const VIEWPORTS = [
     CHAT_HOST,
     ".conversation-sidebar-scroll",
     ".subagent-panel-list-scroll",
-    ".subagent-panel-detail",
+    SUBAGENT_DETAIL_HOST,
     ".task-panel",
     ".files-tree-root",
     ".files-preview-scroll",
@@ -46,7 +48,7 @@ const VIEWPORTS = [
 
 export function scrollbarEventTarget(viewport: HTMLElement): HTMLElement {
     const parent = viewport.parentElement;
-    return parent?.matches(CHAT_HOST) ? parent : viewport;
+    return parent?.matches(HOSTED_VIEWPORTS) ? parent : viewport;
 }
 
 export function isScrollbarPress(event: PointerEvent, viewport: HTMLElement): boolean {
@@ -73,11 +75,15 @@ export function installOverlayScrollbars(scope: HTMLElement): () => void {
         ) {
             return;
         }
-        // Keep transformed scrollbar elements outside the chat's scrollable
-        // overflow. Otherwise their previous offsets can keep the old scroll
-        // height alive when WebKit replaces a long transcript with a short one.
+        // Keep transformed scrollbar elements outside the scrollable overflow.
+        // Otherwise their previous offsets can keep the old scroll height alive
+        // when WebKit replaces a long transcript with a short one.
         const isChat = node.matches(CHAT_HOST);
-        const viewport = isChat ? node.querySelector<HTMLElement>(":scope > main") : node;
+        const viewport = isChat
+            ? node.querySelector<HTMLElement>(":scope > main")
+            : node.matches(SUBAGENT_DETAIL_HOST)
+              ? node.querySelector<HTMLElement>(":scope > .subagent-panel-detail")
+              : node;
         if (!viewport) return;
         const { overflowX, overflowY, scrollbarWidth } = getComputedStyle(viewport);
         if (scrollbarWidth === "none") return;

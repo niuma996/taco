@@ -208,6 +208,65 @@ test("pinned session survives idle eviction until the last pin is released", () 
     assert.equal(getSessionState(state["/w"], "viewed"), undefined);
 });
 
+test("cache trimming retains subagent cards used to derive the panel", () => {
+    const parent = "parent";
+    const agentMessage: UiMessage = {
+        id: "agent-call",
+        kind: "assistant",
+        text: "",
+        ts: 1,
+        thinking: [],
+        tools: [
+            {
+                id: "tool-agent",
+                name: "agent",
+                args: { subagent_type: "explorer", description: "inspect", prompt: "inspect" },
+                status: "ok",
+                details: { subSessionId: "child-1", agentType: "explorer" },
+            },
+        ],
+    };
+    let state = reduce(
+        initial(),
+        {
+            type: "ADD_SESSION",
+            cwd: "/w",
+            session: { id: parent, createdAt: "2026-01-01" },
+        },
+        {
+            type: "RESTORE_SESSION_SNAPSHOT",
+            cwd: "/w",
+            sid: parent,
+            sessionKind: "main",
+            messages: [
+                agentMessage,
+                user("x".repeat(SESSION_CACHE_ACTIVE_BYTE_BUDGET - 100_000), 2),
+            ],
+        },
+    );
+    for (let i = 1; i <= 4; i++) {
+        state = reduce(state, {
+            type: "LOAD_SUBAGENT_HISTORY",
+            cwd: "/w",
+            subSessionId: `child-${i}`,
+            messages: [user(`child ${i}`, i + 10)],
+        });
+    }
+    const parentMessages = getSessionState(state["/w"], parent)?.messages ?? [];
+    assert.equal(getSessionState(state["/w"], parent)?.truncated, true);
+    assert.ok(
+        parentMessages.some(
+            (message) =>
+                message.kind === "assistant" &&
+                message.tools.some(
+                    (tool) =>
+                        tool.id === "tool-agent" &&
+                        (tool.details as { subSessionId?: string }).subSessionId === "child-1",
+                ),
+        ),
+    );
+});
+
 test("waiting, running, incomplete and current sessions are protected from idle eviction", () => {
     let state = cached(
         cached(cached(cached(initial(), "waiting"), "running"), "incomplete"),

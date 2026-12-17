@@ -125,27 +125,29 @@ export function SubagentPanel({
                     </ul>
                 </div>
             )}
-            <div className="subagent-panel-detail" ref={detailRef}>
-                {selected === null || selected.subSessionId === null ? (
-                    // "Select one above" points at the list; with no subagents
-                    // at all its own empty message is the whole story, and the
-                    // two lines read as a contradiction.
-                    entries.length > 0 && (
-                        <div className="subagent-panel-select-prompt">
-                            {t("subagents.selectPrompt")}
-                        </div>
-                    )
-                ) : (
-                    // Keyed by subSessionId so switching subagents resets the
-                    // detail's own load / error state instead of carrying it over.
-                    <ErrorBoundary key={selected.subSessionId}>
-                        <SubagentDetail
-                            entry={selected}
-                            subSessionId={selected.subSessionId}
-                            scrollRef={detailRef}
-                        />
-                    </ErrorBoundary>
-                )}
+            <div className="subagent-panel-detail-host">
+                <div className="subagent-panel-detail" ref={detailRef}>
+                    {selected === null || selected.subSessionId === null ? (
+                        // "Select one above" points at the list; with no subagents
+                        // at all its own empty message is the whole story, and the
+                        // two lines read as a contradiction.
+                        entries.length > 0 && (
+                            <div className="subagent-panel-select-prompt">
+                                {t("subagents.selectPrompt")}
+                            </div>
+                        )
+                    ) : (
+                        // Keyed by subSessionId so switching subagents resets the
+                        // detail's own load / error state instead of carrying it over.
+                        <ErrorBoundary key={selected.subSessionId}>
+                            <SubagentDetail
+                                entry={selected}
+                                subSessionId={selected.subSessionId}
+                                scrollRef={detailRef}
+                            />
+                        </ErrorBoundary>
+                    )}
+                </div>
             </div>
         </RightPanel>
     );

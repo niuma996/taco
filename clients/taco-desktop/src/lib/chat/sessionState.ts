@@ -5,7 +5,7 @@ import type {
     TaskListMeta,
     TasksUpdatedParams,
 } from "@taco-ai/protocol";
-import type { QueuedUiItem, UiMessage } from "./chatUtils";
+import { AGENT_TOOL_NAMES, type QueuedUiItem, type UiMessage } from "./chatUtils";
 
 export type SessionExecution = "unknown" | "idle" | "running";
 export type SessionSync = "current" | "recovering" | "incomplete";
@@ -238,6 +238,19 @@ export function mergeSessionHistory(session: SessionState, history: UiMessage[])
     };
 }
 
+/** Keep compact agent cards when cache trimming drops the transcript around them. */
+function preserveSubagentTopology(original: UiMessage[], retained: UiMessage[]): UiMessage[] {
+    const retainedIds = new Set(retained.map((message) => message.id));
+    const cards = original.flatMap((message) => {
+        if (message.kind !== "assistant" || retainedIds.has(message.id)) return [];
+        const tools = message.tools.filter(
+            (tool) => AGENT_TOOL_NAMES.has(tool.name) || tool.name === "chatToAgent",
+        );
+        return tools.length > 0 ? [{ ...message, text: "", thinking: [], tools }] : [];
+    });
+    return cards.length > 0 ? [...cards, ...retained] : retained;
+}
+
 export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
     let sessions: Record<string, SessionState> = ws.sessionStatesById;
     const set = (sid: string, s: SessionState | undefined) => {
@@ -284,7 +297,7 @@ export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
         let size = session.cacheBytes;
         while (messages.length > 1 && size > tailBudget) {
             messages = messages.slice(Math.max(1, Math.floor(messages.length / 2)));
-            size = transcriptBytes(messages);
+            size = transcriptBytes(preserveSubagentTopology(session.messages, messages));
         }
         if (size > tailBudget) {
             const last = messages.at(-1);
@@ -317,7 +330,7 @@ export function enforceSessionCache<T extends SessionWorkspace>(ws: T): T {
             ];
         }
         set(sid, {
-            ...updateSessionMessages(session, messages),
+            ...updateSessionMessages(session, preserveSubagentTopology(session.messages, messages)),
             truncated: true,
         });
     }

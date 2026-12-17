@@ -125,6 +125,25 @@ it("keeps chat scrollbar DOM outside the viewport when React replaces the transc
     assert.equal(create.mock.results[0]?.value.destroy.mock.calls.length, 0);
 });
 
+it("keeps subagent detail scrollbar DOM outside the viewport across transcript swaps", async () => {
+    const host = viewport("subagent-panel-detail-host", "hidden");
+    const detail = document.createElement("div");
+    detail.className = "subagent-panel-detail";
+    detail.style.overflowY = "auto";
+    host.append(detail);
+    dispose = installOverlayScrollbars(document.body);
+
+    assert.equal(create.mock.calls.length, 1);
+    assert.equal(create.mock.calls[0]?.[0].target, host);
+    assert.equal(create.mock.calls[0]?.[0].elements.viewport, detail);
+    assert.equal(create.mock.calls[0]?.[0].scrollbars.slot, host);
+
+    detail.replaceChildren(document.createElement("article"));
+    await mutations();
+    assert.equal(create.mock.calls.length, 1);
+    assert.equal(create.mock.results[0]?.value.destroy.mock.calls.length, 0);
+});
+
 it("recognizes a hosted chat scrollbar without mistaking nested bars for it", () => {
     const host = viewport("chat-scroll-host");
     const main = document.createElement("main");
