@@ -330,7 +330,18 @@ function handleToolUpdate(
     // is what keeps the id across later turn frames.
     const partial = ev.partialResult;
     if (partial.details !== undefined) {
-        clonedTool.details = partial.details;
+        const previous = clonedTool.details;
+        // Progress frames carry only turns/subSessionId; keep timing written by
+        // the spawn/start pushes so the running timer does not reset each turn.
+        clonedTool.details =
+            typeof previous === "object" &&
+            previous !== null &&
+            !Array.isArray(previous) &&
+            typeof partial.details === "object" &&
+            partial.details !== null &&
+            !Array.isArray(partial.details)
+                ? { ...previous, ...(partial.details as Record<string, unknown>) }
+                : partial.details;
     }
     const idx = messages.lastIndexOf(assistant);
     const next = messages.slice();

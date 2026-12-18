@@ -79,6 +79,7 @@ export type SidecarAction =
           parentToolCallId: string;
           subSessionId: string;
           agentType: string;
+          startedAt: number;
       }
     | {
           type: "SUBAGENT_SETTLED";
@@ -89,6 +90,8 @@ export type SidecarAction =
           agentType: string;
           outcome: "completed" | "error" | "aborted";
           runId?: string;
+          startedAt?: number;
+          settledAt: number;
       }
     | {
           type: "SUBAGENT_STARTED";
@@ -99,6 +102,7 @@ export type SidecarAction =
           agentType: string;
           runId: string;
           messageId?: string;
+          startedAt: number;
       }
     | { type: "ATTACHED"; cwd: string; sid: string }
     | {
@@ -298,6 +302,7 @@ export function normalizePushFrame(p: ServerPush, dispatch: (a: SidecarAction) =
                 parentToolCallId,
                 subSessionId,
                 agentType,
+                startedAt: typeof params.startedAt === "number" ? params.startedAt : Date.now(),
             });
         }
         case PushMethods.SubagentSettled: {
@@ -325,6 +330,8 @@ export function normalizePushFrame(p: ServerPush, dispatch: (a: SidecarAction) =
                           ? "error"
                           : "completed",
                 ...(typeof params.runId === "string" ? { runId: params.runId } : {}),
+                ...(typeof params.startedAt === "number" ? { startedAt: params.startedAt } : {}),
+                settledAt: typeof params.settledAt === "number" ? params.settledAt : Date.now(),
             });
         }
         case PushMethods.SubagentStarted: {
@@ -344,6 +351,7 @@ export function normalizePushFrame(p: ServerPush, dispatch: (a: SidecarAction) =
                 agentType: typeof params.agentType === "string" ? params.agentType : "agent",
                 runId: params.runId,
                 ...(typeof params.messageId === "string" ? { messageId: params.messageId } : {}),
+                startedAt: typeof params.startedAt === "number" ? params.startedAt : Date.now(),
             });
         }
         case PushMethods.TasksUpdated: {

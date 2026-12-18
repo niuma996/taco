@@ -245,6 +245,7 @@ export type WorkspaceAction =
           parentToolCallId: string;
           subSessionId: string;
           agentType: string;
+          startedAt?: number;
       }
     | {
           type: "SUBAGENT_SETTLED";
@@ -254,6 +255,8 @@ export type WorkspaceAction =
           outcome: Exclude<BackgroundSubagentState, "running">;
           runId?: string;
           subSessionId?: string;
+          startedAt?: number;
+          settledAt?: number;
       }
     | {
           type: "SUBAGENT_STARTED";
@@ -264,6 +267,7 @@ export type WorkspaceAction =
           agentType: string;
           runId: string;
           messageId?: string;
+          startedAt?: number;
       }
     | {
           type: "CHILD_MESSAGE_EVENT";
@@ -509,7 +513,7 @@ function hasChatRunCard(
 
 function applyStartedRun(
     session: SessionState,
-    owner: SubagentStartedPayload,
+    owner: Omit<SubagentStartedPayload, "startedAt"> & { startedAt?: number },
     tracksOwner = true,
 ): SessionState | undefined {
     if (!owner.runId || session.backgroundRunIds[owner.parentToolCallId] === owner.runId)
@@ -562,12 +566,15 @@ function applyStartedRun(
                                 ...tool,
                                 status: "running" as const,
                                 details: {
-                                    ...((tool.details ?? {}) as object),
+                                    ...((tool.details ?? {}) as Record<string, unknown>),
                                     subSessionId: owner.subSessionId,
                                     agentType: owner.agentType,
                                     runId: owner.runId,
                                     status: "started",
                                     ...(owner.messageId ? { messageId: owner.messageId } : {}),
+                                    ...(owner.startedAt !== undefined
+                                        ? { startedAt: owner.startedAt, settledAt: undefined }
+                                        : {}),
                                 },
                             },
                   ),
@@ -1067,6 +1074,7 @@ export function workspacesReducer(
                         action.parentToolCallId,
                         action.subSessionId,
                         action.agentType,
+                        action.startedAt,
                     ),
                     agentToolPending:
                         parent.backgroundSubagents[action.parentToolCallId] !== undefined
@@ -1174,6 +1182,12 @@ export function workspacesReducer(
                                                     ...((tool.details ?? {}) as object),
                                                     status: action.outcome,
                                                     ...(runId ? { runId } : {}),
+                                                    ...(action.startedAt !== undefined
+                                                        ? { startedAt: action.startedAt }
+                                                        : {}),
+                                                    ...(action.settledAt !== undefined
+                                                        ? { settledAt: action.settledAt }
+                                                        : {}),
                                                 },
                                             },
                                   ),

@@ -57,7 +57,7 @@ async function fixture(t: TestContext) {
             track: (_parent, _call, run) => run(),
         },
         events: {
-            settleChat: () => false,
+            settleChat: async () => false,
             emit: (event) => {
                 events.push(event);
             },

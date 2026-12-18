@@ -20,7 +20,7 @@ export interface SubagentExecution {
 export interface SubagentEvents {
     emit(event: string, payload: unknown): void;
     /** Returns true only when this is a conversation continuation owned by the event sink. */
-    settleChat(runId: string, outcome: SubagentOutcome): boolean;
+    settleChat(runId: string, outcome: SubagentOutcome): Promise<boolean>;
 }
 
 interface SubagentChatStarted {
@@ -30,11 +30,12 @@ interface SubagentChatStarted {
     agentType: string;
     runId: string;
     messageId: string;
+    startedAt: number;
 }
 
 export interface SubagentChatEvents {
-    announce(started: SubagentChatStarted): void;
-    settle(runId: string, outcome: SubagentOutcome): void;
+    announce(started: SubagentChatStarted): Promise<void>;
+    settle(runId: string, outcome: SubagentOutcome): Promise<void>;
 }
 
 export interface BackgroundSubagentLauncher {

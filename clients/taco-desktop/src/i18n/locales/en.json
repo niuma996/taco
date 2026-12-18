@@ -112,7 +112,9 @@
       "aborted": "Stopped"
     },
     "title": "Subagents",
-    "currentTurn": "This turn",
+    "earlierGroup": "Earlier",
+    "collapseList": "Collapse subagent list",
+    "expandList": "Expand subagent list",
     "empty": "No subagents in this chat yet.",
     "noMatch": "No subagents match your search.",
     "detached": "Subagent detached (chat interrupted); messages unavailable.",
@@ -123,7 +125,15 @@
     "retry": "Retry",
     "promptLabel": "Prompt",
     "loading": "Loading…",
-    "stop": "Stop subagent"
+    "stop": "Stop subagent",
+    "status": {
+      "running": "Running",
+      "background": "Running in background",
+      "ok": "Completed",
+      "error": "Failed",
+      "detached": "Disconnected",
+      "aborted": "Stopped"
+    }
   },
   "rightPanel": {
     "resizeHandle": "Drag to resize panel"

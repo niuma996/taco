@@ -113,7 +113,7 @@ describe("SubagentPanel — 列表", () => {
         assert.ok(screen.getByText("查找配置"));
     });
 
-    it("marks only subagents from the latest user turn", () => {
+    it("collapses earlier-turn subagents with a count until expanded", async () => {
         renderPanel({
             messages: [
                 { id: "u1", kind: "user", text: "old question", ts: 0 },
@@ -134,21 +134,47 @@ describe("SubagentPanel — 列表", () => {
                 ]),
             ],
         });
-        assert.equal(screen.getAllByText("subagents.currentTurn").length, 1);
-        assert.equal(
-            screen
-                .getByText("旧任务")
-                .closest("button")
-                ?.textContent?.includes("subagents.currentTurn"),
-            false,
-        );
-        assert.equal(
-            screen
-                .getByText("新任务")
-                .closest("button")
-                ?.textContent?.includes("subagents.currentTurn"),
-            true,
-        );
+        assert.ok(screen.getByText("新任务"));
+        assert.equal(screen.queryByText("旧任务"), null);
+        const toggle = screen.getByRole("button", { name: /subagents\.earlierGroup/ });
+        assert.equal(toggle.getAttribute("aria-expanded"), "false");
+        assert.equal(toggle.textContent?.includes("1"), true);
+
+        await userEvent.click(toggle);
+        assert.ok(screen.getByText("旧任务"));
+        assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    });
+
+    it("shows elapsed time for running and finished subagents", () => {
+        const base = Date.now();
+        renderPanel({
+            messages: [
+                asst("a1", [
+                    agentTool({
+                        id: "running",
+                        status: "running",
+                        details: {
+                            subSessionId: "sub-1",
+                            agentType: "Explore",
+                            startedAt: base - 5_000,
+                        },
+                    }),
+                    agentTool({
+                        id: "finished",
+                        status: "ok",
+                        args: { subagent_type: "Plan", description: "完成任务", prompt: "完成" },
+                        details: {
+                            subSessionId: "sub-2",
+                            agentType: "Plan",
+                            startedAt: base - 125_000,
+                            settledAt: base - 65_000,
+                        },
+                    }),
+                ]),
+            ],
+        });
+        assert.ok(screen.getByText(/^\d+s$/));
+        assert.ok(screen.getByText("1m"));
     });
 
     it("无子代理时显示空态", () => {
@@ -188,6 +214,76 @@ describe("SubagentPanel — 列表", () => {
             assert.ok(screen.getByText("subagents.noMatch"));
         });
         assert.equal(screen.queryByText("subagents.empty"), null);
+    });
+
+    it("选中子代理后可以整体收起选择区域并重新展开", async () => {
+        renderPanel({ selected: "sub-1", live: { "sub-1": [userMsg] } });
+        assert.ok(screen.getByRole("button", { name: /Explore/ }));
+        assert.ok(screen.getByText("子会话消息"));
+        assert.equal(screen.getByRole("heading").textContent, "subagents.title");
+
+        await userEvent.click(screen.getByRole("button", { name: "subagents.collapseList" }));
+        assert.equal(screen.queryByRole("button", { name: /Explore/ }), null);
+        assert.ok(screen.getByText("子会话消息"));
+        const heading = screen.getByRole("heading").textContent ?? "";
+        assert.equal(heading.includes("subagents.title"), true);
+        assert.equal(heading.includes("Explore"), true);
+        assert.equal(heading.includes("查找配置"), true);
+
+        await userEvent.click(screen.getByRole("button", { name: "subagents.expandList" }));
+        assert.ok(screen.getByRole("button", { name: /Explore/ }));
+        assert.equal(screen.getByRole("heading").textContent, "subagents.title");
+        assert.ok(screen.getByRole("button", { name: "subagents.collapseList" }));
+    });
+
+    it("取消选中后重新选中子代理时列表保持展开", async () => {
+        const messages = [asst("m1", [agentTool()])];
+        const scene = (selected: string | null) => (
+            <SubagentProvider
+                cwd="/proj"
+                loadSubagentHistory={async () => {}}
+                liveMessagesFor={() => []}
+                historyMessagesFor={() => []}
+                openInPanel={() => {}}
+            >
+                <SubagentPanel
+                    messages={messages}
+                    open={true}
+                    selectedSubSessionId={selected}
+                    onSelect={() => {}}
+                    onClose={() => {}}
+                />
+            </SubagentProvider>
+        );
+        const { rerender } = render(scene("sub-1"));
+        await userEvent.click(screen.getByRole("button", { name: "subagents.collapseList" }));
+        assert.equal(screen.queryByRole("button", { name: /Explore/ }), null);
+        rerender(scene(null));
+        assert.ok(screen.getByRole("button", { name: /Explore/ }));
+        rerender(scene("sub-1"));
+        assert.ok(screen.getByRole("button", { name: /Explore/ }));
+        assert.ok(screen.getByRole("button", { name: "subagents.collapseList" }));
+    });
+
+    it("停止态使用独立的可访问状态标签", () => {
+        renderPanel({
+            messages: [
+                asst("m1", [
+                    agentTool({
+                        status: "error",
+                        details: { subSessionId: "sub-1", agentType: "Explore", status: "aborted" },
+                    }),
+                ]),
+            ],
+        });
+        assert.ok(screen.getByText("subagents.status.aborted"));
+    });
+
+    it("未选中子代理时保留子代理标题、不展示数目且不显示收起按钮", () => {
+        renderPanel();
+        assert.equal(screen.queryByRole("button", { name: "subagents.collapseList" }), null);
+        assert.equal(screen.queryByRole("button", { name: "subagents.expandList" }), null);
+        assert.equal(screen.getByRole("heading").textContent, "subagents.title");
     });
 });
 

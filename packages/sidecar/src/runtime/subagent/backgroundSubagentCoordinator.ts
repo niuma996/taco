@@ -20,6 +20,7 @@ import { SubagentPendingStore } from "./subagentPending.ts";
 import { subagentResultPath } from "./subagentResultsDir.ts";
 import type { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
+import { SubagentRunTimeStore } from "./subagentRunTimes.ts";
 import type { SubagentSessionArgs } from "./subagentTypes.ts";
 
 const log = createLogger("sidecar.backgroundSubagent");
@@ -86,6 +87,7 @@ export interface BackgroundSubagentCoordinatorOptions {
     readonly workspaceKey: WorkspaceId;
     readonly execution: SubagentExecution;
     readonly events: SubagentEvents;
+    readonly runTimes?: SubagentRunTimeStore;
 }
 
 interface BackgroundRunContext {
@@ -94,6 +96,7 @@ interface BackgroundRunContext {
     readonly parentToolCallId: string;
     readonly childSessionId: SessionId;
     readonly runId: string;
+    readonly startedAt: number;
     readonly resultPath: string;
     readonly description: string | undefined;
     readonly controller: AbortController;
@@ -119,6 +122,7 @@ export class BackgroundSubagentCoordinator {
     private readonly settledEmitted = new Set<string>();
     private readonly execution: SubagentExecution;
     private readonly events: SubagentEvents;
+    private readonly runTimes: SubagentRunTimeStore;
 
     constructor(options: BackgroundSubagentCoordinatorOptions) {
         this.sessionRegistry = options.sessionRegistry;
@@ -130,6 +134,7 @@ export class BackgroundSubagentCoordinator {
         this.workspaceKey = options.workspaceKey;
         this.execution = options.execution;
         this.events = options.events;
+        this.runTimes = options.runTimes ?? new SubagentRunTimeStore(this.sessionRegistry);
         this.pending = new SubagentPendingStore(this.sessionRegistry);
         this.notices = new SubagentNoticeDelivery(
             this.sessionRegistry,
@@ -202,6 +207,7 @@ export class BackgroundSubagentCoordinator {
         // `spawnSubagent` before any await; this method must not add it again.
         const childSessionId = sessionArgs.childSessionId ?? asSessionId(uuidv7());
         const runId = sessionArgs.executionId ?? uuidv7();
+        const startedAt = sessionArgs.budget?.startedAt ?? Date.now();
         const resultPath = subagentResultPath(
             parentSessionId,
             childSessionId,
@@ -265,6 +271,7 @@ export class BackgroundSubagentCoordinator {
             parentToolCallId,
             childSessionId,
             runId,
+            startedAt,
             resultPath,
             description,
             controller,
@@ -386,12 +393,13 @@ export class BackgroundSubagentCoordinator {
         } else if (settlement?.kind === "retry") {
             ctx.workAttemptId = settlement.attemptId ?? ctx.workAttemptId;
         }
-        this.emitSettled(sessionArgs.agentType, {
+        await this.emitSettled(sessionArgs.agentType, {
             parentSessionId,
             parentToolCallId,
             subSessionId: childSessionId,
             runId,
             outcome,
+            startedAt: ctx.startedAt,
         });
         if (settlement?.kind === "superseded") return;
         const notification = formatBackgroundNotification(sessionArgs.agentType, {
@@ -461,12 +469,13 @@ export class BackgroundSubagentCoordinator {
         }
         const fallbackOutcome =
             fallbackSettlement?.kind === "committed" ? fallbackSettlement.outcome : "error";
-        this.emitSettled(sessionArgs.agentType, {
+        await this.emitSettled(sessionArgs.agentType, {
             parentSessionId,
             parentToolCallId,
             subSessionId: childSessionId,
             runId,
             outcome: fallbackOutcome,
+            startedAt: ctx.startedAt,
         });
         if (fallbackSettlement?.kind === "superseded") return;
         if (fallbackSettlement?.kind === "retry") {
@@ -756,7 +765,7 @@ export class BackgroundSubagentCoordinator {
      * a *new* spawn has reused nothing (ids are unique per tool call, so the
      * dedupe set only ever suppresses a genuine double-emit).
      */
-    private emitSettled(
+    private async emitSettled(
         agentType: string,
         args: {
             parentSessionId: SessionId;
@@ -764,15 +773,21 @@ export class BackgroundSubagentCoordinator {
             subSessionId: SessionId;
             runId?: string;
             outcome: "completed" | "error" | "aborted";
+            startedAt: number;
         },
-    ): void {
+    ): Promise<void> {
         const key = `${args.parentToolCallId}:${args.runId ?? "legacy"}`;
         if (this.settledEmitted.has(key)) return;
         this.settledEmitted.add(key);
+        const settledAt = Date.now();
         const chatRunId = args.parentToolCallId.startsWith("chat:")
             ? args.parentToolCallId.slice(5)
             : undefined;
-        if (chatRunId && this.events.settleChat(chatRunId, args.outcome)) return;
+        if (chatRunId && (await this.events.settleChat(chatRunId, args.outcome))) return;
+        await this.runTimes.record(args.parentSessionId, args.parentToolCallId, {
+            startedAt: args.startedAt,
+            settledAt,
+        });
         this.emit("subagent.settled", {
             parentSessionId: args.parentSessionId,
             parentToolCallId: args.parentToolCallId,
@@ -780,6 +795,8 @@ export class BackgroundSubagentCoordinator {
             agentType,
             ...(args.runId !== undefined ? { runId: args.runId } : {}),
             outcome: args.outcome,
+            startedAt: args.startedAt,
+            settledAt,
         });
     }
 

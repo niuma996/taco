@@ -19,6 +19,9 @@
     padding: 0.5rem 0.6rem;
     background: transparent;
     border: none;
+    /* The hover wash fills the whole header block; square corners read as a
+       hard-edged slab inside the rounded tool card. */
+    border-radius: var(--r-xs);
     cursor: pointer;
     color: var(--text-primary);
     text-align: left;

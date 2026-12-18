@@ -325,6 +325,7 @@ export function AppChatStage(props: AppChatStageProps) {
                         }}
                         resizeHandleProps={rightPanel.resizeHandleProps}
                         resizeLabel={t("rightPanel.resizeHandle")}
+                        sessionKey={`${activeCwd}:${activeSid ?? ""}`}
                     />
                 </AskUserProvider>
             </SubagentProvider>

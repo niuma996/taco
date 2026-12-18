@@ -122,6 +122,7 @@ export function createAgentTool(
             // a background spawn gets its own timeout-driven AbortController
             // instead (see agentSpawner.ts), since it must outlive this call.
             const signal = piContext.abortSignal;
+            const startedAt = Date.now();
             const {
                 subSessionId,
                 resultText,
@@ -145,6 +146,8 @@ export function createAgentTool(
                 signal,
                 onUpdate,
             });
+            const timing =
+                background && !isError ? { startedAt } : { startedAt, settledAt: Date.now() };
             if (background) {
                 // A launch can fail before or after the child session exists;
                 // keep any retained child id available for history inspection.
@@ -184,10 +187,16 @@ export function createAgentTool(
                               agentType: params.subagent_type,
                               ...(subSessionId ? { subSessionId } : {}),
                               ...(failurePhase === undefined ? {} : { failurePhase }),
+                              ...timing,
                           }
                         : subSessionId
-                          ? { status: "launched", subSessionId, agentType: params.subagent_type }
-                          : { status: "completed", agentType: params.subagent_type },
+                          ? {
+                                status: "launched",
+                                subSessionId,
+                                agentType: params.subagent_type,
+                                ...timing,
+                            }
+                          : { status: "completed", agentType: params.subagent_type, ...timing },
                 };
             }
             const body = isError ? `subagent error: ${resultText}` : resultText;
@@ -203,18 +212,25 @@ export function createAgentTool(
                 ...(isError ? { isError: true } : {}),
                 details:
                     aborted && subSessionId
-                        ? { status: "aborted", subSessionId, agentType: params.subagent_type }
+                        ? {
+                              status: "aborted",
+                              subSessionId,
+                              agentType: params.subagent_type,
+                              ...timing,
+                          }
                         : isError
                           ? {
                                 status: "error",
                                 agentType: params.subagent_type,
                                 ...(subSessionId ? { subSessionId } : {}),
                                 ...(failurePhase === undefined ? {} : { failurePhase }),
+                                ...timing,
                             }
                           : {
                                 status: "completed",
                                 agentType: params.subagent_type,
                                 ...(subSessionId ? { subSessionId } : {}),
+                                ...timing,
                             },
             };
         },

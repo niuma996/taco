@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asSessionId, asToolCallId, asWorkspaceId, type ServerPush } from "@taco-ai/protocol";
-import { normalizePushFrame } from "../../../src/hooks/useSidecarStream";
+import { normalizePushFrame, type SidecarAction } from "../../../src/hooks/useSidecarStream";
 import { createSessionState, getSessionState } from "../../../src/lib/chat/sessionState";
 import { deriveSubagents } from "../../../src/lib/chat/subagentList";
 import type { WorkspaceState } from "../../../src/lib/chat/workspaceReducer";
@@ -196,6 +196,7 @@ test("attach restores active continuation runs after historical background compl
                     parentSessionId: asSessionId("parent"),
                     subSessionId: asSessionId("child"),
                     runId: "run-new",
+                    startedAt: 1_000,
                 },
                 {
                     ...owner,
@@ -203,6 +204,7 @@ test("attach restores active continuation runs after historical background compl
                     subSessionId: asSessionId("unknown-child"),
                     parentToolCallId: "unknown-spawn",
                     runId: "unknown-run",
+                    startedAt: 1_000,
                 },
             ],
         });
@@ -243,6 +245,7 @@ for (const payload of ["metadata", "signals", "execution"] as const) {
                     parentSessionId: asSessionId("parent"),
                     subSessionId: asSessionId("child"),
                     runId: "run-new",
+                    startedAt: 1_000,
                 },
             ],
             ...(payload === "signals"
@@ -306,6 +309,7 @@ test("authoritative runtime snapshot restores active continuation identity", () 
                     parentSessionId: asSessionId("parent"),
                     subSessionId: asSessionId("child"),
                     runId: "run-new",
+                    startedAt: 1_000,
                 },
             ],
         },
@@ -491,4 +495,80 @@ test("peer propagation leaves an unrelated agent with the same tool call id unto
     if (updated?.kind !== "assistant") return assert.fail("missing peer");
     assert.equal(updated.tools[0], peer.messages[0].tools[0]);
     assert.equal((updated.tools[1].details as { status: string }).status, "completed");
+});
+
+test("lifecycle timing patches the agent card and drives the row duration", () => {
+    const before = initial();
+    let state = workspacesReducer(before, {
+        type: "SUBAGENT_SPAWNED",
+        cwd: "/w",
+        ...owner,
+        startedAt: 1_000,
+    });
+    assert.equal(row(state)?.startedAt, 1_000);
+    assert.equal(row(state)?.settledAt, undefined);
+
+    state = workspacesReducer(state, {
+        type: "SUBAGENT_STARTED",
+        cwd: "/w",
+        ...owner,
+        runId: "run-new",
+        startedAt: 2_000,
+    });
+    assert.equal(row(state)?.startedAt, 2_000);
+    assert.equal(row(state)?.settledAt, undefined);
+
+    state = workspacesReducer(state, {
+        type: "SUBAGENT_SETTLED",
+        cwd: "/w",
+        ...owner,
+        runId: "run-new",
+        outcome: "completed",
+        startedAt: 2_000,
+        settledAt: 5_000,
+    });
+    assert.equal(row(state)?.startedAt, 2_000);
+    assert.equal(row(state)?.settledAt, 5_000);
+});
+
+test("normalizePushFrame forwards lifecycle timestamps", () => {
+    const push = (method: string, params: Record<string, unknown>): ServerPush => ({
+        jsonrpc: "2.0",
+        method: method as ServerPush["method"],
+        workspace: asWorkspaceId("/w"),
+        session: asSessionId("parent"),
+        params: {
+            parentSessionId: "parent",
+            parentToolCallId: "spawn-1",
+            subSessionId: "child",
+            agentType: "reviewer",
+            ...params,
+        },
+    });
+    const seen: SidecarAction[] = [];
+    normalizePushFrame(push("subagent.spawned", { startedAt: 1_000 }), (a) => seen.push(a));
+    normalizePushFrame(push("subagent.started", { runId: "run-1", startedAt: 2_000 }), (a) =>
+        seen.push(a),
+    );
+    normalizePushFrame(
+        push("subagent.settled", {
+            outcome: "completed",
+            runId: "run-1",
+            startedAt: 2_000,
+            settledAt: 5_000,
+        }),
+        (a) => seen.push(a),
+    );
+    assert.deepEqual(
+        seen.map((action) => ({
+            type: action.type,
+            startedAt: "startedAt" in action ? action.startedAt : undefined,
+            settledAt: "settledAt" in action ? action.settledAt : undefined,
+        })),
+        [
+            { type: "SUBAGENT_SPAWNED", startedAt: 1_000, settledAt: undefined },
+            { type: "SUBAGENT_STARTED", startedAt: 2_000, settledAt: undefined },
+            { type: "SUBAGENT_SETTLED", startedAt: 2_000, settledAt: 5_000 },
+        ],
+    );
 });

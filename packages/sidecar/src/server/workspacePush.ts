@@ -275,6 +275,8 @@ export class WorkspacePush {
                 agentType: string;
                 outcome: "completed" | "error" | "aborted";
                 runId?: string;
+                startedAt: number;
+                settledAt: number;
             }) => {
                 this.emit(PushMethods.SubagentSettled, workspaceKey, e.parentSessionId, {
                     parentSessionId: e.parentSessionId,
@@ -282,6 +284,8 @@ export class WorkspacePush {
                     subSessionId: e.subSessionId,
                     agentType: e.agentType,
                     outcome: e.outcome,
+                    startedAt: e.startedAt,
+                    settledAt: e.settledAt,
                     ...(e.runId ? { runId: e.runId } : {}),
                 });
             },
@@ -294,12 +298,14 @@ export class WorkspacePush {
                 subSessionId: SessionId;
                 agentType: string;
                 runId?: string;
+                startedAt: number;
             }) => {
                 this.emit(PushMethods.SubagentSpawned, workspaceKey, e.parentSessionId, {
                     parentSessionId: e.parentSessionId,
                     parentToolCallId: e.parentToolCallId,
                     subSessionId: e.subSessionId,
                     agentType: e.agentType,
+                    startedAt: e.startedAt,
                     ...(e.runId ? { runId: e.runId } : {}),
                 });
             },

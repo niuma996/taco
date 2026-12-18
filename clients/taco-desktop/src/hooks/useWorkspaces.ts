@@ -326,6 +326,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     parentToolCallId: action.parentToolCallId,
                     subSessionId: action.subSessionId,
                     agentType: action.agentType,
+                    startedAt: action.startedAt,
                 });
             } else if (action.type === "SUBAGENT_SETTLED") {
                 dispatchWs({
@@ -336,6 +337,8 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     outcome: action.outcome,
                     subSessionId: action.subSessionId,
                     ...(action.runId ? { runId: action.runId } : {}),
+                    ...(action.startedAt !== undefined ? { startedAt: action.startedAt } : {}),
+                    settledAt: action.settledAt,
                 });
             } else if (action.type === "SUBAGENT_STARTED") {
                 dispatchWs(action);

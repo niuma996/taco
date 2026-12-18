@@ -1561,6 +1561,11 @@ export class WorkspaceRuntime extends EventEmitter {
         return this.agentSpawner.activeSubagentChatRuns(parentSessionId);
     }
 
+    /** Durable per-tool-call subagent timing, used to project history durations. */
+    readSubagentRunTimes(parentSessionId: SessionId) {
+        return this.agentSpawner.readSubagentRunTimes(parentSessionId);
+    }
+
     async settledBackgroundSubSessionIds(parentSessionId: SessionId): Promise<string[]> {
         return settledSubagentResultIds(parentSessionId, this.sessionsRoot);
     }

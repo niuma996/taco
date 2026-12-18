@@ -29,6 +29,7 @@ import type {
 import type { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
 import { subagentStartupFailure } from "./subagentRunner.ts";
+import { SubagentRunTimeStore } from "./subagentRunTimes.ts";
 import type { SubagentSessionArgs } from "./subagentTypes.ts";
 
 export interface SubagentSpawnCoordinatorOptions {
@@ -40,6 +41,7 @@ export interface SubagentSpawnCoordinatorOptions {
     readonly events: Pick<SubagentEvents, "emit">;
     readonly getTools: () => TacoTool[];
     readonly background: Pick<BackgroundSubagentLauncher, "launch">;
+    readonly runTimes?: SubagentRunTimeStore;
 }
 
 export class SubagentSpawnCoordinator {
@@ -51,6 +53,7 @@ export class SubagentSpawnCoordinator {
     private readonly getTools: SubagentSpawnCoordinatorOptions["getTools"];
     private readonly background: SubagentSpawnCoordinatorOptions["background"];
     private readonly events: SubagentSpawnCoordinatorOptions["events"];
+    private readonly runTimes: SubagentRunTimeStore;
     constructor(options: SubagentSpawnCoordinatorOptions) {
         this.sessionRegistry = options.sessionRegistry;
         this.conversation = options.conversation;
@@ -60,6 +63,7 @@ export class SubagentSpawnCoordinator {
         this.getTools = options.getTools;
         this.background = options.background;
         this.events = options.events;
+        this.runTimes = options.runTimes ?? new SubagentRunTimeStore(options.sessionRegistry);
     }
     private emit(event: string, payload: unknown): void {
         this.events.emit(event, payload);
@@ -159,12 +163,15 @@ export class SubagentSpawnCoordinator {
         this.sessionRegistry.noteSessionKind(asSessionId(childSessionId), "subagent");
 
         // 2. Emit spawned (same agentType as the persisted facts)
+        const startedAt = args.budget?.startedAt ?? Date.now();
+        await this.runTimes.record(args.parentSessionId, args.parentToolCallId, { startedAt });
         this.emit("subagent.spawned", {
             parentSessionId: args.parentSessionId,
             parentToolCallId: args.parentToolCallId,
             subSessionId: childSessionId,
             agentType: args.agentType,
             ...(args.executionId !== undefined ? { runId: args.executionId } : {}),
+            startedAt,
         });
 
         return this.engines[normalizeSubagentRuntime(args.runtime)].run({

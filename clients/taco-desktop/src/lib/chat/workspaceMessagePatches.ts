@@ -112,11 +112,13 @@ export function backfillSubagentDetails(
     parentToolCallId: string,
     subSessionId: string,
     agentType: string,
+    startedAt?: number,
 ): UiMessage[] {
     return patchToolById(messages, parentToolCallId, (tool) =>
         mergeToolDetails(tool, {
             subSessionId,
             ...(agentType ? { agentType } : {}),
+            ...(startedAt !== undefined ? { startedAt } : {}),
         }),
     );
 }

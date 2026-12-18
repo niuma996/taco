@@ -14,10 +14,12 @@ import type {
 } from "@taco-ai/protocol";
 import { ErrorCodes } from "@taco-ai/protocol";
 import { viewUserContent } from "../../attachments/userMessageView.ts";
+import { createLogger } from "../../lib/logger.ts";
 import type { AttachedSession } from "../../runtime/harness/attachedSession.ts";
 import { toSessionRuntimeSnapshot } from "../../runtime/harness/sessionRuntimeSnapshot.ts";
 import type { ImageContent, TextContent } from "../../runtime/pi/types.ts";
 import { readAgentMessages } from "../../runtime/subagent/agentConversation.ts";
+import type { SubagentRunTimes } from "../../runtime/subagent/subagentRunTimes.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { rehydrateAskUserDetails } from "../../tags/index.ts";
 import { rehydrateAgentChatReceipts } from "../agentChatHistory.ts";
@@ -25,16 +27,24 @@ import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegist
 import { ensureAttached } from "./attachGuard.ts";
 import { buildHistoryListDetail, buildTasksGetResult } from "./sessionTasksGet.ts";
 
+const log = createLogger("sidecar.sessionRead");
+
 function toSessionHistory(
     sessionId: AttachParams["sessionId"],
     hist: Awaited<ReturnType<WorkspaceRuntime["getHistory"]>>,
+    runTimes: SubagentRunTimes = {},
 ): SessionHistory {
     type Payload = (typeof hist.entries)[number] extends { message?: infer M } ? M : unknown;
     const hydrated = rehydrateAskUserDetails(hist.entries);
     const entries = hydrated.flatMap((e) => {
         const payload = e.type === "message" && "message" in e ? e.message : e;
         const msg = payload as
-            | { role?: unknown; content?: string | (TextContent | ImageContent)[] }
+            | {
+                  role?: unknown;
+                  content?: string | (TextContent | ImageContent)[];
+                  toolCallId?: unknown;
+                  details?: unknown;
+              }
             | undefined;
         if (msg && msg.role === "user" && msg.content !== undefined) {
             const view = viewUserContent(msg.content);
@@ -56,18 +66,55 @@ function toSessionHistory(
                 },
             ];
         }
+        let projected: unknown = payload;
+        if (msg?.role === "toolResult" && typeof msg.toolCallId === "string") {
+            const timing = runTimes[msg.toolCallId];
+            if (timing) {
+                const details =
+                    typeof msg.details === "object" && msg.details !== null
+                        ? (msg.details as Record<string, unknown>)
+                        : {};
+                projected = {
+                    ...msg,
+                    details: {
+                        ...details,
+                        startedAt: timing.startedAt,
+                        ...(timing.settledAt !== undefined ? { settledAt: timing.settledAt } : {}),
+                    },
+                };
+            }
+        }
         return [
             {
                 id: e.id,
                 parentId: e.parentId,
                 type: e.type,
-                payload,
+                payload: projected as Payload,
                 // pi 0.85 stores epoch millis; the wire contract is an ISO string.
                 timestamp: new Date(e.timestamp).toISOString(),
             },
         ];
     });
     return { sessionId, leafEntryId: hist.leafEntryId, entries };
+}
+
+async function readRunTimes(
+    workspace: WorkspaceRuntime,
+    sessionId: SessionId,
+): Promise<SubagentRunTimes> {
+    const read = (
+        workspace as {
+            readSubagentRunTimes?: (sid: SessionId) => Promise<SubagentRunTimes>;
+        }
+    ).readSubagentRunTimes;
+    if (!read) return {};
+    return await read.call(workspace, sessionId).catch((error: unknown) => {
+        log.warn("failed to read subagent run times", {
+            sessionId,
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return {};
+    });
 }
 
 async function getPersistedSessionKind(
@@ -99,10 +146,11 @@ export function registerSessionReadHandlers(): void {
     });
 
     registerMethod("sessionHistory", true, async ({ workspace, params }) => {
-        const history = toSessionHistory(
-            params.sessionId,
-            await workspace.getHistory(params.sessionId),
-        );
+        const [hist, runTimes] = await Promise.all([
+            workspace.getHistory(params.sessionId),
+            readRunTimes(workspace, params.sessionId),
+        ]);
+        const history = toSessionHistory(params.sessionId, hist, runTimes);
         return workspace.sessionRegistry
             ? rehydrateAgentChatReceipts(history, (id) =>
                   workspace.sessionRegistry.withSession(id, readAgentMessages),
@@ -137,7 +185,8 @@ export function registerSessionReadHandlers(): void {
                         ? await workspace.getHistory(params.sessionId)
                         : { leafEntryId: source.tipId, entries: source.transcript };
                 if (source && historySource.leafEntryId !== source.tipId) changed = true;
-                const projected = toSessionHistory(params.sessionId, historySource);
+                const runTimes = await readRunTimes(workspace, params.sessionId);
+                const projected = toSessionHistory(params.sessionId, historySource, runTimes);
                 const history = workspace.sessionRegistry
                     ? await rehydrateAgentChatReceipts(projected, (id) =>
                           workspace.sessionRegistry.withSession(id, readAgentMessages),

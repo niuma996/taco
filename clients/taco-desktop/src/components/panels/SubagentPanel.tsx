@@ -8,7 +8,9 @@
  * on open and whenever the selected conversation starts or settles another run.
  */
 
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import {
+    memo,
     type ReactElement,
     type RefObject,
     useCallback,
@@ -22,15 +24,18 @@ import { useStickToBottom } from "../../hooks/primitives/useStickToBottom";
 import { useMessageWindow } from "../../hooks/useMessageWindow";
 import { useSubagent } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
+import { pickDefaultBotAvatar } from "../../lib/botAvatar";
 import type { UiMessage } from "../../lib/chat/chatUtils";
 import { messageIdentityKey } from "../../lib/chat/sessionState";
 import { deriveSubagents, filterSubagents, type SubagentEntry } from "../../lib/chat/subagentList";
+import { BotAvatar } from "../bots/BotAvatar";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Message } from "../Message";
 import { PaneSearch } from "../PaneSearch";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Clamp } from "../ui/Clamp";
+import { IconButton } from "../ui/IconButton";
 import { RightPanel } from "./RightPanel";
 import { SubagentRow } from "./SubagentRow";
 
@@ -49,6 +54,7 @@ export function SubagentPanel({
     onStopSubagent,
     resizeHandleProps,
     resizeLabel,
+    sessionKey,
 }: {
     messages: readonly UiMessage[];
     /** Live background-spawn record; without it a background child reads as
@@ -63,18 +69,57 @@ export function SubagentPanel({
     onStopSubagent?: (subSessionId: string) => void;
     resizeHandleProps?: DragHandleProps;
     resizeLabel?: string;
+    /** Reset panel-local disclosure state when the active session changes. */
+    sessionKey?: string;
 }): ReactElement | null {
     const { t } = useT();
     const [query, setQuery] = useState("");
     const [searchOpen, setSearchOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState({ key: sessionKey, open: false });
+    const [listCollapsed, setListCollapsed] = useState({ key: sessionKey, collapsed: false });
 
     const entries = useMemo(
         () => deriveSubagents(messages, backgroundSubagents, backgroundRunIds),
         [messages, backgroundSubagents, backgroundRunIds],
     );
     const shown = useMemo(() => filterSubagents(entries, query), [entries, query]);
+    const earlierEntries = useMemo(
+        () => entries.filter((entry) => !entry.isCurrentTurn),
+        [entries],
+    );
+    const shownCurrent = shown.filter((entry) => entry.isCurrentTurn);
+    const shownEarlier = shown.filter((entry) => !entry.isCurrentTurn);
+    const searching = query.trim() !== "";
+    const historyExpanded = searching || (historyOpen.key === sessionKey && historyOpen.open);
     const selected: SubagentEntry | null =
         entries.find((e) => e.subSessionId === selectedSubSessionId) ?? null;
+    const canCollapseList = selected !== null && selected.subSessionId !== null;
+    const selectionCollapsed =
+        canCollapseList && listCollapsed.key === sessionKey && listCollapsed.collapsed;
+    const toggleList = () => {
+        if (!selectionCollapsed) {
+            setSearchOpen(false);
+            setQuery("");
+        }
+        setListCollapsed({ key: sessionKey, collapsed: !selectionCollapsed });
+    };
+    useEffect(() => {
+        if (canCollapseList) return;
+        setListCollapsed((current) =>
+            current.collapsed ? { key: current.key, collapsed: false } : current,
+        );
+    }, [canCollapseList]);
+
+    const hasRunning = entries.some(
+        (entry) => entry.status === "running" || entry.status === "background",
+    );
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        if (!open || !hasRunning || selectionCollapsed) return;
+        setNow(Date.now());
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, [open, hasRunning, selectionCollapsed]);
 
     // The detail div is shared across selections, so a new selection must
     // re-pin; `open` is in the key because the div does not exist while closed.
@@ -83,48 +128,152 @@ export function SubagentPanel({
 
     if (!open) return null;
 
+    const selectedDetails =
+        selected !== null && selected.subSessionId !== null ? (
+            <>
+                <span className="subagent-panel-title-sep" aria-hidden="true">
+                    ·
+                </span>
+                <BotAvatar
+                    bot={{
+                        name: selected.agentType,
+                        avatar: pickDefaultBotAvatar(selected.firstToolCallId),
+                    }}
+                    size="sm"
+                />
+                <span className="subagent-panel-selected-type">{selected.agentType}</span>
+                {selected.description !== "" && (
+                    <span className="subagent-panel-selected-desc">{selected.description}</span>
+                )}
+            </>
+        ) : null;
+
     return (
         <RightPanel
             title={
-                searchOpen ? null : (
-                    <span className="right-panel-heading">
-                        {t("subagents.title")}
-                        <Badge size="xs" tone="accent" tabular>
-                            {query.trim() !== ""
-                                ? `${shown.length}/${entries.length}`
-                                : entries.length}
-                        </Badge>
+                searchOpen && !selectionCollapsed ? null : (
+                    <span
+                        className="right-panel-heading"
+                        title={
+                            selectionCollapsed && selected
+                                ? selected.description || selected.agentType
+                                : undefined
+                        }
+                    >
+                        <span className="subagent-panel-title">{t("subagents.title")}</span>
+                        {selectionCollapsed && selectedDetails}
                     </span>
                 )
             }
             actions={
-                <PaneSearch query={query} onQueryChange={setQuery} onOpenChange={setSearchOpen} />
+                <>
+                    {canCollapseList && (
+                        <IconButton
+                            size="md"
+                            onClick={toggleList}
+                            aria-label={
+                                selectionCollapsed
+                                    ? t("subagents.expandList")
+                                    : t("subagents.collapseList")
+                            }
+                            title={
+                                selectionCollapsed
+                                    ? t("subagents.expandList")
+                                    : t("subagents.collapseList")
+                            }
+                            aria-expanded={!selectionCollapsed}
+                        >
+                            {selectionCollapsed ? (
+                                <ChevronDown size={14} aria-hidden="true" />
+                            ) : (
+                                <ChevronUp size={14} aria-hidden="true" />
+                            )}
+                        </IconButton>
+                    )}
+                    {!selectionCollapsed && (
+                        <PaneSearch
+                            query={query}
+                            onQueryChange={setQuery}
+                            onOpenChange={setSearchOpen}
+                        />
+                    )}
+                </>
             }
             onClose={onClose}
             closeLabel={t("app.dismiss")}
-            className="subagent-panel right-panel-shell"
+            className={`subagent-panel right-panel-shell${selectionCollapsed ? " subagent-panel--list-collapsed" : ""}`}
             resizeHandleProps={resizeHandleProps}
             resizeLabel={resizeLabel}
         >
-            {entries.length === 0 ? (
-                <div className="subagent-panel-empty">{t("subagents.empty")}</div>
-            ) : shown.length === 0 ? (
-                <div className="subagent-panel-no-match">{t("subagents.noMatch")}</div>
-            ) : (
-                <div className="subagent-panel-list-scroll">
-                    <ul className="subagent-panel-list">
-                        {shown.map((entry) => (
-                            <SubagentRow
-                                key={entry.firstToolCallId}
-                                entry={entry}
-                                selected={entry.subSessionId === selectedSubSessionId}
-                                onSelect={onSelect}
-                                onStop={onStopSubagent}
-                            />
-                        ))}
-                    </ul>
-                </div>
-            )}
+            {!selectionCollapsed &&
+                (entries.length === 0 ? (
+                    <div className="subagent-panel-empty">{t("subagents.empty")}</div>
+                ) : shown.length === 0 ? (
+                    <div className="subagent-panel-no-match">{t("subagents.noMatch")}</div>
+                ) : (
+                    <div className="subagent-panel-list-scroll">
+                        <ul className="subagent-panel-list">
+                            {shownCurrent.map((entry) => (
+                                <SubagentRow
+                                    key={entry.firstToolCallId}
+                                    entry={entry}
+                                    selected={entry.subSessionId === selectedSubSessionId}
+                                    now={now}
+                                    onSelect={onSelect}
+                                    onStop={onStopSubagent}
+                                />
+                            ))}
+                            {shownEarlier.length > 0 && (
+                                <>
+                                    <li className="subagent-group-header">
+                                        <button
+                                            type="button"
+                                            className="subagent-group-toggle"
+                                            aria-expanded={historyExpanded}
+                                            disabled={searching}
+                                            onClick={() =>
+                                                setHistoryOpen((current) => ({
+                                                    key: sessionKey,
+                                                    open:
+                                                        current.key === sessionKey
+                                                            ? !current.open
+                                                            : true,
+                                                }))
+                                            }
+                                        >
+                                            <ChevronRight
+                                                size={12}
+                                                className={`subagent-group-chevron${historyExpanded ? " is-expanded" : ""}`}
+                                                aria-hidden="true"
+                                            />
+                                            <span className="subagent-group-label">
+                                                {t("subagents.earlierGroup")}
+                                            </span>
+                                            <Badge size="xs" tone="neutral" tabular>
+                                                {searching
+                                                    ? shownEarlier.length
+                                                    : earlierEntries.length}
+                                            </Badge>
+                                        </button>
+                                    </li>
+                                    {historyExpanded &&
+                                        shownEarlier.map((entry) => (
+                                            <SubagentRow
+                                                key={entry.firstToolCallId}
+                                                entry={entry}
+                                                selected={
+                                                    entry.subSessionId === selectedSubSessionId
+                                                }
+                                                now={now}
+                                                onSelect={onSelect}
+                                                onStop={onStopSubagent}
+                                            />
+                                        ))}
+                                </>
+                            )}
+                        </ul>
+                    </div>
+                ))}
             <div className="subagent-panel-detail-host">
                 <div className="subagent-panel-detail" ref={detailRef}>
                     {selected === null || selected.subSessionId === null ? (
@@ -157,7 +306,7 @@ export function SubagentPanel({
  * A live tail may begin at a continuation, so always reconcile history on open
  * and on run transitions. The workspace merges it into the canonical child stream.
  */
-function SubagentDetail({
+const SubagentDetail = memo(function SubagentDetail({
     entry,
     subSessionId,
     scrollRef,
@@ -290,4 +439,4 @@ function SubagentDetail({
             )}
         </>
     );
-}
+});

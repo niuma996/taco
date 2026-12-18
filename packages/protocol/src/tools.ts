@@ -516,6 +516,8 @@ export interface SubagentSpawnedPayload {
     subSessionId: SessionId;
     agentType: string;
     runId?: string;
+    /** Epoch millis the child session run was started. */
+    startedAt: number;
 }
 
 /** An existing child starts another execution under its original spawn owner. */
@@ -540,6 +542,19 @@ export interface SubagentSettledPayload {
      */
     outcome: "completed" | "error" | "aborted";
     runId?: string;
+    /** Epoch millis the run began. */
+    startedAt: number;
+    /** Epoch millis the run reached its terminal state. */
+    settledAt: number;
+}
+
+/**
+ * Run timing persisted on subagent tool details so history replay can show a
+ * duration after the live push frames are gone.
+ */
+export interface SubagentToolTiming {
+    startedAt?: number;
+    settledAt?: number;
 }
 
 /**
@@ -560,17 +575,19 @@ export interface SubagentSettledPayload {
  * {@link SubagentProgressDetails} and its absence here is what lets a consumer
  * tell a finished card from a running one.
  */
-export type AgentToolDetails =
-    | { status: "completed"; subSessionId?: SessionId; agentType: string }
-    | { status: "launched"; subSessionId: SessionId; agentType: string }
-    | { status: "aborted"; subSessionId: SessionId; agentType: string }
-    | {
-          status: "error";
-          agentType: string;
-          subSessionId?: SessionId;
-          /** Startup failed before this attempt submitted a prompt to the child. */
-          failurePhase?: "create_session" | "prepare_attach" | "attach";
-      };
+export type AgentToolDetails = SubagentToolTiming &
+    (
+        | { status: "completed"; subSessionId?: SessionId; agentType: string }
+        | { status: "launched"; subSessionId: SessionId; agentType: string }
+        | { status: "aborted"; subSessionId: SessionId; agentType: string }
+        | {
+              status: "error";
+              agentType: string;
+              subSessionId?: SessionId;
+              /** Startup failed before this attempt submitted a prompt to the child. */
+              failurePhase?: "create_session" | "prepare_attach" | "attach";
+          }
+    );
 
 /**
  * Shape of the `details` field on a subagent tool's **live progress** update
@@ -603,7 +620,7 @@ export interface SubagentProgressDetails {
  *    receipt omits `runId` until that run starts; `messageId` remains the
  *    durable admission identity either way.
  */
-export interface ChatToAgentToolDetails {
+export interface ChatToAgentToolDetails extends SubagentToolTiming {
     subSessionId: SessionId;
     messageId: string;
     status: "queued" | "started" | "completed" | "error" | "aborted";

@@ -687,6 +687,12 @@ describe("AgentSpawner.spawnSubagent — background", () => {
             assert.ok(first.subSessionId);
             await ws.agentSpawner.whenBackgroundRunsSettle();
             assert.equal(settled.length, 1, "the listener failure must not emit a second event");
+            assert.equal(typeof settled[0]?.startedAt, "number");
+            assert.equal(typeof settled[0]?.settledAt, "number");
+            assert.ok((settled[0]?.settledAt ?? 0) >= (settled[0]?.startedAt ?? 0));
+            const timings = await ws.agentSpawner.readSubagentRunTimes(parent);
+            assert.equal(typeof timings["tc-cleanup"]?.startedAt, "number");
+            assert.equal(typeof timings["tc-cleanup"]?.settledAt, "number");
             const second = await ws.agentSpawner.spawnSubagent(args);
             assert.equal(second.isError, false, "the settled run must release its slot");
             assert.ok(second.subSessionId);
@@ -934,9 +940,14 @@ describe("AgentSpawner — runtime: claude-code", () => {
             })();
         const parent = await seedParent();
         let childId: string | undefined;
-        ws.agentSpawner.once("subagent.spawned", (e: { subSessionId: string }) => {
-            childId = e.subSessionId;
-        });
+        let spawnedAt: number | undefined;
+        ws.agentSpawner.once(
+            "subagent.spawned",
+            (e: { subSessionId: string; startedAt: number }) => {
+                childId = e.subSessionId;
+                spawnedAt = e.startedAt;
+            },
+        );
         const pending = ws.agentSpawner.spawnSubagent({
             parentSessionId: parent,
             parentToolCallId: "call-2",
@@ -945,6 +956,7 @@ describe("AgentSpawner — runtime: claude-code", () => {
         });
         await running;
         assert.ok(childId);
+        assert.equal(typeof spawnedAt, "number");
         assert.equal(ws.agentSpawner.abortSubagentRun(childId, parent), true);
         const r = await pending;
         assert.equal(r.isError, true);

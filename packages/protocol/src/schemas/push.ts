@@ -13,6 +13,7 @@ export const subagentStartedSchema = Type.Object({
     ...owner,
     runId: Type.String({ minLength: 1 }),
     messageId: Type.Optional(Type.String({ minLength: 1 })),
+    startedAt: Type.Number(),
 });
 
 export const pushSchemas = {
@@ -20,6 +21,7 @@ export const pushSchemas = {
     "subagent.spawned": Type.Object({
         ...owner,
         runId: Type.Optional(Type.String({ minLength: 1 })),
+        startedAt: Type.Number(),
     }),
     "subagent.settled": Type.Object({
         ...owner,
@@ -29,5 +31,7 @@ export const pushSchemas = {
             Type.Literal("aborted"),
         ]),
         runId: Type.Optional(Type.String({ minLength: 1 })),
+        startedAt: Type.Number(),
+        settledAt: Type.Number(),
     }),
 };

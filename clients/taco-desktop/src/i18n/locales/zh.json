@@ -112,7 +112,9 @@
       "aborted": "已停止"
     },
     "title": "子代理",
-    "currentTurn": "本轮",
+    "earlierGroup": "更早",
+    "collapseList": "收起子代理列表",
+    "expandList": "展开子代理列表",
     "empty": "本次聊天还没有子代理。",
     "noMatch": "没有匹配的子代理。",
     "detached": "子代理已断开（聊天中断），无法查看消息。",
@@ -123,7 +125,15 @@
     "retry": "重试",
     "promptLabel": "提示词",
     "loading": "加载中…",
-    "stop": "停止子代理"
+    "stop": "停止子代理",
+    "status": {
+      "running": "运行中",
+      "background": "后台运行中",
+      "ok": "已完成",
+      "error": "失败",
+      "detached": "已断开",
+      "aborted": "已停止"
+    }
   },
   "rightPanel": {
     "resizeHandle": "拖动调整面板宽度"

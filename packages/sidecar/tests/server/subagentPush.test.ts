@@ -34,9 +34,11 @@ test("workspace lifecycle forwarding keeps started distinct from spawned and pre
         subSessionId: asSessionId("child"),
         agentType: "reviewer",
         runId: "run-1",
+        startedAt: 1_000,
     };
+    const settledPayload = { ...payload, outcome: "completed", settledAt: 2_000 };
     ws.emit("subagent.started", payload);
-    ws.emit("subagent.settled", { ...payload, outcome: "completed" });
+    ws.emit("subagent.settled", settledPayload);
     const pushes = transport.sent.flatMap((frame) => {
         if (!("method" in frame)) return [];
         const { method, workspace, session, params } = frame;
@@ -48,7 +50,7 @@ test("workspace lifecycle forwarding keeps started distinct from spawned and pre
             method: "subagent.settled",
             workspace: "/w",
             session: "parent",
-            params: { ...payload, outcome: "completed" },
+            params: settledPayload,
         },
     ]);
 });

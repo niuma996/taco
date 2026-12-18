@@ -152,7 +152,7 @@ describe("agent conversation resume eligibility", () => {
                     },
                     track: (_parent, _call, run) => run(),
                 },
-                events: { announce() {}, settle() {} },
+                events: { async announce() {}, async settle() {} },
                 background: {
                     reserve: () => undefined,
                     release() {},

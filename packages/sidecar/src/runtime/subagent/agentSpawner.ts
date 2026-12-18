@@ -52,6 +52,7 @@ import type { SubagentExecution } from "./subagentCoordination.ts";
 import { type ResumeSubagentArgs, runSubagentResume } from "./subagentResume.ts";
 import { SubagentRunLifecycle } from "./subagentRunLifecycle.ts";
 import type { SubagentRunResult } from "./subagentRunner.ts";
+import { SubagentRunTimeStore } from "./subagentRunTimes.ts";
 import { SubagentSpawnCoordinator } from "./subagentSpawnCoordinator.ts";
 import type { SubagentSessionArgs } from "./subagentTypes.ts";
 
@@ -179,6 +180,7 @@ export class AgentSpawner extends EventEmitter {
     private readonly spawnCoordinator: SubagentSpawnCoordinator;
     private readonly conversationRunner: AgentConversationRunner;
     private readonly engines: Record<SubagentRuntime, AgentEngine>;
+    readonly subagentRunTimes: SubagentRunTimeStore;
     private readonly chatRuns = new Map<
         string,
         {
@@ -188,6 +190,7 @@ export class AgentSpawner extends EventEmitter {
             agentType: string;
             runId: string;
             messageId: string;
+            startedAt: number;
         }
     >();
 
@@ -224,6 +227,7 @@ export class AgentSpawner extends EventEmitter {
         this.resumeInFlight = new Map();
         this.inFlight = new Map();
         this.runLifecycle = new SubagentRunLifecycle();
+        this.subagentRunTimes = new SubagentRunTimeStore(this.sessionRegistry);
         this.conversation = new AgentConversationRuntime({
             registry: this.sessionRegistry,
             findAgent: (name) => this.findAgent(name),
@@ -285,6 +289,7 @@ export class AgentSpawner extends EventEmitter {
             background: {
                 launch: (args, def, description) => this.background.launch(args, def, description),
             },
+            runTimes: this.subagentRunTimes,
         });
         this.background = new BackgroundSubagentCoordinator({
             sessionRegistry: this.sessionRegistry,
@@ -299,12 +304,13 @@ export class AgentSpawner extends EventEmitter {
                 emit: (event, payload) => {
                     this.emit(event, payload);
                 },
-                settleChat: (id, outcome) => {
+                settleChat: async (id, outcome) => {
                     if (!this.chatRuns.has(id)) return false;
-                    this.settleChatRun(id, outcome);
+                    await this.settleChatRun(id, outcome);
                     return true;
                 },
             },
+            runTimes: this.subagentRunTimes,
         });
         this.conversationRunner = new AgentConversationRunner({
             sessionRegistry: this.sessionRegistry,
@@ -315,8 +321,13 @@ export class AgentSpawner extends EventEmitter {
             execution,
             findAgent: (type) => this.findAgent(type),
             events: {
-                announce: (started) => {
+                announce: async (started) => {
                     this.chatRuns.set(started.runId, started);
+                    await this.subagentRunTimes.record(
+                        started.parentSessionId,
+                        started.parentToolCallId,
+                        { startedAt: started.startedAt },
+                    );
                     this.emit("subagent.started", started);
                 },
                 settle: (runId, outcome) => this.settleChatRun(runId, outcome),
@@ -612,11 +623,23 @@ export class AgentSpawner extends EventEmitter {
         return [...this.chatRuns.values()].filter((run) => run.parentSessionId === parentSessionId);
     }
 
-    private settleChatRun(runId: string, outcome: "completed" | "error" | "aborted"): void {
+    readSubagentRunTimes(parentSessionId: SessionId) {
+        return this.subagentRunTimes.read(parentSessionId);
+    }
+
+    private async settleChatRun(
+        runId: string,
+        outcome: "completed" | "error" | "aborted",
+    ): Promise<void> {
         const run = this.chatRuns.get(runId);
         if (!run) return;
         this.chatRuns.delete(runId);
-        this.emit("subagent.settled", { ...run, outcome });
+        const settledAt = Date.now();
+        await this.subagentRunTimes.record(run.parentSessionId, run.parentToolCallId, {
+            startedAt: run.startedAt,
+            settledAt,
+        });
+        this.emit("subagent.settled", { ...run, outcome, settledAt });
     }
 
     async dispose(): Promise<void> {

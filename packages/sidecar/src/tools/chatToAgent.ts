@@ -64,6 +64,7 @@ export function createChatToAgentTool(ctx: AgentConversationContext): TacoTool {
             _invocation: unknown,
             piContext: Context,
         ): Promise<{ content: TextContent[]; details: ChatToAgentToolDetails; isError?: boolean }> {
+            const startedAt = Date.now();
             const result = await ctx.chat({
                 parentToolCallId: toolCallId,
                 subSessionId: asSessionId(params.subSessionId),
@@ -81,6 +82,10 @@ export function createChatToAgentTool(ctx: AgentConversationContext): TacoTool {
                 effectiveDelivery: result.effectiveDelivery,
                 ...(result.runId === undefined ? {} : { runId: result.runId }),
                 ...(result.resultPath === undefined ? {} : { resultPath: result.resultPath }),
+                startedAt,
+                ...(result.status === "queued" || result.status === "started"
+                    ? {}
+                    : { settledAt: Date.now() }),
             };
             const isError =
                 result.status !== "aborted" && (result.isError || result.status === "error");

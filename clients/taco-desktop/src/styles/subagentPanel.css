@@ -23,7 +23,28 @@
    close button sits flush in the panel's top-right corner, alone among the
    panels — and inside the --r-xl corner radius. */
 .subagent-panel .right-panel-topbar {
-    padding: 12px 12px 0;
+    height: calc(var(--space-md) + var(--control-height-sm));
+    min-height: calc(var(--space-md) + var(--control-height-sm));
+    padding: var(--space-md) var(--space-md) 0;
+}
+
+.subagent-panel .right-panel-topbar:has(.pane-search.open) {
+    height: auto;
+    min-height: calc(var(--space-md) + var(--control-height-search-sm));
+}
+
+/* Keep the title slot on one fixed-height center line across the generic and
+   selected-subagent headings, so collapsing the list cannot nudge the action
+   buttons up or down. */
+.subagent-panel .right-panel-title {
+    display: flex;
+    align-items: center;
+    height: var(--control-height-sm);
+    min-height: var(--control-height-sm);
+}
+
+.subagent-panel--list-collapsed .right-panel-topbar {
+    margin-bottom: var(--space-4);
 }
 
 /* List area is capped so the detail stream always keeps usable height; it
@@ -36,7 +57,10 @@
 }
 
 .subagent-panel-list {
-    padding: 4px 8px 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1-5);
+    padding: var(--space-1) var(--space-2) var(--space-2);
     margin: 0;
     list-style: none;
 }
@@ -71,20 +95,107 @@
     text-align: center;
 }
 
-/* ── List row ── */
-.subagent-row-item {
-    position: relative;
+.subagent-panel-title {
+    flex: 0 0 auto;
 }
 
-.subagent-row {
+.subagent-panel-title-sep {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+}
+
+.subagent-panel-selected-type {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.subagent-panel-selected-desc {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── Group headers ── */
+.subagent-group-header {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 6px;
-    width: 100%;
-    padding: 5px 6px;
+    gap: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-1-5) var(--space-0-5);
+    color: var(--text-muted);
+    font-size: var(--text-micro);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.subagent-group-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--space-1-5);
+    min-width: 0;
+    padding: 0;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+.subagent-group-toggle:disabled {
+    cursor: default;
+}
+
+.subagent-group-toggle:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: -2px;
+}
+
+.subagent-group-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.subagent-group-chevron {
+    flex: 0 0 auto;
+    transition: transform var(--duration-press) var(--ease-out);
+}
+
+.subagent-group-chevron.is-expanded {
+    transform: rotate(90deg);
+}
+
+/* ── Subagent card ── */
+.subagent-card-item {
+    position: relative;
+}
+
+.subagent-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-1-5) var(--space-2);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--bg-tonal);
     color: inherit;
     font: inherit;
     text-align: left;
@@ -94,80 +205,137 @@
         color var(--duration-press) var(--ease-out);
 }
 
-.subagent-row:hover:not(:disabled) {
+.subagent-card:hover:not(:disabled) {
     background: var(--bg-hover);
 }
 
-.subagent-row:focus-visible {
+.subagent-card:focus-visible {
     outline: var(--focus-outline);
     outline-offset: -2px;
 }
 
-.subagent-row.selected {
+.subagent-card.selected {
     background: var(--selection-bg);
 }
 
-.subagent-row--detached {
+/* An unreachable child stays in the list as a record, but reads as inactive:
+   muted copy and faded card, matching other disabled controls. */
+.subagent-card--detached {
     color: var(--text-muted);
+    opacity: 0.55;
     cursor: default;
 }
 
-.subagent-row-icon {
-    flex: 0 0 auto;
+/* Room for the stop button so it never covers the card text: it sits over
+   the status slot at the head row's right end. */
+.subagent-card--stoppable {
+    padding-right: calc(var(--space-1) + var(--control-height-sm));
 }
 
-.subagent-row-icon--running {
-    color: var(--accent);
-}
-
-.subagent-row-icon--error {
-    color: var(--danger);
-}
-
-.subagent-row-icon--detached {
-    color: var(--text-muted);
-}
-
-.subagent-row-icon--stopped {
-    color: var(--text-muted);
-}
-
-/* Room for the stop button so it never covers the description text. */
-.subagent-row--stoppable {
-    padding-right: 32px;
-}
-
-/* Stop one subagent (not the session). Sits over the row's right gutter as a
-   sibling — a button cannot nest inside the row's own <button>. */
-.subagent-row-stop {
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: var(--danger);
-    color: var(--on-danger);
-}
-
-.subagent-row-stop:hover:not(:disabled) {
-    background: var(--danger-hover);
-    color: var(--on-danger);
-}
-
-.subagent-row-type {
-    flex: 0 0 auto;
-    font-weight: 600;
-}
-
-.subagent-row-desc {
+.subagent-card-body {
+    display: flex;
     flex: 1 1 auto;
-    color: var(--text-muted);
+    flex-direction: column;
+    gap: var(--space-0-5);
+    min-width: 0;
+}
+
+/* Fixed height pins the stop button's vertical center to the head row even
+   when a card has no description line. */
+.subagent-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: var(--control-height-sm);
+}
+
+.subagent-card-type {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
+    font-weight: var(--weight-semibold);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.subagent-row-current {
+.subagent-card-icon {
     flex: 0 0 auto;
+}
+
+.subagent-card-status {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+/* Same footprint as the 13px status icon it replaces, so hiding the icon
+   under the stop button never shifts the head row. */
+.subagent-card-status-slot {
+    width: 13px;
+    height: 13px;
+}
+
+.subagent-card-icon--running {
+    color: var(--accent);
+}
+
+.subagent-card-icon--error {
+    color: var(--danger);
+}
+
+.subagent-card-icon--detached {
+    color: var(--text-muted);
+}
+
+.subagent-card-icon--stopped {
+    color: var(--text-secondary);
+}
+
+.subagent-card-elapsed {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
+    font-variant-numeric: tabular-nums;
+}
+
+.subagent-card-desc {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-micro);
+    white-space: nowrap;
+}
+
+.subagent-card-desc-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Stop one subagent (not the session), occupying the head row's status slot.
+   A sibling of the card — a button cannot nest inside the card's <button>. */
+.subagent-card-stop {
+    position: absolute;
+    top: var(--space-1-5);
+    right: var(--space-1);
+    background: var(--danger);
+    color: var(--on-danger);
+}
+
+.subagent-card-stop:hover:not(:disabled) {
+    background: var(--danger-hover);
+    color: var(--on-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .subagent-group-chevron {
+        transition: none;
+    }
 }
 
 /* ── Detail area ── */

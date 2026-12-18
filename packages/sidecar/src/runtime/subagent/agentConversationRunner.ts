@@ -73,10 +73,9 @@ export class AgentConversationRunner {
             agentType: def.agentType,
             runId,
             messageId: message.messageId,
+            startedAt: Date.now(),
         };
-        const announce = () => {
-            this.options.events.announce(started);
-        };
+        const announce = () => this.options.events.announce(started);
         const prompt = message.queueEntryId
             ? `Process the queued agent message ${message.messageId}. Its content is in the native message queue.`
             : agentMessageEnvelope(message);
@@ -102,7 +101,7 @@ export class AgentConversationRunner {
             if (this.options.background.reserve(parentToolCallId) !== undefined)
                 throw new Error("Too many background subagents already running.");
             try {
-                announce();
+                await announce();
                 const launched = await this.options.background.launch(
                     {
                         parentSessionId: message.ownerParentSessionId,
@@ -126,7 +125,7 @@ export class AgentConversationRunner {
                 return { result: { ...receipt, resultPath: launched.resultPath } };
             } catch (error) {
                 this.options.background.release(parentToolCallId);
-                this.options.events.settle(runId, "error");
+                await this.options.events.settle(runId, "error");
                 throw error;
             }
         }
@@ -137,7 +136,7 @@ export class AgentConversationRunner {
         });
         const executionController = executionScope.controller;
         try {
-            announce();
+            await announce();
             this.options.conversation.begin(message.targetSessionId, {
                 runId,
                 parentSessionId: message.ownerParentSessionId,
@@ -146,7 +145,7 @@ export class AgentConversationRunner {
             });
         } catch (error) {
             executionScope.release();
-            this.options.events.settle(runId, "error");
+            await this.options.events.settle(runId, "error");
             throw error;
         }
         const completion = this.options.execution
@@ -166,7 +165,7 @@ export class AgentConversationRunner {
             )
             .then(
                 async (result) => {
-                    this.options.events.settle(
+                    await this.options.events.settle(
                         runId,
                         result.aborted ? "aborted" : result.isError ? "error" : "completed",
                     );
@@ -188,7 +187,7 @@ export class AgentConversationRunner {
                         resultText: String(error),
                         isError: true,
                     };
-                    this.options.events.settle(runId, "error");
+                    await this.options.events.settle(runId, "error");
                     await this.options.conversation.end(message.targetSessionId, runId, result);
                     return {
                         ...receipt,

@@ -12,6 +12,7 @@ test("started is a distinct push with a required run identity", () => {
         subSessionId: "child",
         agentType: "reviewer",
         runId: "run-new",
+        startedAt: 1_000,
     };
     assert.equal(Check(schema, params), true);
     for (const key of Object.keys(params)) {
@@ -32,7 +33,11 @@ test("spawned and settled schemas remain compatible with events without runId", 
     };
     for (const runId of [undefined, "run-1"]) {
         assert.equal(
-            Check(protocol.pushSchemas[protocol.PushMethods.SubagentSpawned], { ...params, runId }),
+            Check(protocol.pushSchemas[protocol.PushMethods.SubagentSpawned], {
+                ...params,
+                runId,
+                startedAt: 1_000,
+            }),
             true,
         );
         for (const outcome of ["completed", "error", "aborted"])
@@ -41,6 +46,8 @@ test("spawned and settled schemas remain compatible with events without runId", 
                     ...params,
                     outcome,
                     runId,
+                    startedAt: 1_000,
+                    settledAt: 2_000,
                 }),
                 true,
             );

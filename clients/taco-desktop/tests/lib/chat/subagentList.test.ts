@@ -12,6 +12,7 @@ import type { UiMessage, UiToolCall } from "../../../src/lib/chat/chatUtils";
 import {
     deriveSubagents,
     filterSubagents,
+    formatSubagentElapsed,
     type SubagentEntry,
     shouldAutoOpen,
     subagentDotState,
@@ -44,7 +45,7 @@ describe("deriveSubagents — 基本抽取", () => {
             prompt: "去找 xx",
             status: "running",
             firstToolCallId: "call-1",
-            isCurrentTurn: false,
+            isCurrentTurn: true,
         });
     });
 
@@ -288,9 +289,77 @@ describe("deriveSubagents — current turn marking", () => {
         assert.equal(out[0]?.isCurrentTurn, true);
     });
 
-    it("marks nothing current when there is no user message", () => {
+    it("marks everything current when there is no user message", () => {
         const out = deriveSubagents([asst("a1", [agentTool()])]);
-        assert.equal(out[0]?.isCurrentTurn, false);
+        assert.equal(out[0]?.isCurrentTurn, true);
+    });
+});
+
+describe("deriveSubagents — timing and duration formatting", () => {
+    it("reads startedAt and settledAt from tool details", () => {
+        const out = deriveSubagents([
+            asst("a1", [
+                agentTool({
+                    status: "ok",
+                    details: {
+                        subSessionId: "sub-1",
+                        agentType: "Explore",
+                        startedAt: 1_000,
+                        settledAt: 65_000,
+                    },
+                }),
+            ]),
+        ]);
+        assert.equal(out[0]?.startedAt, 1_000);
+        assert.equal(out[0]?.settledAt, 65_000);
+    });
+
+    it("drops settledAt for an active run and keeps the later occurrence's timing", () => {
+        const active = deriveSubagents(
+            [
+                asst("a1", [
+                    agentTool({
+                        status: "running",
+                        details: {
+                            subSessionId: "sub-1",
+                            agentType: "Explore",
+                            startedAt: 1_000,
+                            settledAt: 2_000,
+                        },
+                    }),
+                ]),
+            ],
+            { "call-1": "running" },
+        );
+        assert.equal(active[0]?.startedAt, 1_000);
+        assert.equal(active[0]?.settledAt, undefined);
+
+        const merged = deriveSubagents([
+            asst("a1", [
+                agentTool({
+                    status: "ok",
+                    details: { subSessionId: "sub-1", agentType: "Explore", startedAt: 1_000 },
+                }),
+            ]),
+            asst("a2", [
+                agentTool({
+                    id: "call-2",
+                    status: "running",
+                    details: { subSessionId: "sub-1", agentType: "Explore", startedAt: 5_000 },
+                }),
+            ]),
+        ]);
+        assert.equal(merged[0]?.startedAt, 5_000);
+        assert.equal(merged[0]?.settledAt, undefined);
+    });
+
+    it("formats elapsed time in s, m, and h", () => {
+        assert.equal(formatSubagentElapsed(0), "0s");
+        assert.equal(formatSubagentElapsed(59_999), "59s");
+        assert.equal(formatSubagentElapsed(60_000), "1m");
+        assert.equal(formatSubagentElapsed(3_599_999), "59m");
+        assert.equal(formatSubagentElapsed(3_600_000), "1h");
+        assert.equal(formatSubagentElapsed(-500), "0s");
     });
 });
 
@@ -493,5 +562,28 @@ describe("newer peer continuation", () => {
         );
         assert.equal(entries[0].status, "error");
         assert.equal(entries[0].conversationRunId, "run-new");
+    });
+});
+
+describe("deriveSubagents — current turn through continuation", () => {
+    it("marks a historical child current when chatToAgent runs after the latest user message", () => {
+        const entries = deriveSubagents([
+            asst("spawn", [agentTool({ id: "spawn", details: { subSessionId: "sub-1" } })]),
+            { id: "u1", kind: "user", text: "continue", ts: 2 },
+            asst("chat", [
+                {
+                    id: "chat-1",
+                    name: "chatToAgent",
+                    args: { subSessionId: "sub-1" },
+                    status: "ok",
+                    details: {
+                        subSessionId: "sub-1",
+                        status: "started",
+                        runId: "run-1",
+                    },
+                },
+            ]),
+        ]);
+        assert.equal(entries[0]?.isCurrentTurn, true);
     });
 });

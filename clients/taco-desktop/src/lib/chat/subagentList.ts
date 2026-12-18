@@ -42,6 +42,10 @@ export interface SubagentEntry {
     firstToolCallId: string;
     /** True when any occurrence follows the latest user message. */
     isCurrentTurn: boolean;
+    /** Epoch millis the current run began; absent for older history records. */
+    startedAt?: number;
+    /** Epoch millis the current run settled; absent while running or on old records. */
+    settledAt?: number;
     conversationStatus?: string;
     conversationRunId?: string;
     conversationToolCallId?: string;
@@ -53,6 +57,12 @@ function readString(source: unknown, key: string): string {
     if (typeof source !== "object" || source === null) return "";
     const value = (source as Record<string, unknown>)[key];
     return typeof value === "string" ? value : "";
+}
+
+function readNumber(source: unknown, key: string): number | undefined {
+    if (typeof source !== "object" || source === null) return undefined;
+    const value = (source as Record<string, unknown>)[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 /**
@@ -74,6 +84,12 @@ function entryFromTool(
     const detailStatus = readString(tool.details, "status");
     const agentType =
         readString(tool.details, "agentType") || readString(tool.args, "subagent_type") || "agent";
+    const startedAt = readNumber(tool.details, "startedAt");
+    const rawSettledAt = readNumber(tool.details, "settledAt");
+    const settledAt =
+        rawSettledAt !== undefined && (startedAt === undefined || rawSettledAt >= startedAt)
+            ? rawSettledAt
+            : undefined;
 
     return {
         subSessionId,
@@ -90,6 +106,8 @@ function entryFromTool(
                   : backgroundStatus(tool.id, backgroundSubagents, tool.status),
         firstToolCallId: tool.id,
         isCurrentTurn,
+        ...(startedAt !== undefined ? { startedAt } : {}),
+        ...(settledAt !== undefined ? { settledAt } : {}),
         ...(readString(tool.details, "runId")
             ? { conversationRunId: readString(tool.details, "runId") }
             : {}),
@@ -143,7 +161,10 @@ export function deriveSubagents(
     const out: SubagentEntry[] = [];
     const indexBySubSessionId = new Map<string, number>();
     const currentRuns = new Map<string, { status: SubagentStatus; runId: string }>();
-    const conversations = new Map<string, { status: string; runId?: string; toolCallId: string }>();
+    const conversations = new Map<
+        string,
+        { status: string; runId?: string; toolCallId: string; isCurrentTurn: boolean }
+    >();
     let lastUserIndex = -1;
     for (const [index, message] of messages.entries()) {
         if (message.kind === "user") lastUserIndex = index;
@@ -153,7 +174,7 @@ export function deriveSubagents(
         if (message.kind !== "assistant") continue;
         const tools = message.tools;
         if (!Array.isArray(tools)) continue;
-        const inCurrentTurn = lastUserIndex >= 0 && messageIndex > lastUserIndex;
+        const inCurrentTurn = lastUserIndex < 0 || messageIndex > lastUserIndex;
 
         for (const tool of tools) {
             if (tool.name === "chatToAgent") {
@@ -166,6 +187,9 @@ export function deriveSubagents(
                         status,
                         runId: readString(tool.details, "runId") || undefined,
                         toolCallId: tool.id,
+                        isCurrentTurn:
+                            (conversations.get(subSessionId)?.isCurrentTurn ?? false) ||
+                            inCurrentTurn,
                     });
                 }
             }
@@ -201,12 +225,19 @@ export function deriveSubagents(
             }
 
             const existing = out[existingIndex];
-            if (existing !== undefined)
-                out[existingIndex] = {
+            if (existing !== undefined) {
+                const merged: SubagentEntry = {
                     ...existing,
                     status: entry.status,
                     isCurrentTurn: existing.isCurrentTurn || entry.isCurrentTurn,
                 };
+                if (entry.startedAt !== undefined) {
+                    merged.startedAt = entry.startedAt;
+                    if (entry.settledAt !== undefined) merged.settledAt = entry.settledAt;
+                    else delete merged.settledAt;
+                }
+                out[existingIndex] = merged;
+            }
         }
     }
 
@@ -227,11 +258,15 @@ export function deriveSubagents(
                   : latestStatus === "aborted"
                     ? "aborted"
                     : undefined;
+        const finalStatus = active
+            ? (status ?? entry.status)
+            : (conversationStatus ?? status ?? entry.status);
+        const { settledAt, ...rest } = entry;
         return {
-            ...entry,
-            status: active
-                ? (status ?? entry.status)
-                : (conversationStatus ?? status ?? entry.status),
+            ...rest,
+            status: finalStatus,
+            isCurrentTurn: entry.isCurrentTurn || conversation?.isCurrentTurn === true,
+            ...(!active && settledAt !== undefined ? { settledAt } : {}),
             ...(conversation
                 ? {
                       conversationStatus: conversation.status,
@@ -243,6 +278,15 @@ export function deriveSubagents(
                 : {}),
         };
     });
+}
+
+/** Compact elapsed time: seconds under a minute, then minutes, then hours. */
+export function formatSubagentElapsed(ms: number): string {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    if (totalSeconds < 60) return `${totalSeconds}s`;
+    const minutes = Math.floor(totalSeconds / 60);
+    if (minutes < 60) return `${minutes}m`;
+    return `${Math.floor(minutes / 60)}h`;
 }
 
 /** Case-insensitive match over agentType and description. */
