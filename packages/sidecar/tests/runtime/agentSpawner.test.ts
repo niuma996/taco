@@ -838,7 +838,8 @@ describe("AgentSpawner — runtime: claude-code", () => {
         assert.ok(r.subSessionId);
         assert.equal(lastOptions?.cwd, await realpath(cwd));
         assert.equal(lastOptions?.maxTurns, 7);
-        assert.equal(lastOptions?.systemPrompt.append, "you read");
+        assert.equal(lastOptions?.systemPrompt.append?.startsWith("you read"), true);
+        assert.match(lastOptions?.systemPrompt.append ?? "", /Turn budget:/);
 
         const hist = await ws.getHistory(r.subSessionId);
         const roles = hist.entries.map((e) => (e as { message?: { role?: string } }).message?.role);
