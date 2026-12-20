@@ -28,6 +28,14 @@ import type { TacoTool } from "../../src/tools/index.ts";
 import { fakeToolState } from "../_helpers/fakeToolCollection.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
 
+/** Strip run-timing fields while still requiring them to be well-formed. */
+function detailsWithoutTiming(details: unknown): Record<string, unknown> {
+    const { startedAt, settledAt, ...rest } = details as Record<string, unknown>;
+    assert.equal(typeof startedAt, "number");
+    if (settledAt !== undefined) assert.equal(typeof settledAt, "number");
+    return rest;
+}
+
 describe("agent tool", () => {
     const mockEnv = new NodeExecutionEnv({ cwd: "/" });
 
@@ -106,7 +114,7 @@ describe("agent tool", () => {
         // The model only sees `content`, so the id chatToAgent needs must
         // appear in the text — `details` is UI-only.
         assert.equal(text1, "done\n\n[subagent session: sub-1]");
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "completed",
             subSessionId: "sub-1",
             agentType: "explorer",
@@ -164,7 +172,7 @@ describe("agent tool", () => {
             { toolCallId: "tc-parent" },
         );
         assert.equal((captured as { background?: boolean }).background, true);
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "launched",
             subSessionId: "sub-bg",
             agentType: "explorer",
@@ -192,7 +200,7 @@ describe("agent tool", () => {
             { env: mockEnv },
             { toolCallId: "tc-parent" },
         );
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "error",
             subSessionId: "sub-failed",
             agentType: "reviewer",
@@ -218,7 +226,7 @@ describe("agent tool", () => {
             { env: mockEnv },
         );
         assert.equal(res.isError, true);
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "error",
             subSessionId: "sub-bg-failed",
             agentType: "explorer",
@@ -250,7 +258,10 @@ describe("agent tool", () => {
         );
         // A failed launch must not read as "completed" — that is what put a
         // green check on a card whose own text said it failed.
-        assert.deepEqual(res.details, { status: "error", agentType: "explorer" });
+        assert.deepEqual(detailsWithoutTiming(res.details), {
+            status: "error",
+            agentType: "explorer",
+        });
         assert.equal(res.isError, true);
         const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("");
         assert.ok(text.startsWith("failed to launch background subagent:"));
@@ -281,7 +292,7 @@ describe("agent tool", () => {
                     { env: mockEnv },
                 );
                 assert.equal(result.isError, true);
-                assert.deepEqual(result.details, {
+                assert.deepEqual(detailsWithoutTiming(result.details), {
                     status: "error",
                     agentType: "reviewer",
                     ...(subSessionId ? { subSessionId } : {}),
@@ -359,7 +370,7 @@ describe("agent tool", () => {
         // Same contract as the background branch: a failure is an error, not a
         // completed card. `isError` is what pi persists and the desktop colours.
         assert.equal(res.isError, true);
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "error",
             agentType: "bogus",
             subSessionId: "sub-x",
@@ -386,7 +397,7 @@ describe("agent tool", () => {
             { toolCallId: "tc" },
         );
         assert.equal(res.isError, true);
-        assert.deepEqual(res.details, {
+        assert.deepEqual(detailsWithoutTiming(res.details), {
             status: "aborted",
             subSessionId: "sub-stopped",
             agentType: "explorer",

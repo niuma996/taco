@@ -36,6 +36,18 @@ function text(result: AgentToolResult<unknown>): string {
     return result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 }
 
+/** Strip run-timing fields while still requiring the settled shape. */
+function detailsWithoutTiming(
+    details: unknown,
+    { settled }: { settled: boolean },
+): Record<string, unknown> {
+    const { startedAt, settledAt, ...rest } = details as Record<string, unknown>;
+    assert.equal(typeof startedAt, "number");
+    if (settled) assert.equal(typeof settledAt, "number");
+    else assert.equal(settledAt, undefined);
+    return rest;
+}
+
 describe("chatToAgent tool", () => {
     it("forwards default delivery and background explicitly with cancellation and progress", async () => {
         let captured: AgentChatArgs | undefined;
@@ -108,7 +120,7 @@ describe("chatToAgent tool", () => {
             assert.match(body, /accepted/i);
             assert.match(body, /receipt is not completion/i);
             assert.doesNotMatch(body, /interrupt.*tool/i);
-            assert.deepEqual(result.details, {
+            assert.deepEqual(detailsWithoutTiming(result.details, { settled: false }), {
                 ...receipt,
                 status,
                 effectiveDelivery: "nextTurn",
@@ -139,7 +151,7 @@ describe("chatToAgent tool", () => {
         );
         assert.match(text(result), /Done/);
         assert.match(text(result), /completed/);
-        assert.deepEqual(result.details, {
+        assert.deepEqual(detailsWithoutTiming(result.details, { settled: true }), {
             ...receipt,
             status: "completed",
             effectiveDelivery: "followUp",
@@ -174,7 +186,10 @@ describe("chatToAgent tool", () => {
         assert.notEqual(result.isError, true);
         assert.match(text(result), /Stopped deliberately/);
         assert.doesNotMatch(text(result), /chat error/i);
-        assert.deepEqual(result.details, { ...receipt, status: "aborted" });
+        assert.deepEqual(detailsWithoutTiming(result.details, { settled: true }), {
+            ...receipt,
+            status: "aborted",
+        });
     });
 
     it("exposes a parallel mutating tool and optional schema defaults", () => {

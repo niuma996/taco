@@ -17,6 +17,7 @@ import type {
     SdkMessage,
     SdkQueryOptions,
 } from "../../src/runtime/subagent/claudeCode/claudeCodeSdk.ts";
+import { turnBudgetHint } from "../../src/runtime/subagent/claudeCode/turnBudgetHint.ts";
 import { readCodexState, writeCodexState } from "../../src/runtime/subagent/codex/codexRunner.ts";
 import {
     CODEX_SDK_VERSION,
@@ -344,7 +345,10 @@ describe("Claude Code engine adapter", () => {
         assert.equal(f.inputs[0]?.[0], childId);
         assert.equal(f.claudeOptions[0]?.abortController, first.abortController);
         assert.equal(f.claudeOptions[0]?.maxTurns, 3);
-        assert.equal(f.claudeOptions[0]?.systemPrompt.append, def.systemPrompt);
+        assert.equal(
+            f.claudeOptions[0]?.systemPrompt.append,
+            `${def.systemPrompt}\n\n${turnBudgetHint(3)}`,
+        );
         const next = await engine.run({ ...first, resume: true, prompt: "next question" });
         assert.equal(next.isError, false);
         assert.equal(f.claudeOptions[1]?.resume, "claude-native-1");

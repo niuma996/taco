@@ -355,7 +355,11 @@ export async function runClaudeCodeSubagent(
     // frame, so the SDK throws a process-exit error. Check the capped result
     // first: its `result` field holds the last assistant text, not an error,
     // and the thrown path would otherwise report the answer as the failure.
-    if (result?.subtype === "error_max_turns") {
+    // A different thrown error (e.g. a streaming failure) still wins.
+    if (
+        result?.subtype === "error_max_turns" &&
+        (thrown === undefined || isProcessExitFailure(thrown))
+    ) {
         return {
             subSessionId,
             resultText: partialResult(result.lastText, maxTurns),

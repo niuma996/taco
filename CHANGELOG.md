@@ -8,6 +8,46 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-21
+
+This release adds legacy SSE transport for MCP servers and a richer subagent
+panel, and improves streaming, compaction, Claude Code subagents, Windows
+command detection, and desktop settings writes.
+
+### Added
+
+- Legacy SSE MCP servers: MCP servers can now use the `sse` transport alongside
+  `stdio` and Streamable HTTP, and ACP sessions accept SSE servers. —
+  `desktop` + `sidecar` + `protocol` + `acp`
+- Richer subagent panel: cards show an avatar, status, and elapsed run time,
+  group earlier runs, keep timing across reloads and continuation, load long
+  transcripts in a window, and collapse while reading details. — `desktop` +
+  `sidecar` + `protocol`
+
+### Changed
+
+- Streaming updates: text deltas and subagent list updates no longer rescan the
+  whole transcript. — `desktop` + `sidecar`
+- Context compaction: automatic compaction completes when reported usage
+  outpaces local estimates, and long CJK tool output is capped by token weight
+  without splitting emoji. — `sidecar`
+- Agent runtime: bundled Pi moves to `1.10.0` with `@taco-ai/pi-harness`
+  `0.4.1`. — `sidecar`
+
+### Fixed
+
+- Claude Code subagents: reaching the turn limit returns the partial answer
+  without hiding streaming errors, and the child knows its turn budget up
+  front. — `sidecar`
+- Windows command detection: command lookups honor `PATHEXT` and skip
+  directories. — `sidecar`
+- Desktop settings writes: `desktop.json` is written atomically. — `desktop`
+
+### Upgrade notes
+
+- Wire protocol remains `3.0` (compatible with `0.5.1`); subagent push events
+  add `startedAt` and `settledAt` timing fields. — `all`
+
 ## [0.5.1] — 2026-12-16
 
 This release adds model-reviewed automatic command approvals, full-access mode,

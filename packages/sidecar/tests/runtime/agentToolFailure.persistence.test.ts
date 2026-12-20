@@ -272,7 +272,22 @@ describe("agent tool result persistence through the real harness", { timeout: 8_
                 [persistedResult],
                 "reopened parent history must retain the result",
             );
-            assert.deepEqual(persistedResult.details, testCase.expectedDetails ?? expectedDetails);
+            if (testCase.expectedDetails !== undefined) {
+                assert.deepEqual(persistedResult.details, testCase.expectedDetails);
+            } else {
+                const { startedAt, settledAt, ...rest } = persistedResult.details as Record<
+                    string,
+                    unknown
+                >;
+                assert.equal(typeof startedAt, "number");
+                if (testCase.status === "launched") {
+                    assert.equal(settledAt, undefined);
+                } else {
+                    assert.equal(typeof settledAt, "number");
+                    assert.ok((settledAt as number) >= (startedAt as number));
+                }
+                assert.deepEqual(rest, expectedDetails);
+            }
             const expectedIsError = testCase.expectedIsError ?? outcome.isError;
             assert.equal(persistedResult.isError, expectedIsError, "raw parent JSONL error flag");
             assert.equal(persistedResult.toolName, toolName);
