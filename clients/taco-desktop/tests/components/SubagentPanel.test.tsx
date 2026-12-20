@@ -1,7 +1,7 @@
 /**
  * SubagentPanel integration test (vitest + @testing-library/react).
  *
- * Covers: list derivation from messages, selection, detached row disabled,
+ * Covers: rendering provided subagent entries, selection, detached row disabled,
  * empty / no-match states, history lazy load with retry.
  *
  * Run:
@@ -16,6 +16,7 @@ import { SubagentPanel } from "../../src/components/panels/SubagentPanel";
 import { SubagentProvider } from "../../src/hooks/useSubagent";
 import * as useI18n from "../../src/i18n/useI18n";
 import type { UiMessage, UiToolCall } from "../../src/lib/chat/chatUtils";
+import { deriveSubagents } from "../../src/lib/chat/subagentList";
 
 // useT returns the key itself so assertions read against i18n keys.
 vi.spyOn(useI18n, "useT").mockReturnValue({
@@ -92,7 +93,7 @@ function renderPanel(opts: HarnessOpts = {}) {
             holdSubagentSession={holdSubagentSession}
         >
             <SubagentPanel
-                messages={messages}
+                entries={deriveSubagents(messages)}
                 open={true}
                 selectedSubSessionId={selected}
                 onSelect={onSelect}
@@ -107,7 +108,7 @@ describe("SubagentPanel — 列表", () => {
         vi.clearAllMocks();
     });
 
-    it("从 messages 派生并渲染行", () => {
+    it("渲染传入的 entries", () => {
         renderPanel();
         assert.ok(screen.getByText("Explore"));
         assert.ok(screen.getByText("查找配置"));
@@ -247,7 +248,7 @@ describe("SubagentPanel — 列表", () => {
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={messages}
+                    entries={deriveSubagents(messages)}
                     open={true}
                     selectedSubSessionId={selected}
                     onSelect={() => {}}
@@ -365,7 +366,7 @@ describe("SubagentPanel — 详情", () => {
                     openInPanel={() => {}}
                 >
                     <SubagentPanel
-                        messages={[asst("m1", [agentTool({ status })])]}
+                        entries={deriveSubagents([asst("m1", [agentTool({ status })])])}
                         open={true}
                         selectedSubSessionId="sub-1"
                         onSelect={() => {}}
@@ -390,7 +391,7 @@ describe("SubagentPanel — 详情", () => {
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={[asst("m1", [agentTool({ status: "ok" })])]}
+                    entries={deriveSubagents([asst("m1", [agentTool({ status: "ok" })])])}
                     open={true}
                     selectedSubSessionId="sub-1"
                     onSelect={() => {}}
@@ -451,7 +452,7 @@ describe("SubagentPanel — 详情", () => {
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={[asst("m1", [agentTool()])]}
+                    entries={deriveSubagents([asst("m1", [agentTool()])])}
                     open={true}
                     selectedSubSessionId="sub-1"
                     onSelect={() => {}}
@@ -485,7 +486,7 @@ describe("SubagentPanel — 详情", () => {
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={[asst("m1", [agentTool()])]}
+                    entries={deriveSubagents([asst("m1", [agentTool()])])}
                     open={true}
                     selectedSubSessionId="sub-1"
                     onSelect={() => {}}
@@ -564,7 +565,7 @@ describe("SubagentPanel — 详情", () => {
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={[asst("m1", [agentTool()])]}
+                    entries={deriveSubagents([asst("m1", [agentTool()])])}
                     open={true}
                     selectedSubSessionId="sub-1"
                     onSelect={() => {}}
@@ -620,7 +621,7 @@ describe("SubagentPanel — 自动滚动", () => {
                     openInPanel={() => {}}
                 >
                     <SubagentPanel
-                        messages={[asst("m1", [agentTool()])]}
+                        entries={deriveSubagents([asst("m1", [agentTool()])])}
                         open={true}
                         selectedSubSessionId="sub-1"
                         onSelect={() => {}}
@@ -674,7 +675,7 @@ test("each completed continuation reloads the child even when the panel already 
                 openInPanel={() => {}}
             >
                 <SubagentPanel
-                    messages={messages}
+                    entries={deriveSubagents(messages)}
                     open
                     selectedSubSessionId="child"
                     onSelect={() => {}}

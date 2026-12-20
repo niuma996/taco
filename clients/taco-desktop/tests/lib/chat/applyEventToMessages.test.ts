@@ -77,6 +77,55 @@ describe("applyEventToMessages — message lifecycle", () => {
         const { messages } = applyEventToMessages([], update, baseOpts);
         assert.equal(messages.length, 0);
     });
+
+    it("message_update.text_delta 走浅拷贝：保留 tools/thinking 引用且不修改原消息", () => {
+        const start = asEv({
+            type: "message_start",
+            message: { timestamp: "t1", role: "assistant" },
+        });
+        const started = applyEventToMessages([], start, baseOpts).messages;
+        const withTool = applyEventToMessages(
+            started,
+            asEv({ type: "tool_start", toolCallId: "tc-1", toolName: "bash", args: { cmd: "ls" } }),
+            baseOpts,
+        ).messages;
+        const withThinking = applyEventToMessages(
+            withTool,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+            }),
+            baseOpts,
+        ).messages;
+        const before = withThinking[0] as Extract<UiMessage, { kind: "assistant" }>;
+        const afterEmpty = applyEventToMessages(
+            withThinking,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "text_delta", delta: "" },
+            }),
+            baseOpts,
+        ).messages;
+        assert.equal(afterEmpty, withThinking);
+
+        const afterDelta = applyEventToMessages(
+            withThinking,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "text_delta", delta: "ok" },
+            }),
+            baseOpts,
+        ).messages;
+        const after = afterDelta[0] as Extract<UiMessage, { kind: "assistant" }>;
+        assert.notEqual(after, before);
+        assert.equal(before.text, "");
+        assert.equal(after.text, "ok");
+        assert.equal(after.tools, before.tools);
+        assert.equal(after.thinking, before.thinking);
+    });
 });
 
 describe("applyEventToMessages — thinking suppressed", () => {

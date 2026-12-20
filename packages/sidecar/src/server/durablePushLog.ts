@@ -352,6 +352,8 @@ export class DurablePushLog {
     }
 }
 
+const workspaceHashCache = new Map<WorkspaceId, string>();
+
 /**
  * Filename-safe key for one (workspace, session) stream. The session id leads
  * so the directory stays greppable by session; the workspace contributes a
@@ -362,7 +364,11 @@ export class DurablePushLog {
  */
 function streamKey(workspace: WorkspaceId, session: SessionId): string {
     const safeSession = session.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const hash = createHash("sha256").update(workspace).digest("hex").slice(0, 12);
+    let hash = workspaceHashCache.get(workspace);
+    if (hash === undefined) {
+        hash = createHash("sha256").update(workspace).digest("hex").slice(0, 12);
+        workspaceHashCache.set(workspace, hash);
+    }
     return `${safeSession}-${hash}`;
 }
 

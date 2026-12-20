@@ -1145,9 +1145,6 @@ export default function App() {
                                 busy={busy}
                                 runInFlight={runInFlight}
                                 supportsInterruptAndSend={supportsInterruptAndSend}
-                                messages={messages}
-                                backgroundSubagents={backgroundSubagents}
-                                backgroundRunIds={backgroundRunIds}
                                 subagentEntries={subagentEntries}
                                 selectedSubSessionId={selectedSubSessionId}
                                 setSelectedSubSessionId={setSelectedSubSessionId}

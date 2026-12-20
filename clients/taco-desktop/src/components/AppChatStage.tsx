@@ -24,7 +24,6 @@ import { SubagentProvider } from "../hooks/useSubagent";
 import type { UseWorkspacesApi } from "../hooks/useWorkspaces";
 import type { useT } from "../i18n/useI18n";
 import type { UiMessage } from "../lib/chat/chatUtils";
-import type { SessionState } from "../lib/chat/sessionState";
 import { type deriveSubagents, subagentDotState } from "../lib/chat/subagentList";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { ChatPane } from "../views/ChatPane";
@@ -50,9 +49,6 @@ export interface AppChatStageProps {
     busy: boolean;
     runInFlight: boolean;
     supportsInterruptAndSend: boolean;
-    messages: UiMessage[];
-    backgroundSubagents: SessionState["backgroundSubagents"];
-    backgroundRunIds: SessionState["backgroundRunIds"];
     subagentEntries: ReturnType<typeof deriveSubagents>;
     selectedSubSessionId: string | null;
     setSelectedSubSessionId: Dispatch<SetStateAction<string | null>>;
@@ -96,9 +92,6 @@ export function AppChatStage(props: AppChatStageProps) {
         busy,
         runInFlight,
         supportsInterruptAndSend,
-        messages,
-        backgroundSubagents,
-        backgroundRunIds,
         subagentEntries,
         selectedSubSessionId,
         setSelectedSubSessionId,
@@ -313,9 +306,7 @@ export function AppChatStage(props: AppChatStageProps) {
                     TaskPanel in the chat view — both panels live in the
                     same right-side slot. */}
                     <SubagentPanel
-                        messages={messages}
-                        backgroundSubagents={backgroundSubagents}
-                        backgroundRunIds={backgroundRunIds}
+                        entries={subagentEntries}
                         open={rightPanel.panel === "subagents"}
                         selectedSubSessionId={selectedSubSessionId}
                         onSelect={setSelectedSubSessionId}

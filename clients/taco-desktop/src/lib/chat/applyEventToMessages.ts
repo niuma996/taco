@@ -134,17 +134,29 @@ function handleMessageUpdate(
 ): ApplyEventResult {
     if (ev.message?.role !== "assistant") return { messages };
     const ts = String(ev.message.timestamp ?? "");
-    const idx = messages.findIndex((x) => x.kind === "assistant" && x.id === `live-asst-${ts}`);
+    const targetId = `live-asst-${ts}`;
+    const lastIdx = messages.length - 1;
+    const last = lastIdx >= 0 ? messages[lastIdx] : undefined;
+    const idx =
+        last?.kind === "assistant" && last.id === targetId
+            ? lastIdx
+            : messages.findIndex((x) => x.kind === "assistant" && x.id === targetId);
     if (idx < 0) return { messages };
     const sub: AssistantMessageSubEvent | undefined = ev.assistantMessageEvent;
     if (!sub) return { messages };
-    // Clone the assistant bubble before mutating, to keep the pure-function contract.
     const target = messages[idx];
     if (target?.kind !== "assistant") return { messages };
-    const cloned = cloneAssistant(target);
-    applyAssistantSubEvent(cloned, sub, opts);
+    let updated: AssistantMessage;
+    if (sub.type === "text_delta") {
+        if (!sub.delta) return { messages };
+        updated = { ...target, text: target.text + sub.delta };
+    } else {
+        // Clone the assistant bubble before mutating, to keep the pure-function contract.
+        updated = cloneAssistant(target);
+        applyAssistantSubEvent(updated, sub, opts);
+    }
     const next = messages.slice();
-    next[idx] = cloned;
+    next[idx] = updated;
     return { messages: next };
 }
 

@@ -11,6 +11,7 @@ import {
     SESSION_CACHE_ACTIVE_BYTE_BUDGET,
     SESSION_CACHE_MAX_IDLE,
     transcriptBytes,
+    updateSessionMessages,
 } from "../../../src/lib/chat/sessionState";
 import { attachAskUserAnswers } from "../../../src/lib/chat/workspaceMessagePatches";
 import {
@@ -1275,4 +1276,41 @@ test("replacement objects with the same id are remeasured, including shorter tai
     for (const messages of [[first], [shorter], [shorter, appended], [appended], []]) {
         assert.equal(transcriptBytes(messages), exactBytes(messages));
     }
+});
+
+test("updateSessionMessages tail fast path matches full version and byte accounting", () => {
+    const u1 = plainUser("prompt", "u1");
+    const a1: UiMessage = {
+        id: "live-asst-1",
+        kind: "assistant",
+        text: "hello",
+        ts: 2,
+        tools: [],
+        thinking: [],
+    };
+    const s1 = updateSessionMessages(createSessionState(), [u1, a1]);
+    assert.equal(s1.revision, 1);
+    assert.equal(s1.cacheBytes, exactBytes(s1.messages));
+    assert.deepEqual(s1.messageVersions, { "user:1": 1, "assistant:2": 1 });
+
+    // Tail replacement with identical prefix and same tail identity key.
+    const a2: UiMessage = { ...a1, text: "hello 😀 world" };
+    const s2 = updateSessionMessages(s1, [u1, a2]);
+    assert.equal(s2.revision, 2);
+    assert.equal(s2.cacheBytes, exactBytes(s2.messages));
+    assert.deepEqual(s2.messageVersions, { "user:1": 1, "assistant:2": 2 });
+
+    // Non-tail replacement falls back cleanly.
+    const u1b: UiMessage = { ...u1, text: "edited" };
+    const s3 = updateSessionMessages(s2, [u1b, a2]);
+    assert.equal(s3.revision, 3);
+    assert.equal(s3.cacheBytes, exactBytes(s3.messages));
+    assert.deepEqual(s3.messageVersions, { "user:1": 3, "assistant:2": 2 });
+
+    // Tail replacement with a shorter message shrinks cacheBytes accurately.
+    const a3: UiMessage = { ...a2, text: "x" };
+    const s4 = updateSessionMessages(s3, [u1b, a3]);
+    assert.equal(s4.revision, 4);
+    assert.equal(s4.cacheBytes, exactBytes(s4.messages));
+    assert.deepEqual(s4.messageVersions, { "user:1": 3, "assistant:2": 4 });
 });

@@ -109,17 +109,21 @@ export function hasSessionCache(
     return session?.sync === "current" && !session.truncated;
 }
 
+function messageBytes(message: UiMessage): number {
+    let size = transcriptMessageBytes.get(message);
+    if (size === undefined) {
+        size = transcriptEncoder.encode(JSON.stringify(message)).byteLength;
+        transcriptMessageBytes.set(message, size);
+    }
+    return size;
+}
+
 /** Exact JSON UTF-8 size; published messages and their nested data must remain immutable. */
 export function transcriptBytes(messages: UiMessage[]): number {
     // Brackets and commas are ASCII; per-message JSON preserves escaping and nested payloads.
     let bytes = 2 + Math.max(0, messages.length - 1);
     for (const message of messages) {
-        let size = transcriptMessageBytes.get(message);
-        if (size === undefined) {
-            size = transcriptEncoder.encode(JSON.stringify(message)).byteLength;
-            transcriptMessageBytes.set(message, size);
-        }
-        bytes += size;
+        bytes += messageBytes(message);
     }
     return bytes;
 }
@@ -127,6 +131,44 @@ export function transcriptBytes(messages: UiMessage[]): number {
 export function updateSessionMessages(session: SessionState, messages: UiMessage[]): SessionState {
     if (session.messages === messages) return session;
     const revision = session.revision + 1;
+    // Fast path for streaming tail updates: same length, identical prefix refs, same tail identity key.
+    if (
+        session.revision > 0 &&
+        session.cacheBytes > 0 &&
+        messages.length > 0 &&
+        messages.length === session.messages.length
+    ) {
+        const lastIdx = messages.length - 1;
+        const prevLast = session.messages[lastIdx];
+        const nextLast = messages[lastIdx];
+        if (prevLast !== undefined && nextLast !== undefined && prevLast !== nextLast) {
+            const lastKey = messageIdentityKey(nextLast);
+            if (
+                messageIdentityKey(prevLast) === lastKey &&
+                Object.hasOwn(session.messageVersions, lastKey)
+            ) {
+                let prefixMatch = true;
+                for (let i = 0; i < lastIdx; i++) {
+                    if (session.messages[i] !== messages[i]) {
+                        prefixMatch = false;
+                        break;
+                    }
+                }
+                if (prefixMatch) {
+                    const messageVersions = { ...session.messageVersions, [lastKey]: revision };
+                    const cacheBytes =
+                        session.cacheBytes - messageBytes(prevLast) + messageBytes(nextLast);
+                    return {
+                        ...session,
+                        messages,
+                        revision,
+                        messageVersions,
+                        cacheBytes,
+                    };
+                }
+            }
+        }
+    }
     const previous = new Map(session.messages.map((m) => [messageIdentityKey(m), m]));
     const messageVersions: Record<string, number> = {};
     for (const message of messages) {

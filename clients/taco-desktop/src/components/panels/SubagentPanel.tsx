@@ -2,8 +2,9 @@
  * SubagentPanel — right-side panel listing this session's subagents with the
  * selected one's message stream below.
  *
- * The list is derived from `messages` on every render rather than stored, so
- * switching sessions or workspaces needs no cleanup. The detail area reuses
+ * The list is passed in from the caller (derived once in `App`) rather than
+ * re-derived from `messages` here, so streaming updates avoid scanning the
+ * transcript twice. The detail area reuses
  * SubagentContext's live / history readers: live wins, and history is pulled
  * on open and whenever the selected conversation starts or settles another run.
  */
@@ -25,9 +26,8 @@ import { useMessageWindow } from "../../hooks/useMessageWindow";
 import { useSubagent } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
 import { pickDefaultBotAvatar } from "../../lib/botAvatar";
-import type { UiMessage } from "../../lib/chat/chatUtils";
 import { messageIdentityKey } from "../../lib/chat/sessionState";
-import { deriveSubagents, filterSubagents, type SubagentEntry } from "../../lib/chat/subagentList";
+import { filterSubagents, type SubagentEntry } from "../../lib/chat/subagentList";
 import { BotAvatar } from "../bots/BotAvatar";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Message } from "../Message";
@@ -44,9 +44,7 @@ import { SubagentRow } from "./SubagentRow";
 const PROMPT_MAX_LINES = 5;
 
 export function SubagentPanel({
-    messages,
-    backgroundSubagents,
-    backgroundRunIds,
+    entries,
     open,
     selectedSubSessionId,
     onSelect,
@@ -56,11 +54,7 @@ export function SubagentPanel({
     resizeLabel,
     sessionKey,
 }: {
-    messages: readonly UiMessage[];
-    /** Live background-spawn record; without it a background child reads as
-     *  finished from launch (its tool call says `ok` from the receipt). */
-    backgroundSubagents?: Parameters<typeof deriveSubagents>[1];
-    backgroundRunIds?: Parameters<typeof deriveSubagents>[2];
+    entries: readonly SubagentEntry[];
     open: boolean;
     selectedSubSessionId: string | null;
     onSelect: (subSessionId: string) => void;
@@ -78,10 +72,6 @@ export function SubagentPanel({
     const [historyOpen, setHistoryOpen] = useState({ key: sessionKey, open: false });
     const [listCollapsed, setListCollapsed] = useState({ key: sessionKey, collapsed: false });
 
-    const entries = useMemo(
-        () => deriveSubagents(messages, backgroundSubagents, backgroundRunIds),
-        [messages, backgroundSubagents, backgroundRunIds],
-    );
     const shown = useMemo(() => filterSubagents(entries, query), [entries, query]);
     const earlierEntries = useMemo(
         () => entries.filter((entry) => !entry.isCurrentTurn),
