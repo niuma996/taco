@@ -221,8 +221,8 @@ importers:
         specifier: workspace:*
         version: link:../extension-api
       '@taco-ai/pi-harness':
-        specifier: 0.4.0
-        version: 0.4.0(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
+        specifier: 0.4.1
+        version: 0.4.1(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
       pdf-lib:
         specifier: 1.17.1
         version: 1.17.1
@@ -271,8 +271,8 @@ importers:
         specifier: 1.10.0
         version: 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3)
       '@taco-ai/pi-harness':
-        specifier: 0.4.0
-        version: 0.4.0(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
+        specifier: 0.4.1
+        version: 0.4.1(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
       '@taco-ai/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -334,8 +334,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(zod@4.4.3)
       '@taco-ai/pi-harness':
-        specifier: 0.4.0
-        version: 0.4.0(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
+        specifier: 0.4.1
+        version: 0.4.1(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)
       '@taco-ai/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -1834,8 +1834,8 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@taco-ai/pi-harness@0.4.0':
-    resolution: {integrity: sha512-HvViz41VEA/9BwXHha5axGpfCo7NIniGgBbODyA3QiniPNSDfDbI4GVMGnRB+sST9LWnYzLT9Zhabu+yOYPpyQ==}
+  '@taco-ai/pi-harness@0.4.1':
+    resolution: {integrity: sha512-25Zl4EfN9C0+PPHtl9iY5KyxSg0unXWEEb8Nf4Zry8k/GDXCiVc+30nTUPYaqWHFV1FZC7Xp4GW1f1P50d/2IQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/chord': 1.10.0
@@ -5517,7 +5517,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@taco-ai/pi-harness@0.4.0(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)':
+  '@taco-ai/pi-harness@0.4.1(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3))(@earendil-works/pi-telemetry@1.10.0)':
     dependencies:
       '@earendil-works/chord': 1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.21.0)
       '@earendil-works/pi-ai': 1.10.0(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.21.0)(zod@4.4.3)
