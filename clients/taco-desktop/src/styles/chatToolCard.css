@@ -130,6 +130,12 @@
 .config-change-field + .config-change-field {
     margin-top: 0.15rem;
 }
+.permission-prompt-note {
+    margin-top: 0.3rem;
+    font-size: var(--text-sm);
+    color: var(--warn);
+    line-height: 1.4;
+}
 .permission-prompt-actions {
     display: flex;
     flex-wrap: wrap;

@@ -23,6 +23,7 @@ import type { EnvironmentContext } from "../../prompts/index.ts";
 import { interpolateArgs } from "../../skills/skillMessages.ts";
 import type { SpawnSkillSubagentOptions } from "../../skills/skillTool.ts";
 import type { TacoTool } from "../../tools/index.ts";
+import type { ShellSandboxResolver } from "../../tools/shellTool.ts";
 import type { BackgroundWorkHooks } from "../../work/workHooks.ts";
 import type { WorkAttemptHandle } from "../../work/workOperationTypes.ts";
 import { findModelById } from "../models/modelLookup.ts";
@@ -151,6 +152,8 @@ export interface AgentSpawnerOptions {
      * the spawner behaves exactly as before without it.
      */
     readonly workHooks?: BackgroundWorkHooks;
+    /** Parent workspace read-only sandbox resolver inherited by read-only child subagents. */
+    readonly resolveReadOnlySandbox?: ShellSandboxResolver;
 }
 
 /** Arguments for one subagent run. Shared by `executeSubagentSession` and its body. */
@@ -219,6 +222,7 @@ export class AgentSpawner extends EventEmitter {
         this.getParentInstructionsBlock = options.getParentInstructionsBlock ?? (() => "");
         this.getDeferredToolCatalog = options.getDeferredToolCatalog ?? (() => []);
         this.workHooks = options.workHooks;
+        this.resolveReadOnlySandbox = options.resolveReadOnlySandbox;
         // In-flight resume promises keyed by subSessionId. Concurrent calls
         // share one promise instead of racing to re-attach the same session —
         // a second caller would otherwise see `attachChild` return the existing
@@ -355,6 +359,7 @@ export class AgentSpawner extends EventEmitter {
     private readonly getParentInstructionsBlock: () => string;
     private readonly getDeferredToolCatalog: () => readonly DeferredToolCatalogEntry[];
     private readonly workHooks: BackgroundWorkHooks | undefined;
+    private readonly resolveReadOnlySandbox: ShellSandboxResolver | undefined;
 
     /** In-flight resume promises, keyed by subSessionId. */
     private readonly resumeInFlight: Map<
@@ -436,6 +441,7 @@ export class AgentSpawner extends EventEmitter {
             hideWorkspacePath: this.hideWorkspacePath,
             getParentInstructionsBlock: this.getParentInstructionsBlock,
             getDeferredToolCatalog: this.getDeferredToolCatalog,
+            resolveReadOnlySandbox: this.resolveReadOnlySandbox,
             resolveExtensionFileAccess:
                 this.sessionRegistry.toolRegistry?.resolveExtensionFileAccess,
         };

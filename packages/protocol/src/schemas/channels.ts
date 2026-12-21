@@ -73,6 +73,11 @@ const executionDir = Type.Object({
     path: Type.Optional(Type.String()),
 });
 
+const sandboxPatch = Type.Object({
+    network: Type.Optional(Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Null()])),
+    requireSandbox: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+});
+
 /**
  * Shared by channel-default and chat-override writes. `null` clears a field
  * so the parent layer decides; omission leaves it untouched. Keep nullable
@@ -87,6 +92,7 @@ const policyPatch = Type.Object({
             inheritManagedGlobal: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
         }),
     ),
+    sandbox: Type.Optional(Type.Union([sandboxPatch, Type.Null()])),
 });
 
 export const imPolicyGetSchema = Type.Object({

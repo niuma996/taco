@@ -442,6 +442,7 @@ describe("imPolicy", () => {
                         commands: { mode: "ask" },
                         executionDir: { mode: "shared" },
                         memory: { inheritManagedGlobal: false },
+                        sandbox: { requireSandbox: false },
                     },
                     chatOverride: null,
                     hasOverride: false,
@@ -468,6 +469,16 @@ describe("imPolicy", () => {
                             inherited: { value: { mode: "shared" }, source: "default" },
                         },
                         inheritManagedGlobal: {
+                            value: false,
+                            source: "default",
+                            inherited: { value: false, source: "default" },
+                        },
+                        sandboxNetwork: {
+                            value: "inherit",
+                            source: "default",
+                            inherited: { value: "inherit", source: "default" },
+                        },
+                        requireSandbox: {
                             value: false,
                             source: "default",
                             inherited: { value: false, source: "default" },
@@ -518,6 +529,7 @@ describe("imPolicy", () => {
                     commands: { mode: "ask" },
                     executionDir: { mode: "shared" },
                     memory: { inheritManagedGlobal: false },
+                    sandbox: { requireSandbox: false },
                 },
                 chatOverride: null,
                 hasOverride: false,
@@ -544,6 +556,16 @@ describe("imPolicy", () => {
                         inherited: { value: { mode: "shared" }, source: "default" },
                     },
                     inheritManagedGlobal: {
+                        value: false,
+                        source: "default",
+                        inherited: { value: false, source: "default" },
+                    },
+                    sandboxNetwork: {
+                        value: "inherit",
+                        source: "default",
+                        inherited: { value: "inherit", source: "default" },
+                    },
+                    requireSandbox: {
                         value: false,
                         source: "default",
                         inherited: { value: false, source: "default" },

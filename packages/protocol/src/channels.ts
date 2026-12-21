@@ -5,7 +5,7 @@
  * only `{ configured, mask }`, mirroring how provider API keys cross the wire.
  */
 
-import type { CommandPermissionRule } from "./config.js";
+import type { CommandPermissionRule, SandboxNetworkMode } from "./config.js";
 import type { ParamsOf } from "./rpcContract/types.js";
 import type {
     channelsBindCredsSchema,
@@ -287,6 +287,20 @@ export interface ImMemoryPolicy {
     inheritManagedGlobal: boolean;
 }
 
+export type ImSandboxNetworkSetting = SandboxNetworkMode | "inherit";
+
+export interface ImSandboxPolicy {
+    /** Optional override for sandbox outbound network access; omitted inherits global sandbox.network. */
+    network?: SandboxNetworkMode;
+    /** Fail closed: refuse shell execution when OS sandboxing is disabled or unavailable. */
+    requireSandbox?: boolean;
+}
+
+export interface ImSandboxPolicyPatch {
+    network?: SandboxNetworkMode | null;
+    requireSandbox?: boolean | null;
+}
+
 export interface ImWorkspacePolicy {
     tools: ImToolPolicy;
     commands: ImCommandPolicy;
@@ -294,6 +308,8 @@ export interface ImWorkspacePolicy {
     executionDir: ImExecutionDir;
     /** Absent on policy payloads written before memory inheritance; absent means off. */
     memory?: ImMemoryPolicy;
+    /** Optional channel/chat OS command sandbox overrides. */
+    sandbox?: ImSandboxPolicy;
 }
 
 /**
@@ -330,6 +346,8 @@ export interface ImWorkspacePolicyPatch {
         /** Null clears this layer so the parent decides. */
         inheritManagedGlobal?: boolean | null;
     };
+    /** Optional sandbox override patch. `null` clears this layer back to parent/defaults. */
+    sandbox?: ImSandboxPolicyPatch | null;
 }
 
 /** Layer that supplied a resolved field value. */
@@ -360,6 +378,8 @@ export interface ImPolicySources {
     commandMode: ImPolicyField<ImCommandPolicy["mode"]>;
     executionDir: ImPolicyField<ImExecutionDir>;
     inheritManagedGlobal: ImPolicyField<boolean>;
+    sandboxNetwork: ImPolicyField<ImSandboxNetworkSetting>;
+    requireSandbox: ImPolicyField<boolean>;
 }
 
 export interface ImPolicyRulesView {

@@ -1048,5 +1048,53 @@ describe("commandApproval.integration", () => {
             assert.equal(result.approved, true);
             assert.equal(result.scope, "once");
         });
+
+        it("supports one-time sandboxBypass approvals and refuses in readOnly or IM mode", async () => {
+            const broker = new PermissionBroker(() => manual);
+            let seen: CommandPermissionRequest | undefined;
+            broker.once("requested", (req: CommandPermissionRequest) => {
+                seen = req;
+                broker.resolve(req.requestId, true, "session");
+            });
+            const approved = await broker.requestSandboxBypassApproval({
+                sessionId: "s1",
+                toolCallId: "t1",
+                command: "curl https://example.com",
+                backend: "seatbelt",
+            });
+            assert.equal(seen?.kind, "sandboxBypass");
+            assert.equal(seen?.evaluation.persistentAllowed, false);
+            assert.equal(approved.approved, true);
+            assert.equal(approved.scope, "once");
+
+            const roBroker = new PermissionBroker(() => manual, { readOnly: true });
+            const roDecision = await roBroker.requestSandboxBypassApproval({
+                sessionId: "s1",
+                toolCallId: "t2",
+                command: "touch foo",
+            });
+            assert.equal(roDecision.approved, false);
+
+            const imBroker = new PermissionBroker(() => manual, { refuseApprovals: true });
+            const imDecision = await imBroker.requestSandboxBypassApproval({
+                sessionId: "s1",
+                toolCallId: "t3",
+                command: "touch foo",
+            });
+            assert.equal(imDecision.approved, false);
+            assert.equal(imDecision.denialReason, "im_channel");
+
+            const unattendedBroker = new PermissionBroker(() => manual, {
+                refuseApprovals: () => false,
+                isUnattendedTurn: () => true,
+            });
+            const unattendedDecision = await unattendedBroker.requestSandboxBypassApproval({
+                sessionId: "s1",
+                toolCallId: "t4",
+                command: "curl https://example.com",
+            });
+            assert.equal(unattendedDecision.approved, false);
+            assert.equal(unattendedDecision.denialReason, "unattended_bot");
+        });
     });
 });

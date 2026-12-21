@@ -122,7 +122,9 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
     "deny": ["git push *", "rm -rf *"]
   },
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "network": "allow",
+    "allowToolchainCaches": true
   },
   "customProviders": [
     {
@@ -204,13 +206,20 @@ OS 级命令沙箱独立于 `commandPermissions.mode` 生效（即使开启 `"fu
 ```json
 {
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "network": "allow",
+    "allowToolchainCaches": true
   }
 }
 ```
 
-- 未配置时默认开启（`true`）。开关修改后对下一条 `shell` 命令即时生效，无需重启 sidecar。
-- 网络访问默认保持放行。本地（非 IM）会话默认同时放行常见纯包/构建缓存目录（macOS：`~/Library/Caches`、`~/Library/pnpm`、`~/.npm`、`~/.cache`；Linux：`~/.cache`、`~/.npm`、`~/.local/share/pnpm`），确保 `npm`/`pnpm`/`uv`/`pip`/`go` 等工具链开箱可用，同时不放行 `~/.config`、`~/.local/bin`、`~/.cargo/bin`、`~/.ssh` 等配置与可执行目录。
+- `enabled` 未配置时默认开启（`true`）。修改后对下一条 `shell` 命令即时生效，无需重启 sidecar。
+- `network`（`"allow"` | `"deny"`，默认 `"allow"`）：控制沙箱内出站网络访问（macOS Seatbelt 使用 `(deny network*)`，Linux `bwrap` 使用 `--unshare-net`）。IM 策略支持按渠道或会话覆盖。
+- `allowToolchainCaches`（默认 `true`）：开启时，本地（非 IM）会话放行常见多语言纯包/构建缓存目录（通用：`~/.cache`、`~/.npm`、`~/.bun/install/cache`、`~/.yarn/berry/cache`、`~/go/pkg`、`~/.cargo/{registry,git}`、`~/.m2/repository`、`~/.gradle/{caches,wrapper,daemon}`、`~/.ivy2/cache`、`~/.sbt/boot`、`~/.nuget/packages`、`~/.bundle/cache`、`~/.composer/cache`、`~/.conda/pkgs`；macOS 额外：`~/Library/Caches`、`~/Library/pnpm`、`~/.matplotlib`；Linux 额外：`~/.local/share/pnpm`），同时保持可执行与配置/钩子目录（`~/.config`、`~/.local/bin`、`~/go/bin`、`~/.cargo/bin`、`~/.cargo/config.toml`、`~/.gradle/init.d`）只读。
+- **分层凭据保护**：`$TACO_HOME/{taco.json,desktop.json,channels,signing}` 始终禁止读写；宿主敏感凭据目录（`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`）在所有会话中均禁止写入（即使授权了 `$HOME`），本地交互会话允许读取（如 SSH git），IM 与无人值守非交互 Bot 回合同时禁止读取。
+- **单次无沙箱重试逃生舱**：仅限交互会话；当命令因沙箱限制失败（且非只读、非无人值守、非 `requireSandbox`）时，可向用户发起仅本次有效的无沙箱重试审批，不会写入持久白名单。
+- **IM 强制沙箱（Fail-closed）**：IM 渠道或会话策略可配置 `sandbox.requireSandbox: true`，当沙箱被关闭或平台不可用时直接拒绝执行 shell 命令。
+- **Codex 子代理**：使用 Codex 原生沙箱（默认 `"read-only"`），不嵌套外层 OS 沙箱包装器。
 - **macOS**：基于 `/usr/bin/sandbox-exec`（Seatbelt）将写入限制在工作区、关联/授权目录、临时目录与本地工具链缓存内，并阻止读写 `$TACO_HOME/{taco.json,desktop.json,channels,signing}`。
 - **Linux**：基于 `bwrap`（bubblewrap）隔离 PID/IPC/UTS 命名空间并只读挂载根目录，仅对已存在的授权目录和本地工具链缓存开启可写 `--bind`；当祖先目录可写时先对 `$TACO_HOME` 做 `--ro-bind` 锁定以防抢先创建未生成凭据文件，最后遮蔽凭据路径；不可用时上报 `bwrap_not_found` 或 `bwrap_userns_blocked`（失败探针短 TTL 后自动重试）。
 - **Windows**：当前诚实降级为透传，并在 `sandboxStatus` 中上报 `windows_unsupported`。

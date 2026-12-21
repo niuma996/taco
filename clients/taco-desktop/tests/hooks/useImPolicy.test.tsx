@@ -48,6 +48,16 @@ function makeClient(overrides: Partial<TacoClient> = {}): TacoClient {
                         source: "default",
                         inherited: { value: false, source: "default" },
                     },
+                    sandboxNetwork: {
+                        value: "inherit",
+                        source: "default",
+                        inherited: { value: "inherit", source: "default" },
+                    },
+                    requireSandbox: {
+                        value: false,
+                        source: "default",
+                        inherited: { value: false, source: "default" },
+                    },
                 },
                 rules: { allow: [], deny: [] },
             };

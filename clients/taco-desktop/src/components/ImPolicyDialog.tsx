@@ -20,6 +20,8 @@ import type {
     ImPolicySource,
     ImPolicySources,
     ImRoute,
+    ImSandboxNetworkSetting,
+    ImSandboxPolicyPatch,
     ImToolPolicyPatch,
     ImWorkspacePolicyPatch,
 } from "@taco-ai/protocol";
@@ -113,6 +115,8 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
     const [mode, setMode] = useState<"ask" | "auto" | null>(null);
     const [execDir, setExecDir] = useState<ImExecutionDir | null>(null);
     const [inheritManagedGlobal, setInheritManagedGlobal] = useState<boolean | null>(null);
+    const [sandboxNetwork, setSandboxNetwork] = useState<ImSandboxNetworkSetting | null>(null);
+    const [requireSandbox, setRequireSandbox] = useState<boolean | null>(null);
     const [allowDraft, setAllowDraft] = useState<string[]>([]);
     const [denyDraft, setDenyDraft] = useState<string[]>([]);
 
@@ -138,6 +142,8 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         setMode(editingPatch.commands?.mode ?? null);
         setExecDir(editingPatch.executionDir ?? null);
         setInheritManagedGlobal(editingPatch.memory?.inheritManagedGlobal ?? null);
+        setSandboxNetwork(editingPatch.sandbox?.network ?? null);
+        setRequireSandbox(editingPatch.sandbox?.requireSandbox ?? null);
         setAllowDraft(editingPatch.commands?.allow ?? []);
         setDenyDraft(editingPatch.commands?.deny ?? []);
         setClientError(null);
@@ -151,6 +157,8 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         editingPatch.commands?.deny,
         editingPatch.executionDir,
         editingPatch.memory?.inheritManagedGlobal,
+        editingPatch.sandbox?.network,
+        editingPatch.sandbox?.requireSandbox,
     ]);
 
     const fallbackField = <T,>(value: T): ImPolicyField<T> => ({
@@ -195,6 +203,16 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         inheritManagedGlobal: withInherited(
             rawSources?.inheritManagedGlobal,
             resolved?.memory?.inheritManagedGlobal ?? false,
+            false,
+        ),
+        sandboxNetwork: withInherited(
+            rawSources?.sandboxNetwork,
+            resolved?.sandbox?.network ?? "inherit",
+            "inherit",
+        ),
+        requireSandbox: withInherited(
+            rawSources?.requireSandbox,
+            resolved?.sandbox?.requireSandbox ?? false,
             false,
         ),
     };
@@ -315,6 +333,35 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
             patch.memory = { inheritManagedGlobal };
         }
 
+        const sandboxPatch: ImSandboxPolicyPatch = {};
+        let sandboxChanged = false;
+        const originalSandboxNetwork = editingPatch.sandbox?.network ?? undefined;
+        if (sandboxNetwork === null) {
+            if (originalSandboxNetwork !== undefined) {
+                sandboxPatch.network = null;
+                sandboxChanged = true;
+            }
+        } else if (sandboxNetwork === "inherit") {
+            if (originalSandboxNetwork !== undefined) {
+                sandboxPatch.network = null;
+                sandboxChanged = true;
+            }
+        } else if (sandboxNetwork !== originalSandboxNetwork) {
+            sandboxPatch.network = sandboxNetwork;
+            sandboxChanged = true;
+        }
+        const originalRequireSandbox = editingPatch.sandbox?.requireSandbox;
+        if (requireSandbox === null) {
+            if (originalRequireSandbox !== undefined) {
+                sandboxPatch.requireSandbox = null;
+                sandboxChanged = true;
+            }
+        } else if (requireSandbox !== originalRequireSandbox) {
+            sandboxPatch.requireSandbox = requireSandbox;
+            sandboxChanged = true;
+        }
+        if (sandboxChanged) patch.sandbox = sandboxPatch;
+
         return patch;
     }, [
         editingPatch.commands?.allow,
@@ -322,6 +369,8 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         editingPatch.commands?.mode,
         editingPatch.executionDir,
         editingPatch.memory?.inheritManagedGlobal,
+        editingPatch.sandbox?.network,
+        editingPatch.sandbox?.requireSandbox,
         editingPatch.tools?.fsTools,
         editingPatch.tools?.shell,
         allowDraft,
@@ -330,6 +379,8 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
         fsTools,
         inheritManagedGlobal,
         mode,
+        requireSandbox,
+        sandboxNetwork,
         shell,
         t,
     ]);
@@ -400,6 +451,7 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
     const effectiveShell = shell ?? sources.shell.inherited.value;
     const effectiveMode = mode ?? sources.commandMode.inherited.value;
     const effectiveDir = execDir ?? sources.executionDir.inherited.value;
+    const effectiveSandboxNetwork = sandboxNetwork ?? sources.sandboxNetwork.inherited.value;
 
     return (
         <Modal
@@ -578,6 +630,80 @@ export function ImPolicyDialog(props: ImPolicyDialogProps): React.ReactElement |
                             }}
                             disabled={formDisabled}
                             label={t("imPolicy.inheritManagedGlobal")}
+                        />
+                    </PolicyValueCard>
+
+                    <PolicyValueCard
+                        label={t("imPolicy.sandboxNetwork")}
+                        overridden={sandboxNetwork !== null}
+                    >
+                        <Select
+                            value={effectiveSandboxNetwork}
+                            onValueChange={(value) => {
+                                markDirty();
+                                const next: ImSandboxNetworkSetting =
+                                    value === "allow" || value === "deny" ? value : "inherit";
+                                setSandboxNetwork(pick(sources.sandboxNetwork, next));
+                            }}
+                            disabled={formDisabled}
+                            label={t("imPolicy.sandboxNetwork")}
+                            className="im-policy-select"
+                            options={choiceOptions(
+                                sources.sandboxNetwork,
+                                sources.sandboxNetwork.inherited.value === "inherit"
+                                    ? [
+                                          {
+                                              value: "inherit",
+                                              label: t("imPolicy.sandboxNetworkInherit"),
+                                          },
+                                          {
+                                              value: "allow",
+                                              label: t("imPolicy.sandboxNetworkAllow"),
+                                          },
+                                          {
+                                              value: "deny",
+                                              label: t("imPolicy.sandboxNetworkDeny"),
+                                          },
+                                      ]
+                                    : [
+                                          {
+                                              value: "allow",
+                                              label: t("imPolicy.sandboxNetworkAllow"),
+                                          },
+                                          {
+                                              value: "deny",
+                                              label: t("imPolicy.sandboxNetworkDeny"),
+                                          },
+                                      ],
+                            )}
+                        />
+                    </PolicyValueCard>
+
+                    <PolicyValueCard
+                        label={t("imPolicy.requireSandbox")}
+                        layout="row"
+                        overridden={requireSandbox !== null}
+                        description={
+                            <>
+                                <span>{t("imPolicy.requireSandboxHint")}</span>
+                                <span className="im-policy-memory-source">
+                                    {t("imPolicy.sourceCurrent", {
+                                        source: sourceLabel(sources.requireSandbox.source),
+                                    })}
+                                </span>
+                            </>
+                        }
+                    >
+                        <Switch
+                            checked={requireSandbox ?? sources.requireSandbox.inherited.value}
+                            onChange={(next) => {
+                                markDirty();
+                                setRequireSandbox(
+                                    next === sources.requireSandbox.inherited.value ? null : next,
+                                );
+                            }}
+                            disabled={formDisabled}
+                            label={t("imPolicy.requireSandbox")}
                         />
                     </PolicyValueCard>
                 </SettingsSection>

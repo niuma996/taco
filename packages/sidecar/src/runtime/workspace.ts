@@ -29,7 +29,8 @@ import {
 import { CheckpointManager } from "../checkpoints/manager.ts";
 import type { CheckpointMeta, CheckpointStore, RestoreOutcome } from "../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../config/config.ts";
-import { defaultSessionsRoot } from "../config/config.ts";
+import { defaultSessionsRoot, readGlobalConfig } from "../config/config.ts";
+import { getSandboxNetworkMode, isSandboxEnabled } from "../config/configValidators.ts";
 import { DEFAULT_PRODUCT_NAME } from "../config/productIdentity.ts";
 import {
     resolveWorkspaceConfigSources,
@@ -671,6 +672,8 @@ export class WorkspaceRuntime extends EventEmitter {
             hasApprover: options.hasApprover,
             isReadOnlyTurn: () =>
                 resolveEffectiveBotGovernance(this.resolveBotProfile()).mode === "read-only",
+            isUnattendedTurn: () =>
+                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive",
             isMasterBot: () => isMasterBot(this.resolveBotProfile()),
             resolveGovernance: () => resolveEffectiveBotGovernance(this.resolveBotProfile()),
             refuseApprovals: () => {
@@ -690,6 +693,20 @@ export class WorkspaceRuntime extends EventEmitter {
                     this.sessionRegistry.getAttachedModel(asSessionId(sid)),
                 getDefaultModel: () => this.defaultModel,
             }),
+            resolveSandboxContext: async () => {
+                const sandboxCfg = readGlobalConfig().sandbox;
+                const imSandbox = this.resolveImPolicy()?.sandbox;
+                const network = imSandbox?.network ?? getSandboxNetworkMode(sandboxCfg);
+                if (!isSandboxEnabled(sandboxCfg)) {
+                    return { active: false, network };
+                }
+                const status = await defaultSandboxManager.getStatus();
+                return {
+                    active: status.available,
+                    ...(status.available ? { backend: status.backend } : {}),
+                    network,
+                };
+            },
         });
         const toolContext = createWorkspaceToolContext({
             env: this.env,
@@ -733,6 +750,10 @@ export class WorkspaceRuntime extends EventEmitter {
                             isReadOnlyTurn: () =>
                                 resolveEffectiveBotGovernance(this.resolveBotProfile()).mode ===
                                 "read-only",
+                            isUnattendedTurn: () =>
+                                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !==
+                                "interactive",
+                            imSandboxPolicy: this.resolveImPolicy()?.sandbox,
                             ...(isLocalMain && sessionId && hasPublishArtifact()
                                 ? {
                                       artifactStagingDir: sessionArtifactStagingDir(
@@ -1022,6 +1043,23 @@ export class WorkspaceRuntime extends EventEmitter {
             // Same source as the main session's <deferred_tools> listing: a
             // subagent prompt narrows it to the tools its profile declared.
             getDeferredToolCatalog,
+            resolveReadOnlySandbox: (ctx) => ({
+                manager: defaultSandboxManager,
+                policy: resolveWorkspaceSandboxPolicy({
+                    cwd: ctx.env.cwd,
+                    executionCwd: this.executionCwd,
+                    getAssociatedRoots: () => this.associatedRoots(),
+                    sessionKind: "subagent",
+                    isIm,
+                    isBotScope: this.scope.kind === "bot",
+                    isMasterBot: () => isMasterBot(this.resolveBotProfile()),
+                    isUnattendedTurn: () =>
+                        resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !==
+                        "interactive",
+                    imSandboxPolicy: this.resolveImPolicy()?.sandbox,
+                    forceReadOnly: true,
+                }),
+            }),
             workHooks: options.workHooks,
         });
 

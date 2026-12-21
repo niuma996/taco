@@ -264,6 +264,7 @@ describe("commandDecisionReviewer", () => {
                 ...baseInput,
                 evaluation: { ...baseInput.evaluation, source: "mode", matchedList: "deny" },
                 sessionApprovedCommands: ["echo previous"],
+                sandbox: { active: true, backend: "seatbelt", network: "deny" },
                 config: { ...baseInput.config, decisionModel: "session/chat-pro" },
             });
             assert.deepEqual(calls, ["lite/aux-mini"]);
@@ -275,6 +276,10 @@ describe("commandDecisionReviewer", () => {
             assert.ok(capturedPayload.includes("<untrusted_command_request>"));
             assert.ok(capturedPayload.includes("</untrusted_command_request>"));
             assert.ok(capturedPayload.includes('"tempDir"'));
+            assert.ok(capturedPayload.includes('"sandbox"'));
+            assert.ok(capturedPayload.includes('"active": true'));
+            assert.ok(capturedPayload.includes('"backend": "seatbelt"'));
+            assert.ok(capturedPayload.includes('"network": "deny"'));
             assert.ok(capturedPayload.includes('"source": "mode"'));
             assert.ok(capturedPayload.includes('"matchedList": "deny"'));
             assert.ok(capturedPayload.includes('"recentSessionApproved"'));
@@ -724,6 +729,32 @@ describe("commandDecisionReviewer", () => {
             assert.deepEqual(seenInput.allowedRoots, ["/workspace/demo", "/global/shared"]);
             assert.deepEqual(seenInput.config.allow, ["git *"]);
             assert.deepEqual(seenInput.sessionApprovedCommands, ["./scripts/seed.sh"]);
+        });
+
+        it("forwards live sandbox context into commandDecisionReviewer", async () => {
+            let seenInput: CommandDecisionInput | undefined;
+            const broker = new PermissionBroker(() => ({ mode: "auto", allow: [], deny: [] }), {
+                commandDecisionReviewer: async (input) => {
+                    seenInput = input;
+                    return { decision: "allow", reason: "sandboxed build", model: "lite/m" };
+                },
+                resolveSandboxContext: async () => ({
+                    active: true,
+                    backend: "seatbelt",
+                    network: "deny",
+                }),
+            });
+            const decision = await broker.evaluateAndRequest({
+                sessionId: "s-sb",
+                toolCallId: "t-sb",
+                command: "rm -rf ./dist",
+            });
+            assert.equal(decision.approved, true);
+            assert.deepEqual(seenInput?.sandbox, {
+                active: true,
+                backend: "seatbelt",
+                network: "deny",
+            });
         });
     });
 });

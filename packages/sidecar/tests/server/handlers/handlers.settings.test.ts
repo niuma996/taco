@@ -216,12 +216,24 @@ describe("settings.write on a real server", () => {
         assert.equal(typeof disabledView.sandboxStatus?.available, "boolean");
         assert.ok(disabledView.sandboxStatus?.backend);
 
-        const enabled = await write({ sandbox: { enabled: true } });
+        const enabled = await write({
+            sandbox: { enabled: true, network: "deny", allowToolchainCaches: false },
+        });
         const enabledView = enabled.global as TacoGlobalConfigView;
-        assert.deepEqual(readGlobalConfig().sandbox, { enabled: true });
-        assert.deepEqual(enabledView.sandbox, { enabled: true });
+        assert.deepEqual(readGlobalConfig().sandbox, {
+            enabled: true,
+            network: "deny",
+            allowToolchainCaches: false,
+        });
+        assert.deepEqual(enabledView.sandbox, {
+            enabled: true,
+            network: "deny",
+            allowToolchainCaches: false,
+        });
 
         await assert.rejects(write({ sandbox: { enabled: "yes" } }), /invalid sandbox/);
+        await assert.rejects(write({ sandbox: { network: "offline" } }), /invalid sandbox/);
+        await assert.rejects(write({ sandbox: { allowToolchainCaches: "no" } }), /invalid sandbox/);
     });
 
     it("tolerates null or malformed sandbox entries in toView without throwing", () => {
@@ -234,8 +246,9 @@ describe("settings.write on a real server", () => {
             undefined,
         );
         assert.deepEqual(
-            toView({ sandbox: { enabled: "false" } } as unknown as Parameters<typeof toView>[0])
-                .sandbox,
+            toView({
+                sandbox: { enabled: "false", network: "bogus", allowToolchainCaches: 1 },
+            } as unknown as Parameters<typeof toView>[0]).sandbox,
             {},
         );
     });

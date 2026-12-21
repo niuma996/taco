@@ -24,6 +24,21 @@
 .tool-card-shell-cmd-text {
     color: var(--terminal-fg);
 }
+.tool-card-shell-sandbox {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.45rem;
+    vertical-align: middle;
+}
+.tool-card-shell-sandbox--active {
+    color: var(--ok);
+}
+.tool-card-shell-sandbox--bypassed {
+    color: var(--warn);
+}
+.tool-card-shell-sandbox--blocked {
+    color: var(--danger);
+}
 
 /* Output area: dark gray bg contrasts with the command/input area, simulating terminal appearance.
    Especially important on light theme — command area #f3ede4 and page #fdfaf4 are close,

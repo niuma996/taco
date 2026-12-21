@@ -1,4 +1,4 @@
-import type { SandboxStatus } from "@taco-ai/protocol";
+import type { SandboxBackend, SandboxStatus } from "@taco-ai/protocol";
 import { createLinuxBwrapStrategy } from "./strategies/linuxBwrap.ts";
 import { createMacOsSeatbeltStrategy } from "./strategies/macosSeatbelt.ts";
 import { createNoopStrategy } from "./strategies/noop.ts";
@@ -86,7 +86,39 @@ export class SandboxManager {
         return probe;
     }
 
+    /** Check whether a `requireSandbox: true` policy must refuse execution without spawning. */
+    async checkRequiredSandbox(
+        policy: SandboxPolicy,
+    ): Promise<{ backend: SandboxBackend; blockReason: string } | undefined> {
+        if (!policy.requireSandbox) return undefined;
+        if (!policy.enabled) {
+            return {
+                backend: "none",
+                blockReason:
+                    "OS command sandbox is required by channel policy, but sandboxing is disabled in global settings.",
+            };
+        }
+        const status = await this.getStatus();
+        if (!status.available) {
+            return {
+                backend: status.backend,
+                blockReason: `OS command sandbox is required by channel policy, but unavailable (${status.reason ?? "unavailable"}${status.detail ? `: ${status.detail}` : ""}).`,
+            };
+        }
+        return undefined;
+    }
+
     async wrap(spec: SpawnSpec, policy: SandboxPolicy): Promise<SandboxWrapResult> {
+        const requiredBlock = await this.checkRequiredSandbox(policy);
+        if (requiredBlock) {
+            return {
+                applied: false,
+                backend: requiredBlock.backend,
+                spec,
+                blocked: true,
+                blockReason: requiredBlock.blockReason,
+            };
+        }
         if (!policy.enabled) {
             return { applied: false, backend: "none", spec };
         }
@@ -94,7 +126,15 @@ export class SandboxManager {
         if (!status.available) {
             return { applied: false, backend: "none", spec };
         }
-        return this.activeStrategy().wrap(spec, policy);
+        const wrapped = await this.activeStrategy().wrap(spec, policy);
+        if (!wrapped.applied && policy.requireSandbox) {
+            return {
+                ...wrapped,
+                blocked: true,
+                blockReason: "OS command sandbox failed to initialize for this command.",
+            };
+        }
+        return wrapped;
     }
 }
 

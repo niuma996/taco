@@ -63,9 +63,10 @@ export function CommandPermissionPrompt({
     const isConfig = request.kind === "config";
     const isPlanWrite = request.kind === "planWrite";
     const isUnattendedWrite = request.kind === "unattendedWrite";
+    const isSandboxBypass = request.kind === "sandboxBypass";
     const isWriteApproval = isPlanWrite || isUnattendedWrite;
-    /** Neither has a command line, and neither can be persisted as a rule. */
-    const isNonCommand = isConfig || isWriteApproval;
+    /** Requests that cannot be persisted as a reusable allowlist rule. */
+    const isNonCommand = isConfig || isWriteApproval || isSandboxBypass;
 
     // Blacklist matches and unsupported syntax only support one-time approval.
     const persistentDisabled =
@@ -86,11 +87,13 @@ export function CommandPermissionPrompt({
         ? t("planWrite.risk")
         : isUnattendedWrite
           ? t("unattendedWrite.risk")
-          : isConfig
-            ? t("configChange.risk")
-            : t(
-                  `settings.permissionsRisk${request.evaluation.risk.charAt(0).toUpperCase()}${request.evaluation.risk.slice(1)}`,
-              );
+          : isSandboxBypass
+            ? t("sandboxBypass.risk")
+            : isConfig
+              ? t("configChange.risk")
+              : t(
+                    `settings.permissionsRisk${request.evaluation.risk.charAt(0).toUpperCase()}${request.evaluation.risk.slice(1)}`,
+                );
 
     return (
         <div className={className ? `permission-prompt ${className}` : "permission-prompt"}>
@@ -118,6 +121,9 @@ export function CommandPermissionPrompt({
                         {request.evaluation.triggeringCommand}
                     </div>
                 )}
+            {isSandboxBypass && (
+                <div className="permission-prompt-note">{t("sandboxBypass.hint")}</div>
+            )}
             {children}
             <div className="permission-prompt-actions">
                 <div className="permission-prompt-buttons">
@@ -132,7 +138,9 @@ export function CommandPermissionPrompt({
                         <Check size={13} aria-hidden="true" />
                         {submitting
                             ? t("settings.permissionsSubmitting")
-                            : t("settings.permissionsAllowOnce")}
+                            : isSandboxBypass
+                              ? t("sandboxBypass.allowOnce")
+                              : t("settings.permissionsAllowOnce")}
                     </button>
                     {/* A config change is global and a plan write is scoped to
                         one plan session, so "allow for the session" and

@@ -4,11 +4,17 @@ export interface SandboxPolicy {
     readonly enabled: boolean;
     readonly cwd: string;
     readonly writableRoots: readonly string[];
+    /** Directories that Linux bwrap should create (0o700) before bind-mounting when missing. */
+    readonly ensureWritableDirs?: readonly string[];
     readonly readOnlyDirs?: readonly string[];
+    /** Directories blocked from writes even when an ancestor (e.g. `$HOME`) is writable. */
+    readonly denyWriteDirs?: readonly string[];
     readonly denyReadFiles: readonly string[];
     readonly denyReadDirs: readonly string[];
     readonly readOnly: boolean;
     readonly network: "allow" | "deny";
+    /** Fail closed: refuse shell execution if sandboxing is disabled or unavailable. */
+    readonly requireSandbox?: boolean;
 }
 
 export interface SpawnSpec {
@@ -23,6 +29,8 @@ export interface SandboxWrapResult {
     readonly applied: boolean;
     readonly backend: SandboxBackend;
     readonly spec: SpawnSpec;
+    readonly blocked?: boolean;
+    readonly blockReason?: string;
 }
 
 export interface SandboxStrategy {

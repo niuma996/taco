@@ -67,16 +67,20 @@ export function toView(
         raw.sandbox && typeof raw.sandbox === "object" && !Array.isArray(raw.sandbox)
             ? raw.sandbox
             : undefined;
+    const sandboxView = rawSandbox
+        ? {
+              ...(typeof rawSandbox.enabled === "boolean" ? { enabled: rawSandbox.enabled } : {}),
+              ...(rawSandbox.network === "allow" || rawSandbox.network === "deny"
+                  ? { network: rawSandbox.network }
+                  : {}),
+              ...(typeof rawSandbox.allowToolchainCaches === "boolean"
+                  ? { allowToolchainCaches: rawSandbox.allowToolchainCaches }
+                  : {}),
+          }
+        : undefined;
     const v: TacoGlobalConfigView = {
         commandPermissions: raw.commandPermissions,
-        ...(rawSandbox !== undefined
-            ? {
-                  sandbox:
-                      typeof rawSandbox.enabled === "boolean"
-                          ? { enabled: rawSandbox.enabled }
-                          : {},
-              }
-            : {}),
+        ...(sandboxView !== undefined ? { sandbox: sandboxView } : {}),
         ...(sandboxStatus ? { sandboxStatus } : {}),
         defaultModel: raw.defaultModel,
         defaultProvider: raw.defaultProvider,

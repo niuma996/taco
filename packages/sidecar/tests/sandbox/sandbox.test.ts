@@ -5,11 +5,14 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { asSessionId } from "@taco-ai/protocol";
+import { PermissionBroker } from "../../src/permissions/permissionBroker.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type { SessionTaskState } from "../../src/runtime/session/sessionTaskState.ts";
 import { prepareChildAttach } from "../../src/runtime/subagent/childAttach.ts";
 import {
     canonicalizeSandboxPath,
+    resolveHostSensitiveDirs,
+    resolveLinuxEnsureCacheDirs,
     resolveTacoDeniedPaths,
     resolveTacoHomeReadOnlyDirs,
     resolveToolchainCacheRoots,
@@ -96,6 +99,23 @@ describe("buildSeatbeltProfile", () => {
         assert.ok(profile.includes('(literal "/home/user/.taco/taco.json")'));
     });
 
+    it("blocks writes to denyWriteDirs while preserving reads unless also in denyReadDirs", () => {
+        const profile = buildSeatbeltProfile(
+            makePolicy({
+                writableRoots: ["/home/user"],
+                denyWriteDirs: ["/home/user/.ssh"],
+                denyReadDirs: ["/home/user/.taco/channels"],
+            }),
+        );
+        const allowWriteIdx = profile.indexOf('(subpath "/home/user")');
+        const denyWriteIdx = profile.indexOf('(deny file-write*\n    (subpath "/home/user/.ssh")');
+        assert.ok(allowWriteIdx > 0);
+        assert.ok(denyWriteIdx > allowWriteIdx);
+        assert.ok(
+            !profile.includes('(deny file-read-data file-write*\n    (subpath "/home/user/.ssh")'),
+        );
+    });
+
     it("rejects control characters in SBPL paths", () => {
         assert.throws(() => escapeSbplString("/tmp/bad\npath"), /control characters/);
         assert.throws(() => escapeSbplString("/tmp/bad\0path"), /control characters/);
@@ -165,6 +185,265 @@ describe("buildBwrapArgs", () => {
         assert.ok(tmpIdx >= 0);
         // Only denyReadDirs should mount --tmpfs; /tmp itself must stay untouched.
         assert.notEqual(args[tmpIdx + 1], "/tmp");
+    });
+
+    it("remounts denyWriteDirs read-only after writable binds on Linux", () => {
+        const args = buildBwrapArgs(
+            makeSpec({ cwd: "/home/user/project" }),
+            makePolicy({
+                writableRoots: ["/home/user"],
+                denyWriteDirs: ["/home/user/.ssh"],
+                denyReadDirs: ["/home/user/.taco/channels"],
+            }),
+            () => true,
+        );
+        const homeIdx = args.indexOf("/home/user");
+        const sshIdx = args.indexOf("/home/user/.ssh");
+        assert.ok(homeIdx > 0);
+        assert.ok(sshIdx > homeIdx);
+        assert.equal(args[sshIdx - 1], "--ro-bind");
+    });
+
+    it("materializes missing ensureWritableDirs and sensitive dirs under writable roots on Linux", async () => {
+        const ensured: string[] = [];
+        const existing = new Set<string>(["/home/user"]);
+        const strategy = createLinuxBwrapStrategy({
+            resolveBinary: () => "/usr/bin/bwrap",
+            pathExists: (p) => existing.has(p),
+            ensureDir: (p) => {
+                ensured.push(p);
+                existing.add(p);
+            },
+        });
+        const wrapped = await strategy.wrap(
+            makeSpec({ cwd: "/home/user" }),
+            makePolicy({
+                writableRoots: ["/home/user"],
+                ensureWritableDirs: ["/home/user/.cache"],
+                denyWriteDirs: ["/home/user/.ssh"],
+                denyReadDirs: ["/home/user/.taco/channels"],
+            }),
+        );
+        assert.equal(wrapped.applied, true);
+        assert.deepEqual(ensured, [
+            "/home/user/.cache",
+            "/home/user/.ssh",
+            "/home/user/.taco/channels",
+        ]);
+        const args = wrapped.spec.args ?? [];
+        const sshIdx = args.indexOf("/home/user/.ssh");
+        assert.ok(sshIdx > 0);
+        assert.equal(args[sshIdx - 1], "--ro-bind");
+
+        const outsideEnsured: string[] = [];
+        const scopedStrategy = createLinuxBwrapStrategy({
+            resolveBinary: () => "/usr/bin/bwrap",
+            pathExists: (p) => p === "/workspace",
+            ensureDir: (p) => {
+                outsideEnsured.push(p);
+            },
+        });
+        await scopedStrategy.wrap(
+            makeSpec({ cwd: "/workspace" }),
+            makePolicy({
+                writableRoots: ["/workspace"],
+                denyWriteDirs: ["/home/user/.ssh"],
+                denyReadDirs: ["/home/user/.taco/channels"],
+            }),
+        );
+        assert.deepEqual(outsideEnsured, []);
+    });
+
+    it("expands multi-language toolchain caches without exposing bin/config dirs", () => {
+        const darwinCaches = resolveToolchainCacheRoots("/home/u", "darwin");
+        const linuxCaches = resolveToolchainCacheRoots("/home/u", "linux");
+        for (const rel of [
+            ".cache",
+            ".npm",
+            ".bun/install/cache",
+            ".yarn/berry/cache",
+            "go/pkg",
+            ".cargo/registry",
+            ".cargo/git",
+            ".m2/repository",
+            ".gradle/caches",
+            ".gradle/wrapper",
+            ".gradle/daemon",
+            ".ivy2/cache",
+            ".sbt/boot",
+            ".nuget/packages",
+            ".bundle/cache",
+            ".composer/cache",
+            ".conda/pkgs",
+        ]) {
+            assert.ok(darwinCaches.includes(join("/home/u", rel)), `darwin missing ${rel}`);
+            assert.ok(linuxCaches.includes(join("/home/u", rel)), `linux missing ${rel}`);
+        }
+        assert.ok(darwinCaches.includes("/home/u/.matplotlib"));
+        assert.ok(linuxCaches.includes("/home/u/.local/share/pnpm"));
+        for (const forbidden of [
+            "go/bin",
+            ".cargo/bin",
+            ".cargo/config.toml",
+            ".gradle/init.d",
+            ".bun/bin",
+            ".dotnet/tools",
+            ".config",
+            ".ssh",
+        ]) {
+            assert.ok(
+                !darwinCaches.some((p) => p.endsWith(forbidden)),
+                `darwin should exclude ${forbidden}`,
+            );
+            assert.ok(
+                !linuxCaches.some((p) => p.endsWith(forbidden)),
+                `linux should exclude ${forbidden}`,
+            );
+        }
+
+        const ensured = resolveLinuxEnsureCacheDirs(
+            "/home/u",
+            (p) => p === "/home/u/.cargo",
+            (bin) => bin === "go",
+        );
+        assert.ok(ensured.includes("/home/u/.cache"));
+        assert.ok(ensured.includes("/home/u/.cargo/registry"));
+        assert.ok(ensured.includes("/home/u/.cargo/git"));
+        assert.ok(ensured.includes("/home/u/go/pkg"));
+        assert.ok(!ensured.includes("/home/u/.m2/repository"));
+        assert.ok(!ensured.includes("/home/u/.nuget/packages"));
+    });
+
+    it("blocks requireSandbox before permissionBroker evaluation and ignores stdout EPERM for bypass", async () => {
+        if (process.platform === "win32") return;
+        let evalCalls = 0;
+        const broker = new PermissionBroker(() => ({ mode: "full", allow: [], deny: [] }));
+        const origEval = broker.evaluateAndRequest.bind(broker);
+        broker.evaluateAndRequest = async (args) => {
+            evalCalls++;
+            return origEval(args);
+        };
+        const unavailableManager = new SandboxManager(process.platform, {
+            [process.platform]: createNoopStrategy("bwrap_not_found"),
+        });
+        const requiredTool = createShellTool({
+            permissionBroker: broker,
+            sessionId: "sb-req",
+            resolveSandbox: (ctx) => ({
+                manager: unavailableManager,
+                policy: makePolicy({ cwd: ctx.env.cwd, requireSandbox: true }),
+            }),
+        });
+        const env = new NodeExecutionEnv({ cwd: tmpdir() });
+        const blocked = await invokeTool(requiredTool, { command: "echo hi" }, { env });
+        assert.equal(blocked.isError, true);
+        assert.equal((blocked.details as { sandboxBlocked?: boolean }).sandboxBlocked, true);
+        assert.equal(evalCalls, 0);
+
+        // stdout containing EPERM must NOT trigger a sandboxBypass approval prompt.
+        let bypassRequests = 0;
+        const stdoutEpermStrategy: SandboxStrategy = {
+            id: "seatbelt",
+            async probe() {
+                return { backend: "seatbelt", available: true };
+            },
+            async wrap(spec) {
+                return {
+                    applied: true,
+                    backend: "seatbelt",
+                    spec: {
+                        command: "/bin/sh",
+                        args: ["-c", "echo 'handles EPERM correctly'; exit 1"],
+                        cwd: spec.cwd,
+                        env: spec.env,
+                    },
+                };
+            },
+        };
+        const stdoutManager = new SandboxManager(process.platform, {
+            [process.platform]: stdoutEpermStrategy,
+        });
+        const bypassBroker = new PermissionBroker(() => ({ mode: "full", allow: [], deny: [] }));
+        bypassBroker.on("requested", (req: { kind: string }) => {
+            if (req.kind === "sandboxBypass") bypassRequests++;
+        });
+        const tool = createShellTool({
+            permissionBroker: bypassBroker,
+            sessionId: "sb-stdout",
+            resolveSandbox: (ctx) => ({
+                manager: stdoutManager,
+                policy: makePolicy({ cwd: ctx.env.cwd }),
+            }),
+        });
+        const res = await invokeTool(tool, { command: "pnpm test" }, { env });
+        assert.equal(res.isError, true);
+        assert.equal((res.details as { sandboxDenied?: boolean }).sandboxDenied, undefined);
+        assert.equal(bypassRequests, 0);
+    });
+
+    it("passes resolveReadOnlySandbox through prepareChildAttach so IM/unattended policies apply", async () => {
+        const seen: SandboxPolicy[] = [];
+        const spyStrategy: SandboxStrategy = {
+            id: "seatbelt",
+            async probe() {
+                return { backend: "seatbelt", available: true };
+            },
+            async wrap(spec, policy) {
+                seen.push(policy);
+                return { applied: true, backend: "seatbelt", spec };
+            },
+        };
+        const spyManager = new SandboxManager(process.platform, {
+            [process.platform]: spyStrategy,
+        });
+        const dummyShell = createShellTool();
+        const prepared = await prepareChildAttach(
+            {
+                toolsForChildSession: async () => ({
+                    tools: [dummyShell],
+                    taskState: {
+                        taskStore: { currentListId: null, lists: new Map() },
+                        planState: { active: false, currentSlug: null },
+                        tasksDir: tmpdir(),
+                    },
+                }),
+                systemPromptContributors: [],
+                projectContext: "",
+                hideWorkspacePath: true,
+                getParentInstructionsBlock: () => "",
+                resolveReadOnlySandbox: (ctx) => ({
+                    manager: spyManager,
+                    policy: resolveWorkspaceSandboxPolicy({
+                        cwd: ctx.env.cwd,
+                        isIm: true,
+                        isUnattendedTurn: () => true,
+                        imSandboxPolicy: { network: "deny", requireSandbox: true },
+                        forceReadOnly: true,
+                        userHome: "/home/tester",
+                        readConfig: () => ({ sandbox: { enabled: true } }),
+                    }),
+                }),
+            },
+            {
+                sessionId: asSessionId("child-im"),
+                agentType: "explorer",
+                childDepth: 1,
+                allowedTools: [dummyShell],
+                modelIdentity: undefined,
+            },
+        );
+        const childShell = prepared.tools.find((t) => t.name === "shell");
+        assert.ok(childShell);
+        await invokeTool(
+            childShell,
+            { command: "pwd" },
+            { env: new NodeExecutionEnv({ cwd: tmpdir() }) },
+        );
+        assert.equal(seen.length, 1);
+        assert.equal(seen[0]?.readOnly, true);
+        assert.equal(seen[0]?.network, "deny");
+        assert.equal(seen[0]?.requireSandbox, true);
+        assert.ok(seen[0]?.denyReadDirs.some((d) => d.endsWith(".ssh")));
     });
 
     it("reports bwrap_not_found and bwrap_userns_blocked distinctly", async () => {
@@ -318,6 +597,29 @@ describe("resolveWorkspaceSandboxPolicy", () => {
                 readConfig: () => ({ sandbox: { enabled } }),
             });
             assert.equal(disabled.enabled, false);
+
+            const sshDir = resolveHostSensitiveDirs(fakeUserHome).find((p) => p.endsWith(".ssh"));
+            assert.ok(sshDir);
+            assert.ok(localMain.denyWriteDirs?.includes(sshDir));
+            assert.ok(!localMain.denyReadDirs.includes(sshDir));
+
+            const unattended = resolveWorkspaceSandboxPolicy({
+                cwd: ws,
+                home: fakeHome,
+                userHome: fakeUserHome,
+                isUnattendedTurn: () => true,
+                imSandboxPolicy: { network: "deny", requireSandbox: true },
+                readConfig: () => ({ sandbox: { network: "allow", allowToolchainCaches: false } }),
+            });
+            assert.equal(unattended.network, "deny");
+            assert.equal(unattended.requireSandbox, true);
+            assert.ok(unattended.denyReadDirs.includes(sshDir));
+            assert.ok(
+                !unattended.writableRoots.includes(
+                    canonicalizeSandboxPath(join(fakeUserHome, ".npm")) ?? "",
+                ),
+            );
+            assert.ok(imPolicy.denyReadDirs.includes(sshDir));
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -445,6 +747,105 @@ describe("SandboxManager and runShell integration", () => {
         enabled = false;
         await invokeTool(tool, { command: "echo second" }, { env });
         assert.equal(wrapCalls, 1);
+    });
+
+    it("fails closed when requireSandbox is true and sandbox is disabled or unavailable", async () => {
+        const disabledManager = new SandboxManager(process.platform, {
+            [process.platform]: createNoopStrategy("bwrap_not_found"),
+        });
+        const blockedWhenDisabled = await disabledManager.wrap(
+            makeSpec(),
+            makePolicy({ enabled: false, requireSandbox: true }),
+        );
+        assert.equal(blockedWhenDisabled.blocked, true);
+        assert.equal(blockedWhenDisabled.applied, false);
+
+        const blockedResult = await runShell("echo should-not-run", null, {
+            cwd: tmpdir(),
+            sandbox: {
+                manager: disabledManager,
+                policy: makePolicy({ enabled: true, requireSandbox: true }),
+            },
+        });
+        assert.equal(blockedResult.isError, true);
+        assert.equal(blockedResult.details.sandboxBlocked, true);
+        assert.match(blockedResult.content[0]?.text ?? "", /required by channel policy/);
+    });
+
+    it("supports one-time sandboxBypass retry on denial and refuses in IM or on user denial", async () => {
+        if (process.platform === "win32") return;
+        let wrapCount = 0;
+        const fakeSandbox: SandboxStrategy = {
+            id: "seatbelt",
+            async probe() {
+                return { backend: "seatbelt", available: true };
+            },
+            async wrap(spec) {
+                wrapCount++;
+                return {
+                    applied: true,
+                    backend: "seatbelt",
+                    spec: {
+                        command: "/bin/sh",
+                        args: ["-c", "echo 'Operation not permitted' >&2; exit 1"],
+                        cwd: spec.cwd,
+                        env: spec.env,
+                    },
+                };
+            },
+        };
+        const manager = new SandboxManager(process.platform, { [process.platform]: fakeSandbox });
+        const broker = new PermissionBroker(() => ({ mode: "full", allow: [], deny: [] }));
+        broker.on("requested", (req: { requestId: string; kind: string }) => {
+            if (req.kind === "sandboxBypass") {
+                broker.resolve(req.requestId, true, "once");
+            }
+        });
+        const tool = createShellTool({
+            permissionBroker: broker,
+            sessionId: "sb-bypass",
+            resolveSandbox: (ctx) => ({ manager, policy: makePolicy({ cwd: ctx.env.cwd }) }),
+        });
+        const env = new NodeExecutionEnv({ cwd: tmpdir() });
+        const textOf = (content: ReadonlyArray<{ type: string; text?: string }>) =>
+            content.map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
+        const retried = await invokeTool(tool, { command: "echo retried-ok" }, { env });
+        const retriedDetails = retried.details as
+            | { sandboxed?: boolean; sandboxBypassed?: boolean }
+            | undefined;
+        assert.equal(retried.isError, false);
+        assert.equal(retriedDetails?.sandboxBypassed, true);
+        assert.equal(retriedDetails?.sandboxed, false);
+        assert.match(textOf(retried.content), /retried-ok/);
+        assert.equal(wrapCount, 1);
+
+        const denyBroker = new PermissionBroker(() => ({ mode: "full", allow: [], deny: [] }));
+        denyBroker.on("requested", (req: { requestId: string; kind: string }) => {
+            if (req.kind === "sandboxBypass") {
+                denyBroker.resolve(req.requestId, false, "once");
+            }
+        });
+        const denyTool = createShellTool({
+            permissionBroker: denyBroker,
+            sessionId: "sb-deny",
+            resolveSandbox: (ctx) => ({ manager, policy: makePolicy({ cwd: ctx.env.cwd }) }),
+        });
+        const denied = await invokeTool(denyTool, { command: "echo nope" }, { env });
+        assert.equal(denied.isError, true);
+        assert.match(textOf(denied.content), /denied by the user/);
+        assert.equal(wrapCount, 2);
+
+        const imBroker = new PermissionBroker(() => ({ mode: "full", allow: [], deny: [] }), {
+            refuseApprovals: true,
+        });
+        const imTool = createShellTool({
+            permissionBroker: imBroker,
+            sessionId: "sb-im",
+            resolveSandbox: (ctx) => ({ manager, policy: makePolicy({ cwd: ctx.env.cwd }) }),
+        });
+        const imResult = await invokeTool(imTool, { command: "echo im" }, { env });
+        assert.equal(imResult.isError, true);
+        assert.ok(!textOf(imResult.content).includes("denied by the user"));
     });
 
     it("wires WorkspaceRuntime and read-only explorer childAttach to defaultSandboxManager", async () => {
@@ -618,6 +1019,53 @@ if (process.platform === "darwin") {
                     blockedRo.content[0]?.text ?? "",
                     /\[sandbox: command failed under OS command sandbox/,
                 );
+
+                // Tiered host credential dir: write-blocked even under writableRoot, read-allowed when interactive.
+                const fakeUserHome = join(root, "user-home");
+                const fakeSsh = join(fakeUserHome, ".ssh");
+                mkdirSync(fakeSsh, { recursive: true });
+                writeFileSync(join(fakeSsh, "known_hosts"), "example.com\n");
+                const interactivePolicy = resolveWorkspaceSandboxPolicy({
+                    cwd: fakeUserHome,
+                    executionCwd: fakeUserHome,
+                    home: fakeHome,
+                    userHome: fakeUserHome,
+                    readConfig: () => ({ sandbox: { enabled: true } }),
+                });
+                const sshReadOk = await runShell(`cat "${join(fakeSsh, "known_hosts")}"`, null, {
+                    cwd: fakeUserHome,
+                    sandbox: { manager, policy: interactivePolicy },
+                });
+                assert.equal(sshReadOk.isError, false, sshReadOk.content[0]?.text);
+                assert.equal(sshReadOk.content[0]?.text.trim(), "example.com");
+
+                const sshWriteBlocked = await runShell(
+                    `echo bad >> "${join(fakeSsh, "known_hosts")}"`,
+                    null,
+                    { cwd: fakeUserHome, sandbox: { manager, policy: interactivePolicy } },
+                );
+                assert.equal(sshWriteBlocked.isError, true);
+
+                // Outbound network blocking allows basic shell commands and refuses TCP connect.
+                const netDenyPolicy = resolveWorkspaceSandboxPolicy({
+                    cwd: workspaceDir,
+                    executionCwd: workspaceDir,
+                    home: fakeHome,
+                    readConfig: () => ({ sandbox: { enabled: true, network: "deny" } }),
+                });
+                const basicOk = await runShell("echo net-ok", null, {
+                    cwd: workspaceDir,
+                    sandbox: { manager, policy: netDenyPolicy },
+                });
+                assert.equal(basicOk.isError, false, basicOk.content[0]?.text);
+                const connectBlocked = await runShell(
+                    `node -e "const net=require('net');const s=net.connect(80,'1.1.1.1');s.on('error',e=>{console.error(e.code||e.message);process.exit(1)});s.setTimeout(1500,()=>process.exit(2))"`,
+                    null,
+                    { cwd: workspaceDir, sandbox: { manager, policy: netDenyPolicy } },
+                );
+                assert.equal(connectBlocked.isError, true);
+                assert.equal(connectBlocked.details.sandboxed, true);
+                assert.equal(connectBlocked.details.sandboxBackend, "seatbelt");
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }

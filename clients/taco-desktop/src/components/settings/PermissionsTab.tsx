@@ -54,8 +54,16 @@ export function PermissionsTab({
 
     const permissionMode = normalizePermissionMode(config.mode);
     const sandboxEnabled = global.sandbox?.enabled ?? true;
+    const sandboxNetwork = global.sandbox?.network ?? "allow";
+    const sandboxAllowToolchainCaches = global.sandbox?.allowToolchainCaches ?? true;
     const sandboxStatus = global.sandboxStatus;
     const sandboxActive = sandboxEnabled && sandboxStatus?.available === true;
+    const showLinuxTroubleshoot =
+        sandboxEnabled &&
+        sandboxStatus !== undefined &&
+        !sandboxStatus.available &&
+        (sandboxStatus.reason === "bwrap_not_found" ||
+            sandboxStatus.reason === "bwrap_userns_blocked");
     const sandboxBackendLabel =
         sandboxStatus?.backend === "seatbelt"
             ? "macOS Seatbelt"
@@ -205,8 +213,70 @@ export function PermissionsTab({
                         />
                     }
                 />
+                {sandboxEnabled && (
+                    <>
+                        <SettingsRow
+                            title={t("settings.sandboxNetworkTitle")}
+                            description={t("settings.sandboxNetworkDesc")}
+                            control={
+                                <SegmentedControl
+                                    label={t("settings.sandboxNetworkTitle")}
+                                    value={sandboxNetwork}
+                                    options={[
+                                        {
+                                            value: "allow",
+                                            label: t("settings.sandboxNetworkAllow"),
+                                            disabled: saving,
+                                        },
+                                        {
+                                            value: "deny",
+                                            label: t("settings.sandboxNetworkDeny"),
+                                            disabled: saving,
+                                        },
+                                    ]}
+                                    onValueChange={(network) =>
+                                        void save({
+                                            kind: "global",
+                                            patch: { sandbox: { network } },
+                                        }).catch(() => {})
+                                    }
+                                />
+                            }
+                        />
+                        <SettingsRow
+                            title={t("settings.sandboxCachesTitle")}
+                            description={t("settings.sandboxCachesDesc")}
+                            control={
+                                <Switch
+                                    label={t("settings.sandboxCachesTitle")}
+                                    checked={sandboxAllowToolchainCaches}
+                                    disabled={saving}
+                                    onChange={(allowToolchainCaches) =>
+                                        void save({
+                                            kind: "global",
+                                            patch: { sandbox: { allowToolchainCaches } },
+                                        }).catch(() => {})
+                                    }
+                                />
+                            }
+                        />
+                    </>
+                )}
                 {sandboxEnabled && sandboxStatus && !sandboxStatus.available && (
                     <Callout tone="info">{sandboxUnavailableMessage}</Callout>
+                )}
+                {showLinuxTroubleshoot && (
+                    <details className="permission-builtin">
+                        <summary>{t("settings.sandboxTroubleshootTitle")}</summary>
+                        <p className="settings-tab-desc">
+                            {sandboxStatus?.reason === "bwrap_not_found"
+                                ? t("settings.sandboxTroubleshootBwrapMissing")
+                                : t("settings.sandboxTroubleshootBwrapUserns")}
+                        </p>
+                        {sandboxStatus?.detail && (
+                            <pre className="tool-card-shell-result">{sandboxStatus.detail}</pre>
+                        )}
+                    </details>
                 )}
             </SettingsSection>
             <SettingsSection

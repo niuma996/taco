@@ -27,6 +27,8 @@ import {
     type ImPolicySource,
     type ImPolicySources,
     type ImRoute,
+    type ImSandboxPolicy,
+    type ImSandboxPolicyPatch,
     type ImToolPolicy,
     type ImToolPolicyPatch,
     type ImWorkspacePolicy,
@@ -56,6 +58,7 @@ export const DEFAULT_IM_WORKSPACE_POLICY: ImWorkspacePolicy = {
     commands: { mode: "ask" },
     executionDir: { mode: "shared" },
     memory: { inheritManagedGlobal: false },
+    sandbox: { requireSandbox: false },
 };
 
 const FS_TOOLS_VERDICTS = ["deny", "read-only", "allow"] as const;
@@ -192,11 +195,34 @@ export function validatePartial(raw: unknown, source: string): ImWorkspacePolicy
                 : { inheritManagedGlobal: inheritManagedGlobal as boolean | null };
     }
 
+    let sandbox: ImSandboxPolicyPatch | null | undefined;
+    if (raw.sandbox === null) {
+        sandbox = null;
+    } else if (raw.sandbox !== undefined) {
+        if (!isRecord(raw.sandbox)) invalid(source, "sandbox", raw.sandbox);
+        const s = raw.sandbox as Record<string, unknown>;
+        const outSandbox: ImSandboxPolicyPatch = {};
+        if (s.network !== undefined) {
+            if (s.network !== null && s.network !== "allow" && s.network !== "deny") {
+                invalid(source, "sandbox.network", s.network);
+            }
+            outSandbox.network = s.network;
+        }
+        if (s.requireSandbox !== undefined) {
+            if (s.requireSandbox !== null && typeof s.requireSandbox !== "boolean") {
+                invalid(source, "sandbox.requireSandbox", s.requireSandbox);
+            }
+            outSandbox.requireSandbox = s.requireSandbox;
+        }
+        if (Object.keys(outSandbox).length > 0) sandbox = outSandbox;
+    }
+
     const out: ImWorkspacePolicyPatch = {};
     if (Object.keys(tools).length > 0) out.tools = tools;
     if (Object.keys(commands).length > 0) out.commands = commands;
     if (executionDir !== undefined) out.executionDir = executionDir;
     if (memory !== undefined && Object.keys(memory).length > 0) out.memory = memory;
+    if (sandbox !== undefined) out.sandbox = sandbox;
     return out;
 }
 
@@ -256,6 +282,21 @@ export function mergeImWorkspacePolicyPatch(
         out.executionDir = base.executionDir;
     }
 
+    if (patch.sandbox === null) {
+        delete out.sandbox;
+    } else {
+        const sandbox: ImSandboxPolicyPatch = { ...(base.sandbox ?? {}) };
+        if (patch.sandbox?.network !== undefined) {
+            if (patch.sandbox.network === null) delete sandbox.network;
+            else sandbox.network = patch.sandbox.network;
+        }
+        if (patch.sandbox?.requireSandbox !== undefined) {
+            if (patch.sandbox.requireSandbox === null) delete sandbox.requireSandbox;
+            else sandbox.requireSandbox = patch.sandbox.requireSandbox;
+        }
+        if (Object.keys(sandbox).length > 0) out.sandbox = sandbox;
+    }
+
     return out;
 }
 
@@ -283,6 +324,25 @@ function mergeImWorkspacePolicy(
         patch.memory.inheritManagedGlobal === null
             ? (base.memory?.inheritManagedGlobal ?? false)
             : patch.memory.inheritManagedGlobal;
+    const baseSandbox = base.sandbox ?? {};
+    const sandbox: ImSandboxPolicy =
+        patch.sandbox === null
+            ? {
+                  ...(baseSandbox.network !== undefined ? { network: baseSandbox.network } : {}),
+                  requireSandbox: baseSandbox.requireSandbox ?? false,
+              }
+            : {
+                  ...(patch.sandbox?.network !== undefined && patch.sandbox.network !== null
+                      ? { network: patch.sandbox.network }
+                      : baseSandbox.network !== undefined
+                        ? { network: baseSandbox.network }
+                        : {}),
+                  requireSandbox:
+                      patch.sandbox?.requireSandbox === undefined ||
+                      patch.sandbox.requireSandbox === null
+                          ? (baseSandbox.requireSandbox ?? false)
+                          : patch.sandbox.requireSandbox,
+              };
     return {
         tools: { fsTools, shell },
         commands: {
@@ -295,6 +355,7 @@ function mergeImWorkspacePolicy(
                 ? patch.executionDir
                 : base.executionDir,
         memory: { inheritManagedGlobal },
+        sandbox,
     };
 }
 
@@ -443,6 +504,16 @@ export function describeImPolicySources(raw: unknown, route: ImRoute | null): Im
         inheritManagedGlobal: pick(
             chat?.memory?.inheritManagedGlobal,
             channel.memory?.inheritManagedGlobal,
+            false,
+        ),
+        sandboxNetwork: pick(
+            chat?.sandbox === null ? undefined : chat?.sandbox?.network,
+            channel.sandbox === null ? undefined : channel.sandbox?.network,
+            "inherit",
+        ),
+        requireSandbox: pick(
+            chat?.sandbox === null ? undefined : chat?.sandbox?.requireSandbox,
+            channel.sandbox === null ? undefined : channel.sandbox?.requireSandbox,
             false,
         ),
     };

@@ -8,10 +8,11 @@ import type {
     CommandPermissionRequest,
     CommandPermissionRule,
     CommandPermissionScope,
+    SandboxBackend,
 } from "@taco-ai/protocol";
 import { asSessionId, asToolCallId } from "@taco-ai/protocol";
 import type { ImCommandPolicy } from "../channels/imWorkspacePolicy.ts";
-import type { CommandDecisionReviewer } from "./commandDecisionReviewer.ts";
+import type { CommandDecisionReviewer, SandboxReviewContext } from "./commandDecisionReviewer.ts";
 import {
     type CommandEvaluationContext,
     evaluateCommand,
@@ -46,6 +47,8 @@ export interface PermissionBrokerOptions {
     readOnly?: boolean;
     /** Dynamic per-turn read-only guard (e.g. unattended bot turn with `read-only` policy). */
     isReadOnlyTurn?: () => boolean;
+    /** True during non-interactive/unattended turns (including `queue-approval` work turns). */
+    isUnattendedTurn?: () => boolean;
     /** Force an interactive `ask` (never auto-allow) for commands matching sensitive paths. */
     shouldForceAsk?: (command: string) => boolean;
     /**
@@ -83,6 +86,8 @@ export interface PermissionBrokerOptions {
      * read-only contexts).
      */
     commandDecisionReviewer?: CommandDecisionReviewer;
+    /** Optional live OS sandbox status supplied to `commandDecisionReviewer`. */
+    resolveSandboxContext?: () => Promise<SandboxReviewContext | undefined>;
 }
 
 export class PermissionBroker extends EventEmitter {
@@ -93,11 +98,13 @@ export class PermissionBroker extends EventEmitter {
     private readonly imCommandPolicy?: PermissionBrokerOptions["imCommandPolicy"];
     private readonly readOnly: boolean;
     private readonly isReadOnlyTurn?: () => boolean;
+    private readonly isUnattendedTurn?: () => boolean;
     private readonly shouldForceAsk?: (command: string) => boolean;
     private readonly commandContext: PermissionBrokerOptions["commandContext"];
     private readonly hasApprover: () => boolean;
     private readonly resolveRefusalReason: () => CommandPermissionDenialReason | undefined;
     private readonly commandDecisionReviewer?: CommandDecisionReviewer;
+    private readonly resolveSandboxContext?: PermissionBrokerOptions["resolveSandboxContext"];
 
     constructor(
         private readonly globalConfig: () => CommandPermissionConfig,
@@ -109,10 +116,12 @@ export class PermissionBroker extends EventEmitter {
         this.imCommandPolicy = options?.imCommandPolicy;
         this.readOnly = options?.readOnly ?? false;
         this.isReadOnlyTurn = options?.isReadOnlyTurn;
+        this.isUnattendedTurn = options?.isUnattendedTurn;
         this.shouldForceAsk = options?.shouldForceAsk;
         this.commandContext = options?.commandContext;
         this.hasApprover = options?.hasApprover ?? (() => true);
         this.commandDecisionReviewer = options?.commandDecisionReviewer;
+        this.resolveSandboxContext = options?.resolveSandboxContext;
         const refuse = options?.refuseApprovals ?? false;
         this.resolveRefusalReason =
             typeof refuse === "function"
@@ -369,6 +378,63 @@ export class PermissionBroker extends EventEmitter {
     }
 
     /**
+     * Request a one-time unsandboxed retry after a command likely failed due to
+     * OS command sandbox restrictions. Scope is always `"once"` and never
+     * persists a reusable rule.
+     */
+    async requestSandboxBypassApproval(args: {
+        sessionId: string;
+        toolCallId: string;
+        command: string;
+        backend?: SandboxBackend;
+        reason?: string;
+        signal?: AbortSignal;
+    }): Promise<CommandPermissionDecision> {
+        const backendLabel = args.backend && args.backend !== "none" ? ` (${args.backend})` : "";
+        const evaluation: CommandEvaluation = {
+            behavior: "ask",
+            risk: "destructive",
+            reason:
+                args.reason ??
+                `command failed under OS command sandbox${backendLabel}; requesting one-time unsandboxed retry`,
+            persistentAllowed: false,
+        };
+        if (this.readOnly || this.isReadOnlyTurn?.() === true) {
+            return { approved: false, scope: "once", evaluation };
+        }
+        if (this.isUnattendedTurn?.() === true) {
+            return {
+                approved: false,
+                scope: "once",
+                evaluation,
+                denialReason: "unattended_bot",
+            };
+        }
+        const unanswerable = this.unanswerableReason();
+        if (unanswerable) {
+            return { approved: false, scope: "once", evaluation, denialReason: unanswerable };
+        }
+        const resolver = this.resolveDisplayContext;
+        const display = resolver
+            ? await resolver(args.sessionId).catch(() => undefined)
+            : undefined;
+        const displaySessionId = display?.displaySessionId ?? args.sessionId;
+        const displayToolCallId = display?.displayToolCallId;
+        const request: CommandPermissionRequest = {
+            requestId: randomUUID(),
+            sessionId: asSessionId(args.sessionId),
+            toolCallId: asToolCallId(args.toolCallId),
+            command: args.command,
+            evaluation,
+            kind: "sandboxBypass",
+            displaySessionId: asSessionId(displaySessionId),
+            displayToolCallId:
+                displayToolCallId === undefined ? undefined : asToolCallId(displayToolCallId),
+        };
+        return await this.awaitDecision(request, args.signal);
+    }
+
+    /**
      * Why an ask cannot be put to anyone, or undefined when it can. Channel or
      * unattended refusals take precedence over desktop connectivity.
      */
@@ -506,6 +572,9 @@ export class PermissionBroker extends EventEmitter {
         const allowedRoots = Array.from(
             new Set([...(context.allowedRoots ?? []), ...(globalConfig.allowedDirectories ?? [])]),
         );
+        const sandbox = this.resolveSandboxContext
+            ? await this.resolveSandboxContext().catch(() => undefined)
+            : undefined;
         const verdict = await this.commandDecisionReviewer({
             command: args.command,
             cwd: context.cwd,
@@ -522,6 +591,7 @@ export class PermissionBroker extends EventEmitter {
                 : globalConfig,
             sessionApprovedCommands,
             isImChannel: imPolicy !== undefined,
+            ...(sandbox ? { sandbox } : {}),
             sessionId: args.sessionId,
             signal: args.signal,
         });

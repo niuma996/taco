@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { promisify } from "node:util";
 import { commandOnPath } from "../../lib/commandOnPath.ts";
 import { scrubbedProcessEnv } from "../../runtime/models/providerKeyStore.ts";
@@ -71,6 +71,10 @@ export function buildBwrapArgs(
         for (const mount of mounts) {
             args.push(mount.kind === "bind" ? "--bind" : "--ro-bind", mount.path, mount.path);
         }
+        // Remount host credential dirs read-only after writable roots so writes stay blocked.
+        for (const dir of sortedUniqueExisting(policy.denyWriteDirs ?? [], pathExists)) {
+            args.push("--ro-bind", dir, dir);
+        }
     }
 
     for (const dir of sortedUniqueExisting(policy.denyReadDirs, pathExists)) {
@@ -117,15 +121,25 @@ function defaultRunProbe(bin: string): Promise<{ ok: boolean; detail?: string }>
         }));
 }
 
+function isPathUnderRoot(target: string, root: string): boolean {
+    if (!isSafeSandboxPath(target) || !isSafeSandboxPath(root)) return false;
+    if (target === root) return true;
+    const prefix = root === "/" ? "/" : `${root}/`;
+    return target.startsWith(prefix);
+}
+
 export function createLinuxBwrapStrategy(deps?: {
     resolveBinary?: () => string | undefined;
     runProbe?: (bin: string) => Promise<{ ok: boolean; detail?: string }>;
     pathExists?: (p: string) => boolean;
+    ensureDir?: (p: string) => void;
 }): SandboxStrategy {
     const resolveBinary =
         deps?.resolveBinary ?? (() => (commandOnPath("bwrap") ? "bwrap" : undefined));
     const runProbe = deps?.runProbe ?? defaultRunProbe;
     const pathExists = deps?.pathExists ?? existsSync;
+    const ensureDir =
+        deps?.ensureDir ?? ((p: string) => mkdirSync(p, { recursive: true, mode: 0o700 }));
     let cachedBinary: string | undefined;
 
     return {
@@ -152,6 +166,28 @@ export function createLinuxBwrapStrategy(deps?: {
         async wrap(spec: SpawnSpec, policy: SandboxPolicy) {
             const bin = cachedBinary ?? resolveBinary();
             if (!bin) return { applied: false, backend: "none", spec };
+            if (!policy.readOnly) {
+                for (const dir of policy.ensureWritableDirs ?? []) {
+                    if (!isSafeSandboxPath(dir) || pathExists(dir)) continue;
+                    try {
+                        ensureDir(dir);
+                    } catch {
+                        // Best-effort: leave unmounted if creation fails.
+                    }
+                }
+                // Materialize missing protected dirs when an ancestor (e.g. $HOME) is writable
+                // so bwrap can immediately lock them with --ro-bind or --tmpfs.
+                const sensitiveDirs = [...(policy.denyWriteDirs ?? []), ...policy.denyReadDirs];
+                for (const dir of sensitiveDirs) {
+                    if (!isSafeSandboxPath(dir) || pathExists(dir)) continue;
+                    if (!policy.writableRoots.some((root) => isPathUnderRoot(dir, root))) continue;
+                    try {
+                        ensureDir(dir);
+                    } catch {
+                        // Best-effort: continue with existing mount protections.
+                    }
+                }
+            }
             return {
                 applied: true,
                 backend: "bwrap",

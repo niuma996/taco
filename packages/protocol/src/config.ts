@@ -191,9 +191,15 @@ export type SandboxUnavailableReason =
     | "windows_unsupported"
     | "platform_unsupported";
 
+export type SandboxNetworkMode = "allow" | "deny";
+
 export interface SandboxConfig {
     /** Enable OS-level command sandboxing on supported platforms. Defaults to true when unset. */
     enabled?: boolean;
+    /** Outbound network policy for sandboxed shell commands. Defaults to "allow". */
+    network?: SandboxNetworkMode;
+    /** Whether local toolchain/package cache dirs (~/.npm, ~/.cache, etc.) are writable. Defaults to true. */
+    allowToolchainCaches?: boolean;
 }
 
 export interface SandboxStatus {
@@ -221,9 +227,16 @@ export interface CommandEvaluation {
  * to evaluate, so the broker asks unconditionally and the UI shows the fields
  * being changed instead of a command line. `planWrite` is a file write outside
  * the plan document while plan mode is active; `unattendedWrite` is a file
- * write during an unattended bot turn governed by `queue-approval`.
+ * write during an unattended bot turn governed by `queue-approval`;
+ * `sandboxBypass` is a one-time unsandboxed retry of a command blocked by the
+ * OS sandbox.
  */
-export type PermissionRequestKind = "command" | "config" | "planWrite" | "unattendedWrite";
+export type PermissionRequestKind =
+    | "command"
+    | "config"
+    | "planWrite"
+    | "unattendedWrite"
+    | "sandboxBypass";
 export interface CommandPermissionRequest {
     requestId: string;
     sessionId: SessionId;

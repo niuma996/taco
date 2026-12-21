@@ -417,6 +417,77 @@ describe("imWorkspacePolicy", () => {
             });
         });
 
+        it("validates, merges, clears, and reports sources for sandbox overrides", () => {
+            assert.throws(
+                () => validateImWorkspacePolicy({ sandbox: { network: "offline" } }, "t"),
+                /sandbox\.network/,
+            );
+            assert.throws(
+                () => validateImWorkspacePolicy({ sandbox: { requireSandbox: "yes" } }, "t"),
+                /sandbox\.requireSandbox/,
+            );
+
+            const doc = {
+                default: { sandbox: { network: "deny" as const, requireSandbox: true } },
+                chats: {
+                    [chatPolicyKey(ROUTE)]: { sandbox: { network: "allow" as const } },
+                },
+            };
+            const channelResolved = resolveImWorkspacePolicyFromDocument(
+                { default: doc.default },
+                ROUTE,
+            );
+            assert.deepEqual(channelResolved.sandbox, { network: "deny", requireSandbox: true });
+
+            const chatResolved = resolveImWorkspacePolicyFromDocument(doc, ROUTE);
+            assert.deepEqual(chatResolved.sandbox, { network: "allow", requireSandbox: true });
+
+            assert.deepEqual(describeImPolicySources(doc, ROUTE).sandboxNetwork, {
+                value: "allow",
+                source: "chat",
+                inherited: { value: "deny", source: "channel" },
+            });
+            assert.deepEqual(describeImPolicySources(doc, ROUTE).requireSandbox, {
+                value: true,
+                source: "channel",
+                inherited: { value: true, source: "channel" },
+            });
+
+            const cleared = mergeImWorkspacePolicyPatch(
+                { sandbox: { network: "deny", requireSandbox: true } },
+                { sandbox: { network: null } },
+            );
+            assert.deepEqual(cleared.sandbox, { requireSandbox: true });
+            const wiped = mergeImWorkspacePolicyPatch(cleared, { sandbox: null });
+            assert.equal(wiped.sandbox, undefined);
+
+            const chatNullFields = resolveImWorkspacePolicyFromDocument(
+                {
+                    default: { sandbox: { network: "deny" as const, requireSandbox: true } },
+                    chats: {
+                        [chatPolicyKey(ROUTE)]: {
+                            sandbox: { network: null, requireSandbox: null },
+                        },
+                    },
+                },
+                ROUTE,
+            );
+            assert.deepEqual(chatNullFields.sandbox, { network: "deny", requireSandbox: true });
+
+            const chatNullObject = resolveImWorkspacePolicyFromDocument(
+                {
+                    default: { sandbox: { network: "deny" as const, requireSandbox: true } },
+                    chats: {
+                        [chatPolicyKey(ROUTE)]: {
+                            sandbox: null,
+                        },
+                    },
+                },
+                ROUTE,
+            );
+            assert.deepEqual(chatNullObject.sandbox, { network: "deny", requireSandbox: true });
+        });
+
         it("groups rules by contributing layer and marks only the edited layer editable", () => {
             const doc = {
                 default: { commands: { allow: ["ls"], deny: [] } },

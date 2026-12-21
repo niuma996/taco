@@ -7,7 +7,7 @@
  * returned, not thrown, so the model can decide how to respond.
  */
 
-import type { CommandPermissionDenialReason } from "@taco-ai/protocol";
+import type { CommandPermissionDenialReason, SandboxBackend } from "@taco-ai/protocol";
 import type { Static } from "typebox";
 import { Type } from "typebox";
 import { fixedGitInspection, gitArguments, gitEnvironment } from "../git/gitProcess.ts";
@@ -48,6 +48,11 @@ type ShellToolResult = {
     details: {
         exitCode: number;
         interrupted: boolean;
+        sandboxed?: boolean;
+        sandboxBackend?: SandboxBackend;
+        sandboxBypassed?: boolean;
+        sandboxBlocked?: boolean;
+        sandboxDenied?: boolean;
         reason?:
             | "permission_denied"
             | "permission_timeout"
@@ -180,6 +185,23 @@ export function createShellTool(opts?: {
             // pi 0.85 carries cancellation on the Context rather than a
             // dedicated parameter.
             const signal = piContext.abortSignal;
+            const sandbox = opts?.resolveSandbox?.(toolContext);
+            if (sandbox?.policy.requireSandbox) {
+                const blocked = await sandbox.manager.checkRequiredSandbox(sandbox.policy);
+                if (blocked) {
+                    return {
+                        content: [{ type: "text", text: `[sandbox: ${blocked.blockReason}]` }],
+                        details: {
+                            exitCode: -1,
+                            interrupted: false,
+                            sandboxed: false,
+                            sandboxBackend: blocked.backend,
+                            sandboxBlocked: true,
+                        },
+                        isError: true,
+                    };
+                }
+            }
             if (opts?.permissionBroker && opts.sessionId) {
                 const decision = await opts.permissionBroker.evaluateAndRequest({
                     sessionId: opts.sessionId,
@@ -192,17 +214,30 @@ export function createShellTool(opts?: {
                     return deniedResult(decision.denialReason);
                 }
             }
-            const sandbox = opts?.resolveSandbox?.(toolContext);
             const inspection = fixedGitInspection(params.command);
-            const execution = {
-                cwd: env.cwd,
-                timeoutMs: params.timeout,
-                signal,
-                ...(sandbox ? { sandbox } : {}),
+            const runStandard = (activeSandbox?: {
+                manager: SandboxManager;
+                policy: SandboxPolicy;
+            }) => {
+                const execution = {
+                    cwd: env.cwd,
+                    timeoutMs: params.timeout,
+                    signal,
+                    ...(activeSandbox ? { sandbox: activeSandbox } : {}),
+                };
+                return process.platform === "win32"
+                    ? runShell(
+                          "powershell.exe",
+                          ["-NoProfile", "-Command", withUtf8Output(params.command)],
+                          execution,
+                      )
+                    : runShell(params.command, null, execution);
             };
             const result = inspection
                 ? await runShell("git", gitArguments(env.cwd, inspection), {
-                      ...execution,
+                      cwd: env.cwd,
+                      timeoutMs: params.timeout,
+                      signal,
                       ...(sandbox
                           ? {
                                 sandbox: {
@@ -213,13 +248,57 @@ export function createShellTool(opts?: {
                           : {}),
                       env: { ...gitEnvironment(), GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
                   })
-                : process.platform === "win32"
-                  ? await runShell(
-                        "powershell.exe",
-                        ["-NoProfile", "-Command", withUtf8Output(params.command)],
-                        execution,
-                    )
-                  : await runShell(params.command, null, execution);
+                : await runStandard(sandbox);
+
+            if (
+                !inspection &&
+                result.isError &&
+                !result.details.interrupted &&
+                result.details.sandboxed === true &&
+                result.details.sandboxDenied === true &&
+                sandbox &&
+                !sandbox.policy.readOnly &&
+                !sandbox.policy.requireSandbox &&
+                opts?.permissionBroker &&
+                opts.sessionId &&
+                !signal?.aborted
+            ) {
+                const bypass = await opts.permissionBroker.requestSandboxBypassApproval({
+                    sessionId: opts.sessionId,
+                    toolCallId,
+                    command: params.command,
+                    backend: result.details.sandboxBackend,
+                    signal,
+                });
+                if (bypass.approved) {
+                    const retry = await runStandard(undefined);
+                    return {
+                        content: retry.content,
+                        details: {
+                            ...retry.details,
+                            sandboxed: false,
+                            sandboxBypassed: true,
+                        },
+                        isError: retry.isError,
+                    };
+                }
+                if (
+                    bypass.denialReason === "user_denied" ||
+                    bypass.denialReason === "timeout" ||
+                    bypass.denialReason === "aborted"
+                ) {
+                    const outcome =
+                        bypass.denialReason === "user_denied"
+                            ? "denied by the user"
+                            : bypass.denialReason;
+                    const note = `[sandbox: one-time unsandboxed retry was ${outcome}; do not retry outside the sandbox]`;
+                    return {
+                        content: [...result.content, { type: "text", text: note }],
+                        details: result.details,
+                        isError: result.isError,
+                    };
+                }
+            }
             return {
                 content: result.content,
                 details: result.details,

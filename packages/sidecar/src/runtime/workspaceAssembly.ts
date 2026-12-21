@@ -322,10 +322,12 @@ export function createWorkspacePermissionBroker(options: {
     hasApprover?: () => boolean;
     refuseApprovals: PermissionBrokerOptions["refuseApprovals"];
     isReadOnlyTurn?: () => boolean;
+    isUnattendedTurn?: () => boolean;
     isMasterBot?: () => boolean;
     /** Live bot-turn governance (origin), read per command evaluation. */
     resolveGovernance?: () => { readonly origin: string };
     commandDecisionReviewer?: PermissionBrokerOptions["commandDecisionReviewer"];
+    resolveSandboxContext?: PermissionBrokerOptions["resolveSandboxContext"];
 }): PermissionBroker {
     return new PermissionBroker(
         createWorkspaceCommandPermissionResolver(
@@ -355,10 +357,12 @@ export function createWorkspacePermissionBroker(options: {
             hasApprover: options.hasApprover,
             refuseApprovals: options.refuseApprovals,
             isReadOnlyTurn: options.isReadOnlyTurn,
+            isUnattendedTurn: options.isUnattendedTurn,
             // Protected `$TACO_HOME` config/credential paths force `ask` and skip LLM
             // review in `auto` mode across desktop workspaces; `full` mode bypasses this in PermissionBroker.
             shouldForceAsk: (command) => commandTouchesMasterDeniedPath(command),
             commandDecisionReviewer: options.commandDecisionReviewer,
+            resolveSandboxContext: options.resolveSandboxContext,
         },
     );
 }

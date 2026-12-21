@@ -5,6 +5,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import type { SandboxBackend } from "@taco-ai/protocol";
 import { HIDDEN_WINDOWS_SPAWN } from "../lib/hiddenWindowsSpawn.ts";
 import { isInjectedEnvKey, scrubbedProcessEnv } from "../runtime/models/providerKeyStore.ts";
 import type { TextContent } from "../runtime/pi/types.ts";
@@ -15,8 +16,29 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 /** How long `close` still gets after SIGKILL before the wait is abandoned. */
 const FORCE_SETTLE_DELAY_MS = 500;
-const SANDBOX_DENY_RE =
-    /Operation not permitted|Read-only file system|EPERM|EROFS|sandbox-exec:|bwrap:/i;
+const SANDBOX_WRAPPER_ERROR_RE = /(?:sandbox-exec:|bwrap:)/i;
+const SANDBOX_FS_DENY_RE =
+    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))/i;
+const SANDBOX_NET_DENY_RE =
+    /\bENETUNREACH\b|Network is unreachable|Temporary failure in name resolution|Could not resolve host|\bEAI_AGAIN\b/i;
+
+/**
+ * Heuristic check for failures likely caused by OS sandbox write, credential,
+ * or network rules. Inspects `stderr` for filesystem/network errors so normal
+ * test output written to `stdout` does not trigger false bypass prompts.
+ */
+function isLikelySandboxDenial(
+    stderr: string,
+    stdout: string,
+    opts?: { networkDenied?: boolean },
+): boolean {
+    if (SANDBOX_WRAPPER_ERROR_RE.test(stderr) || SANDBOX_WRAPPER_ERROR_RE.test(stdout)) {
+        return true;
+    }
+    if (SANDBOX_FS_DENY_RE.test(stderr)) return true;
+    if (opts?.networkDenied && SANDBOX_NET_DENY_RE.test(stderr)) return true;
+    return false;
+}
 
 /**
  * Escalate even after a POSIX group leader exits: descendants can still hold
@@ -95,7 +117,15 @@ function truncate(text: string, maxBytes: number): string {
 
 export interface ShellExecResult {
     content: TextContent[];
-    details: { exitCode: number; interrupted: boolean };
+    details: {
+        exitCode: number;
+        interrupted: boolean;
+        sandboxed?: boolean;
+        sandboxBackend?: SandboxBackend;
+        sandboxBypassed?: boolean;
+        sandboxBlocked?: boolean;
+        sandboxDenied?: boolean;
+    };
     isError: boolean;
 }
 
@@ -145,6 +175,24 @@ export async function runShell(
         : undefined;
     if (opts.signal?.aborted) {
         throw new Error("Operation aborted");
+    }
+    if (wrapped?.blocked) {
+        return {
+            content: [
+                {
+                    type: "text",
+                    text: `[sandbox: ${wrapped.blockReason ?? "command blocked because OS command sandbox is required"}]`,
+                },
+            ],
+            details: {
+                exitCode: -1,
+                interrupted: false,
+                sandboxed: false,
+                sandboxBackend: wrapped.backend,
+                sandboxBlocked: true,
+            },
+            isError: true,
+        };
     }
     const effectiveSpec = wrapped?.spec ?? {
         command,
@@ -266,21 +314,34 @@ export async function runShell(
     if (outStr) parts.push(outStr);
     if (errStr) parts.push(`[stderr]\n${errStr}`);
     if (interrupted) parts.push(`[interrupted after ${timeoutMs}ms]`);
-    if (
+    const networkDenied = opts.sandbox?.policy.network === "deny";
+    const sandboxDenied = Boolean(
         wrapped?.applied &&
-        exitCode !== 0 &&
-        !interrupted &&
-        (SANDBOX_DENY_RE.test(stderr) || SANDBOX_DENY_RE.test(stdout))
-    ) {
+            exitCode !== 0 &&
+            !interrupted &&
+            isLikelySandboxDenial(stderr, stdout, { networkDenied }),
+    );
+    if (sandboxDenied && wrapped) {
+        const networkClause = networkDenied ? ", outbound network," : "";
         parts.push(
-            `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches, as well as Taco credential paths, are restricted]`,
+            `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches${networkClause} as well as Taco credential paths, are restricted]`,
         );
     }
     if (exitCode !== 0 && !interrupted) parts.push(`[exit code: ${exitCode}]`);
 
     return {
         content: [{ type: "text", text: parts.join("\n") || "(no output)" }],
-        details: { exitCode, interrupted },
+        details: {
+            exitCode,
+            interrupted,
+            ...(wrapped
+                ? {
+                      sandboxed: wrapped.applied,
+                      ...(wrapped.applied ? { sandboxBackend: wrapped.backend } : {}),
+                      ...(sandboxDenied ? { sandboxDenied: true } : {}),
+                  }
+                : {}),
+        },
         isError: exitCode !== 0 || interrupted,
     };
 }

@@ -315,7 +315,13 @@ function mergeGlobalConfigPatch(
             next.sandbox = undefined;
         } else {
             const validated = validateSandboxConfig(patch.sandbox, "patch");
-            next.sandbox = validated ? { ...(current.sandbox ?? {}), ...validated } : undefined;
+            const base =
+                current.sandbox &&
+                typeof current.sandbox === "object" &&
+                !Array.isArray(current.sandbox)
+                    ? current.sandbox
+                    : {};
+            next.sandbox = validated ? { ...base, ...validated } : undefined;
         }
     }
     if ("commandPermissionsEdit" in patch) {

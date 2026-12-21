@@ -25,6 +25,7 @@ import {
     type McpTransportKind,
     THINKING_LEVELS as PROTOCOL_THINKING_LEVELS,
     type SandboxConfig,
+    type SandboxNetworkMode,
 } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { validatePermissionRule } from "../permissions/shellRuleMatching.ts";
@@ -717,20 +718,48 @@ export function validateCommandPermissions(
     };
 }
 
-/** Validate and normalize the `sandbox` field; undefined or null leaves it unset (enabled by default). */
+/** Validate and normalize the `sandbox` field; undefined or null leaves it unset (defaults apply). */
 export function validateSandboxConfig(value: unknown, source: string): SandboxConfig | undefined {
     if (value === undefined || value === null) return undefined;
     if (typeof value !== "object" || Array.isArray(value)) {
         throw new Error(`invalid sandbox from ${source}: expected object`);
     }
     const obj = value as Record<string, unknown>;
-    if (obj.enabled !== undefined && typeof obj.enabled !== "boolean") {
-        throw new Error(`invalid sandbox from ${source}: enabled must be a boolean`);
+    const out: SandboxConfig = {};
+    if (obj.enabled !== undefined) {
+        if (typeof obj.enabled !== "boolean") {
+            throw new Error(`invalid sandbox from ${source}: enabled must be a boolean`);
+        }
+        out.enabled = obj.enabled;
     }
-    return obj.enabled === undefined ? {} : { enabled: obj.enabled };
+    if (obj.network !== undefined) {
+        if (obj.network !== "allow" && obj.network !== "deny") {
+            throw new Error(`invalid sandbox from ${source}: network must be "allow" or "deny"`);
+        }
+        out.network = obj.network;
+    }
+    if (obj.allowToolchainCaches !== undefined) {
+        if (typeof obj.allowToolchainCaches !== "boolean") {
+            throw new Error(
+                `invalid sandbox from ${source}: allowToolchainCaches must be a boolean`,
+            );
+        }
+        out.allowToolchainCaches = obj.allowToolchainCaches;
+    }
+    return out;
 }
 
 /** OS command sandboxing defaults to enabled unless explicitly set to `false`. */
 export function isSandboxEnabled(config: SandboxConfig | undefined): boolean {
     return config?.enabled !== false;
+}
+
+/** Outbound network access inside the OS sandbox defaults to `"allow"`. */
+export function getSandboxNetworkMode(config: SandboxConfig | undefined): SandboxNetworkMode {
+    return config?.network === "deny" ? "deny" : "allow";
+}
+
+/** Writable local toolchain cache directories default to allowed unless explicitly `false`. */
+export function isToolchainCachesAllowed(config: SandboxConfig | undefined): boolean {
+    return config?.allowToolchainCaches !== false;
 }

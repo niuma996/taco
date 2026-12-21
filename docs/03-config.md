@@ -127,7 +127,9 @@ below).
     "deny": ["git push *", "rm -rf *"]
   },
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "network": "allow",
+    "allowToolchainCaches": true
   },
   "customProviders": [
     {
@@ -221,19 +223,43 @@ explicit choice):
 ```json
 {
   "sandbox": {
-    "enabled": true
+    "enabled": true,
+    "network": "allow",
+    "allowToolchainCaches": true
   }
 }
 ```
 
-- Defaults to enabled (`true`) when unset. Changes take effect on the next
+- `enabled` defaults to `true` when unset. Changes take effect on the next
   `shell` command without restarting the sidecar.
-- Outbound network access remains allowed by default. Local (non-IM) sessions
-  also allow standard package/build cache directories (`~/Library/Caches`,
-  `~/Library/pnpm`, `~/.npm`, `~/.cache` on macOS; `~/.cache`, `~/.npm`,
-  `~/.local/share/pnpm` on Linux) so `npm`, `pnpm`, `uv`, `pip`, `go`, and
-  similar toolchains work out of the box without exposing executable or config
-  directories (`~/.config`, `~/.local/bin`, `~/.cargo/bin`, `~/.ssh`).
+- `network` (`"allow"` | `"deny"`, default `"allow"`): controls outbound
+  network access for sandboxed commands (`(deny network*)` on macOS Seatbelt,
+  `--unshare-net` on Linux `bwrap`). IM channel policies may override this per
+  channel or per chat.
+- `allowToolchainCaches` (default `true`): when enabled, local (non-IM)
+  sessions allow pure package/build cache directories across common ecosystems
+  (`~/.cache`, `~/.npm`, `~/.bun/install/cache`, `~/.yarn/berry/cache`,
+  `~/go/pkg`, `~/.cargo/registry`, `~/.cargo/git`, `~/.m2/repository`,
+  `~/.gradle/{caches,wrapper,daemon}`, `~/.ivy2/cache`, `~/.sbt/boot`,
+  `~/.nuget/packages`, `~/.bundle/cache`, `~/.composer/cache`, `~/.conda/pkgs`,
+  plus `~/Library/Caches`, `~/Library/pnpm`, `~/.matplotlib` on macOS and
+  `~/.local/share/pnpm` on Linux) while keeping executable (`bin`) and
+  config/hook directories (`~/.config`, `~/.local/bin`, `~/go/bin`,
+  `~/.cargo/bin`, `~/.cargo/config.toml`, `~/.gradle/init.d`) read-only.
+- **Tiered credential protection**: `$TACO_HOME/{taco.json,desktop.json,channels,signing}`
+  are always blocked from read and write. Host sensitive directories (`~/.ssh`,
+  `~/.aws`, `~/.gnupg`, `~/.kube`) are always write-blocked even if `$HOME` is
+  authorized; reads are permitted in local interactive sessions (e.g. SSH git)
+  and blocked in IM and unattended non-interactive Bot turns.
+- **One-time unsandboxed retry**: when an interactive command fails under the
+  OS sandbox with a likely denial error (and the session is not read-only,
+  unattended, or `requireSandbox: true`), Taco can prompt the user for a single
+  unsandboxed retry without storing a persistent rule.
+- **IM fail-closed policy**: IM channel/chat policies can set
+  `sandbox.requireSandbox: true` to refuse shell execution whenever sandboxing
+  is disabled or unavailable on the host.
+- **Codex subagents**: run under Codex's own native sandbox (default
+  `"read-only"`) rather than nesting Taco's OS wrapper around the Codex CLI.
 - **macOS**: uses `/usr/bin/sandbox-exec` (Seatbelt) to restrict writes to the
   workspace, associated/authorized directories, temp directories, and local
   toolchain caches, while blocking read/write access to

@@ -9,6 +9,8 @@
  * interpreter itself, so args carry no shell kind to branch on.
  */
 
+import { ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";
+import { useT } from "../../i18n/useI18n";
 import { truncate } from "./_util";
 import { type ToolViewProps, type ToolViewSpec, toolViews } from "./registry";
 
@@ -22,10 +24,53 @@ function trimResult(s: string, max = 480): string {
     return truncate(s, max);
 }
 
+interface ShellDetails {
+    sandboxed?: boolean;
+    sandboxBackend?: string;
+    sandboxBypassed?: boolean;
+    sandboxBlocked?: boolean;
+}
+
 function ShellToolView({ tool }: ToolViewProps) {
+    const { t } = useT();
     const args = (tool.args ?? {}) as { command?: unknown };
     const command = typeof args.command === "string" ? args.command : "";
     const isRunning = tool.status === "running";
+    const details = (tool.details ?? {}) as ShellDetails;
+
+    const sandboxBadge = details.sandboxBlocked ? (
+        <span
+            className="tool-card-shell-sandbox tool-card-shell-sandbox--blocked"
+            title={t("toolView.shellSandboxBlocked")}
+            aria-label={t("toolView.shellSandboxBlocked")}
+        >
+            <ShieldAlert size={12} aria-hidden="true" />
+        </span>
+    ) : details.sandboxBypassed ? (
+        <span
+            className="tool-card-shell-sandbox tool-card-shell-sandbox--bypassed"
+            title={t("toolView.shellSandboxBypassed")}
+            aria-label={t("toolView.shellSandboxBypassed")}
+        >
+            <ShieldOff size={12} aria-hidden="true" />
+        </span>
+    ) : details.sandboxed ? (
+        <span
+            className="tool-card-shell-sandbox tool-card-shell-sandbox--active"
+            title={
+                details.sandboxBackend && details.sandboxBackend !== "none"
+                    ? t("toolView.shellSandboxedBackend", { backend: details.sandboxBackend })
+                    : t("toolView.shellSandboxed")
+            }
+            aria-label={
+                details.sandboxBackend && details.sandboxBackend !== "none"
+                    ? t("toolView.shellSandboxedBackend", { backend: details.sandboxBackend })
+                    : t("toolView.shellSandboxed")
+            }
+        >
+            <ShieldCheck size={12} aria-hidden="true" />
+        </span>
+    ) : null;
 
     return (
         <>
@@ -35,6 +80,7 @@ function ShellToolView({ tool }: ToolViewProps) {
                         ${" "}
                     </span>
                     <span className="tool-card-shell-cmd-text">{trimCmd(command)}</span>
+                    {sandboxBadge}
                 </div>
             )}
             {tool.resultText && (

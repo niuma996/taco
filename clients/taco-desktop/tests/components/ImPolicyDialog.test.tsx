@@ -49,6 +49,16 @@ const DEFAULT_SOURCES: ImPolicyGetResult["sources"] = {
         source: "default",
         inherited: { value: false, source: "default" },
     },
+    sandboxNetwork: {
+        value: "inherit",
+        source: "default",
+        inherited: { value: "inherit", source: "default" },
+    },
+    requireSandbox: {
+        value: false,
+        source: "default",
+        inherited: { value: false, source: "default" },
+    },
 };
 
 /** Opens a field's dropdown and picks an option by its accessible name. */
@@ -79,6 +89,7 @@ function makeResult(overrides: Partial<ImPolicyGetResult> = {}): ImPolicyGetResu
             commands: { mode: "ask" },
             executionDir: { mode: "shared" },
             memory: { inheritManagedGlobal: false },
+            sandbox: { requireSandbox: false },
         },
         chatOverride: null,
         hasOverride: false,
@@ -185,6 +196,57 @@ describe("ImPolicyDialog — saving overrides", () => {
                 patch: { memory: { inheritManagedGlobal: true } },
             });
         });
+    });
+
+    it("persists IM sandbox network override and requireSandbox toggle", async () => {
+        const client = makeClient(makeResult({ rules: GLOBAL_RULES }));
+        renderDialog(client);
+        const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+
+        await screen.findByText("imPolicy.sourceGlobal");
+        await choose(user, "imPolicy.sandboxNetwork", /imPolicy\.sandboxNetworkDeny/);
+        await user.click(screen.getByRole("switch", { name: "imPolicy.requireSandbox" }));
+        await saveAndConfirm(user);
+
+        await waitFor(() => {
+            expect(client.imPolicySetChannelDefault).toHaveBeenCalledWith({
+                channelId: "wechat",
+                patch: { sandbox: { network: "deny", requireSandbox: true } },
+            });
+        });
+    });
+
+    it("hides redundant inherit option in chat scope when channel sets sandbox.network", async () => {
+        renderDialog(
+            makeClient(
+                makeResult({
+                    scope: "chat",
+                    rules: GLOBAL_RULES,
+                    sources: {
+                        ...DEFAULT_SOURCES,
+                        sandboxNetwork: {
+                            value: "deny",
+                            source: "channel",
+                            inherited: { value: "deny", source: "channel" },
+                        },
+                    },
+                }),
+            ),
+            { channelId: "wechat", peerId: "peer-1", chatId: "chat-1" },
+        );
+        await screen.findByText("imPolicy.sourceGlobal");
+        const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+        const card = screen.getByRole("group", { name: "imPolicy.sandboxNetwork" });
+        await user.click(within(card).getByRole("combobox"));
+
+        expect(
+            screen.queryByRole("option", { name: /imPolicy\.sandboxNetworkInherit/ }),
+        ).toBeNull();
+        const denyOption = await screen.findByRole("option", {
+            name: /imPolicy\.sandboxNetworkDeny/,
+        });
+        expect(denyOption.textContent).toContain("imPolicy.sourceChannel");
+        expect(screen.getByRole("option", { name: /imPolicy\.sandboxNetworkAllow/ })).toBeTruthy();
     });
 
     it("sends the chosen value when a non-parent option is picked", async () => {

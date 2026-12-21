@@ -643,4 +643,71 @@ describe("PermissionsTab — command sandbox", () => {
         render(<PermissionsTab client={client} />);
         expect(screen.getByText("settings.permissionsFullUnsandboxedWarn")).toBeTruthy();
     });
+
+    it("persists sandbox network and toolchain cache settings and shows Linux troubleshooting", async () => {
+        let sandboxState = {
+            enabled: true,
+            network: "allow" as "allow" | "deny",
+            allowToolchainCaches: true,
+        };
+        const settingsWrite = vi.fn(
+            async (patch: { global?: { sandbox?: Partial<typeof sandboxState> } }) => {
+                sandboxState = { ...sandboxState, ...(patch.global?.sandbox ?? {}) };
+                return {
+                    global: {
+                        commandPermissions: { mode: "auto", allow: [], deny: [] },
+                        sandbox: sandboxState,
+                        sandboxStatus: {
+                            backend: "bwrap",
+                            available: false,
+                            reason: "bwrap_userns_blocked",
+                            detail: "Operation not permitted",
+                        },
+                    },
+                };
+            },
+        );
+        const client = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "auto", allow: [], deny: [] },
+                    sandbox: sandboxState,
+                    sandboxStatus: {
+                        backend: "bwrap",
+                        available: false,
+                        reason: "bwrap_userns_blocked",
+                        detail: "Operation not permitted",
+                    },
+                },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        const user = userEvent.setup({ delay: null });
+        render(<PermissionsTab client={client} />);
+
+        const netGroup = screen.getByRole("radiogroup", { name: "settings.sandboxNetworkTitle" });
+        await user.click(
+            within(netGroup).getByRole("radio", { name: "settings.sandboxNetworkDeny" }),
+        );
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: { sandbox: { network: "deny" } },
+            }),
+        );
+
+        const cacheToggle = screen.getByRole("switch", { name: "settings.sandboxCachesTitle" });
+        await user.click(cacheToggle);
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: { sandbox: { allowToolchainCaches: false } },
+            }),
+        );
+
+        expect(screen.getByText("settings.sandboxTroubleshootTitle")).toBeTruthy();
+        expect(screen.getByText("settings.sandboxTroubleshootBwrapUserns")).toBeTruthy();
+        expect(screen.getByText("Operation not permitted")).toBeTruthy();
+    });
 });

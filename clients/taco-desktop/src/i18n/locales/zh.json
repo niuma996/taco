@@ -324,6 +324,11 @@
   "unattendedWrite": {
     "risk": "无人值守文件写入"
   },
+  "sandboxBypass": {
+    "risk": "无沙箱单次重试",
+    "hint": "该命令在 OS 沙箱内执行失败。允许后将仅在沙箱外单次重试，不会保存为持久规则。",
+    "allowOnce": "仅允许本次（无沙箱）"
+  },
   "settings": {
     "about": {
       "appName": "Taco",
@@ -350,7 +355,16 @@
     "permissionsFullUnsandboxedWarn": "当前处于完全访问模式且未受 OS 命令沙箱保护。命令可在无需确认的情况下读取凭据并修改工作区外文件，请仅在完全可信环境使用。",
     "sandboxTitle": "命令沙箱",
     "sandboxEnableTitle": "启用 OS 命令沙箱",
-    "sandboxEnableDesc": "将 shell 写入限制在工作区、授权目录、临时目录与常见工具链缓存目录内，并阻止读写 Taco 凭据文件；网络访问默认保持放行。修改后对下一条命令即时生效，无需重启。",
+    "sandboxEnableDesc": "将 shell 写入限制在工作区、授权目录、临时目录与可选工具链缓存目录内，并保护 Taco 与宿主凭据目录。修改后对下一条命令即时生效，无需重启。",
+    "sandboxNetworkTitle": "出站网络",
+    "sandboxNetworkDesc": "控制沙箱内 shell 命令是否允许发起出站网络连接。",
+    "sandboxNetworkAllow": "放行",
+    "sandboxNetworkDeny": "禁用",
+    "sandboxCachesTitle": "放行工具链缓存目录",
+    "sandboxCachesDesc": "允许本地会话写入常见包管理/构建缓存（~/.npm、~/.cache、pnpm store、~/Library/Caches）。",
+    "sandboxTroubleshootTitle": "Linux 排障指南",
+    "sandboxTroubleshootBwrapMissing": "请安装 bubblewrap：Debian/Ubuntu 执行 sudo apt install bubblewrap，Fedora 执行 sudo dnf install bubblewrap，Arch 执行 sudo pacman -S bubblewrap。调整后无需重启后台服务，在下一条命令执行或重新打开设置时生效。",
+    "sandboxTroubleshootBwrapUserns": "请开启非特权 user namespace（例如 sudo sysctl -w kernel.unprivileged_userns_clone=1），或在 Ubuntu 24.04+ 上为 bwrap 配置允许 userns 的 AppArmor 规则。调整后无需重启后台服务，在下一条命令执行或重新打开设置时生效。",
     "sandboxBadgeActive": "{{backend}} · 已启用",
     "sandboxBadgeOff": "已关闭",
     "sandboxBadgeUnavailable": "不可用",
@@ -936,6 +950,12 @@
     "executionDirCustom": "指定目录",
     "inheritManagedGlobal": "允许继承 Taco 系统记忆",
     "inheritManagedGlobalHint": "MEMORY.md 由人工维护，始终继承；已关联的 Workspace 记忆会自动继承。Taco 系统记忆来自 Taco 当前打开的其他工作区，可能由自动任务生成，因此默认不继承；不会包含其他渠道聊天的记忆。",
+    "sandboxNetwork": "沙箱网络策略",
+    "sandboxNetworkInherit": "跟随全局设置",
+    "sandboxNetworkAllow": "允许出站",
+    "sandboxNetworkDeny": "禁用出站",
+    "requireSandbox": "强制要求 OS 沙箱",
+    "requireSandboxHint": "Fail-closed：当 OS 沙箱被关闭或当前平台不可用时，拒绝执行 shell 命令。",
     "sourceCurrent": "当前来源：{{source}}",
     "overridden": "已覆盖",
     "sourceDefault": "系统默认",
@@ -1867,5 +1887,11 @@
     "toolsDimensionImUnregistered": "IM 不注册",
     "dreamSectionRunTitle": "立即整理与预览",
     "dreamSectionScheduleTitle": "自动整理计划"
+  },
+  "toolView": {
+    "shellSandboxed": "已在 OS 沙箱内执行",
+    "shellSandboxedBackend": "已在 OS 沙箱内执行（{{backend}}）",
+    "shellSandboxBypassed": "已在沙箱外单次重试",
+    "shellSandboxBlocked": "已阻止：要求启用 OS 沙箱"
   }
 }

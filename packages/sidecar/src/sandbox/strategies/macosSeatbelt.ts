@@ -52,6 +52,15 @@ export function buildSeatbeltProfile(policy: SandboxPolicy): string {
         lines.push("(deny network*)");
     }
 
+    // Block writes to host credential dirs even when an ancestor (e.g. $HOME) is writable,
+    // while leaving read access intact unless also listed in `denyReadDirs`.
+    const denyWriteDirs = uniqueSafePaths(policy.denyWriteDirs ?? []);
+    if (denyWriteDirs.length > 0) {
+        const entries = denyWriteDirs.map((dir) => `    (subpath "${escapeSbplString(dir)}")`);
+        lines.push("(deny file-write*", ...entries);
+        lines[lines.length - 1] += ")";
+    }
+
     // `file-read-data` blocks reading bytes and listing dirs while keeping `lstat` on parents usable.
     const denyFiles = uniqueSafePaths(policy.denyReadFiles);
     if (denyFiles.length > 0) {
