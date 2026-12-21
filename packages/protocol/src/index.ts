@@ -202,6 +202,10 @@ export type {
     McpTransportKind,
     ModelInputKind,
     PermissionRequestKind,
+    SandboxBackend,
+    SandboxConfig,
+    SandboxStatus,
+    SandboxUnavailableReason,
     TacoGlobalConfigShape,
     TacoGlobalConfigView,
 } from "./config.js";

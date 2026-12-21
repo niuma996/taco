@@ -18,6 +18,7 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
+import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import { currentBotTurnGovernance, resolveEffectiveBotGovernance } from "../bots/botTurnContext.ts";
 import { isMasterBot } from "../bots/masterAccessPolicy.ts";
@@ -60,6 +61,8 @@ import type {
     ThinkingLevel,
 } from "../runtime/pi/types.ts";
 import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
+import { resolveWorkspaceSandboxPolicy } from "../sandbox/policyResolver.ts";
+import { defaultSandboxManager } from "../sandbox/sandboxManager.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
 import type { ImChannelContext } from "../tags/index.ts";
@@ -110,6 +113,7 @@ import {
     assembleWorkspaceTools,
     listVisibleDeferredTools,
     type ToolAccessPolicy,
+    type WorkspaceToolBuilderOptions,
     type WorkspaceToolsBuilder,
 } from "./toolAssembly.ts";
 import {
@@ -696,7 +700,7 @@ export class WorkspaceRuntime extends EventEmitter {
             resolveImPolicy: () => this.resolveImPolicy(),
             worktreeStart: this.worktreeStart,
         });
-        const toolOptions = {
+        const toolOptions: WorkspaceToolBuilderOptions = {
             tools: options.tools,
             executionCwd: this.executionCwd,
             taskAdapter: this.taskAdapter,
@@ -709,6 +713,37 @@ export class WorkspaceRuntime extends EventEmitter {
             isWorktreeAvailable: () => this.worktreeAvailable,
             artifactStore: options.artifactStore,
             isPublishArtifactEnabled: options.isPublishArtifactEnabled,
+            createSessionSandboxResolver:
+                ({ sessionId, isPlanActive, hasPublishArtifact }) =>
+                (ctx) => {
+                    const sessionKind =
+                        ctx.sessionKind ?? (sessionId ? this.getSessionKind(sessionId) : "main");
+                    const isLocalMain = sessionKind === "main" && !isIm;
+                    return {
+                        manager: defaultSandboxManager,
+                        policy: resolveWorkspaceSandboxPolicy({
+                            cwd: ctx.env.cwd,
+                            executionCwd: this.executionCwd,
+                            getAssociatedRoots: () => this.associatedRoots(),
+                            sessionKind,
+                            isIm,
+                            isBotScope: this.scope.kind === "bot",
+                            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
+                            isPlanActive,
+                            isReadOnlyTurn: () =>
+                                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode ===
+                                "read-only",
+                            ...(isLocalMain && sessionId && hasPublishArtifact()
+                                ? {
+                                      artifactStagingDir: sessionArtifactStagingDir(
+                                          this.workspaceKey,
+                                          sessionId,
+                                      ),
+                                  }
+                                : {}),
+                        }),
+                    };
+                },
         };
         // Extension declarations live in this workspace, not in a process-wide
         // table: two workspaces may declare the same tool name with different

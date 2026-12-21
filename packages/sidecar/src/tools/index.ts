@@ -31,7 +31,7 @@ import { createMemoryTool } from "./memory.ts";
 import { readPdf, readPdfBytes } from "./pdfIntercept.ts";
 import { createPlanEnterTool } from "./planEnter.ts";
 import { createPlanExitTool } from "./planExit.ts";
-import { createShellTool } from "./shellTool.ts";
+import { createShellTool, type ShellSandboxResolver } from "./shellTool.ts";
 import { createTaskCreateTool } from "./taskCreate.ts";
 import { createTaskListTool } from "./taskList.ts";
 import { createTaskUpdateTool } from "./taskUpdate.ts";
@@ -63,6 +63,7 @@ export function defaultTools(opts?: {
     permissionBroker?: PermissionBroker;
     sessionId?: SessionId;
     disabledTools?: string[];
+    resolveSandbox?: ShellSandboxResolver;
 }): TacoTool[] {
     // pi-agent-core owns read/write/edit's schema and execute; we add the
     // prompt-routing metadata on top so the system-prompt builder has a
@@ -182,8 +183,9 @@ export function defaultToolsWithTasks(
     permissionBroker?: PermissionBroker,
     disabledTools?: string[],
     artifactStore?: ArtifactStore,
+    resolveSandbox?: ShellSandboxResolver,
 ): TacoTool[] {
-    const tools = defaultTools({ permissionBroker, sessionId, disabledTools });
+    const tools = defaultTools({ permissionBroker, sessionId, disabledTools, resolveSandbox });
     tools.push(createTodoWriteTool(store, baseDir, taskAdapter, sessionId));
     tools.push(createTaskCreateTool(store, baseDir, taskAdapter, sessionId));
     tools.push(createTaskUpdateTool(store, baseDir, taskAdapter, sessionId));

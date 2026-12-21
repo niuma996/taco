@@ -40,6 +40,7 @@ import {
     validateProviderExtraModels,
     validateProviderHiddenModels,
     validateRetentionDays,
+    validateSandboxConfig,
     validateThinkingLevel,
     validateUserAgent,
 } from "./configValidators.ts";
@@ -62,6 +63,7 @@ export {
     validateInstructionsConfig,
     validateMcpServers,
     validateProviderExtraModels,
+    validateSandboxConfig,
 };
 
 export interface ResolvedTacoConfig {
@@ -307,6 +309,14 @@ function mergeGlobalConfigPatch(
     if ("systemPrompt" in patch) next.systemPrompt = cleared(patch.systemPrompt);
     if ("commandPermissions" in patch) {
         next.commandPermissions = validateCommandPermissions(patch.commandPermissions, "patch");
+    }
+    if ("sandbox" in patch) {
+        if (patch.sandbox === undefined) {
+            next.sandbox = undefined;
+        } else {
+            const validated = validateSandboxConfig(patch.sandbox, "patch");
+            next.sandbox = validated ? { ...(current.sandbox ?? {}), ...validated } : undefined;
+        }
     }
     if ("commandPermissionsEdit" in patch) {
         if ("commandPermissions" in patch)

@@ -121,6 +121,9 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
     "allow": ["git status", "ls *", "npm test *"],
     "deny": ["git push *", "rm -rf *"]
   },
+  "sandbox": {
+    "enabled": true
+  },
   "customProviders": [
     {
       "id": "custom:abcd1234",
@@ -193,6 +196,25 @@ Baseten、Vercel AI Gateway）→ `liteModel` → 当前会话模型 → 默认�
 不再继续向下回退；仅当该层未配置、不可用或调用失败/返回畸形结果时才沿链回退，且仅
 当模型明确判定放行时才自动执行，否则仍保留确认流程。在 `"full"`
 模式下，除命中用户 `deny` 黑名单会询问、提权命令仍硬拒绝外，其余命令全部放行。
+
+#### 命令沙箱（`sandbox`）
+
+OS 级命令沙箱独立于 `commandPermissions.mode` 生效（即使开启 `"full"` 完全访问模式，沙箱仍默认保持开启，必须显式关闭）：
+
+```json
+{
+  "sandbox": {
+    "enabled": true
+  }
+}
+```
+
+- 未配置时默认开启（`true`）。开关修改后对下一条 `shell` 命令即时生效，无需重启 sidecar。
+- 网络访问默认保持放行。本地（非 IM）会话默认同时放行常见纯包/构建缓存目录（macOS：`~/Library/Caches`、`~/Library/pnpm`、`~/.npm`、`~/.cache`；Linux：`~/.cache`、`~/.npm`、`~/.local/share/pnpm`），确保 `npm`/`pnpm`/`uv`/`pip`/`go` 等工具链开箱可用，同时不放行 `~/.config`、`~/.local/bin`、`~/.cargo/bin`、`~/.ssh` 等配置与可执行目录。
+- **macOS**：基于 `/usr/bin/sandbox-exec`（Seatbelt）将写入限制在工作区、关联/授权目录、临时目录与本地工具链缓存内，并阻止读写 `$TACO_HOME/{taco.json,desktop.json,channels,signing}`。
+- **Linux**：基于 `bwrap`（bubblewrap）隔离 PID/IPC/UTS 命名空间并只读挂载根目录，仅对已存在的授权目录和本地工具链缓存开启可写 `--bind`；当祖先目录可写时先对 `$TACO_HOME` 做 `--ro-bind` 锁定以防抢先创建未生成凭据文件，最后遮蔽凭据路径；不可用时上报 `bwrap_not_found` 或 `bwrap_userns_blocked`（失败探针短 TTL 后自动重试）。
+- **Windows**：当前诚实降级为透传，并在 `sandboxStatus` 中上报 `windows_unsupported`。
+- 仅限桌面设置修改：`configPatch` 工具与 `config.patch` RPC 会拒绝修改 `sandbox`，防止模型自行关闭沙箱边界。
 
 支持的 key：
 

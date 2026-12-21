@@ -24,6 +24,7 @@ import {
     type McpServerConfig,
     type McpTransportKind,
     THINKING_LEVELS as PROTOCOL_THINKING_LEVELS,
+    type SandboxConfig,
 } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { validatePermissionRule } from "../permissions/shellRuleMatching.ts";
@@ -714,4 +715,22 @@ export function validateCommandPermissions(
             : {}),
         ...(decisionModel ? { decisionModel } : {}),
     };
+}
+
+/** Validate and normalize the `sandbox` field; undefined or null leaves it unset (enabled by default). */
+export function validateSandboxConfig(value: unknown, source: string): SandboxConfig | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "object" || Array.isArray(value)) {
+        throw new Error(`invalid sandbox from ${source}: expected object`);
+    }
+    const obj = value as Record<string, unknown>;
+    if (obj.enabled !== undefined && typeof obj.enabled !== "boolean") {
+        throw new Error(`invalid sandbox from ${source}: enabled must be a boolean`);
+    }
+    return obj.enabled === undefined ? {} : { enabled: obj.enabled };
+}
+
+/** OS command sandboxing defaults to enabled unless explicitly set to `false`. */
+export function isSandboxEnabled(config: SandboxConfig | undefined): boolean {
+    return config?.enabled !== false;
 }

@@ -8,11 +8,15 @@ import { StringDecoder } from "node:string_decoder";
 import { HIDDEN_WINDOWS_SPAWN } from "../lib/hiddenWindowsSpawn.ts";
 import { isInjectedEnvKey, scrubbedProcessEnv } from "../runtime/models/providerKeyStore.ts";
 import type { TextContent } from "../runtime/pi/types.ts";
+import type { SandboxManager } from "../sandbox/sandboxManager.ts";
+import type { SandboxPolicy, SandboxWrapResult } from "../sandbox/types.ts";
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 /** How long `close` still gets after SIGKILL before the wait is abandoned. */
 const FORCE_SETTLE_DELAY_MS = 500;
+const SANDBOX_DENY_RE =
+    /Operation not permitted|Read-only file system|EPERM|EROFS|sandbox-exec:|bwrap:/i;
 
 /**
  * Escalate even after a POSIX group leader exits: descendants can still hold
@@ -118,6 +122,7 @@ export async function runShell(
          * escalation window instead of waiting out the real 5s.
          */
         sigkillDelayMs?: number;
+        sandbox?: { manager: SandboxManager; policy: SandboxPolicy };
     },
 ): Promise<ShellExecResult> {
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -132,19 +137,39 @@ export async function runShell(
         Object.entries(opts.env ?? process.env).filter(([k]) => !isInjectedEnvKey(k)),
     );
 
-    // POSIX: the command runs under its own process group so `killProcessTree`
-    // can reach every process it starts. Windows uses taskkill /T without
-    // detaching, so commands do not open a separate console window.
+    const wrapped: SandboxWrapResult | undefined = opts.sandbox
+        ? await opts.sandbox.manager.wrap(
+              { command, args: spawnArgs, cwd: opts.cwd, env: childEnv },
+              opts.sandbox.policy,
+          )
+        : undefined;
+    if (opts.signal?.aborted) {
+        throw new Error("Operation aborted");
+    }
+    const effectiveSpec = wrapped?.spec ?? {
+        command,
+        args: spawnArgs,
+        cwd: opts.cwd,
+        env: childEnv,
+    };
+
+    // POSIX: both branches run in their own process group so `killProcessTree`
+    // can kill grandchildren spawned inside shell or sandbox wrappers.
     const child =
-        spawnArgs === null
-            ? spawn(command, {
-                  cwd: opts.cwd,
+        effectiveSpec.args === null
+            ? spawn(effectiveSpec.command, {
+                  cwd: effectiveSpec.cwd,
                   shell: true,
-                  env: childEnv,
+                  env: effectiveSpec.env,
                   detached: process.platform !== "win32",
                   ...HIDDEN_WINDOWS_SPAWN,
               })
-            : spawn(command, spawnArgs, { cwd: opts.cwd, env: childEnv, ...HIDDEN_WINDOWS_SPAWN });
+            : spawn(effectiveSpec.command, [...effectiveSpec.args], {
+                  cwd: effectiveSpec.cwd,
+                  env: effectiveSpec.env,
+                  detached: process.platform !== "win32",
+                  ...HIDDEN_WINDOWS_SPAWN,
+              });
 
     let stdout = "";
     let stderr = "";
@@ -200,31 +225,34 @@ export async function runShell(
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
-    const exitCode = await new Promise<number>((resolvePromise) => {
-        let settled = false;
-        const settle = (code: number) => {
-            if (settled) return;
-            settled = true;
-            resolvePromise(code);
-        };
-        child.once("close", (code) => settle(code ?? 0));
-        child.once("error", () => settle(-1));
-        // `close` needs every holder of the inherited stdout/stderr pipes gone.
-        // A descendant that left the process group (setsid, double-fork, a
-        // detached spawn) survives the group kill and keeps them open, so it
-        // never fires — and the abort awaiting this call never settles. Drop
-        // the pipes and end the wait instead.
-        forceSettle = () => {
-            child.stdout?.destroy();
-            child.stderr?.destroy();
-            settle(-1);
-        };
-    });
-
-    clearTimeout(timer);
-    if (sigkillTimer) clearTimeout(sigkillTimer);
-    if (forceSettleTimer) clearTimeout(forceSettleTimer);
-    opts.signal?.removeEventListener("abort", onAbort);
+    let exitCode: number;
+    try {
+        exitCode = await new Promise<number>((resolvePromise) => {
+            let settled = false;
+            const settle = (code: number) => {
+                if (settled) return;
+                settled = true;
+                resolvePromise(code);
+            };
+            child.once("close", (code) => settle(code ?? 0));
+            child.once("error", () => settle(-1));
+            // `close` needs every holder of the inherited stdout/stderr pipes gone.
+            // A descendant that left the process group (setsid, double-fork, a
+            // detached spawn) survives the group kill and keeps them open, so it
+            // never fires — and the abort awaiting this call never settles. Drop
+            // the pipes and end the wait instead.
+            forceSettle = () => {
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+                settle(-1);
+            };
+        });
+    } finally {
+        clearTimeout(timer);
+        if (sigkillTimer) clearTimeout(sigkillTimer);
+        if (forceSettleTimer) clearTimeout(forceSettleTimer);
+        opts.signal?.removeEventListener("abort", onAbort);
+    }
 
     // Flush any bytes the decoder buffered waiting for the rest of a multibyte
     // sequence. On a clean UTF-8 stream this returns "".
@@ -238,6 +266,16 @@ export async function runShell(
     if (outStr) parts.push(outStr);
     if (errStr) parts.push(`[stderr]\n${errStr}`);
     if (interrupted) parts.push(`[interrupted after ${timeoutMs}ms]`);
+    if (
+        wrapped?.applied &&
+        exitCode !== 0 &&
+        !interrupted &&
+        (SANDBOX_DENY_RE.test(stderr) || SANDBOX_DENY_RE.test(stdout))
+    ) {
+        parts.push(
+            `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches, as well as Taco credential paths, are restricted]`,
+        );
+    }
     if (exitCode !== 0 && !interrupted) parts.push(`[exit code: ${exitCode}]`);
 
     return {

@@ -25,6 +25,7 @@ import { RuleChip } from "../ui/RuleChip.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "../ui/SettingsSection.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import { DecisionProviderModal } from "./DecisionProviderModal.tsx";
 import { ModelMenu } from "./ModelMenu";
@@ -52,6 +53,23 @@ export function PermissionsTab({
     const deny = config.deny ?? [];
 
     const permissionMode = normalizePermissionMode(config.mode);
+    const sandboxEnabled = global.sandbox?.enabled ?? true;
+    const sandboxStatus = global.sandboxStatus;
+    const sandboxActive = sandboxEnabled && sandboxStatus?.available === true;
+    const sandboxBackendLabel =
+        sandboxStatus?.backend === "seatbelt"
+            ? "macOS Seatbelt"
+            : sandboxStatus?.backend === "bwrap"
+              ? "Linux Bubblewrap"
+              : "";
+    const sandboxUnavailableMessage =
+        sandboxStatus?.reason === "windows_unsupported"
+            ? t("settings.sandboxUnavailableWindows")
+            : sandboxStatus?.reason === "bwrap_not_found"
+              ? t("settings.sandboxUnavailableBwrapMissing")
+              : sandboxStatus?.reason === "bwrap_userns_blocked"
+                ? t("settings.sandboxUnavailableBwrapUserns")
+                : t("settings.sandboxUnavailableGeneric");
 
     const decisionOptions = classifierOptions ?? [];
     const configuredDecision = config.decisionModel;
@@ -146,8 +164,49 @@ export function PermissionsTab({
                 </p>
                 {permissionMode === "full" && (
                     <Callout tone="warn" role="alert">
-                        {t("settings.permissionsFullWarn")}
+                        {sandboxActive
+                            ? t("settings.permissionsFullWarn")
+                            : t("settings.permissionsFullUnsandboxedWarn")}
                     </Callout>
+                )}
+            </SettingsSection>
+            <SettingsSection
+                title={t("settings.sandboxTitle")}
+                action={
+                    !sandboxEnabled ? (
+                        <Badge tone="neutral" size="xs">
+                            {t("settings.sandboxBadgeOff")}
+                        </Badge>
+                    ) : sandboxActive ? (
+                        <Badge tone="ok" size="xs">
+                            {t("settings.sandboxBadgeActive", { backend: sandboxBackendLabel })}
+                        </Badge>
+                    ) : sandboxStatus ? (
+                        <Badge tone="warn" size="xs">
+                            {t("settings.sandboxBadgeUnavailable")}
+                        </Badge>
+                    ) : undefined
+                }
+            >
+                <SettingsRow
+                    title={t("settings.sandboxEnableTitle")}
+                    description={t("settings.sandboxEnableDesc")}
+                    control={
+                        <Switch
+                            label={t("settings.sandboxEnableTitle")}
+                            checked={sandboxEnabled}
+                            disabled={saving}
+                            onChange={(enabled) =>
+                                void save({
+                                    kind: "global",
+                                    patch: { sandbox: { enabled } },
+                                }).catch(() => {})
+                            }
+                        />
+                    }
+                />
+                {sandboxEnabled && sandboxStatus && !sandboxStatus.available && (
+                    <Callout tone="info">{sandboxUnavailableMessage}</Callout>
                 )}
             </SettingsSection>
             <SettingsSection

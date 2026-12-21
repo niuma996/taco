@@ -19,9 +19,16 @@ import type {
     ExecutionToolContext,
     TextContent,
 } from "../runtime/pi/types.ts";
+import type { SandboxManager } from "../sandbox/sandboxManager.ts";
+import type { SandboxPolicy } from "../sandbox/types.ts";
+import type { TacoToolContext } from "./context.ts";
 import { DEFAULT_TIMEOUT_MS, runShell } from "./shell.ts";
 
 export type ShellTool = AgentHarnessTool<ExecutionToolContext>;
+
+export type ShellSandboxResolver = (
+    ctx: ExecutionToolContext & Partial<TacoToolContext>,
+) => { manager: SandboxManager; policy: SandboxPolicy } | undefined;
 
 const shellSchema = Type.Object({
     command: Type.String({ description: "The shell command to execute." }),
@@ -148,6 +155,7 @@ function getShellDescription(): string {
 export function createShellTool(opts?: {
     permissionBroker?: PermissionBroker;
     sessionId?: string;
+    resolveSandbox?: ShellSandboxResolver;
 }): ShellTool {
     return {
         name: "shell",
@@ -164,10 +172,11 @@ export function createShellTool(opts?: {
             toolCallId: string,
             params: ShellToolInput,
             _onUpdate: unknown,
-            { env }: ExecutionToolContext,
+            toolContext: ExecutionToolContext & Partial<TacoToolContext>,
             _invocation: unknown,
             piContext: Context,
         ): Promise<ShellToolResult> {
+            const { env } = toolContext;
             // pi 0.85 carries cancellation on the Context rather than a
             // dedicated parameter.
             const signal = piContext.abortSignal;
@@ -183,11 +192,25 @@ export function createShellTool(opts?: {
                     return deniedResult(decision.denialReason);
                 }
             }
+            const sandbox = opts?.resolveSandbox?.(toolContext);
             const inspection = fixedGitInspection(params.command);
-            const execution = { cwd: env.cwd, timeoutMs: params.timeout, signal };
+            const execution = {
+                cwd: env.cwd,
+                timeoutMs: params.timeout,
+                signal,
+                ...(sandbox ? { sandbox } : {}),
+            };
             const result = inspection
                 ? await runShell("git", gitArguments(env.cwd, inspection), {
                       ...execution,
+                      ...(sandbox
+                          ? {
+                                sandbox: {
+                                    manager: sandbox.manager,
+                                    policy: { ...sandbox.policy, readOnly: true },
+                                },
+                            }
+                          : {}),
                       env: { ...gitEnvironment(), GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
                   })
                 : process.platform === "win32"

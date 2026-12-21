@@ -33,6 +33,8 @@ export interface ChannelInstanceConfig {
 
 export interface TacoGlobalConfigShape {
     commandPermissions?: CommandPermissionConfig;
+    /** OS-level command sandbox settings. Enabled by default when unset. */
+    sandbox?: SandboxConfig;
     defaultModel?: string;
     defaultProvider?: string;
     /**
@@ -177,6 +179,28 @@ export interface CommandPermissionConfig {
     /** Optional model (`provider/id` or id) used in `auto` mode to review commands
      *  that static analysis cannot approve (`decisionModel -> liteModel -> session/defaultModel`). */
     decisionModel?: string;
+}
+
+export type SandboxBackend = "seatbelt" | "bwrap" | "none";
+
+export type SandboxUnavailableReason =
+    | "disabled"
+    | "bwrap_not_found"
+    | "bwrap_userns_blocked"
+    | "seatbelt_unavailable"
+    | "windows_unsupported"
+    | "platform_unsupported";
+
+export interface SandboxConfig {
+    /** Enable OS-level command sandboxing on supported platforms. Defaults to true when unset. */
+    enabled?: boolean;
+}
+
+export interface SandboxStatus {
+    backend: SandboxBackend;
+    available: boolean;
+    reason?: SandboxUnavailableReason;
+    detail?: string;
 }
 export interface CommandEvaluation {
     behavior: "allow" | "ask" | "deny";
@@ -461,6 +485,8 @@ export interface TacoGlobalConfigView
     apiKeys?: Record<string, MaskedKey>;
     channels?: ChannelInstanceConfigView[];
     mcpServers?: McpServerConfigView[];
+    /** Read-only runtime probe status for OS-level command sandboxing. */
+    sandboxStatus?: SandboxStatus;
 }
 
 /**

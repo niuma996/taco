@@ -24,6 +24,7 @@ import {
 import type { TacoTool } from "../tools/index.ts";
 import { defaultToolsWithTasks } from "../tools/index.ts";
 import { createPublishArtifactTool } from "../tools/publishArtifact.ts";
+import type { ShellSandboxResolver } from "../tools/shellTool.ts";
 import { orderTools } from "../tools/toolOrder.ts";
 import { createWorktreeStartTool } from "../tools/worktreeStart.ts";
 import type { DeferredToolRegistry } from "./harness/deferredToolRegistry.ts";
@@ -152,6 +153,12 @@ export interface WorkspaceToolBuilderOptions {
     artifactStore?: ArtifactStore;
     /** Whether `publishArtifact` may be injected for this workspace (default: true). */
     isPublishArtifactEnabled?: () => boolean;
+    /** Builds the per-session OS sandbox policy resolver for the shell tool. */
+    createSessionSandboxResolver?: (args: {
+        sessionId: SessionId;
+        isPlanActive: () => boolean;
+        hasPublishArtifact: () => boolean;
+    }) => ShellSandboxResolver;
 }
 
 export type WorkspaceToolsBuilder = (
@@ -184,20 +191,6 @@ export function createWorkspaceToolBuilder(
 ): WorkspaceToolsBuilder {
     const extensionTools = options.extensions?.toolsWithSource() ?? [];
     return (sessionId: SessionId, taskState: SessionTaskState): AssembledToolSet => {
-        const base =
-            options.tools ??
-            defaultToolsWithTasks(
-                taskState.taskStore,
-                taskState.tasksDir,
-                taskState.planState,
-                options.executionCwd,
-                options.taskAdapter,
-                options.planAdapter,
-                sessionId,
-                options.permissionBroker,
-                undefined,
-                options.artifactStore,
-            );
         const policy = options.resolveImPolicy();
         const toolPolicy: ToolAccessPolicy | undefined =
             options.resolveToolPolicy?.() ??
@@ -212,6 +205,26 @@ export function createWorkspaceToolBuilder(
                 toolPolicy.fsTools === undefined ||
                 toolPolicy.fsTools === false ||
                 toolPolicy.fsTools === "allow");
+        const resolveSandbox = options.createSessionSandboxResolver?.({
+            sessionId,
+            isPlanActive: () => taskState.planState.active,
+            hasPublishArtifact: () => publishAllowed && artifactStore !== undefined,
+        });
+        const base =
+            options.tools ??
+            defaultToolsWithTasks(
+                taskState.taskStore,
+                taskState.tasksDir,
+                taskState.planState,
+                options.executionCwd,
+                options.taskAdapter,
+                options.planAdapter,
+                sessionId,
+                options.permissionBroker,
+                undefined,
+                options.artifactStore,
+                resolveSandbox,
+            );
         const publish =
             publishAllowed && artifactStore ? createPublishArtifactTool(artifactStore) : undefined;
         const isBotGroupSession = isBotGroupSessionId(sessionId);

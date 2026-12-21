@@ -126,6 +126,9 @@ below).
     "allow": ["git status", "ls *", "npm test *"],
     "deny": ["git push *", "rm -rf *"]
   },
+  "sandbox": {
+    "enabled": true
+  },
   "customProviders": [
     {
       "id": "custom:abcd1234",
@@ -208,6 +211,43 @@ unavailable, or failing classifier calls fall back down the chain, and only
 explicit `"allow"` verdicts run without prompting. In `"full"` mode, all commands
 run without prompting except user `deny` rules (`ask`) and privilege-escalation
 commands (`deny`).
+
+### Command sandbox (`sandbox`)
+
+OS-level command sandboxing constrains `shell` subprocesses independently of
+`commandPermissions.mode` (even in `"full"` mode, disabling the sandbox is an
+explicit choice):
+
+```json
+{
+  "sandbox": {
+    "enabled": true
+  }
+}
+```
+
+- Defaults to enabled (`true`) when unset. Changes take effect on the next
+  `shell` command without restarting the sidecar.
+- Outbound network access remains allowed by default. Local (non-IM) sessions
+  also allow standard package/build cache directories (`~/Library/Caches`,
+  `~/Library/pnpm`, `~/.npm`, `~/.cache` on macOS; `~/.cache`, `~/.npm`,
+  `~/.local/share/pnpm` on Linux) so `npm`, `pnpm`, `uv`, `pip`, `go`, and
+  similar toolchains work out of the box without exposing executable or config
+  directories (`~/.config`, `~/.local/bin`, `~/.cargo/bin`, `~/.ssh`).
+- **macOS**: uses `/usr/bin/sandbox-exec` (Seatbelt) to restrict writes to the
+  workspace, associated/authorized directories, temp directories, and local
+  toolchain caches, while blocking read/write access to
+  `$TACO_HOME/{taco.json,desktop.json,channels,signing}`.
+- **Linux**: uses `bwrap` (bubblewrap) with PID/IPC/UTS namespace isolation,
+  a read-only root, writable binds for authorized directories and local
+  toolchain caches, read-only remounting of `$TACO_HOME` when an ancestor is
+  writable, and credential masking. Reports `bwrap_not_found` or
+  `bwrap_userns_blocked` when unavailable (failed probes retry automatically
+  after a short TTL).
+- **Windows**: currently falls back cleanly without OS sandboxing and reports
+  `windows_unsupported` in `sandboxStatus`.
+- Desktop-settings only: `configPatch` and `config.patch` refuse modifications
+  to `sandbox` so a model cannot disable its own containment boundary.
 
 ### Safe view (returned by `settings.get` / `settings.write`)
 

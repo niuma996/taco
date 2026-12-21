@@ -17,6 +17,7 @@ import { asSessionId, BOT_CWD_PREFIX, ErrorCodes, IM_CWD_PREFIX } from "@taco-ai
 import { updateGlobalConfigAsync, validateCommandPermissions } from "../../config/config.ts";
 import { PRODUCT_NAME_EDIT_GUIDANCE } from "../../config/productIdentity.ts";
 import { createLogger } from "../../lib/logger.ts";
+import { defaultSandboxManager } from "../../sandbox/sandboxManager.ts";
 import { patchFields } from "../../tools/config.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { toView } from "./settings.ts";
@@ -68,6 +69,12 @@ export function registerConfigHandlers(): void {
                         `assistant in standard-engine prompts. ${PRODUCT_NAME_EDIT_GUIDANCE}`,
                 );
             }
+            if ("sandbox" in patch) {
+                throw new RpcHandlerError(
+                    ErrorCodes.InvalidParams,
+                    "config.patch: sandbox is not settable here — change it in desktop settings",
+                );
+            }
             const fields = patchFields(patch);
             if (fields.length === 0) {
                 throw new RpcHandlerError(
@@ -107,7 +114,8 @@ export function registerConfigHandlers(): void {
                     };
                 });
                 await server.refreshConfiguration();
-                const global = toView(next);
+                const sandboxStatus = await defaultSandboxManager.getStatus();
+                const global = toView(next, sandboxStatus);
                 log.info(`config patched: ${fields.join(", ")}`);
                 return { approved: true, fields, global };
             } catch (e) {

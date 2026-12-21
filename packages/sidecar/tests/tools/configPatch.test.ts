@@ -255,4 +255,25 @@ describe("configPatch tool through handler and persistence", () => {
             );
         });
     }
+
+    it("refuses sandbox modifications via both configPatch tool and config.patch RPC", async () => {
+        const { configPatch } = createConfigTools();
+        await assert.rejects(
+            invokeTool(configPatch, { patch: { sandbox: { enabled: false } } }, context()),
+            /sandbox is not settable here/,
+        );
+        await assert.rejects(
+            callMethod("config.patch", {
+                cwd: "/workspace",
+                workspace: { getSessionKind: () => "main" },
+                params: {
+                    workspace: "/workspace",
+                    sessionId: "main-session",
+                    toolCallId: "tc-sandbox",
+                    patch: { sandbox: { enabled: false } },
+                },
+            }),
+            /sandbox is not settable here/,
+        );
+    });
 });

@@ -97,7 +97,7 @@ const configPatchSchema = Type.Object({
                 "fields. Explicit allow/deny arrays REPLACE the stored list; [] clears it. " +
                 "Omitted arrays stay unchanged. Any other field is refused — API keys, " +
                 "providers, MCP servers, channels and the outbound User-Agent are entered in " +
-                'Authorized directories, `commandPermissions.mode: "full"`, and ' +
+                'Authorized directories, `sandbox`, `commandPermissions.mode: "full"`, and ' +
                 "`commandPermissions.decisionModel` cannot be changed here (desktop settings only).",
         },
     ),
@@ -281,6 +281,12 @@ function createConfigPatch(): TacoTool {
                 throw new Error(
                     "configPatch: productName is not settable here — it renames the assistant " +
                         `in standard-engine prompts. ${PRODUCT_NAME_EDIT_GUIDANCE}`,
+                );
+            }
+            if ("sandbox" in patch) {
+                throw new Error(
+                    "configPatch: sandbox is not settable here — OS command sandboxing can only be " +
+                        "changed in the desktop settings pane (Permissions → Command sandbox).",
                 );
             }
             // The patch schema keeps unknown properties (the RPC envelope is

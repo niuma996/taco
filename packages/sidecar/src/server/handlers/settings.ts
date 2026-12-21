@@ -12,6 +12,7 @@
 import type {
     ChannelInstanceConfigView,
     GlobalConfigPatch,
+    SandboxStatus,
     TacoGlobalConfigShape,
     TacoGlobalConfigView,
 } from "@taco-ai/protocol";
@@ -19,6 +20,7 @@ import { ErrorCodes } from "@taco-ai/protocol";
 import { readGlobalConfig, saveGlobalConfigAsync } from "../../config/config.ts";
 import { readStoredProductName } from "../../config/productIdentity.ts";
 import type { ServerRpcSurface } from "../../runtime/serverRpcSurface.ts";
+import { defaultSandboxManager } from "../../sandbox/sandboxManager.ts";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 import { mcpServerToView } from "./mcpView.ts";
 
@@ -57,9 +59,25 @@ function channelInstanceToView(
 }
 
 /** Map a raw `TacoGlobalConfigShape` to its safe `TacoGlobalConfigView`. */
-export function toView(raw: TacoGlobalConfigShape): TacoGlobalConfigView {
+export function toView(
+    raw: TacoGlobalConfigShape,
+    sandboxStatus?: SandboxStatus,
+): TacoGlobalConfigView {
+    const rawSandbox =
+        raw.sandbox && typeof raw.sandbox === "object" && !Array.isArray(raw.sandbox)
+            ? raw.sandbox
+            : undefined;
     const v: TacoGlobalConfigView = {
         commandPermissions: raw.commandPermissions,
+        ...(rawSandbox !== undefined
+            ? {
+                  sandbox:
+                      typeof rawSandbox.enabled === "boolean"
+                          ? { enabled: rawSandbox.enabled }
+                          : {},
+              }
+            : {}),
+        ...(sandboxStatus ? { sandboxStatus } : {}),
         defaultModel: raw.defaultModel,
         defaultProvider: raw.defaultProvider,
         liteModel: raw.liteModel,
@@ -103,7 +121,8 @@ async function applyGlobalConfigPatch(
 ): Promise<TacoGlobalConfigView> {
     const next = await saveGlobalConfigAsync(globalPatch);
     await server.refreshConfiguration();
-    return toView(next);
+    const sandboxStatus = await defaultSandboxManager.getStatus();
+    return toView(next, sandboxStatus);
 }
 
 export function registerSettingsHandlers(): void {
@@ -111,7 +130,8 @@ export function registerSettingsHandlers(): void {
         // params is currently unused; structure is kept for future
         // workspace-scoped layering.
         void params;
-        return { global: toView(readGlobalConfig()) };
+        const sandboxStatus = await defaultSandboxManager.getStatus();
+        return { global: toView(readGlobalConfig(), sandboxStatus) };
     });
 
     registerMethod("settingsWrite", false, async ({ params, server }) => {

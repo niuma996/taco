@@ -27,6 +27,8 @@ import {
     formatDeferredToolsForSystemPrompt,
 } from "../../prompts/formatCatalogForSystemPrompt.ts";
 import type { EnvironmentContext } from "../../prompts/index.ts";
+import { resolveWorkspaceSandboxPolicy } from "../../sandbox/policyResolver.ts";
+import { defaultSandboxManager } from "../../sandbox/sandboxManager.ts";
 import type { ResolveExtensionFileAccess } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import { createShellTool } from "../../tools/shellTool.ts";
@@ -131,6 +133,14 @@ export async function prepareChildAttach(
         const shell = createShellTool({
             permissionBroker: readonlyBroker,
             sessionId: args.sessionId,
+            resolveSandbox: (ctx) => ({
+                manager: defaultSandboxManager,
+                policy: resolveWorkspaceSandboxPolicy({
+                    cwd: ctx.env.cwd,
+                    executionCwd: ctx.env.cwd,
+                    forceReadOnly: true,
+                }),
+            }),
         });
         // The tool schema and routing guide must describe the isolated broker,
         // not advertise commands or approval routes it will always refuse.

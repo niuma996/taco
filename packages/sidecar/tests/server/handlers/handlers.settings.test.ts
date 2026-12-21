@@ -2,9 +2,10 @@ import { strict as assert } from "node:assert";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "node:test";
-import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId, type TacoGlobalConfigView } from "@taco-ai/protocol";
 import { readGlobalConfig, saveGlobalConfig } from "../../../src/config/config.ts";
 import { ProviderKeyStore } from "../../../src/runtime/models/providerKeyStore.ts";
+import { defaultSandboxManager } from "../../../src/sandbox/sandboxManager.ts";
 import { maskKey, toView } from "../../../src/server/handlers/settings.ts";
 import { registerBuiltinMethods } from "../../../src/server/methods.ts";
 import { SidecarServer } from "../../../src/server/server.ts";
@@ -51,7 +52,10 @@ describe("settings.write on a real server", () => {
         const result = await write({ apiKeys: { anthropic: key } });
         assert.equal(server.providerKeyStore.get("anthropic"), key);
         assert.equal(readGlobalConfig().apiKeys?.anthropic, key);
-        assert.deepEqual(result.global, toView(readGlobalConfig()));
+        assert.deepEqual(
+            result.global,
+            toView(readGlobalConfig(), await defaultSandboxManager.getStatus()),
+        );
         assert.ok(!JSON.stringify(result).includes(key));
         assert.equal(broadcasts.mock.callCount(), 1);
     });
@@ -202,6 +206,38 @@ describe("settings.write on a real server", () => {
         await assert.rejects(write({ productName: "Acme\nCorp" }), /invalid productName/);
         assert.equal(readFileSync(join(home, "taco.json"), "utf8"), before);
         assert.equal(refresh.mock.callCount(), 0);
+    });
+
+    it("persists sandbox enabled toggle and exposes runtime sandboxStatus", async () => {
+        const disabled = await write({ sandbox: { enabled: false } });
+        const disabledView = disabled.global as TacoGlobalConfigView;
+        assert.deepEqual(readGlobalConfig().sandbox, { enabled: false });
+        assert.deepEqual(disabledView.sandbox, { enabled: false });
+        assert.equal(typeof disabledView.sandboxStatus?.available, "boolean");
+        assert.ok(disabledView.sandboxStatus?.backend);
+
+        const enabled = await write({ sandbox: { enabled: true } });
+        const enabledView = enabled.global as TacoGlobalConfigView;
+        assert.deepEqual(readGlobalConfig().sandbox, { enabled: true });
+        assert.deepEqual(enabledView.sandbox, { enabled: true });
+
+        await assert.rejects(write({ sandbox: { enabled: "yes" } }), /invalid sandbox/);
+    });
+
+    it("tolerates null or malformed sandbox entries in toView without throwing", () => {
+        assert.equal(
+            toView({ sandbox: null } as unknown as Parameters<typeof toView>[0]).sandbox,
+            undefined,
+        );
+        assert.equal(
+            toView({ sandbox: [] } as unknown as Parameters<typeof toView>[0]).sandbox,
+            undefined,
+        );
+        assert.deepEqual(
+            toView({ sandbox: { enabled: "false" } } as unknown as Parameters<typeof toView>[0])
+                .sandbox,
+            {},
+        );
     });
 
     it("rejects invalid lite thinking levels before changing disk or runtime", async (t) => {

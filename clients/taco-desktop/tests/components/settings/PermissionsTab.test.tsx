@@ -287,7 +287,10 @@ describe("PermissionsTab — shared primitives", () => {
         }));
         const fullClient = {
             settingsGet: async () => ({
-                global: { commandPermissions: { mode: "full", allow: [], deny: [] } },
+                global: {
+                    commandPermissions: { mode: "full", allow: [], deny: [] },
+                    sandboxStatus: { backend: "seatbelt", available: true },
+                },
             }),
             settingsWrite,
         } as unknown as TacoClient;
@@ -558,5 +561,86 @@ describe("PermissionsTab — approval mode while saving", () => {
                 },
             }),
         );
+    });
+});
+
+describe("PermissionsTab — command sandbox", () => {
+    it("renders runtime sandbox status badges and toggles sandbox.enabled via settingsWrite", async () => {
+        const settingsWrite = vi.fn(async () => ({
+            global: {
+                commandPermissions: { mode: "auto", allow: [], deny: [] },
+                sandbox: { enabled: false },
+                sandboxStatus: { backend: "seatbelt", available: true },
+            },
+        }));
+        const client = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "auto", allow: [], deny: [] },
+                    sandboxStatus: { backend: "seatbelt", available: true },
+                },
+            }),
+            settingsWrite,
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        const user = userEvent.setup({ delay: null });
+        render(<PermissionsTab client={client} />);
+
+        const toggle = screen.getByRole("switch", { name: "settings.sandboxEnableTitle" });
+        expect(toggle.getAttribute("aria-checked")).toBe("true");
+        expect(screen.getByText("settings.sandboxBadgeActive")).toBeTruthy();
+
+        await user.click(toggle);
+        await waitFor(() =>
+            expect(settingsWrite).toHaveBeenCalledWith({
+                global: { sandbox: { enabled: false } },
+            }),
+        );
+        await waitFor(() => {
+            expect(screen.getByText("settings.sandboxBadgeOff")).toBeTruthy();
+        });
+    });
+
+    it("shows unavailable warning and unsandboxed full-access warning on Windows fallback", async () => {
+        const client = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "full", allow: [], deny: [] },
+                    sandbox: { enabled: true },
+                    sandboxStatus: {
+                        backend: "none",
+                        available: false,
+                        reason: "windows_unsupported",
+                    },
+                },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        render(<PermissionsTab client={client} />);
+        expect(screen.getByText("settings.sandboxBadgeUnavailable")).toBeTruthy();
+        expect(screen.getByText("settings.sandboxUnavailableWindows")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsFullUnsandboxedWarn")).toBeTruthy();
+    });
+
+    it("shows unsandboxed full-access warning when sandboxStatus is missing", async () => {
+        const client = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "full", allow: [], deny: [] },
+                    sandbox: { enabled: true },
+                },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(client);
+
+        render(<PermissionsTab client={client} />);
+        expect(screen.getByText("settings.permissionsFullUnsandboxedWarn")).toBeTruthy();
     });
 });
