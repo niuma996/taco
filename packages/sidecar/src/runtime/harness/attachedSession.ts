@@ -987,6 +987,7 @@ export class AttachedSession extends EventEmitter {
             {
                 cwd: args.env.cwd,
                 models: args.models,
+                sessionKind: args.sessionKind,
                 getThinkingLevel: () => attached.getThinkingLevel(),
                 getUiLocale: () => attached.uiLocale,
                 // Lazy accessor — the workspace holds the resolved InstructionsConfig

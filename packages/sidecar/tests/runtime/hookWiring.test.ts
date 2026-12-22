@@ -216,4 +216,47 @@ describe("hookWiring — shared configuration sources", () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+
+    it("skips <instructions> context injection for subagent sessions", async () => {
+        const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const { join } = await import("node:path");
+        const root = mkdtempSync(join(tmpdir(), "taco-hook-subagent-"));
+        try {
+            writeFileSync(join(root, "CLAUDE.md"), "Parent claude instructions");
+            writeFileSync(join(root, "DESIGN.md"), "Parent design instructions");
+            const instructionsConfig = {
+                enabled: true,
+                files: { claudeMd: true, designMd: true },
+            };
+
+            const subagent = makeHarness();
+            await wireHarnessHooks(subagent.harness, minimalLane, {
+                cwd: root,
+                sessionKind: "subagent",
+                getInstructionsConfig: () => instructionsConfig,
+                getThinkingLevel: () => "off",
+                models: createModels(),
+            });
+            const subagentOutput = await fireAll(subagent.contextHandlers);
+            assert.ok(
+                !subagentOutput.includes("<instructions"),
+                `subagent must not inject <instructions> via context hook, got: ${JSON.stringify(subagentOutput)}`,
+            );
+
+            const main = makeHarness();
+            await wireHarnessHooks(main.harness, minimalLane, {
+                cwd: root,
+                sessionKind: "main",
+                getInstructionsConfig: () => instructionsConfig,
+                getThinkingLevel: () => "off",
+                models: createModels(),
+            });
+            const mainOutput = await fireAll(main.contextHandlers);
+            assert.ok(mainOutput.includes("Parent claude instructions"));
+            assert.ok(mainOutput.includes("Parent design instructions"));
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
 });

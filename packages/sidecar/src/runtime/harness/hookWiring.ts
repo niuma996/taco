@@ -189,6 +189,8 @@ export interface HookWiringOptions {
      */
     getInstructionsConfig?: () => InstructionsConfig | undefined;
     configSources?: WorkspaceConfigSources;
+    /** Session role. Defaults to main when omitted; subagents skip `<instructions>` tail injection because `AgentSpawner` inherits them via the system prompt. */
+    readonly sessionKind?: "main" | "subagent";
     /** User-level memory store — injects `<memory>` tag on every context build. */
     memoryStore?: MemoryContextSource;
     /** Thunk returning the current session's task / plan state, used by the active_tasks hook. */
@@ -434,15 +436,21 @@ function wireProtocolContextHooks(
     // 1. strip `drop` policy tags before LLM conversion
     disposers.push(onContext(buildDropPolicyContextHook()));
     // 2. append `<instructions>` (CLAUDE.md) when missing or changed.
-    disposers.push(
-        onContext(
-            buildInstructionsContextHook({
-                cwd: opts.cwd,
-                sources: opts.configSources,
-                getConfig: opts.getInstructionsConfig ?? (() => undefined),
-            }),
-        ),
-    );
+    // Subagents inherit instructions at spawn/attach via `AgentSpawner` in the
+    // system prompt (no mid-run hot-reload for already-running children); that
+    // preserves the KV cache and avoids duplicate tail injection and skewed
+    // context estimates.
+    if (opts.sessionKind !== "subagent") {
+        disposers.push(
+            onContext(
+                buildInstructionsContextHook({
+                    cwd: opts.cwd,
+                    sources: opts.configSources,
+                    getConfig: opts.getInstructionsConfig ?? (() => undefined),
+                }),
+            ),
+        );
+    }
     // 3a. append `<associated_workspaces>` and `<artifact_staging>`
     if (opts.getAssociatedRoots) {
         disposers.push(
