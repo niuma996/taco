@@ -465,7 +465,13 @@ function patchSession(
     return {
         sessionStatesById: {
             ...ws.sessionStatesById,
-            [sid]: { ...updated, ...patch, executionRevision, lastAccess },
+            [sid]: {
+                ...updated,
+                ...patch,
+                ...(patch.messages ? { subagentInputVersion: updated.subagentInputVersion } : {}),
+                executionRevision,
+                lastAccess,
+            },
         },
     };
 }

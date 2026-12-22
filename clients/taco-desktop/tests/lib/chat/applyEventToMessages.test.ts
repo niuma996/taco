@@ -126,6 +126,111 @@ describe("applyEventToMessages — message lifecycle", () => {
         assert.equal(after.tools, before.tools);
         assert.equal(after.thinking, before.thinking);
     });
+
+    it("message_update.thinking_* 保留 tools 引用且不修改原消息；suppressed 与 no-op 返回原数组引用", () => {
+        const start = asEv({
+            type: "message_start",
+            message: { timestamp: "t1", role: "assistant" },
+        });
+        const started = applyEventToMessages([], start, baseOpts).messages;
+        const withTool = applyEventToMessages(
+            started,
+            asEv({ type: "tool_start", toolCallId: "tc-1", toolName: "bash", args: { cmd: "ls" } }),
+            baseOpts,
+        ).messages;
+        const before = withTool[0] as Extract<UiMessage, { kind: "assistant" }>;
+
+        // Suppressed thinking is a pure no-op.
+        const suppressed = applyEventToMessages(
+            withTool,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "secret" },
+            }),
+            { suppressedThinking: true, now: NOW },
+        ).messages;
+        assert.equal(suppressed, withTool);
+
+        // No-op sub-events skip cloning and return the original messages reference.
+        const noop = applyEventToMessages(
+            withTool,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "toolcall_delta", contentIndex: 0, delta: "{}" },
+            }),
+            baseOpts,
+        ).messages;
+        assert.equal(noop, withTool);
+
+        // thinking_delta targeting a missing block is a no-op.
+        const missingBlockDelta = applyEventToMessages(
+            withTool,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "plan" },
+            }),
+            baseOpts,
+        ).messages;
+        assert.equal(missingBlockDelta, withTool);
+
+        // thinking_start / thinking_delta / thinking_end preserve tools reference and stay pure.
+        const afterStart = applyEventToMessages(
+            withTool,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+            }),
+            baseOpts,
+        ).messages;
+        // Empty thinking_delta is a no-op and returns the original messages reference.
+        const emptyThinkingDelta = applyEventToMessages(
+            afterStart,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "" },
+            }),
+            baseOpts,
+        ).messages;
+        assert.equal(emptyThinkingDelta, afterStart);
+
+        const afterDelta = applyEventToMessages(
+            afterStart,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "plan" },
+            }),
+            baseOpts,
+        ).messages;
+        const afterEnd = applyEventToMessages(
+            afterDelta,
+            asEv({
+                type: "message_update",
+                message: { timestamp: "t1", role: "assistant" },
+                assistantMessageEvent: {
+                    type: "thinking_end",
+                    contentIndex: 0,
+                    content: "plan done",
+                },
+            }),
+            baseOpts,
+        ).messages;
+        const startMsg = afterStart[0] as Extract<UiMessage, { kind: "assistant" }>;
+        const deltaMsg = afterDelta[0] as Extract<UiMessage, { kind: "assistant" }>;
+        const endMsg = afterEnd[0] as Extract<UiMessage, { kind: "assistant" }>;
+        assert.equal(startMsg.tools, before.tools);
+        assert.equal(deltaMsg.tools, before.tools);
+        assert.equal(endMsg.tools, before.tools);
+        assert.equal(before.thinking.length, 0);
+        assert.equal(startMsg.thinking[0]?.thinking, "");
+        assert.equal(deltaMsg.thinking[0]?.thinking, "plan");
+        assert.equal(endMsg.thinking[0]?.thinking, "plan done");
+    });
 });
 
 describe("applyEventToMessages — thinking suppressed", () => {

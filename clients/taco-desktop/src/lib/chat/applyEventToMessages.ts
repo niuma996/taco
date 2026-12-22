@@ -5,7 +5,8 @@
  *  - Pure: doesn't read external state. All dependencies (messages /
  *    suppressedThinking) come in as parameters, so reducers see a snapshot
  *    of state without stale closures.
- *  - Immutability: never mutates the input `messages`; returns a new array.
+ *  - Immutability: never mutates the input `messages`; returns a new array
+ *    when changed (or the input reference on no-ops).
  *  - No unstable time sources (Date.now, etc.) — callers pass `now` so tests
  *    stay deterministic.
  *  - Messages only: run-lifecycle (run_start / run_end) and queue events
@@ -53,6 +54,14 @@ function cloneAssistant(a: AssistantMessage): AssistantMessage {
     return {
         ...a,
         tools: a.tools.map((t) => ({ ...t })),
+        thinking: a.thinking.map((b) => ({ ...b })),
+    };
+}
+
+/** Clone only the thinking array so streaming thinking updates preserve `tools` reference identity. */
+function cloneAssistantThinking(a: AssistantMessage): AssistantMessage {
+    return {
+        ...a,
         thinking: a.thinking.map((b) => ({ ...b })),
     };
 }
@@ -147,13 +156,26 @@ function handleMessageUpdate(
     const target = messages[idx];
     if (target?.kind !== "assistant") return { messages };
     let updated: AssistantMessage;
-    if (sub.type === "text_delta") {
-        if (!sub.delta) return { messages };
-        updated = { ...target, text: target.text + sub.delta };
-    } else {
-        // Clone the assistant bubble before mutating, to keep the pure-function contract.
-        updated = cloneAssistant(target);
-        applyAssistantSubEvent(updated, sub, opts);
+    switch (sub.type) {
+        case "text_delta":
+            if (!sub.delta) return { messages };
+            updated = { ...target, text: target.text + sub.delta };
+            break;
+        case "thinking_start":
+        case "thinking_delta":
+        case "thinking_end":
+            if (opts.suppressedThinking) return { messages };
+            if (sub.type === "thinking_delta") {
+                const block = target.thinking[sub.contentIndex ?? 0];
+                if (!sub.delta || !block || block.redacted) return { messages };
+            }
+            updated = cloneAssistantThinking(target);
+            applyAssistantThinkingEvent(updated, sub, opts);
+            break;
+        default:
+            // text_start / text_end / start / done / error and toolcall_* events
+            // (handled separately via tool_*) do not modify the assistant bubble here.
+            return { messages };
     }
     const next = messages.slice();
     next[idx] = updated;
@@ -453,54 +475,33 @@ function handleToolEnd(
 }
 
 /**
- * Apply a single assistantMessageEvent sub-event (text / thinking / toolcall)
- * to the assistant bubble. Mutates the bubble in place, but callers MUST
- * pass a cloned copy (see cloneAssistant) to honor the pure-function contract.
+ * Apply a single thinking_* sub-event to the assistant bubble. Mutates the
+ * bubble in place, so callers MUST pass a cloned copy (see cloneAssistantThinking).
  */
-function applyAssistantSubEvent(
+function applyAssistantThinkingEvent(
     assistant: AssistantMessage,
     sub: AssistantMessageSubEvent,
     opts: ApplyEventOpts,
 ): void {
-    switch (sub.type) {
-        case "thinking_start":
-        case "thinking_delta":
-        case "thinking_end":
-            if (opts.suppressedThinking) break;
-            if (sub.type === "thinking_start") {
-                const idx = sub.contentIndex ?? 0;
-                assistant.thinking[idx] = { thinking: "", startedAt: opts.now };
-            } else if (sub.type === "thinking_delta") {
-                const idx = sub.contentIndex ?? 0;
-                const block = assistant.thinking[idx];
-                if (block && !block.redacted && sub.delta) block.thinking += sub.delta;
-            } else {
-                const idx = sub.contentIndex ?? 0;
-                const block = assistant.thinking[idx];
-                if (block) {
-                    block.endedAt = opts.now;
-                    block.completedCount = (block.completedCount ?? 0) + 1;
-                    block.thinking = sub.content || block.thinking;
-                    const finalBlock = sub.partial?.content?.[idx];
-                    if (finalBlock && finalBlock.type === "thinking" && finalBlock.redacted) {
-                        block.redacted = true;
-                        block.thinking = "";
-                    }
-                }
+    if (sub.type === "thinking_start") {
+        const idx = sub.contentIndex ?? 0;
+        assistant.thinking[idx] = { thinking: "", startedAt: opts.now };
+    } else if (sub.type === "thinking_delta") {
+        const idx = sub.contentIndex ?? 0;
+        const block = assistant.thinking[idx];
+        if (block && !block.redacted && sub.delta) block.thinking += sub.delta;
+    } else {
+        const idx = sub.contentIndex ?? 0;
+        const block = assistant.thinking[idx];
+        if (block) {
+            block.endedAt = opts.now;
+            block.completedCount = (block.completedCount ?? 0) + 1;
+            block.thinking = sub.content || block.thinking;
+            const finalBlock = sub.partial?.content?.[idx];
+            if (finalBlock && finalBlock.type === "thinking" && finalBlock.redacted) {
+                block.redacted = true;
+                block.thinking = "";
             }
-            break;
-        case "text_delta":
-            if (sub.delta) assistant.text += sub.delta;
-            break;
-        case "text_start":
-        case "text_end":
-        case "toolcall_start":
-        case "toolcall_delta":
-        case "toolcall_end":
-        case "start":
-        case "done":
-        case "error":
-            // toolcall_* events are handled separately via tool_*.
-            break;
+        }
     }
 }

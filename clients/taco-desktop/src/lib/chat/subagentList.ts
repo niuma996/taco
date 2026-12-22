@@ -280,6 +280,40 @@ export function deriveSubagents(
     });
 }
 
+/**
+ * Memoized wrapper around `deriveSubagents` keyed by `subagentInputVersion` and
+ * the background records so streaming text/thinking deltas reuse the previous
+ * `SubagentEntry[]` reference — skipping `deriveSubagents`, downstream `useMemo`
+ * derivations in `SubagentPanel`, and `useRightPanelAutoOpen` effects.
+ */
+export function createSubagentSelector(): (
+    inputVersion: number,
+    messages: readonly UiMessage[],
+    backgroundSubagents?: Readonly<Record<string, BackgroundSubagentState>>,
+    backgroundRunIds?: Readonly<Record<string, string>>,
+) => SubagentEntry[] {
+    let cached: {
+        inputVersion: number;
+        backgroundSubagents: Readonly<Record<string, BackgroundSubagentState>> | undefined;
+        backgroundRunIds: Readonly<Record<string, string>> | undefined;
+        entries: SubagentEntry[];
+    } | null = null;
+    return (inputVersion, messages, backgroundSubagents, backgroundRunIds) => {
+        if (
+            cached !== null &&
+            cached.inputVersion === inputVersion &&
+            (inputVersion > 0 || messages.length === 0) &&
+            cached.backgroundSubagents === backgroundSubagents &&
+            cached.backgroundRunIds === backgroundRunIds
+        ) {
+            return cached.entries;
+        }
+        const entries = deriveSubagents(messages, backgroundSubagents, backgroundRunIds);
+        cached = { inputVersion, backgroundSubagents, backgroundRunIds, entries };
+        return entries;
+    };
+}
+
 /** Compact elapsed time: seconds under a minute, then minutes, then hours. */
 export function formatSubagentElapsed(ms: number): string {
     const totalSeconds = Math.max(0, Math.floor(ms / 1000));

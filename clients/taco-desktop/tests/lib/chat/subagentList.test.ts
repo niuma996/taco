@@ -8,8 +8,15 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 
-import type { UiMessage, UiToolCall } from "../../../src/lib/chat/chatUtils";
+import { applyEventToMessages } from "../../../src/lib/chat/applyEventToMessages";
+import type { SessionEventLike, UiMessage, UiToolCall } from "../../../src/lib/chat/chatUtils";
 import {
+    createSessionState,
+    getSessionState,
+    updateSessionMessages,
+} from "../../../src/lib/chat/sessionState";
+import {
+    createSubagentSelector,
     deriveSubagents,
     filterSubagents,
     formatSubagentElapsed,
@@ -17,6 +24,11 @@ import {
     shouldAutoOpen,
     subagentDotState,
 } from "../../../src/lib/chat/subagentList";
+import {
+    createEmptyWorkspace,
+    type WorkspaceState,
+    workspacesReducer,
+} from "../../../src/lib/chat/workspaceReducer";
 
 /** Assistant message carrying the given tool calls; ts is irrelevant to derivation. */
 function asst(id: string, tools: UiToolCall[]): UiMessage {
@@ -585,5 +597,167 @@ describe("deriveSubagents — current turn through continuation", () => {
             ]),
         ]);
         assert.equal(entries[0]?.isCurrentTurn, true);
+    });
+});
+
+describe("createSubagentSelector", () => {
+    it("reuses the entries array across streaming text/thinking deltas and recomputes on tool/background/session changes", () => {
+        const selector = createSubagentSelector();
+        const opts = { suppressedThinking: false, now: 100 };
+        const bg = { "call-1": "running" as const };
+        const runIds = { "call-1": "run-1" };
+
+        let s = updateSessionMessages(createSessionState(), [asst("live-asst-1", [agentTool()])]);
+        const initial = selector(s.subagentInputVersion, s.messages, bg, runIds);
+        assert.equal(initial.length, 1);
+
+        // text_delta keeps subagentInputVersion and entries reference stable.
+        s = updateSessionMessages(
+            s,
+            applyEventToMessages(
+                s.messages,
+                {
+                    type: "message_update",
+                    message: { timestamp: "1", role: "assistant" },
+                    assistantMessageEvent: { type: "text_delta", delta: "hi" },
+                } as unknown as SessionEventLike,
+                opts,
+            ).messages,
+        );
+        assert.equal(selector(s.subagentInputVersion, s.messages, bg, runIds), initial);
+
+        // thinking_start / thinking_delta keep subagentInputVersion and entries reference stable.
+        s = updateSessionMessages(
+            s,
+            applyEventToMessages(
+                s.messages,
+                {
+                    type: "message_update",
+                    message: { timestamp: "1", role: "assistant" },
+                    assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+                } as unknown as SessionEventLike,
+                opts,
+            ).messages,
+        );
+        s = updateSessionMessages(
+            s,
+            applyEventToMessages(
+                s.messages,
+                {
+                    type: "message_update",
+                    message: { timestamp: "1", role: "assistant" },
+                    assistantMessageEvent: {
+                        type: "thinking_delta",
+                        contentIndex: 0,
+                        delta: "thinking",
+                    },
+                } as unknown as SessionEventLike,
+                opts,
+            ).messages,
+        );
+        assert.equal(selector(s.subagentInputVersion, s.messages, bg, runIds), initial);
+
+        // Background record change recomputes.
+        const settled = selector(
+            s.subagentInputVersion,
+            s.messages,
+            { "call-1": "completed" },
+            runIds,
+        );
+        assert.notEqual(settled, initial);
+        assert.equal(settled[0]?.status, "ok");
+
+        // New tool call advances subagentInputVersion and recomputes.
+        s = updateSessionMessages(
+            s,
+            applyEventToMessages(
+                s.messages,
+                {
+                    type: "tool_start",
+                    toolCallId: "call-2",
+                    toolName: "agent",
+                    args: { subagent_type: "Plan", description: "plan" },
+                } as unknown as SessionEventLike,
+                opts,
+            ).messages,
+        );
+        const withSecond = selector(s.subagentInputVersion, s.messages, bg, runIds);
+        assert.notEqual(withSecond, initial);
+        assert.equal(withSecond.length, 2);
+
+        // Switching to another session recomputes even when both hold non-empty messages.
+        const other = updateSessionMessages(createSessionState(), [
+            asst("other-asst", [
+                agentTool({ id: "other-call", details: { subSessionId: "sub-x" } }),
+            ]),
+        ]);
+        const otherEntries = selector(other.subagentInputVersion, other.messages, {}, {});
+        assert.notEqual(otherEntries, withSecond);
+        assert.equal(otherEntries[0]?.subSessionId, "sub-x");
+    });
+
+    it("recomputes after RESTORE_SESSION_SNAPSHOT with runtime replaces messages", () => {
+        const selector = createSubagentSelector();
+        let state: Record<string, WorkspaceState> = { "/w": createEmptyWorkspace("/w") };
+        state = workspacesReducer(state, {
+            type: "RESTORE_SESSION_SNAPSHOT",
+            cwd: "/w",
+            sid: "s1",
+            sessionKind: "main",
+            messages: [asst("m1", [agentTool()])],
+            runtime: {
+                operation: null,
+                pendingAskUserToolCallIds: [],
+                inFlightAgentToolCallIds: [],
+                settledBackgroundSubSessionIds: [],
+                pendingCommandPermissions: [],
+                queues: [],
+                tools: [],
+            },
+        });
+        const firstSession = getSessionState(state["/w"], "s1");
+        assert.ok(firstSession);
+        const firstEntries = selector(
+            firstSession.subagentInputVersion,
+            firstSession.messages,
+            firstSession.backgroundSubagents,
+            firstSession.backgroundRunIds,
+        );
+        assert.equal(firstEntries.length, 1);
+
+        state = workspacesReducer(state, {
+            type: "RESTORE_SESSION_SNAPSHOT",
+            cwd: "/w",
+            sid: "s1",
+            sessionKind: "main",
+            messages: [
+                asst("m1", [
+                    agentTool(),
+                    agentTool({
+                        id: "call-2",
+                        details: { subSessionId: "sub-2", agentType: "Plan" },
+                    }),
+                ]),
+            ],
+            runtime: {
+                operation: null,
+                pendingAskUserToolCallIds: [],
+                inFlightAgentToolCallIds: [],
+                settledBackgroundSubSessionIds: [],
+                pendingCommandPermissions: [],
+                queues: [],
+                tools: [],
+            },
+        });
+        const secondSession = getSessionState(state["/w"], "s1");
+        assert.ok(secondSession);
+        assert.ok(secondSession.subagentInputVersion > firstSession.subagentInputVersion);
+        const secondEntries = selector(
+            secondSession.subagentInputVersion,
+            secondSession.messages,
+            secondSession.backgroundSubagents,
+            secondSession.backgroundRunIds,
+        );
+        assert.equal(secondEntries.length, 2);
     });
 });

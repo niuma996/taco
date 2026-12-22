@@ -42,6 +42,13 @@ export interface SessionState {
     cacheBytes: number;
     lastAccess: number;
     revision: number;
+    /**
+     * Globally monotonic version bumped when `messages` changes in a way that can
+     * affect `deriveSubagents`. Relies on assistant `tools` arrays (and their
+     * elements/details) remaining immutable — any tool mutation must replace the
+     * `tools` array reference.
+     */
+    subagentInputVersion: number;
     executionRevision?: number;
     operation?: NonNullable<SessionSnapshot["runtime"]>["operation"];
     historyRequestRevision?: number;
@@ -70,6 +77,7 @@ const SESSION_CACHE_BYTE_BUDGET = 8 * 1024 * 1024;
 export const SESSION_CACHE_ACTIVE_BYTE_BUDGET = 2 * 1024 * 1024;
 const transcriptMessageBytes = new WeakMap<UiMessage, number>();
 const transcriptEncoder = new TextEncoder();
+let nextSubagentInputVersion = 0;
 
 export function createSessionState(): SessionState {
     return {
@@ -86,6 +94,7 @@ export function createSessionState(): SessionState {
         cacheBytes: 0,
         lastAccess: 0,
         revision: 0,
+        subagentInputVersion: 0,
         messageVersions: {},
         pending: false,
         queued: [],
@@ -158,10 +167,17 @@ export function updateSessionMessages(session: SessionState, messages: UiMessage
                     const messageVersions = { ...session.messageVersions, [lastKey]: revision };
                     const cacheBytes =
                         session.cacheBytes - messageBytes(prevLast) + messageBytes(nextLast);
+                    const subagentUnchanged =
+                        prevLast.kind === "assistant" &&
+                        nextLast.kind === "assistant" &&
+                        prevLast.tools === nextLast.tools;
                     return {
                         ...session,
                         messages,
                         revision,
+                        subagentInputVersion: subagentUnchanged
+                            ? session.subagentInputVersion
+                            : ++nextSubagentInputVersion,
                         messageVersions,
                         cacheBytes,
                     };
@@ -180,6 +196,7 @@ export function updateSessionMessages(session: SessionState, messages: UiMessage
         ...session,
         messages,
         revision,
+        subagentInputVersion: ++nextSubagentInputVersion,
         messageVersions,
         cacheBytes: transcriptBytes(messages),
     };

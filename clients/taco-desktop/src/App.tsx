@@ -79,7 +79,7 @@ import { useT, useUiLanguage } from "./i18n/useI18n";
 import type { UiMessage } from "./lib/chat/chatUtils";
 import type { ConversationTarget } from "./lib/chat/conversationDrafts";
 import { getSessionState, type SessionState } from "./lib/chat/sessionState";
-import { deriveSubagents } from "./lib/chat/subagentList";
+import { createSubagentSelector } from "./lib/chat/subagentList";
 import {
     readPersistedSidebarCollapsed,
     writePersistedSidebarCollapsed,
@@ -250,11 +250,18 @@ export default function App() {
             });
     }, [activeCwd, activeSid, client, pushNotification, t]);
 
-    // Subagent list for the session-bar awareness dot. Derived here as well as
-    // inside SubagentPanel because the dot must render while the panel is shut.
-    const subagentEntries = useMemo(
-        () => deriveSubagents(messages, backgroundSubagents, backgroundRunIds),
-        [messages, backgroundSubagents, backgroundRunIds],
+    // Subagent list shared by the session-bar awareness dot and SubagentPanel.
+    // Gated by subagentInputVersion so streaming text/thinking deltas preserve
+    // the array reference and skip re-deriving subagent entries.
+    const selectSubagentsRef = useRef<ReturnType<typeof createSubagentSelector> | null>(null);
+    if (selectSubagentsRef.current === null) {
+        selectSubagentsRef.current = createSubagentSelector();
+    }
+    const subagentEntries = selectSubagentsRef.current(
+        activeRuntime?.subagentInputVersion ?? 0,
+        messages,
+        backgroundSubagents,
+        backgroundRunIds,
     );
 
     // Drop the panel's selection when the session or workspace changes: the id

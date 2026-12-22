@@ -1314,3 +1314,53 @@ test("updateSessionMessages tail fast path matches full version and byte account
     assert.equal(s4.cacheBytes, exactBytes(s4.messages));
     assert.deepEqual(s4.messageVersions, { "user:1": 3, "assistant:2": 4 });
 });
+
+test("updateSessionMessages keeps subagentInputVersion stable across tail text/thinking updates", () => {
+    const u1 = plainUser("prompt", "u1");
+    const tools = [
+        {
+            id: "call-1",
+            name: "agent",
+            args: { subagent_type: "Explore", description: "scan" },
+            status: "running" as const,
+            details: { subSessionId: "sub-1", agentType: "Explore" },
+        },
+    ];
+    const a1: UiMessage = {
+        id: "live-asst-1",
+        kind: "assistant",
+        text: "hello",
+        ts: 2,
+        tools,
+        thinking: [{ thinking: "hmm", startedAt: 1 }],
+    };
+    const s1 = updateSessionMessages(createSessionState(), [u1, a1]);
+    assert.ok(s1.subagentInputVersion > 0);
+
+    // Same tail assistant tools reference -> subagentInputVersion stays put.
+    const s2 = updateSessionMessages(s1, [u1, { ...a1, text: "hello world" }]);
+    assert.equal(s2.subagentInputVersion, s1.subagentInputVersion);
+
+    const s3 = updateSessionMessages(s2, [
+        u1,
+        { ...s2.messages[1], thinking: [{ thinking: "hmm ok", startedAt: 1 }] } as UiMessage,
+    ]);
+    assert.equal(s3.subagentInputVersion, s1.subagentInputVersion);
+
+    // Changed tools reference -> advances.
+    const s4 = updateSessionMessages(s3, [
+        u1,
+        { ...(s3.messages[1] as Extract<UiMessage, { kind: "assistant" }>), tools: [...tools] },
+    ]);
+    assert.ok(s4.subagentInputVersion > s3.subagentInputVersion);
+
+    // Non-tail replacement -> advances.
+    const s4Tail = s4.messages[1];
+    assert.ok(s4Tail);
+    const s5 = updateSessionMessages(s4, [{ ...u1, text: "edited" }, s4Tail]);
+    assert.ok(s5.subagentInputVersion > s4.subagentInputVersion);
+
+    // Append -> advances.
+    const s6 = updateSessionMessages(s5, [...s5.messages, plainUser("follow-up", "u2")]);
+    assert.ok(s6.subagentInputVersion > s5.subagentInputVersion);
+});
