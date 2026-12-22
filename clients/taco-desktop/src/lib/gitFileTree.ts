@@ -1,6 +1,11 @@
 import type { GitFileChange } from "@taco-ai/protocol";
 import { type DirectoryListing, filterEntries, sortEntries } from "./fileTypes";
 
+export interface GitLineStats {
+    additions: number;
+    deletions: number;
+}
+
 const priority: Record<GitFileChange["kind"], number> = {
     added: 0,
     renamed: 1,
@@ -34,6 +39,7 @@ export function gitFileTree(
 ) {
     const entriesByDir = new Map(snapshot);
     const statuses = new Map<string, GitFileChange>();
+    const stats = new Map<string, GitLineStats>();
     for (const change of changes) {
         if (!Object.hasOwn(priority, change.kind)) continue;
         const parts = change.path.replace(/\/$/, "").split("/");
@@ -43,6 +49,8 @@ export function gitFileTree(
         )
             continue;
         let parent = "";
+        const prefixes: string[] = [];
+        let visible = true;
         for (let index = 0; index < parts.length; index++) {
             const name = parts[index];
             const relPath = parent ? `${parent}/${name}` : name;
@@ -53,7 +61,10 @@ export function gitFileTree(
                 kind: isDir ? ("dir" as const) : ("file" as const),
                 size: -1,
             };
-            if (!filterEntries([entry], { showHidden }).length) break;
+            if (!filterEntries([entry], { showHidden }).length) {
+                visible = false;
+                break;
+            }
             const siblings = entriesByDir.get(parent) ?? [];
             if (!siblings.some((sibling) => sibling.relPath === relPath)) {
                 entriesByDir.set(parent, sortEntries([...siblings, entry]));
@@ -61,8 +72,25 @@ export function gitFileTree(
             const previous = statuses.get(relPath);
             if (!previous || priority[change.kind] > priority[previous.kind])
                 statuses.set(relPath, change);
+            prefixes.push(relPath);
             parent = relPath;
         }
+        const additions =
+            typeof change.additions === "number" && Number.isFinite(change.additions)
+                ? Math.max(0, Math.trunc(change.additions))
+                : 0;
+        const deletions =
+            typeof change.deletions === "number" && Number.isFinite(change.deletions)
+                ? Math.max(0, Math.trunc(change.deletions))
+                : 0;
+        if (!visible || (additions === 0 && deletions === 0)) continue;
+        for (const prefix of prefixes) {
+            const current = stats.get(prefix);
+            stats.set(prefix, {
+                additions: (current?.additions ?? 0) + additions,
+                deletions: (current?.deletions ?? 0) + deletions,
+            });
+        }
     }
-    return { entriesByDir, statuses };
+    return { entriesByDir, statuses, stats };
 }

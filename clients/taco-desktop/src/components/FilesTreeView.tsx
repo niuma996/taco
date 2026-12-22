@@ -9,10 +9,17 @@ import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import { useMemo } from "react";
 import { useT } from "../i18n/useI18n";
 import type { DirectoryListing, FileEntry } from "../lib/fileTypes";
-import { gitFileTree, gitStatusLetter, gitStatusTone } from "../lib/gitFileTree";
+import { type GitLineStats, gitFileTree, gitStatusLetter, gitStatusTone } from "../lib/gitFileTree";
 import { IconSwap } from "./ui/IconSwap.tsx";
 
 const MAX_DEPTH = 8;
+
+/** Keeps a directory roll-up from eating the file name in a narrow panel. */
+function compactCount(value: number): string {
+    if (value < 1000) return String(value);
+    const thousands = value / 1000;
+    return `${thousands < 10 ? thousands.toFixed(1).replace(/\.0$/, "") : Math.round(thousands)}k`;
+}
 
 export interface FilesTreeViewProps {
     gitChanges?: readonly GitFileChange[];
@@ -50,6 +57,7 @@ export function FilesTreeView(props: FilesTreeViewProps) {
                 {...props}
                 entriesByDir={merged.entriesByDir}
                 statuses={merged.statuses}
+                stats={merged.stats}
             />
         </div>
     );
@@ -59,6 +67,7 @@ interface TreeRowsProps extends FilesTreeViewProps {
     rel: string;
     depth: number;
     statuses: ReadonlyMap<string, GitFileChange>;
+    stats: ReadonlyMap<string, GitLineStats>;
 }
 
 function TreeRows(props: TreeRowsProps) {
@@ -72,6 +81,7 @@ function TreeRows(props: TreeRowsProps) {
                 <TreeRow
                     key={entry.relPath}
                     statuses={props.statuses}
+                    stats={props.stats}
                     entry={entry}
                     depth={depth}
                     entriesByDir={entriesByDir}
@@ -87,6 +97,7 @@ function TreeRows(props: TreeRowsProps) {
 
 interface TreeRowProps {
     statuses: ReadonlyMap<string, GitFileChange>;
+    stats: ReadonlyMap<string, GitLineStats>;
     entry: FileEntry;
     depth: number;
     entriesByDir: DirectoryListing;
@@ -98,6 +109,7 @@ interface TreeRowProps {
 
 function TreeRow({
     statuses,
+    stats,
     entry,
     depth,
     entriesByDir,
@@ -112,13 +124,27 @@ function TreeRow({
     const isDir = entry.kind === "dir";
     const statusLabel = change ? t(isDir ? "git.folderChanges" : `git.${change.kind}`) : null;
     const statusLetter = change
-        ? isDir && change.kind !== "conflict"
-            ? "M"
+        ? isDir
+            ? change.kind === "conflict"
+                ? "U"
+                : change.kind === "added"
+                  ? "A"
+                  : "M"
             : gitStatusLetter(change)
+        : null;
+    const lineStats = stats.get(entry.relPath);
+    const additions = lineStats?.additions ?? 0;
+    const deletions = lineStats?.deletions ?? 0;
+    const hasLineStats = additions > 0 || deletions > 0;
+    const statsLabel = hasLineStats
+        ? [additions > 0 ? `+${additions}` : null, deletions > 0 ? `-${deletions}` : null]
+              .filter(Boolean)
+              .join(" ")
         : null;
     const title = [
         entry.relPath,
         statusLabel,
+        statsLabel,
         !isDir && change?.originalPath ? `${t("git.renamedFrom")}: ${change.originalPath}` : null,
         isDeleted ? t("git.deletedNoPreview") : null,
     ]
@@ -203,6 +229,16 @@ function TreeRow({
                     )}
                 </span>
                 <span className="files-tree-row-name">{entry.name}</span>
+                {hasLineStats && (
+                    <span className="files-tree-row-stats" aria-hidden="true">
+                        {additions > 0 && (
+                            <span className="files-tree-row-add">+{compactCount(additions)}</span>
+                        )}
+                        {deletions > 0 && (
+                            <span className="files-tree-row-del">-{compactCount(deletions)}</span>
+                        )}
+                    </span>
+                )}
                 {change && (
                     <span
                         className="files-tree-row-status"
@@ -216,6 +252,7 @@ function TreeRow({
             {isDir && isExpanded && (
                 <TreeRows
                     statuses={statuses}
+                    stats={stats}
                     rel={entry.relPath}
                     depth={depth + 1}
                     entriesByDir={entriesByDir}

@@ -60,6 +60,30 @@ describe("useGitWorkspace", () => {
         expect(client.gitInspect.mock.calls.length).toBeGreaterThan(1);
     });
 
+    it("refreshes the stats variant from the same init", async () => {
+        const client = {
+            gitInspect: vi.fn().mockResolvedValue({ status: "not_repository" }),
+            gitInit: vi.fn().mockImplementation(async () => {
+                client.gitInspect.mockResolvedValue(repository);
+                return repository;
+            }),
+        };
+        const { wrapper } = queryWrapper();
+        const { result } = renderHook(
+            () => [useGitWorkspace(client, "/proj"), useGitWorkspace(client, "/proj", true, true)],
+            { wrapper },
+        );
+        await waitFor(() => expect(result.current[1].data?.status).toBe("not_repository"));
+        await act(async () => {
+            await result.current[0].init();
+        });
+        await waitFor(() => expect(result.current[1].data).toEqual(repository));
+        expect(client.gitInspect).toHaveBeenLastCalledWith({
+            workspace: "/proj",
+            includeStats: true,
+        });
+    });
+
     it("does no work when the client or cwd is absent or entry is inactive", () => {
         const client = { gitInspect: vi.fn(), gitInit: vi.fn() };
         const { wrapper } = queryWrapper();

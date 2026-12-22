@@ -157,6 +157,136 @@ test("reports staged, unstaged, deleted, renamed and untracked paths relative to
     });
 });
 
+test("includeStats reports tracked and untracked line counts and skips binary or empty files", async () => {
+    const { inspectGit } = await import("../../src/git/gitService.ts");
+    await fixture(async (root) => {
+        const cwd = await repository(root);
+        await writeFile(join(cwd, "edit.txt"), "one\ntwo\nthree\n");
+        await writeFile(join(cwd, "delete.txt"), "gone\n");
+        await writeFile(join(cwd, "binary.bin"), Buffer.from([0, 1, 2]));
+        git(cwd, "add", ".");
+        git(
+            cwd,
+            "-c",
+            "user.name=Taco test",
+            "-c",
+            "user.email=test@local",
+            "commit",
+            "-m",
+            "base",
+        );
+        await writeFile(join(cwd, "edit.txt"), "one\nTWO\nthree\nfour\n");
+        await rm(join(cwd, "delete.txt"));
+        await writeFile(join(cwd, "binary.bin"), Buffer.from([0, 3, 4]));
+        await writeFile(join(cwd, "staged.txt"), "s1\ns2\ns3\n");
+        git(cwd, "add", "staged.txt");
+        await writeFile(join(cwd, "new.txt"), "a\nb\n");
+        await writeFile(join(cwd, "no-newline.txt"), "x\ny");
+        await writeFile(join(cwd, "empty.txt"), "");
+        await writeFile(join(cwd, "new-binary.bin"), Buffer.from([0, 1]));
+
+        const withoutStats = await inspectGit(cwd);
+        assert.equal(withoutStats.status, "repository");
+        if (withoutStats.status === "repository")
+            assert.equal(
+                withoutStats.changes.find((change) => change.path === "edit.txt")?.additions,
+                undefined,
+            );
+
+        const result = await inspectGit(cwd, { includeStats: true });
+        assert.equal(result.status, "repository");
+        if (result.status !== "repository") return;
+        const byPath = new Map(result.changes.map((change) => [change.path, change]));
+        assert.equal(byPath.get("edit.txt")?.additions, 2);
+        assert.equal(byPath.get("edit.txt")?.deletions, 1);
+        assert.equal(byPath.get("delete.txt")?.additions, 0);
+        assert.equal(byPath.get("delete.txt")?.deletions, 1);
+        assert.equal(byPath.get("staged.txt")?.additions, 3);
+        assert.equal(byPath.get("staged.txt")?.deletions, 0);
+        assert.equal(byPath.get("new.txt")?.additions, 2);
+        assert.equal(byPath.get("new.txt")?.deletions, 0);
+        assert.equal(byPath.get("no-newline.txt")?.additions, 2);
+        assert.equal(byPath.get("no-newline.txt")?.deletions, 0);
+        for (const path of ["binary.bin", "empty.txt", "new-binary.bin"]) {
+            assert.equal(byPath.get(path)?.additions, undefined, path);
+            assert.equal(byPath.get(path)?.deletions, undefined, path);
+        }
+    });
+});
+
+test("includeStats counts against an empty baseline before the first commit", async () => {
+    const { inspectGit } = await import("../../src/git/gitService.ts");
+    await fixture(async (root) => {
+        const cwd = join(root, "unborn");
+        await mkdir(cwd);
+        git(cwd, "init", "--initial-branch=main");
+        await writeFile(join(cwd, "staged-then-edited.txt"), "a\nb\nc\n");
+        git(cwd, "add", "staged-then-edited.txt");
+        await writeFile(join(cwd, "staged-then-edited.txt"), "A\nb\nc\nd\ne\n");
+
+        const result = await inspectGit(cwd, { includeStats: true });
+        assert.equal(result.status, "repository");
+        if (result.status !== "repository") return;
+        const change = result.changes.find((entry) => entry.path === "staged-then-edited.txt");
+        assert.equal(change?.kind, "added");
+        // The whole worktree file, including lines edited and added after staging.
+        assert.equal(change?.additions, 5);
+        assert.equal(change?.deletions, 0);
+        assert.equal(result.statsUnavailable, undefined);
+    });
+});
+
+test("includeStats bounds how much untracked content one request reads", async () => {
+    const { inspectGit } = await import("../../src/git/gitService.ts");
+    await fixture(async (root) => {
+        const cwd = await repository(root);
+        const body = "x\n".repeat(500_000);
+        for (let index = 0; index < 6; index++)
+            await writeFile(join(cwd, `big-${index}.txt`), body);
+
+        const result = await inspectGit(cwd, { includeStats: true });
+        assert.equal(result.status, "repository");
+        if (result.status !== "repository") return;
+        assert.equal(result.statsUnavailable, true);
+        const counted = result.changes.filter((change) => change.additions === 500_000);
+        // 4 MB budget over six 1 MB files: four are counted, the rest stay absent.
+        assert.equal(counted.length, 4);
+    });
+});
+
+test("includeStats keeps counts scoped to the selected subtree", async () => {
+    const { inspectGit } = await import("../../src/git/gitService.ts");
+    await fixture(async (root) => {
+        const cwd = await repository(root);
+        const sub = join(cwd, "src");
+        await mkdir(sub);
+        await writeFile(join(sub, "in.txt"), "a\n");
+        await writeFile(join(cwd, "out.txt"), "a\n");
+        git(cwd, "add", ".");
+        git(
+            cwd,
+            "-c",
+            "user.name=Taco test",
+            "-c",
+            "user.email=test@local",
+            "commit",
+            "-m",
+            "base",
+        );
+        await writeFile(join(sub, "in.txt"), "a\nb\nc\n");
+        await writeFile(join(cwd, "out.txt"), "a\nb\nc\n");
+
+        const result = await inspectGit(sub, { includeStats: true });
+        assert.equal(result.status, "repository");
+        if (result.status !== "repository") return;
+        const byPath = new Map(result.changes.map((entry) => [entry.path, entry]));
+        assert.equal(byPath.get("in.txt")?.additions, 2);
+        assert.equal(byPath.has("../out.txt"), false);
+        // The pathspec must not turn into a failed diff.
+        assert.equal(result.statsUnavailable, undefined);
+    });
+});
+
 test("handles bare and separate Git directories without deriving a checkout from commonDir", async () => {
     const { inspectGit, listGitWorktrees } = await import("../../src/git/gitService.ts");
     await fixture(async (root) => {

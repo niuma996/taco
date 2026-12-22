@@ -11,17 +11,25 @@
  *  - activeCwd change → refresh tree + clear preview
  *  - open change → loadRoot once
  */
+
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { FolderOpen, RefreshCw } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { Check, ChevronDown, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { DragHandleProps } from "../hooks/primitives/useDragResize";
 import { useFilePreview } from "../hooks/useFilePreview";
 import { useFileTree } from "../hooks/useFileTree";
 import { type GitWorkspaceClient, useGitWorkspace } from "../hooks/useGitWorkspace";
+import {
+    useWorkspaceAssociationEntries,
+    type WorkspaceAssociationsGetClient,
+} from "../hooks/useWorkspaceAssociations";
 import { useT } from "../i18n/useI18n";
 import { createFsClient, type FsClient } from "../lib/clients/fsClient";
 import { fileUrl } from "../lib/fileUrl";
+import { lastSegment } from "../lib/workspaceStorage";
 import { FilePreviewPopup } from "./FilePreviewPopup";
 import { FilesTreeView, type FilesTreeViewProps } from "./FilesTreeView";
 import { RightPanel } from "./panels/RightPanel";
@@ -32,9 +40,12 @@ import { Switch } from "./ui/Switch.tsx";
 // Shared between the switch and its visible label so clicking the text
 // toggles hidden files, matching the former wrapping <label> behavior.
 const showHiddenId = "files-show-hidden-switch";
+const EMPTY_ROOTS: readonly string[] = [];
+
+export type FilesDrawerClient = GitWorkspaceClient & WorkspaceAssociationsGetClient;
 
 export interface FilesDrawerProps {
-    client?: GitWorkspaceClient;
+    client?: FilesDrawerClient;
     open: boolean;
     activeCwd: string | null;
     onClose: () => void;
@@ -43,14 +54,56 @@ export interface FilesDrawerProps {
 }
 
 export function FilesDrawer(props: FilesDrawerProps) {
-    const { open, activeCwd, onClose, resizeHandleProps, resizeLabel } = props;
-    const { t } = useT();
+    if (!props.client) return <FilesDrawerBody {...props} />;
+    return <ConnectedFilesDrawer {...props} client={props.client} />;
+}
 
-    // Rebuild fsClient whenever activeCwd changes (the closure captures cwd).
-    const fsClient: FsClient | null = useMemo(() => {
-        if (!activeCwd) return null;
-        return createFsClient(activeCwd);
+function ConnectedFilesDrawer(props: FilesDrawerProps & { client: FilesDrawerClient }) {
+    const { activeCwd, open, client } = props;
+    const key = useMemo(
+        () => (activeCwd ? { scope: "workspace" as const, id: activeCwd } : null),
+        [activeCwd],
+    );
+    const entries = useWorkspaceAssociationEntries(client, key, open);
+    const associatedDirs = useMemo(() => {
+        const seen = new Set<string>();
+        const dirs: string[] = [];
+        for (const entry of entries ?? []) {
+            if (!entry.path || entry.path === activeCwd || seen.has(entry.path)) continue;
+            seen.add(entry.path);
+            dirs.push(entry.path);
+        }
+        return dirs;
+    }, [entries, activeCwd]);
+    return <FilesDrawerBody {...props} associatedDirs={associatedDirs} />;
+}
+
+function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly string[] }) {
+    const { open, activeCwd, onClose, resizeHandleProps, resizeLabel, associatedDirs } = props;
+    const { t } = useT();
+    const roots = associatedDirs ?? EMPTY_ROOTS;
+    const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
+    const [rootError, setRootError] = useState<string | null>(null);
+    const currentRoot =
+        selectedRoot && selectedRoot !== activeCwd && roots.includes(selectedRoot)
+            ? selectedRoot
+            : activeCwd;
+
+    useEffect(() => {
+        if (!activeCwd) return;
+        setSelectedRoot(null);
+        setRootError(null);
     }, [activeCwd]);
+
+    useEffect(() => {
+        setSelectedRoot((root) => (root && roots.includes(root) ? root : null));
+    }, [roots]);
+
+    // Rebuild fsClient whenever currentRoot changes (the closure captures cwd).
+    const fsClient: FsClient | null = useMemo(() => {
+        if (!currentRoot) return null;
+        return createFsClient(currentRoot);
+    }, [currentRoot]);
 
     const tree = useFileTree(
         // Dummy api while cwd is null; the hook only calls it from effects.
@@ -70,16 +123,34 @@ export function FilesDrawer(props: FilesDrawerProps) {
         },
     );
 
-    // Drawer open / workspace switch → refresh tree + clear preview.
+    // Drawer open / root switch → refresh tree + clear preview.
     // Merged into one effect to avoid loadRoot + refresh both firing
-    // fetchDir("") on activeCwd change. Skip I/O when open=false so a closed
+    // fetchDir("") on root change. Skip I/O when open=false so a closed
     // drawer doesn't trigger reads.
     // biome-ignore lint/correctness/useExhaustiveDependencies: tree/preview objects are rebuilt each render and can't go in deps
     useEffect(() => {
-        if (!open || !activeCwd || !fsClient) return;
+        if (!open || !currentRoot || !fsClient) return;
         void tree.refresh();
         preview.clear();
-    }, [open, activeCwd, fsClient]);
+    }, [open, currentRoot, fsClient]);
+
+    async function selectRoot(path: string) {
+        if (path === currentRoot) return;
+        // Grant first: switching into a root the FS plugin cannot read would only
+        // replace the current tree with an unexplained read error.
+        if (path !== activeCwd) {
+            try {
+                await tauriInvoke("set_fs_scope", { path });
+            } catch (error) {
+                console.warn("[taco] set_fs_scope failed:", error);
+                setRootError(t("files.grantFailed"));
+                return;
+            }
+        }
+        setRootError(null);
+        preview.clear();
+        setSelectedRoot(path === activeCwd ? null : path);
+    }
 
     // Early return after hooks: a closed panel renders nothing but keeps
     // tree/preview state alive for the next open.
@@ -95,7 +166,7 @@ export function FilesDrawer(props: FilesDrawerProps) {
                 resizeHandleProps={resizeHandleProps}
                 resizeLabel={resizeLabel}
                 actions={
-                    activeCwd && (
+                    currentRoot && (
                         <>
                             <IconButton
                                 onClick={() => {
@@ -111,13 +182,15 @@ export function FilesDrawer(props: FilesDrawerProps) {
                                 onClick={() => {
                                     // A file:// URL for a directory lands in the OS
                                     // file manager (Finder/Explorer), so the user
-                                    // sees the workspace's contents directly.
-                                    void openUrl(fileUrl(activeCwd)).catch((err: unknown) => {
+                                    // sees the current root's contents directly.
+                                    void openUrl(fileUrl(currentRoot)).catch((err: unknown) => {
                                         console.error("[taco] open workspace failed", err);
                                     });
                                 }}
-                                aria-label={t("files.revealWorkspace")}
-                                title={t("files.revealWorkspace")}
+                                aria-label={t("files.revealRoot", {
+                                    name: lastSegment(currentRoot),
+                                })}
+                                title={t("files.revealRoot", { name: lastSegment(currentRoot) })}
                             >
                                 <FolderOpen size={14} aria-hidden="true" />
                             </IconButton>
@@ -125,7 +198,7 @@ export function FilesDrawer(props: FilesDrawerProps) {
                     )
                 }
             >
-                {!activeCwd ? (
+                {!currentRoot ? (
                     // files-drawer-body gives the empty state a flex:1 base so its
                     // height:100% centering resolves against a stable height.
                     <div className="files-drawer-body">
@@ -134,6 +207,19 @@ export function FilesDrawer(props: FilesDrawerProps) {
                 ) : (
                     <div className="files-drawer-body">
                         <div className="files-tree-pane">
+                            {activeCwd && roots.length > 0 && (
+                                <FilesRootSwitcher
+                                    workspaceRoot={activeCwd}
+                                    currentRoot={currentRoot}
+                                    roots={roots}
+                                    onSelect={(path) => void selectRoot(path)}
+                                />
+                            )}
+                            {rootError && (
+                                <div className="files-preview-error" role="alert">
+                                    {rootError}
+                                </div>
+                            )}
                             {tree.error && (
                                 <div className="files-preview-error" role="alert">
                                     {t("files.loadError")}: {tree.error}
@@ -141,7 +227,7 @@ export function FilesDrawer(props: FilesDrawerProps) {
                             )}
                             <WorkspaceFilesTree
                                 client={props.client}
-                                cwd={activeCwd}
+                                cwd={currentRoot}
                                 onClearPreview={preview.clear}
                                 showHidden={tree.showHidden}
                                 entriesByDir={tree.entriesByDir}
@@ -165,8 +251,84 @@ export function FilesDrawer(props: FilesDrawerProps) {
                     </div>
                 )}
             </RightPanel>
-            {activeCwd !== null && <FilePreviewPopup preview={preview} cwd={activeCwd} />}
+            {currentRoot !== null && <FilePreviewPopup preview={preview} cwd={currentRoot} />}
         </>
+    );
+}
+
+function FilesRootSwitcher(props: {
+    workspaceRoot: string;
+    currentRoot: string;
+    roots: readonly string[];
+    onSelect: (root: string) => void;
+}) {
+    const { t } = useT();
+    const { workspaceRoot, currentRoot, roots, onSelect } = props;
+    return (
+        <div className="files-root-switcher">
+            <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                    <button
+                        type="button"
+                        className="files-root-trigger"
+                        aria-label={`${t("files.switchRoot")}: ${lastSegment(currentRoot)}`}
+                        title={currentRoot}
+                    >
+                        <Folder size={14} aria-hidden="true" />
+                        <span className="files-root-trigger-name">{lastSegment(currentRoot)}</span>
+                        <ChevronDown size={12} aria-hidden="true" />
+                    </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                        className="ui-menu files-root-menu"
+                        side="bottom"
+                        align="start"
+                        sideOffset={4}
+                        collisionPadding={8}
+                    >
+                        <DropdownMenu.RadioGroup
+                            value={currentRoot}
+                            onValueChange={(path) => {
+                                if (path !== currentRoot) onSelect(path);
+                            }}
+                        >
+                            <DropdownMenu.Label className="files-root-menu-label">
+                                {t("files.workspaceRoot")}
+                            </DropdownMenu.Label>
+                            <FilesRootMenuItem path={workspaceRoot} currentRoot={currentRoot} />
+                            <DropdownMenu.Separator className="ui-menu-separator" />
+                            <DropdownMenu.Label className="files-root-menu-label">
+                                {t("files.associatedDirs")}
+                            </DropdownMenu.Label>
+                            {roots.map((path) => (
+                                <FilesRootMenuItem
+                                    key={path}
+                                    path={path}
+                                    currentRoot={currentRoot}
+                                />
+                            ))}
+                        </DropdownMenu.RadioGroup>
+                    </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+        </div>
+    );
+}
+
+function FilesRootMenuItem(props: { path: string; currentRoot: string }) {
+    const { path, currentRoot } = props;
+    return (
+        <DropdownMenu.RadioItem className="ui-menu-item files-root-item" value={path}>
+            <Folder size={14} aria-hidden="true" />
+            <span className="files-root-item-text">
+                <span className="files-root-item-name">{lastSegment(path)}</span>
+                <span className="files-root-item-path" title={path}>
+                    {path}
+                </span>
+            </span>
+            {path === currentRoot && <Check size={14} aria-hidden="true" />}
+        </DropdownMenu.RadioItem>
     );
 }
 
@@ -190,8 +352,10 @@ function GitFilesTree({
     ...props
 }: WorkspaceFilesTreeProps & { client: GitWorkspaceClient }) {
     const { t } = useT();
-    const git = useGitWorkspace(client, cwd);
+    const git = useGitWorkspace(client, cwd, true, true);
     const changes = git.data?.status === "repository" ? git.data.changes : undefined;
+    const statsUnavailable =
+        git.data?.status === "repository" && git.data.statsUnavailable === true;
     const selectedDeleted = changes?.some(
         (change) => change.path === props.selectedRelPath && change.kind === "deleted",
     );
@@ -216,6 +380,11 @@ function GitFilesTree({
                     >
                         {t("git.retry")}
                     </Button>
+                </div>
+            )}
+            {statsUnavailable && (
+                <div className="files-git-status" role="status">
+                    {t("git.statsUnavailable")}
                 </div>
             )}
             <FilesTreeView

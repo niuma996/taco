@@ -24,9 +24,13 @@ export function useGitWorkspace(
     client: GitWorkspaceClient | undefined,
     cwd: string | null | undefined,
     active = true,
+    includeStats = false,
 ) {
     const queryClient = useQueryClient();
-    const queryKey = resourceQueryKey(client ?? disabledClient, "git", cwd);
+    // One resource, two payloads. Keeping the plain key as the prefix lets
+    // init/refresh invalidate every variant instead of only the caller's own key.
+    const baseKey = resourceQueryKey(client ?? disabledClient, "git", cwd);
+    const queryKey = includeStats ? ([...baseKey, "stats"] as const) : baseKey;
     const isVirtual = Boolean(
         cwd && (cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX)),
     );
@@ -41,10 +45,13 @@ export function useGitWorkspace(
         queryFn: ({ signal }): Promise<GitInspectResult> => {
             signal.throwIfAborted();
             if (!client || !cwd) throw new Error("No workspace");
-            return client.gitInspect({ workspace: asWorkspaceId(cwd) });
+            return client.gitInspect({
+                workspace: asWorkspaceId(cwd),
+                ...(includeStats ? { includeStats: true } : {}),
+            });
         },
     });
-    const mutationKey = [...queryKey, "init"];
+    const mutationKey = [...baseKey, "init"];
     const initializing = useIsMutating({ mutationKey, exact: true }) > 0;
     const mutation = useMutation({
         mutationKey,
@@ -54,9 +61,9 @@ export function useGitWorkspace(
         },
         onSuccess: async (result) => {
             if (!result) return;
-            await queryClient.cancelQueries({ queryKey, exact: true });
+            await queryClient.cancelQueries({ queryKey: baseKey });
             queryClient.setQueryData(queryKey, result);
-            await refreshQueries(queryClient, { queryKey, exact: true });
+            await refreshQueries(queryClient, { queryKey: baseKey });
             if (client && cwd) {
                 await refreshQueries(queryClient, {
                     queryKey: resourceQueryKey(client, "worktrees", cwd),
@@ -77,7 +84,7 @@ export function useGitWorkspace(
             await mutation.mutateAsync();
         },
         refresh: async () => {
-            if (enabled) await refreshQueries(queryClient, { queryKey, exact: true });
+            if (enabled) await refreshQueries(queryClient, { queryKey: baseKey });
         },
     };
 }

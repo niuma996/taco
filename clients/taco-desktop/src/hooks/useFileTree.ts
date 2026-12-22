@@ -33,11 +33,16 @@ export function useFileTree(api: FsClient): UseFileTreeApi {
     const [showHidden, setShowHiddenState] = useState(false);
     // Read current showHidden synchronously inside async callbacks to avoid stale closures.
     const showHiddenRef = useRef(false);
+    // Bumped whenever the cache is dropped, so a read issued against the previous
+    // root (or filter) cannot write into a tree it no longer describes.
+    const generationRef = useRef(0);
 
     const fetchDir = useCallback(
         async (rel: string) => {
+            const generation = generationRef.current;
             try {
                 const raw: FileEntry[] = await api.readDir(rel);
+                if (generation !== generationRef.current) return;
                 const filtered = sortEntries(
                     filterEntries(raw, { showHidden: showHiddenRef.current }),
                 );
@@ -48,6 +53,7 @@ export function useFileTree(api: FsClient): UseFileTreeApi {
                 });
                 setError(null);
             } catch (e) {
+                if (generation !== generationRef.current) return;
                 setError((e as Error).message);
             }
         },
@@ -78,6 +84,7 @@ export function useFileTree(api: FsClient): UseFileTreeApi {
     );
 
     const refresh = useCallback(async () => {
+        generationRef.current += 1;
         setEntriesByDir(new Map());
         setExpanded(new Set());
         await fetchDir("");
@@ -88,6 +95,7 @@ export function useFileTree(api: FsClient): UseFileTreeApi {
             showHiddenRef.current = v;
             setShowHiddenState(v);
             // Cached results for expanded dirs may reflect old filter; clear and reload root + expanded dirs with new flag (keep expanded).
+            generationRef.current += 1;
             const dirsToReload = ["", ...Array.from(expanded)];
             setEntriesByDir(new Map());
             await Promise.all(dirsToReload.map((rel) => fetchDir(rel)));

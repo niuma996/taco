@@ -22,7 +22,9 @@ function assertLocalWorkspace(workspace: string): string {
 
 export function registerGitHandlers(): void {
     registerMethod("gitInspect", false, ({ params }) =>
-        inspectGit(assertLocalWorkspace(params.workspace)),
+        inspectGit(assertLocalWorkspace(params.workspace), {
+            includeStats: params.includeStats === true,
+        }),
     );
     registerMethod(
         "gitInit",

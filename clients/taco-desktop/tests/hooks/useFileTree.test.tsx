@@ -131,6 +131,48 @@ describe("useFileTree.refresh", () => {
     });
 });
 
+describe("useFileTree root switch", () => {
+    it("discards a read that resolves after the tree was reloaded for another root", async () => {
+        let releaseOld: (entries: FileEntry[]) => void = () => {};
+        const oldApi: FsClient = {
+            readDir: vi.fn(
+                () =>
+                    new Promise<FileEntry[]>((resolve) => {
+                        releaseOld = resolve;
+                    }),
+            ),
+            readText: vi.fn(async () => ""),
+            readBinary: vi.fn(async () => new Uint8Array()),
+            sizeOf: vi.fn(async () => 0),
+        };
+        const newApi = makeApi({
+            "": [{ relPath: "notes.md", name: "notes.md", kind: "file", size: 10 }],
+        });
+        const { result, rerender } = renderHook(({ api }) => useFileTree(api), {
+            initialProps: { api: oldApi },
+        });
+
+        let pending: Promise<void> = Promise.resolve();
+        act(() => {
+            pending = result.current.loadRoot();
+        });
+        rerender({ api: newApi });
+        await act(async () => {
+            await result.current.refresh();
+        });
+
+        await act(async () => {
+            releaseOld([{ relPath: "old.md", name: "old.md", kind: "file", size: 10 }]);
+            await pending;
+        });
+
+        assert.deepEqual(
+            result.current.entriesByDir.get("")?.map((e) => e.name),
+            ["notes.md"],
+        );
+    });
+});
+
 describe("useFileTree.showHidden", () => {
     it("when toggled on, refreshes root and includes dotfiles", async () => {
         const api = makeApi({ "": rootEntries });

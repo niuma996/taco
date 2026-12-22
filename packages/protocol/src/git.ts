@@ -34,6 +34,9 @@ export interface GitFileChange {
     indexStatus: string;
     worktreeStatus: string;
     kind: "added" | "modified" | "deleted" | "renamed" | "conflict";
+    /** Lines relative to HEAD; absent for binary files, conflicts, or when stats were not requested. */
+    additions?: number;
+    deletions?: number;
 }
 
 export type GitUnavailable = { status: "missing" | "not_repository" };
@@ -43,6 +46,8 @@ export type GitInspectResult =
           status: "repository";
           repository: GitRepositoryInfo;
           changes: GitFileChange[];
+          /** Requested line counts could not be produced for every file. */
+          statsUnavailable?: boolean;
       };
 
 export interface GitWorktreeInfo {

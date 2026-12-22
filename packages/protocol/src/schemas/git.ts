@@ -1,14 +1,22 @@
 import { Type } from "typebox";
 import { workspaceIdSchema } from "./fields.js";
 
-export const gitInspectSchema = Type.Object(
+const gitWorkspaceSchema = Type.Object(
     { workspace: workspaceIdSchema },
     { additionalProperties: false },
 );
+export const gitInspectSchema = Type.Object(
+    {
+        workspace: workspaceIdSchema,
+        /** Include per-file line counts; kept optional so status-only polls stay cheap. */
+        includeStats: Type.Optional(Type.Boolean()),
+    },
+    { additionalProperties: false },
+);
 /** @alias */
-export const gitInitSchema = gitInspectSchema;
+export const gitInitSchema = gitWorkspaceSchema;
 /** @alias */
-export const worktreeListSchema = gitInspectSchema;
+export const worktreeListSchema = gitWorkspaceSchema;
 export const worktreeCreateSchema = Type.Object(
     {
         workspace: workspaceIdSchema,

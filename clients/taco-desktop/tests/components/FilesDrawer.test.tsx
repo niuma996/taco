@@ -7,6 +7,7 @@ import { strict as assert } from "node:assert";
  * Mocks @tauri-apps/plugin-fs (+ stat size gate), @tauri-apps/plugin-opener,
  * and shiki (echoes code unhighlighted so token spans don't split assertions).
  */
+import { invoke } from "@tauri-apps/api/core";
 import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -20,6 +21,10 @@ import { queryWrapper } from "../helpers/queryWrapper";
 // Mock @tauri-apps/plugin-fs
 // The createFsClient wrapper normalises (cwd, rel) → absolute path via resolveFsPath,
 // so we match on absolute paths.  cwd is "/proj" in this test.
+vi.mock("@tauri-apps/api/core", () => ({
+    invoke: vi.fn(async () => undefined),
+}));
+
 vi.mock("@tauri-apps/plugin-fs", () => ({
     readDir: vi.fn(async (abs: string) => {
         if (abs === "/proj") {
@@ -30,6 +35,9 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
         }
         if (abs === "/proj/src") {
             return [{ name: "index.ts", isDirectory: false }];
+        }
+        if (abs === "/assoc") {
+            return [{ name: "notes.md", isDirectory: false }];
         }
         if (abs === "/home/user/.taco/workspace") {
             return [
@@ -168,12 +176,18 @@ describe("FilesDrawer Git integration", () => {
                 ],
             }),
             gitInit: vi.fn(),
+            workspaceAssociationsGet: vi.fn().mockResolvedValue({ entries: [] }),
         };
         const { wrapper } = queryWrapper();
         render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
             wrapper,
         });
-        await waitFor(() => expect(client.gitInspect).toHaveBeenCalledWith({ workspace: "/proj" }));
+        await waitFor(() =>
+            expect(client.gitInspect).toHaveBeenCalledWith({
+                workspace: "/proj",
+                includeStats: true,
+            }),
+        );
         const user = userEvent.setup({ delay: null });
         await user.click(await screen.findByText("src"));
         const row = (await screen.findByText("deleted.ts")).closest(
@@ -208,6 +222,7 @@ it("expands a fully deleted directory without attempting a filesystem read", asy
             ],
         }),
         gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({ entries: [] }),
     };
     render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
         wrapper: queryWrapper().wrapper,
@@ -243,6 +258,7 @@ it("reads an existing directory even when its only changed file was deleted", as
             ],
         }),
         gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({ entries: [] }),
     };
     render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
         wrapper: queryWrapper().wrapper,
@@ -252,4 +268,58 @@ it("reads an existing directory even when its only changed file was deleted", as
     await userEvent.setup().click(screen.getByText("src"));
     expect(await screen.findByText("index.ts")).toBeTruthy();
     expect(await screen.findByText("deleted.ts")).toBeTruthy();
+});
+
+it("switches between the workspace root and an associated directory tree", async () => {
+    const { readDir } = await import("@tauri-apps/plugin-fs");
+    const client = {
+        gitInspect: vi.fn().mockResolvedValue({ status: "not_repository" }),
+        gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({
+            entries: [{ path: "/assoc" }],
+        }),
+    };
+    render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
+        wrapper: queryWrapper().wrapper,
+    });
+    await screen.findByText("README.md");
+    const trigger = await screen.findByRole("button", { name: /files\.switchRoot/ });
+    expect(trigger.textContent).toBe("proj");
+    const user = userEvent.setup({ delay: null });
+    await user.click(trigger);
+    await user.click(await screen.findByText("assoc"));
+
+    await waitFor(() => expect(screen.getByText("notes.md")).toBeTruthy());
+    expect(readDir).toHaveBeenCalledWith("/assoc");
+    expect(invoke).toHaveBeenCalledWith("set_fs_scope", { path: "/assoc" });
+    await waitFor(() =>
+        expect(client.gitInspect).toHaveBeenCalledWith({
+            workspace: "/assoc",
+            includeStats: true,
+        }),
+    );
+    expect(screen.queryByText("README.md")).toBeNull();
+    expect(trigger.textContent).toBe("assoc");
+});
+
+it("stays on the current root when the directory grant fails", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce("allow_directory failed");
+    const client = {
+        gitInspect: vi.fn().mockResolvedValue({ status: "not_repository" }),
+        gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({
+            entries: [{ path: "/assoc" }],
+        }),
+    };
+    render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
+        wrapper: queryWrapper().wrapper,
+    });
+    await screen.findByText("README.md");
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole("button", { name: /files\.switchRoot/ }));
+    await user.click(await screen.findByText("assoc"));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("files.grantFailed");
+    expect(screen.getByText("README.md")).toBeTruthy();
+    expect(screen.queryByText("notes.md")).toBeNull();
 });

@@ -37,17 +37,15 @@ export interface UseWorkspaceAssociationsResult {
     ) => Promise<boolean>;
 }
 
-export function useWorkspaceAssociations(
-    client: TacoClient,
-    key: WorkspaceAssociationKey | null,
-    enabled = true,
-): UseWorkspaceAssociationsResult {
-    const queryClient = useQueryClient();
-    const [saving, setSaving] = useState(false);
-    const { error, fail: failWith } = useAutoClearError();
+export type WorkspaceAssociationsGetClient = Pick<TacoClient, "workspaceAssociationsGet">;
 
+function useAssociationsQuery(
+    client: WorkspaceAssociationsGetClient,
+    key: WorkspaceAssociationKey | null,
+    enabled: boolean,
+) {
     const queryEnabled = enabled && key !== null;
-    const associationsQuery = useQuery({
+    return useQuery({
         queryKey: resourceQueryKey(client, "workspace-associations", key?.scope, key?.id),
         enabled: queryEnabled,
         retry: false,
@@ -59,6 +57,29 @@ export function useWorkspaceAssociations(
             return [...(result.entries ?? [])];
         },
     });
+}
+
+/** Read-only association entries for callers that do not edit the set. */
+export function useWorkspaceAssociationEntries(
+    client: WorkspaceAssociationsGetClient,
+    key: WorkspaceAssociationKey | null,
+    enabled = true,
+) {
+    const query = useAssociationsQuery(client, key, enabled);
+    return enabled && key !== null ? query.data : undefined;
+}
+
+export function useWorkspaceAssociations(
+    client: TacoClient,
+    key: WorkspaceAssociationKey | null,
+    enabled = true,
+): UseWorkspaceAssociationsResult {
+    const queryClient = useQueryClient();
+    const [saving, setSaving] = useState(false);
+    const { error, fail: failWith } = useAutoClearError();
+
+    const queryEnabled = enabled && key !== null;
+    const associationsQuery = useAssociationsQuery(client, key, queryEnabled);
 
     useEffect(() => {
         if (queryEnabled && associationsQuery.error) failWith(associationsQuery.error);
