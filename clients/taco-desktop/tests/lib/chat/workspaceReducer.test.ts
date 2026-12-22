@@ -17,7 +17,10 @@ import type { SessionEventLike, UiMessage } from "../../../src/lib/chat/chatUtil
 import {
     createSessionState,
     getSessionState,
+    messageIdentityKey,
     type SessionState,
+    transcriptBytes,
+    updateSessionMessages,
 } from "../../../src/lib/chat/sessionState";
 import {
     createEmptyWorkspace,
@@ -2626,5 +2629,112 @@ describe("workspacesReducer — steering queue", () => {
             1,
             "messages untouched for background sid",
         );
+    });
+});
+
+describe("patchSession message metadata preservation", () => {
+    it("SUBAGENT_STARTED keeps updated revision, messageVersions, cacheBytes, and subagentInputVersion", () => {
+        const assistantMsg: UiMessage = {
+            id: "a1",
+            kind: "assistant",
+            text: "",
+            ts: 10,
+            thinking: [],
+            tools: [
+                {
+                    id: "tc-chat-1",
+                    name: "chatToAgent",
+                    args: {},
+                    status: "ok",
+                    details: {
+                        subSessionId: "sub-1",
+                        messageId: "msg-1",
+                        runId: "run-1",
+                        status: "queued",
+                        effectiveDelivery: "queued",
+                    },
+                },
+            ],
+        };
+        const initialSession = updateSessionMessages(createSessionState(), [assistantMsg]);
+        const msgKey = messageIdentityKey(assistantMsg);
+        const state = {
+            "/ws": baseWs({ activeSession: "s1", sessionStatesById: { s1: initialSession } }),
+        };
+
+        const next = workspacesReducer(state, {
+            type: "SUBAGENT_STARTED",
+            cwd: "/ws",
+            parentSessionId: "s1",
+            parentToolCallId: "tc-parent",
+            subSessionId: "sub-1",
+            agentType: "explorer",
+            runId: "run-1",
+            messageId: "msg-1",
+            startedAt: 1000,
+        });
+
+        const updated = getSessionState(next["/ws"], "s1");
+        assert.ok(updated);
+        assert.equal(updated.revision, initialSession.revision + 1);
+        assert.equal(updated.messageVersions[msgKey], updated.revision);
+        assert.equal(updated.cacheBytes, transcriptBytes(updated.messages));
+        assert.ok(updated.subagentInputVersion > initialSession.subagentInputVersion);
+    });
+
+    it("ATTACH with activeSubagentChatRuns keeps updated message metadata from applyStartedRun", () => {
+        const assistantMsg: UiMessage = {
+            id: "a1",
+            kind: "assistant",
+            text: "",
+            ts: 20,
+            thinking: [],
+            tools: [
+                {
+                    id: "tc-chat-2",
+                    name: "chatToAgent",
+                    args: {},
+                    status: "ok",
+                    details: {
+                        subSessionId: "sub-2",
+                        messageId: "msg-2",
+                        runId: "run-2",
+                        status: "queued",
+                        effectiveDelivery: "queued",
+                    },
+                },
+            ],
+        };
+        const initialSession = updateSessionMessages(createSessionState(), [assistantMsg]);
+        const msgKey = messageIdentityKey(assistantMsg);
+        const state = {
+            "/ws": baseWs({ activeSession: "s1", sessionStatesById: { s1: initialSession } }),
+        };
+
+        const next = workspacesReducer(state, {
+            type: "ATTACH",
+            cwd: "/ws",
+            sid: "s1",
+            messages: [assistantMsg],
+            makeActive: true,
+            activeSubagentChatRuns: [
+                {
+                    parentSessionId: asSessionId("s1"),
+                    parentToolCallId: asToolCallId("tc-parent-2"),
+                    subSessionId: asSessionId("sub-2"),
+                    agentType: "explorer",
+                    runId: "run-2",
+                    messageId: "msg-2",
+                    startedAt: 2000,
+                },
+            ],
+        });
+
+        const updated = getSessionState(next["/ws"], "s1");
+        assert.ok(updated);
+        assert.ok(updated.revision > initialSession.revision);
+        assert.equal(updated.messageVersions[msgKey], updated.revision);
+        assert.equal(updated.cacheBytes, transcriptBytes(updated.messages));
+        assert.ok(updated.subagentInputVersion > initialSession.subagentInputVersion);
     });
 });

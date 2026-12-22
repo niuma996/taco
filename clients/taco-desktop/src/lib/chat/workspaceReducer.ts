@@ -468,7 +468,15 @@ function patchSession(
             [sid]: {
                 ...updated,
                 ...patch,
-                ...(patch.messages ? { subagentInputVersion: updated.subagentInputVersion } : {}),
+                ...(patch.messages
+                    ? {
+                          messages: updated.messages,
+                          revision: updated.revision,
+                          messageVersions: updated.messageVersions,
+                          cacheBytes: updated.cacheBytes,
+                          subagentInputVersion: updated.subagentInputVersion,
+                      }
+                    : {}),
                 executionRevision,
                 lastAccess,
             },
@@ -1073,7 +1081,6 @@ export function workspacesReducer(
         case "SUBAGENT_SPAWNED":
             return updateWs(state, action.cwd, (ws) => {
                 const parent = getSessionState(ws, action.parentSessionId) ?? createSessionState();
-                const child = getSessionState(ws, action.subSessionId) ?? createSessionState();
                 const parentPatch = patchSession(ws, action.parentSessionId, {
                     messages: backfillSubagentDetails(
                         parent.messages,
@@ -1089,7 +1096,6 @@ export function workspacesReducer(
                 });
                 return {
                     ...patchSession({ ...ws, ...parentPatch }, action.subSessionId, {
-                        ...child,
                         kind: "subagent",
                     }),
                     subagentSpawned: {

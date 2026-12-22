@@ -55,7 +55,6 @@ export class DefaultChannelContext implements ChannelContext {
                     chatType: message.chatType,
                 }),
             submitInbound,
-            true,
         );
     }
 

@@ -603,6 +603,7 @@ export type {
     SubagentSettledPayload,
     SubagentSpawnedPayload,
     SubagentStartedPayload,
+    SubagentToolTiming,
     SubmitAnswersParams,
     ToolEntry,
     ToolsListParams,

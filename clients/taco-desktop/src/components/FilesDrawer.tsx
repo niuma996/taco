@@ -43,7 +43,7 @@ import { Switch } from "./ui/Switch.tsx";
 const showHiddenId = "files-show-hidden-switch";
 const EMPTY_ROOTS: readonly string[] = [];
 
-export type FilesDrawerClient = GitWorkspaceClient & WorkspaceAssociationsGetClient;
+type FilesDrawerClient = GitWorkspaceClient & WorkspaceAssociationsGetClient;
 
 export interface FilesDrawerProps {
     client?: FilesDrawerClient;

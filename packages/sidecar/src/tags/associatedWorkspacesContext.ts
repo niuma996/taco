@@ -28,7 +28,7 @@ import { appendUserTag } from "./appendUserTag.ts";
 import { findBalancedTagsSkippingFences } from "./fenceAware.ts";
 import { escapeTagText, tagWrap } from "./xmlTag.ts";
 
-export type AssociatedWorkspacesMode = "paths" | "labeled-paths" | "names-only";
+type AssociatedWorkspacesMode = "paths" | "labeled-paths" | "names-only";
 
 export interface AssociatedWorkspacesContextSnapshot {
     readonly mode: AssociatedWorkspacesMode;

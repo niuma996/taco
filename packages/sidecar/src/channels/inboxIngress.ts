@@ -30,7 +30,7 @@ export function combineInbound(messages: readonly ChannelInboundMessage[]): Chan
     };
 }
 
-/** Owns receipt admission. Legacy dispatch is deliberately not replayed after an ambiguous crash. */
+/** Owns receipt admission. Only `dispatchMode === "work"` batches are replayed after an ambiguous crash. */
 export class InboxIngress implements ChannelIngress {
     private readonly preparing = new Set<string>();
 
@@ -46,7 +46,6 @@ export class InboxIngress implements ChannelIngress {
             target: { workspace: string; sessionId: string },
             batch: InboxBatch,
         ) => Promise<{ sessionId: string; failed?: boolean }>,
-        private readonly replayable = false,
     ) {}
 
     submit(message: ChannelInboundMessage) {
@@ -74,39 +73,27 @@ export class InboxIngress implements ChannelIngress {
             batchId = batch.batchId;
             target = batch.target ?? target ?? (await this.route(combined));
             this.requireBinding({ ...combined, bindingId });
-            if (
-                !(await this.store.claimBatch(
-                    batch.batchId,
-                    target,
-                    this.replayable ? "work" : "legacy",
-                ))
-            )
-                continue;
-            try {
-                const members = await Promise.all(
-                    batch.memberReceiptIds.map((id) => this.store.get(id)),
-                );
-                const payload = combineInbound(
-                    members.map((member) => {
-                        if (!member) throw new Error("inbox receipt disappeared");
-                        return { ...member, ...member.payload };
-                    }),
-                );
-                this.requireBinding({ ...payload, bindingId });
-                const result = await this.dispatch(
-                    {
-                        ...payload,
-                        platformMessageId: batch.batchId,
-                    },
-                    target,
-                    batch,
-                );
-                target = { workspace: target.workspace, sessionId: result.sessionId };
-                await this.store.finishBatch(batch.batchId, result.failed);
-            } catch (error) {
-                if (!this.replayable) await this.store.finishBatch(batch.batchId, true);
-                throw error;
-            }
+            if (!(await this.store.claimBatch(batch.batchId, target, "work"))) continue;
+            const members = await Promise.all(
+                batch.memberReceiptIds.map((id) => this.store.get(id)),
+            );
+            const payload = combineInbound(
+                members.map((member) => {
+                    if (!member) throw new Error("inbox receipt disappeared");
+                    return { ...member, ...member.payload };
+                }),
+            );
+            this.requireBinding({ ...payload, bindingId });
+            const result = await this.dispatch(
+                {
+                    ...payload,
+                    platformMessageId: batch.batchId,
+                },
+                target,
+                batch,
+            );
+            target = { workspace: target.workspace, sessionId: result.sessionId };
+            await this.store.finishBatch(batch.batchId, result.failed);
         }
         if (!target) target = await this.route(combined);
         return { sessionId: target.sessionId, batchId };
@@ -176,7 +163,7 @@ export class InboxIngress implements ChannelIngress {
             if (
                 batch.state &&
                 batch.state !== "frozen" &&
-                !(this.replayable && batch.state === "dispatching" && batch.dispatchMode === "work")
+                !(batch.state === "dispatching" && batch.dispatchMode === "work")
             )
                 continue;
             const members = await Promise.all(

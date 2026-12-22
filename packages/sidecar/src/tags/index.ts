@@ -14,7 +14,6 @@ export { buildArtifactStagingContextHook } from "./artifactStagingContext.ts";
 export { rehydrateAskUserDetails } from "./askUserRehydrate.ts";
 export {
     type AssociatedWorkspacesContextSnapshot,
-    type AssociatedWorkspacesMode,
     buildAssociatedWorkspacesContextHook,
 } from "./associatedWorkspacesContext.ts";
 export { buildBotGroupContextHook } from "./botGroupContext.ts";
