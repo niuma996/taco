@@ -104,14 +104,11 @@ export function buildConfigurationTargetOptions({
     const expectedKind = mode === "im" ? "channel" : mode === "bot" ? "bot" : "workspace";
     const filtered = [...options.values()].filter((option) => option.kind === expectedKind);
     if (expectedKind !== "workspace") return filtered;
-    const nameMap = buildWorkspaceNameMap(
-        filtered
-            .filter(
-                (option) => !hiddenWorkspaceCwds?.has(option.value) || option.value === activeCwd,
-            )
-            .map((option) => option.value),
+    const visible = filtered.filter(
+        (option) => !hiddenWorkspaceCwds?.has(option.value) || option.value === activeCwd,
     );
-    return filtered.map((option) => ({
+    const nameMap = buildWorkspaceNameMap(visible.map((option) => option.value));
+    return visible.map((option) => ({
         ...option,
         label: nameMap.get(option.value) ?? lastSegment(option.value),
     }));

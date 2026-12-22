@@ -26,6 +26,8 @@ import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
 import { activeArtifactOutput, revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
 import { sessionArtifactStagingDir } from "../../artifacts/artifactStaging.ts";
+import { isImBridgeSessionId } from "../../bots/botPaths.ts";
+import { currentBotTurnGovernance } from "../../bots/botTurnContext.ts";
 import { resolveMasterTacoHomeAccess } from "../../bots/masterAccessPolicy.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
@@ -51,6 +53,7 @@ import type {
 import type { PlanModeState } from "../../plan/planMode.ts";
 import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
+import { currentBotGroupTurnContext } from "../../tags/botGroupContext.ts";
 import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import type { TaskStore } from "../../tasks/taskTypes.ts";
@@ -62,6 +65,7 @@ import {
     COMPACTION_END_EVENT,
     COMPACTION_START_EVENT,
     CompactionController,
+    type CompactionLifecycleEvent,
 } from "../compaction/compactionController.ts";
 import { ContextInfoService } from "../compaction/contextInfoService.ts";
 import { PinOnceConsumer } from "../compaction/pinOnceConsumer.ts";
@@ -249,6 +253,8 @@ export interface AttachedSessionOptions {
     /** True for IM workspaces; disables title summarization and channel-unsafe path hints. */
     isIm?: boolean;
     isBotScope?: boolean;
+    /** True when `<instructions>` is already embedded in `systemPrompt` (e.g. prepareChildAttach). */
+    instructionsInSystemPrompt?: boolean;
     /** True only for the singleton Master Bot (`id === MASTER_BOT_ID`). */
     isMasterBot?: boolean;
     /**
@@ -864,9 +870,8 @@ export class AttachedSession extends EventEmitter {
             // guaranteed start/end pair. The end signal carries `committed` —
             // that, not a `session_compact` event, is how the push layer learns
             // the compaction succeeded. pi 0.85 has no such event.
-            onLifecycle: (signal) =>
-                attachedCell.current?.emit(
-                    "event",
+            onLifecycle: (signal) => {
+                const event: CompactionLifecycleEvent =
                     signal.phase === "start"
                         ? { type: COMPACTION_START_EVENT, tokensBefore: signal.tokensBefore }
                         : {
@@ -874,8 +879,9 @@ export class AttachedSession extends EventEmitter {
                               reason: signal.reason,
                               committed: signal.committed,
                               ...(signal.silent ? { silent: true } : {}),
-                          },
-                ),
+                          };
+                attachedCell.current?.emit("event", event);
+            },
         });
 
         const artifactWorkspace = args.isIm ? args.getToolContext().workspace : undefined;
@@ -991,6 +997,7 @@ export class AttachedSession extends EventEmitter {
                 cwd: args.env.cwd,
                 models: args.models,
                 sessionKind: args.sessionKind,
+                instructionsInSystemPrompt: args.instructionsInSystemPrompt,
                 getThinkingLevel: () => attached.getThinkingLevel(),
                 getUiLocale: () => attached.uiLocale,
                 // Lazy accessor — the workspace holds the resolved InstructionsConfig
@@ -1008,6 +1015,26 @@ export class AttachedSession extends EventEmitter {
                               return ctx
                                   ? { ...ctx, sessionId: ctx.sessionId ?? args.session.metadata.id }
                                   : undefined;
+                          },
+                      }
+                    : {}),
+                ...(args.sessionKind === "main"
+                    ? {
+                          getImReplyGuidance: async () => {
+                              const mode: "im" | "im-bridge" | undefined = args.isIm
+                                  ? "im"
+                                  : isImBridgeSessionId(args.session.metadata.id) ||
+                                      currentBotTurnGovernance()?.origin === "im-bridge" ||
+                                      currentBotGroupTurnContext()?.causalTag?.startsWith("im:")
+                                    ? "im-bridge"
+                                    : undefined;
+                              if (!mode) return undefined;
+                              const { activeNames } = await toolState.read();
+                              return {
+                                  mode,
+                                  hasAgent: activeNames.includes("agent"),
+                                  hasPublishArtifact: activeNames.includes("publishArtifact"),
+                              };
                           },
                       }
                     : {}),

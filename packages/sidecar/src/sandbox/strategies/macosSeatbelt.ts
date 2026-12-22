@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { scrubbedProcessEnv } from "../../runtime/models/providerKeyStore.ts";
-import { isSafeSandboxPath } from "../paths.ts";
+import { isPathUnderRoot, isSafeSandboxPath } from "../paths.ts";
 import type { SandboxPolicy, SandboxStrategy, SpawnSpec } from "../types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -46,6 +46,28 @@ export function buildSeatbeltProfile(policy: SandboxPolicy): string {
             lines.push("(allow file-write*", ...entries);
             lines[lines.length - 1] += ")";
         }
+
+        // Lock read-only subtrees (e.g. `$TACO_HOME`, build hooks, `.git/hooks`) when an ancestor
+        // is writable, then re-allow explicit writable descendants (e.g. `$TACO_HOME/skills`).
+        const readOnlyDirs = uniqueSafePaths(policy.readOnlyDirs ?? []);
+        if (readOnlyDirs.length > 0) {
+            const roEntries = readOnlyDirs.map((dir) => `    (subpath "${escapeSbplString(dir)}")`);
+            lines.push("(deny file-write*", ...roEntries);
+            lines[lines.length - 1] += ")";
+
+            const reAllowed = writable
+                .filter((root) =>
+                    readOnlyDirs.some((roDir) => isPathUnderRoot(root, roDir) && root !== roDir),
+                )
+                .sort((a, b) => a.length - b.length);
+            if (reAllowed.length > 0) {
+                const allowEntries = reAllowed.map(
+                    (root) => `    (subpath "${escapeSbplString(root)}")`,
+                );
+                lines.push("(allow file-write*", ...allowEntries);
+                lines[lines.length - 1] += ")";
+            }
+        }
     }
 
     if (policy.network === "deny") {
@@ -57,6 +79,14 @@ export function buildSeatbeltProfile(policy: SandboxPolicy): string {
     const denyWriteDirs = uniqueSafePaths(policy.denyWriteDirs ?? []);
     if (denyWriteDirs.length > 0) {
         const entries = denyWriteDirs.map((dir) => `    (subpath "${escapeSbplString(dir)}")`);
+        lines.push("(deny file-write*", ...entries);
+        lines[lines.length - 1] += ")";
+    }
+
+    // File-level write denials (e.g. `~/.cargo/config.toml`, shell rc files) keep reads intact.
+    const denyWriteFiles = uniqueSafePaths(policy.denyWriteFiles ?? []);
+    if (denyWriteFiles.length > 0) {
+        const entries = denyWriteFiles.map((file) => `    (literal "${escapeSbplString(file)}")`);
         lines.push("(deny file-write*", ...entries);
         lines[lines.length - 1] += ")";
     }

@@ -47,6 +47,9 @@ describe("prepareChildAttach — capability statement", () => {
             projectContext: "",
             hideWorkspacePath: undefined,
             getParentInstructionsBlock: () => "",
+            resolveReadOnlySandbox: () => {
+                throw new Error("unexpected sandbox resolution in capability statement test");
+            },
         };
     }
 

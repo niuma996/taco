@@ -40,6 +40,8 @@ type CompactionResultForToast =
     | {
           failed: true;
           durationMs: number;
+          /** True for normal non-fatal endings that should not trigger an error toast. */
+          silent?: boolean;
           /** Machine-readable classification — drives the localized toast copy. */
           reason?: CompactionFailureReason;
           /** English-only diagnostic detail; rendered as-is when present. */
@@ -192,6 +194,7 @@ export function useSessionContextInfo(
                     ? {
                           failed: true,
                           durationMs: params.durationMs,
+                          ...(params.silent ? { silent: true } : {}),
                           ...(params.reason ? { reason: params.reason } : {}),
                           ...(params.failureMessage
                               ? { failureMessage: params.failureMessage }

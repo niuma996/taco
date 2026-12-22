@@ -344,7 +344,7 @@ export default function App() {
         lastReportedCompactionIdRef.current = tagged.id;
 
         const finished = tagged.result;
-        if (finished.failed) {
+        if (finished.failed && !finished.silent) {
             const seconds = (finished.durationMs / 1000).toFixed(1);
             // Prefer the localized copy keyed off `reason`; `failureMessage` is
             // English-only diagnostic text and only appears when there is no

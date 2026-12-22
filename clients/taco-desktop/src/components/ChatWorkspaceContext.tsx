@@ -28,6 +28,7 @@ export function ChatWorkspaceContext(props: ChatWorkspaceContextProps) {
     const { t } = useT();
     if (!props.cwd) return null;
     const im = parseImCwd(props.cwd);
+    const isBot = props.cwd.startsWith(BOT_CWD_PREFIX);
     const isGroup = im ? (props.imChatType ?? deriveImChatType(im)) === "group" : false;
     const options = Object.values(props.workspaces).filter(
         (workspace) =>
@@ -37,14 +38,16 @@ export function ChatWorkspaceContext(props: ChatWorkspaceContextProps) {
     );
     const nameMap = buildWorkspaceNameMap([
         ...options.map((workspace) => workspace.cwd),
-        ...(im ? [] : [props.cwd]),
+        ...(im || isBot ? [] : [props.cwd]),
     ]);
     const label = im
         ? isGroup
             ? `${im.channelId} · ${t("conversationNav.groupBadge")} / ${im.chatId}`
             : `${im.channelId} / ${im.chatId}`
-        : (nameMap.get(props.cwd) ?? lastSegment(props.cwd));
-    const canSwitch = !im && props.switchable && options.length > 1;
+        : isBot
+          ? props.cwd.slice(BOT_CWD_PREFIX.length)
+          : (nameMap.get(props.cwd) ?? lastSegment(props.cwd));
+    const canSwitch = !im && !isBot && props.switchable && options.length > 1;
     const content = (
         <>
             {im ? (

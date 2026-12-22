@@ -48,12 +48,14 @@ import {
     buildDropPolicyContextHook,
     buildEnvContextHook,
     buildImChannelContextHook,
+    buildImReplyGuidanceContextHook,
     buildInstructionsContextHook,
     buildPinAwareCompactHook,
     buildPlanModeContextHook,
     buildReplyLanguageContextHook,
     buildStripThinkingContextHook,
     type ImChannelContext,
+    type ImReplyGuidanceContext,
 } from "../../tags/index.ts";
 import {
     buildSubagentBudgetContextHook,
@@ -136,6 +138,22 @@ export interface HookWiringOptions {
      * reconfigures a channel is reflected on the next turn.
      */
     getImChannelContext?: () => ImChannelContext | undefined;
+    /**
+     * Lazy accessor for IM reply formatting / async-subagent guidance. Fires on
+     * direct IM sessions and IM-bridged bot turns (including IM-triggered groups)
+     * without affecting desktop bot DMs.
+     */
+    getImReplyGuidance?: () =>
+        | ImReplyGuidanceContext
+        | undefined
+        | Promise<ImReplyGuidanceContext | undefined>;
+    /**
+     * True when the caller already baked `<instructions>` into the session's
+     * system prompt (e.g. `prepareChildAttach` on subagent spawn/resume). When
+     * false/undefined, `buildInstructionsContextHook` runs even for subagents
+     * attached directly via `session.attach`.
+     */
+    instructionsInSystemPrompt?: boolean;
     /**
      * Lazy accessor for the active turn's private artifact output directory
      * (relative to workspace cwd). `undefined` outside an authorized IM turn or
@@ -438,12 +456,9 @@ function wireProtocolContextHooks(
 
     // 1. strip `drop` policy tags before LLM conversion
     disposers.push(onContext(buildDropPolicyContextHook()));
-    // 2. append `<instructions>` (CLAUDE.md) when missing or changed.
-    // Subagents inherit instructions at spawn/attach via `AgentSpawner` in the
-    // system prompt (no mid-run hot-reload for already-running children); that
-    // preserves the KV cache and avoids duplicate tail injection and skewed
-    // context estimates.
-    if (opts.sessionKind !== "subagent") {
+    // 2. append `<instructions>` (CLAUDE.md) when missing or changed unless the
+    // caller already embedded them in the system prompt (e.g. prepareChildAttach).
+    if (!opts.instructionsInSystemPrompt) {
         disposers.push(
             onContext(
                 buildInstructionsContextHook({
@@ -468,9 +483,12 @@ function wireProtocolContextHooks(
     if (opts.getArtifactStagingDir) {
         disposers.push(onContext(buildArtifactStagingContextHook(opts.getArtifactStagingDir)));
     }
-    // 3b. append `<im_channel>` and `<bot_group>`
+    // 3b. append `<im_channel>`, `<im_reply_guidance>`, and `<bot_group>`
     if (opts.getImChannelContext) {
         disposers.push(onContext(buildImChannelContextHook(opts.getImChannelContext)));
+    }
+    if (opts.getImReplyGuidance) {
+        disposers.push(onContext(buildImReplyGuidanceContextHook(opts.getImReplyGuidance)));
     }
     disposers.push(onContext(buildBotGroupContextHook()));
     // 4. append `<reply_language>` whenever getUiLocale() returns a value.

@@ -30,7 +30,9 @@ export { buildEnvContextHook } from "./envContext.ts";
 
 export {
     buildImChannelContextHook,
+    buildImReplyGuidanceContextHook,
     type ImChannelContext,
+    type ImReplyGuidanceContext,
 } from "./imChannelContext.ts";
 export { buildPlanModeContextHook } from "./planMode.ts";
 

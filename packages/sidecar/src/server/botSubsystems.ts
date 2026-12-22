@@ -504,6 +504,9 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
                 delegateToWorkspace: (params) =>
                     delegationService.delegate({ ...params, sourceBotId: botId }),
                 hasDelegatableWorkspaces: () => {
+                    if (botCoordinator.getProfileSync(botId)?.toolsPolicy.fsTools === "deny") {
+                        return false;
+                    }
                     if (isMasterBot(botId)) return resolveMasterLocalWorkspaceRoots().length > 0;
                     return deps.associations.resolve(makeBotCwd(botId)).roots.length > 0;
                 },

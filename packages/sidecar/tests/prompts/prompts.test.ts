@@ -746,28 +746,13 @@ describe("projectContextForPrompt", () => {
         assert.match(out, /use its short name and relative file paths/);
     });
 
-    it("adds IM-only async subagent and mobile/artifact guidance only when hideWorkspacePath is true", () => {
+    it("keeps IM reply guidance out of the workspace-level system prompt", () => {
         const imWithBoth = buildSystemPrompt({
             tools: [stubTool("read"), stubTool("agent"), stubTool("publishArtifact")],
             hideWorkspacePath: true,
         });
-        assert.match(imWithBoth, /prefer `background: true`/);
-        assert.match(imWithBoth, /Format replies for mobile reading/);
-        assert.match(imWithBoth, /publishArtifact/);
-
-        const imWithoutPublish = buildSystemPrompt({
-            tools: [stubTool("read")],
-            hideWorkspacePath: true,
-        });
-        assert.ok(!imWithoutPublish.includes("prefer `background: true`"));
-        assert.match(imWithoutPublish, /Format replies for mobile reading/);
-        assert.ok(!imWithoutPublish.includes("send it via `publishArtifact`"));
-
-        const local = buildSystemPrompt({
-            tools: [stubTool("read"), stubTool("agent"), stubTool("publishArtifact")],
-        });
-        assert.ok(!local.includes("In IM sessions, except for quick lookups"));
-        assert.ok(!local.includes("Format replies for mobile reading"));
+        assert.ok(!imWithBoth.includes("prefer `background: true`"));
+        assert.ok(!imWithBoth.includes("Format replies for mobile reading"));
     });
 
     it("omits the channel_safety paragraph for normal workspaces", () => {

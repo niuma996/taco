@@ -244,8 +244,14 @@ explicit choice):
   `~/.nuget/packages`, `~/.bundle/cache`, `~/.composer/cache`, `~/.conda/pkgs`,
   plus `~/Library/Caches`, `~/Library/pnpm`, `~/.matplotlib` on macOS and
   `~/.local/share/pnpm` on Linux) while keeping executable (`bin`) and
-  config/hook directories (`~/.config`, `~/.local/bin`, `~/go/bin`,
-  `~/.cargo/bin`, `~/.cargo/config.toml`, `~/.gradle/init.d`) read-only.
+  config/hook paths (`~/.config`, `~/.local/bin`, `~/go/bin`,
+  `~/.cargo/{bin,config.toml,config}`, `~/.gradle/init.d`, shell rc files, and
+  `~/.gitconfig`) read-only whenever an ancestor such as `$HOME` is authorized
+  (an explicit workspace inside one of those directories remains writable). On
+  macOS, paths are blocked regardless of whether they exist; on Linux `bwrap`,
+  missing protected config/hook files and directories under writable roots are
+  temporarily bound as read-only placeholders for the duration of the command
+  and automatically cleaned up on exit.
 - **Tiered credential protection**: `$TACO_HOME/{taco.json,desktop.json,channels,signing}`
   are always blocked from read and write. Host sensitive directories (`~/.ssh`,
   `~/.aws`, `~/.gnupg`, `~/.kube`) are always write-blocked even if `$HOME` is
@@ -261,15 +267,24 @@ explicit choice):
 - **Codex subagents**: run under Codex's own native sandbox (default
   `"read-only"`) rather than nesting Taco's OS wrapper around the Codex CLI.
 - **macOS**: uses `/usr/bin/sandbox-exec` (Seatbelt) to restrict writes to the
-  workspace, associated/authorized directories, temp directories, and local
-  toolchain caches, while blocking read/write access to
+  workspace, verified linked Git worktree `gitdir` and shared
+  `commondir/{objects,refs,logs}` (keeping `.git/config`, `config.worktree`,
+  `.git/hooks`, and main checkout state read-only), associated/authorized
+  directories, temp directories, and local toolchain caches. Remounts
+  `$TACO_HOME` read-only when an ancestor is writable (re-allowing explicit
+  writable subpaths such as `skills`/`agents`), write-blocks host config/hook
+  paths under writable ancestors, and blocks read/write access to
   `$TACO_HOME/{taco.json,desktop.json,channels,signing}`.
 - **Linux**: uses `bwrap` (bubblewrap) with PID/IPC/UTS namespace isolation,
-  a read-only root, writable binds for authorized directories and local
-  toolchain caches, read-only remounting of `$TACO_HOME` when an ancestor is
-  writable, and credential masking. Reports `bwrap_not_found` or
-  `bwrap_userns_blocked` when unavailable (failed probes retry automatically
-  after a short TTL).
+  a read-only root, writable binds for authorized directories, verified linked
+  Git worktree `gitdir` and shared `commondir/{objects,refs,logs}` (keeping
+  `.git/config`, `config.worktree`, `.git/hooks`, and main checkout state
+  read-only), and local toolchain caches, read-only remounting of `$TACO_HOME`
+  and existing config/hook files/directories when an ancestor is writable, and
+  credential masking. Missing protected config/hook files and directories under
+  writable roots are bound via ephemeral read-only placeholders that are cleaned
+  up when the command exits. Reports `bwrap_not_found` or `bwrap_userns_blocked`
+  when unavailable (failed probes retry automatically after a short TTL).
 - **Windows**: uses the bundled `taco-win-sandbox.exe` helper
   (`windows-restricted`, `isolationLevel: "basic"`) to enforce Job Object
   process-tree cleanup, Restricted Token privilege stripping, and Low-IL

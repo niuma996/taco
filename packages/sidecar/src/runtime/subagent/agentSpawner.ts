@@ -153,7 +153,7 @@ export interface AgentSpawnerOptions {
      */
     readonly workHooks?: BackgroundWorkHooks;
     /** Parent workspace read-only sandbox resolver inherited by read-only child subagents. */
-    readonly resolveReadOnlySandbox?: ShellSandboxResolver;
+    readonly resolveReadOnlySandbox: ShellSandboxResolver;
 }
 
 /** Arguments for one subagent run. Shared by `executeSubagentSession` and its body. */
@@ -359,7 +359,7 @@ export class AgentSpawner extends EventEmitter {
     private readonly getParentInstructionsBlock: () => string;
     private readonly getDeferredToolCatalog: () => readonly DeferredToolCatalogEntry[];
     private readonly workHooks: BackgroundWorkHooks | undefined;
-    private readonly resolveReadOnlySandbox: ShellSandboxResolver | undefined;
+    private readonly resolveReadOnlySandbox: ShellSandboxResolver;
 
     /** In-flight resume promises, keyed by subSessionId. */
     private readonly resumeInFlight: Map<

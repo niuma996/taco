@@ -1,5 +1,17 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -11,7 +23,9 @@ import type { SessionTaskState } from "../../src/runtime/session/sessionTaskStat
 import { prepareChildAttach } from "../../src/runtime/subagent/childAttach.ts";
 import {
     canonicalizeSandboxPath,
+    resolveHostBuildHookDenyPaths,
     resolveHostSensitiveDirs,
+    resolveLinkedWorktreeGitDirs,
     resolveLinuxEnsureCacheDirs,
     resolveTacoDeniedPaths,
     resolveTacoHomeReadOnlyDirs,
@@ -224,16 +238,13 @@ describe("buildBwrapArgs", () => {
             makePolicy({
                 writableRoots: ["/home/user"],
                 ensureWritableDirs: ["/home/user/.cache"],
+                readOnlyDirs: ["/home/user/.taco"],
                 denyWriteDirs: ["/home/user/.ssh"],
                 denyReadDirs: ["/home/user/.taco/channels"],
             }),
         );
         assert.equal(wrapped.applied, true);
-        assert.deepEqual(ensured, [
-            "/home/user/.cache",
-            "/home/user/.ssh",
-            "/home/user/.taco/channels",
-        ]);
+        assert.deepEqual(ensured, ["/home/user/.cache", "/home/user/.ssh"]);
         const args = wrapped.spec.args ?? [];
         const sshIdx = args.indexOf("/home/user/.ssh");
         assert.ok(sshIdx > 0);
@@ -524,7 +535,12 @@ describe("resolveWorkspaceSandboxPolicy", () => {
                     canonicalizeSandboxPath(join(fakeUserHome, ".npm")) ?? "",
                 ),
             );
-            assert.deepEqual(localMain.readOnlyDirs, resolveTacoHomeReadOnlyDirs(fakeHome));
+            for (const roDir of resolveTacoHomeReadOnlyDirs(fakeHome)) {
+                assert.ok(
+                    localMain.readOnlyDirs?.includes(roDir),
+                    `expected ${roDir} in readOnlyDirs`,
+                );
+            }
             const denied = resolveTacoDeniedPaths(fakeHome);
             assert.ok(localMain.denyReadFiles.includes(denied.files[0] ?? ""));
             assert.ok(localMain.denyReadDirs.includes(denied.dirs[0] ?? ""));
@@ -1093,6 +1109,14 @@ describe("SandboxManager and runShell integration", () => {
                     projectContext: "",
                     hideWorkspacePath: false,
                     getParentInstructionsBlock: () => "",
+                    resolveReadOnlySandbox: (ctx) => ({
+                        manager: defaultSandboxManager,
+                        policy: resolveWorkspaceSandboxPolicy({
+                            cwd: ctx.env.cwd,
+                            forceReadOnly: true,
+                            readConfig: () => ({ sandbox: { enabled: true } }),
+                        }),
+                    }),
                 },
                 {
                     sessionId: asSessionId("sandbox-explorer"),
@@ -1346,5 +1370,580 @@ if (process.platform === "linux") {
                 rmSync(root, { recursive: true, force: true });
             }
         });
+
+        it("blocks creating nonexistent config.worktree, hooks, and host dotfiles under writable roots", async () => {
+            const root = mkdtempSync(join(tmpdir(), "taco-bwrap-missing-"));
+            const userHome = join(root, "home");
+            const projectRoot = join(userHome, "repo");
+            const commonDir = join(projectRoot, ".git");
+            const gitDir = join(commonDir, "worktrees", "feat");
+            const worktreeDir = join(projectRoot, ".taco", "worktrees", "feat");
+            mkdirSync(join(commonDir, "objects"), { recursive: true });
+            mkdirSync(join(commonDir, "refs"), { recursive: true });
+            mkdirSync(gitDir, { recursive: true });
+            mkdirSync(worktreeDir, { recursive: true });
+            writeFileSync(join(commonDir, "HEAD"), "ref: refs/heads/main\n");
+            writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feat\n");
+            writeFileSync(join(gitDir, "commondir"), "../..\n");
+            writeFileSync(join(gitDir, "gitdir"), `${join(worktreeDir, ".git")}\n`);
+            writeFileSync(join(worktreeDir, ".git"), `gitdir: ${gitDir}\n`);
+
+            const manager = new SandboxManager("linux", {
+                linux: createLinuxBwrapStrategy(),
+            });
+            try {
+                const policy = resolveWorkspaceSandboxPolicy({
+                    cwd: worktreeDir,
+                    home: join(root, "taco"),
+                    userHome,
+                    readConfig: () => ({
+                        sandbox: { enabled: true },
+                        commandPermissions: { mode: "ask", allowedDirectories: [userHome] },
+                    }),
+                });
+                const missingTargets = [
+                    join(gitDir, "config.worktree"),
+                    join(gitDir, "hooks", "pre-commit"),
+                    join(userHome, ".config", "evil"),
+                    join(userHome, ".local", "bin", "evil"),
+                    join(userHome, ".bashrc"),
+                ];
+                for (const target of missingTargets) {
+                    const res = await runShell(`touch "${target}"`, null, {
+                        cwd: worktreeDir,
+                        sandbox: { manager, policy },
+                    });
+                    assert.equal(res.isError, true, `expected write to ${target} to be blocked`);
+                    assert.equal(existsSync(target), false, `expected ${target} not to exist`);
+                }
+                assert.equal(existsSync(join(gitDir, "config.worktree")), false);
+                assert.equal(existsSync(join(gitDir, "hooks")), false);
+                assert.equal(existsSync(join(userHome, ".config")), false);
+                assert.equal(existsSync(join(userHome, ".local", "bin")), false);
+                assert.equal(existsSync(join(userHome, ".bashrc")), false);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        });
     });
 }
+
+describe("P0 sandbox boundary regressions", () => {
+    it("locks readOnlyDirs on macOS Seatbelt and re-allows explicit writable descendants", () => {
+        const profile = buildSeatbeltProfile(
+            makePolicy({
+                writableRoots: ["/Users/alice", "/Users/alice/.taco/skills"],
+                readOnlyDirs: ["/Users/alice/.taco", "/Users/alice/.config"],
+                denyWriteFiles: ["/Users/alice/.cargo/config.toml"],
+            }),
+        );
+        const allowHomeIdx = profile.indexOf('(subpath "/Users/alice")');
+        const denyTacoIdx = profile.indexOf(
+            '(deny file-write*\n    (subpath "/Users/alice/.taco")',
+        );
+        const reallowSkillsIdx = profile.lastIndexOf('(subpath "/Users/alice/.taco/skills")');
+        const denyCargoIdx = profile.indexOf(
+            '(deny file-write*\n    (literal "/Users/alice/.cargo/config.toml"))',
+        );
+        assert.ok(allowHomeIdx > 0);
+        assert.ok(denyTacoIdx > allowHomeIdx, "readOnlyDirs must be denied after writableRoots");
+        assert.ok(reallowSkillsIdx > denyTacoIdx, "writable descendants must be re-allowed");
+        assert.ok(denyCargoIdx > reallowSkillsIdx, "denyWriteFiles must stay denied");
+    });
+
+    it("protects host build-hook paths when $HOME is writable without locking explicit workspaces inside them", () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-hook-deny-"));
+        const userHome = join(root, "home");
+        const tacoDir = join(userHome, ".taco");
+        const nvimDir = join(userHome, ".config", "nvim");
+        mkdirSync(nvimDir, { recursive: true });
+        mkdirSync(tacoDir, { recursive: true });
+        try {
+            const homePolicy = resolveWorkspaceSandboxPolicy({
+                cwd: userHome,
+                home: tacoDir,
+                userHome,
+                readConfig: () => ({ sandbox: { enabled: true } }),
+            });
+            const hooks = resolveHostBuildHookDenyPaths(userHome);
+            const canonicalTaco = canonicalizeSandboxPath(tacoDir) ?? tacoDir;
+            assert.ok(homePolicy.readOnlyDirs?.includes(canonicalTaco));
+            for (const dir of hooks.dirs) {
+                assert.ok(
+                    homePolicy.readOnlyDirs?.includes(dir),
+                    `expected ${dir} in readOnlyDirs when $HOME is writable`,
+                );
+            }
+            for (const file of hooks.files) {
+                assert.ok(
+                    homePolicy.denyWriteFiles?.includes(file),
+                    `expected ${file} in denyWriteFiles when $HOME is writable`,
+                );
+            }
+
+            const nvimPolicy = resolveWorkspaceSandboxPolicy({
+                cwd: nvimDir,
+                home: tacoDir,
+                userHome,
+                readConfig: () => ({
+                    sandbox: { enabled: true },
+                    commandPermissions: { mode: "ask", allowedDirectories: [userHome] },
+                }),
+            });
+            const canonicalConfig =
+                canonicalizeSandboxPath(join(userHome, ".config")) ?? join(userHome, ".config");
+            assert.ok(
+                !nvimPolicy.readOnlyDirs?.includes(canonicalConfig),
+                "explicit workspace under ~/.config must remain writable",
+            );
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("binds existing denyWriteFiles onto themselves on Linux bwrap (never /dev/null)", () => {
+        const cargoCfg = "/home/user/.cargo/config.toml";
+        const args = buildBwrapArgs(
+            makeSpec({ cwd: "/home/user" }),
+            makePolicy({
+                writableRoots: ["/home/user"],
+                denyWriteFiles: [cargoCfg],
+            }),
+            (p) => p === "/home/user" || p === cargoCfg,
+        );
+        const idx = args.indexOf(cargoCfg);
+        assert.ok(idx >= 1);
+        assert.equal(args[idx - 1], "--ro-bind");
+        assert.equal(args[idx + 1], cargoCfg);
+        assert.notEqual(args[idx - 1] === "--ro-bind" ? args[idx] : "", "/dev/null");
+    });
+
+    it("adds only narrow verified linked worktree subpaths while protecting config, pointers, and hooks", () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-wt-sandbox-"));
+        const projectRoot = join(root, "repo");
+        const commonDir = join(projectRoot, ".git");
+        const gitDir = join(commonDir, "worktrees", "feature");
+        const worktreeDir = join(projectRoot, ".taco", "worktrees", "feature");
+        const commonHooks = join(commonDir, "hooks");
+        const wtHooks = join(gitDir, "hooks");
+        const objectsDir = join(commonDir, "objects");
+        const refsDir = join(commonDir, "refs");
+        const logsDir = join(commonDir, "logs");
+        mkdirSync(commonHooks, { recursive: true });
+        mkdirSync(wtHooks, { recursive: true });
+        mkdirSync(objectsDir, { recursive: true });
+        mkdirSync(refsDir, { recursive: true });
+        mkdirSync(logsDir, { recursive: true });
+        mkdirSync(worktreeDir, { recursive: true });
+        writeFileSync(join(commonDir, "HEAD"), "ref: refs/heads/main\n");
+        writeFileSync(join(commonDir, "config"), "[core]\n");
+        writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feature\n");
+        writeFileSync(join(gitDir, "commondir"), "../..\n");
+        writeFileSync(join(gitDir, "gitdir"), `${join(worktreeDir, ".git")}\n`);
+        writeFileSync(join(worktreeDir, ".git"), `gitdir: ${gitDir}\n`);
+        try {
+            const linked = resolveLinkedWorktreeGitDirs(worktreeDir);
+            assert.ok(linked);
+            const canonicalGitDir = canonicalizeSandboxPath(gitDir) ?? gitDir;
+            const canonicalCommonDir = canonicalizeSandboxPath(commonDir) ?? commonDir;
+            const canonicalObjects = canonicalizeSandboxPath(objectsDir) ?? objectsDir;
+            const canonicalRefs = canonicalizeSandboxPath(refsDir) ?? refsDir;
+            const canonicalLogs = canonicalizeSandboxPath(logsDir) ?? logsDir;
+            const canonicalProject = canonicalizeSandboxPath(projectRoot) ?? projectRoot;
+            assert.deepEqual(linked.writableDirs, [
+                canonicalGitDir,
+                canonicalObjects,
+                canonicalRefs,
+                canonicalLogs,
+            ]);
+            assert.ok(
+                linked.readOnlyDirs.includes(canonicalizeSandboxPath(commonHooks) ?? commonHooks),
+            );
+            assert.ok(linked.readOnlyDirs.includes(canonicalizeSandboxPath(wtHooks) ?? wtHooks));
+
+            const policy = resolveWorkspaceSandboxPolicy({
+                cwd: worktreeDir,
+                home: join(root, "taco"),
+                userHome: join(root, "home"),
+                readConfig: () => ({ sandbox: { enabled: true } }),
+            });
+            assert.ok(policy.writableRoots.includes(canonicalGitDir));
+            assert.ok(policy.writableRoots.includes(canonicalObjects));
+            assert.ok(policy.writableRoots.includes(canonicalRefs));
+            assert.ok(policy.writableRoots.includes(canonicalLogs));
+            assert.ok(
+                !policy.writableRoots.includes(canonicalCommonDir),
+                "must not open the whole shared .git directory",
+            );
+            assert.ok(
+                !policy.writableRoots.includes(canonicalProject),
+                "must not open the whole parent checkout",
+            );
+            assert.ok(
+                policy.readOnlyDirs?.includes(canonicalizeSandboxPath(commonHooks) ?? commonHooks),
+            );
+            assert.ok(policy.readOnlyDirs?.includes(canonicalizeSandboxPath(wtHooks) ?? wtHooks));
+            for (const protectedFile of [
+                join(commonDir, "config"),
+                join(gitDir, "config.worktree"),
+                join(gitDir, "commondir"),
+                join(gitDir, "gitdir"),
+            ]) {
+                const canonicalFile = canonicalizeSandboxPath(protectedFile) ?? protectedFile;
+                assert.ok(
+                    policy.denyWriteFiles?.includes(canonicalFile),
+                    `expected ${canonicalFile} in denyWriteFiles`,
+                );
+            }
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("rejects forged, mismatched, escaping, or symlinked .git files", () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-wt-evil-"));
+        try {
+            // 1. `gitdir: /` must never add `/` to writableRoots.
+            const rootWs = join(root, "root-escape");
+            mkdirSync(rootWs, { recursive: true });
+            writeFileSync(join(rootWs, ".git"), "gitdir: /\n");
+            assert.equal(resolveLinkedWorktreeGitDirs(rootWs), undefined);
+            const rootPolicy = resolveWorkspaceSandboxPolicy({
+                cwd: rootWs,
+                home: join(root, "taco"),
+                userHome: join(root, "home"),
+                readConfig: () => ({ sandbox: { enabled: true } }),
+            });
+            assert.ok(!rootPolicy.writableRoots.includes("/"));
+
+            // 2. Fake worktrees/<leaf> whose commondir traverses outside its parent.
+            const traversalWs = join(root, "traversal");
+            const fakeGitDir = join(traversalWs, "fake", "worktrees", "x");
+            mkdirSync(fakeGitDir, { recursive: true });
+            writeFileSync(join(fakeGitDir, "HEAD"), "ref: refs/heads/x\n");
+            writeFileSync(join(fakeGitDir, "gitdir"), `${join(traversalWs, ".git")}\n`);
+            writeFileSync(join(fakeGitDir, "commondir"), "../../..\n");
+            writeFileSync(join(traversalWs, ".git"), `gitdir: ${fakeGitDir}\n`);
+            assert.equal(resolveLinkedWorktreeGitDirs(traversalWs), undefined);
+
+            // 3. Unrelated valid repo's gitDir whose back-pointer points elsewhere.
+            const otherRepo = join(root, "other");
+            const otherCommon = join(otherRepo, ".git");
+            const otherGitDir = join(otherCommon, "worktrees", "leaf");
+            const otherWt = join(otherRepo, "wt");
+            const attackerWs = join(root, "attacker");
+            mkdirSync(join(otherCommon, "objects"), { recursive: true });
+            mkdirSync(join(otherCommon, "refs"), { recursive: true });
+            mkdirSync(otherGitDir, { recursive: true });
+            mkdirSync(otherWt, { recursive: true });
+            mkdirSync(attackerWs, { recursive: true });
+            writeFileSync(join(otherCommon, "HEAD"), "ref: refs/heads/main\n");
+            writeFileSync(join(otherGitDir, "HEAD"), "ref: refs/heads/leaf\n");
+            writeFileSync(join(otherGitDir, "commondir"), "../..\n");
+            writeFileSync(join(otherGitDir, "gitdir"), `${join(otherWt, ".git")}\n`);
+            writeFileSync(join(attackerWs, ".git"), `gitdir: ${otherGitDir}\n`);
+            assert.equal(resolveLinkedWorktreeGitDirs(attackerWs), undefined);
+
+            // 4. Symlink `.git` pointing to a file is rejected.
+            const symWs = join(root, "symlink-ws");
+            const realDotGit = join(root, "real-dotgit");
+            mkdirSync(symWs, { recursive: true });
+            writeFileSync(realDotGit, `gitdir: ${otherGitDir}\n`);
+            symlinkSync(realDotGit, join(symWs, ".git"));
+            assert.equal(resolveLinkedWorktreeGitDirs(symWs), undefined);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("reports windows_sandbox_failed when win32 probe throws", async () => {
+        const manager = new SandboxManager("win32", {
+            win32: {
+                id: "windows-restricted",
+                probe: async () => {
+                    throw new Error("helper crashed");
+                },
+                wrap: async (spec) => ({ applied: false, backend: "windows-restricted", spec }),
+            },
+        });
+        assert.deepEqual(await manager.getStatus(), {
+            backend: "windows-restricted",
+            available: false,
+            reason: "windows_sandbox_failed",
+            detail: "helper crashed",
+        });
+    });
+
+    it("scopes shell sandbox denial detection to stderr and backend-specific signals", async () => {
+        const makeManagerFor = (
+            backend: "seatbelt" | "bwrap" | "windows-restricted",
+            isolationLevel: "full" | "basic",
+        ) =>
+            new SandboxManager(process.platform, {
+                [process.platform]: {
+                    id: backend,
+                    probe: async () => ({ backend, available: true, isolationLevel }),
+                    wrap: async (spec: Parameters<SandboxStrategy["wrap"]>[0]) => ({
+                        applied: true,
+                        backend,
+                        isolationLevel,
+                        spec,
+                    }),
+                },
+            });
+
+        // Wrapper prefix on stdout (not stderr) must NOT trigger sandboxDenied.
+        const stdoutPrefix = await runShell('echo "bwrap: simulated log on stdout"; exit 1', null, {
+            cwd: tmpdir(),
+            sandbox: { manager: makeManagerFor("bwrap", "full"), policy: makePolicy() },
+        });
+        assert.equal(
+            (stdoutPrefix.details as { sandboxDenied?: boolean }).sandboxDenied,
+            undefined,
+        );
+
+        // bwrap ignores generic EPERM; seatbelt matches EPERM; bwrap matches EROFS.
+        const bwrapEperm = await runShell('echo "Operation not permitted" >&2; exit 1', null, {
+            cwd: tmpdir(),
+            sandbox: { manager: makeManagerFor("bwrap", "full"), policy: makePolicy() },
+        });
+        assert.equal((bwrapEperm.details as { sandboxDenied?: boolean }).sandboxDenied, undefined);
+
+        const bwrapErofs = await runShell('echo "Read-only file system" >&2; exit 1', null, {
+            cwd: tmpdir(),
+            sandbox: { manager: makeManagerFor("bwrap", "full"), policy: makePolicy() },
+        });
+        assert.equal((bwrapErofs.details as { sandboxDenied?: boolean }).sandboxDenied, true);
+
+        const seatbeltEperm = await runShell('echo "Operation not permitted" >&2; exit 1', null, {
+            cwd: tmpdir(),
+            sandbox: { manager: makeManagerFor("seatbelt", "full"), policy: makePolicy() },
+        });
+        assert.equal((seatbeltEperm.details as { sandboxDenied?: boolean }).sandboxDenied, true);
+
+        // Windows read-only mode recognizes localized Chinese access-denied message.
+        const winZhDeny = await runShell('echo "拒绝访问" >&2; exit 1', null, {
+            cwd: tmpdir(),
+            sandbox: {
+                manager: makeManagerFor("windows-restricted", "basic"),
+                policy: makePolicy({ readOnly: true }),
+            },
+        });
+        assert.equal((winZhDeny.details as { sandboxDenied?: boolean }).sandboxDenied, true);
+    });
+
+    it("binds missing Linux protected files/dirs via ref-counted ephemeral placeholders and cleans them up", async () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-bwrap-ephem-"));
+        const userHome = join(root, "home");
+        const tacoDir = join(userHome, ".taco");
+        const projectRoot = join(userHome, "repo");
+        const commonDir = join(projectRoot, ".git");
+        const gitDir = join(commonDir, "worktrees", "feat");
+        const worktreeDir = join(projectRoot, ".taco", "worktrees", "feat");
+        mkdirSync(tacoDir, { recursive: true });
+        mkdirSync(join(commonDir, "objects"), { recursive: true });
+        mkdirSync(join(commonDir, "refs"), { recursive: true });
+        mkdirSync(gitDir, { recursive: true });
+        mkdirSync(worktreeDir, { recursive: true });
+        writeFileSync(join(commonDir, "HEAD"), "ref: refs/heads/main\n");
+        writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/feat\n");
+        writeFileSync(join(gitDir, "commondir"), "../..\n");
+        writeFileSync(join(gitDir, "gitdir"), `${join(worktreeDir, ".git")}\n`);
+        writeFileSync(join(worktreeDir, ".git"), `gitdir: ${gitDir}\n`);
+        const existingGitconfig = join(userHome, ".gitconfig");
+        writeFileSync(existingGitconfig, "[user]\n\tname = KeepMe\n");
+
+        const strategy = createLinuxBwrapStrategy({ resolveBinary: () => "/usr/bin/bwrap" });
+        try {
+            const policy = resolveWorkspaceSandboxPolicy({
+                cwd: worktreeDir,
+                home: tacoDir,
+                userHome,
+                platform: "linux",
+                readConfig: () => ({
+                    sandbox: { enabled: true },
+                    commandPermissions: { mode: "ask", allowedDirectories: [userHome] },
+                }),
+            });
+
+            const first = await strategy.wrap(makeSpec({ cwd: worktreeDir }), policy);
+            assert.equal(first.applied, true);
+            assert.ok(first.cleanup);
+            const args = first.spec.args ?? [];
+            for (const target of [
+                join(gitDir, "config.worktree"),
+                join(gitDir, "hooks"),
+                join(userHome, ".config"),
+                join(userHome, ".local", "bin"),
+                join(userHome, ".cargo", "config.toml"),
+                join(userHome, ".bashrc"),
+                existingGitconfig,
+            ]) {
+                const canonical = canonicalizeSandboxPath(target) ?? target;
+                const idx = args.indexOf(canonical);
+                assert.ok(idx >= 1, `expected --ro-bind for ${canonical}`);
+                assert.equal(args[idx - 1], "--ro-bind");
+                assert.equal(args[idx + 1], canonical);
+            }
+
+            // Second overlapping wrap keeps placeholders alive until both clean up.
+            const second = await strategy.wrap(makeSpec({ cwd: worktreeDir }), policy);
+            assert.ok(second.cleanup);
+            first.cleanup();
+            assert.equal(existsSync(join(gitDir, "config.worktree")), true);
+            assert.equal(existsSync(join(userHome, ".bashrc")), true);
+
+            second.cleanup();
+            assert.equal(existsSync(join(gitDir, "config.worktree")), false);
+            assert.equal(existsSync(join(gitDir, "hooks")), false);
+            assert.equal(existsSync(join(userHome, ".config")), false);
+            assert.equal(existsSync(join(userHome, ".local", "bin")), false);
+            assert.equal(existsSync(join(userHome, ".cargo", "config.toml")), false);
+            assert.equal(existsSync(join(userHome, ".bashrc")), false);
+            assert.equal(
+                readFileSync(existingGitconfig, "utf8"),
+                "[user]\n\tname = KeepMe\n",
+                "pre-existing files must stay untouched",
+            );
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("invokes wrap cleanup on normal exit, error exit, and abort after wrap", async () => {
+        let cleanups = 0;
+        let abortDuringWrap: AbortController | undefined;
+        const manager = new SandboxManager(process.platform, {
+            [process.platform]: {
+                id: "bwrap",
+                probe: async () => ({ backend: "bwrap", available: true, isolationLevel: "full" }),
+                wrap: async (spec: Parameters<SandboxStrategy["wrap"]>[0]) => {
+                    abortDuringWrap?.abort();
+                    return {
+                        applied: true,
+                        backend: "bwrap",
+                        isolationLevel: "full",
+                        spec,
+                        cleanup: () => {
+                            cleanups += 1;
+                        },
+                    };
+                },
+            },
+        });
+        await runShell("echo ok", null, {
+            cwd: tmpdir(),
+            sandbox: { manager, policy: makePolicy() },
+        });
+        assert.equal(cleanups, 1);
+
+        await runShell("exit 1", null, {
+            cwd: tmpdir(),
+            sandbox: { manager, policy: makePolicy() },
+        });
+        assert.equal(cleanups, 2);
+
+        abortDuringWrap = new AbortController();
+        await assert.rejects(
+            () =>
+                runShell("echo nope", null, {
+                    cwd: tmpdir(),
+                    signal: abortDuringWrap?.signal,
+                    sandbox: { manager, policy: makePolicy() },
+                }),
+            /aborted/i,
+        );
+        assert.equal(cleanups, 3);
+    });
+
+    it("never deletes a placeholder that was replaced, written to, or symlinked before cleanup", async () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-bwrap-identity-"));
+        const userHome = join(root, "home");
+        const tacoDir = join(userHome, ".taco");
+        const realGitconfigTmp = join(root, "real-gitconfig");
+        const symlinkTarget = join(root, "zshrc-target");
+        mkdirSync(tacoDir, { recursive: true });
+        writeFileSync(realGitconfigTmp, "[user]\n\tname = Real\n");
+        writeFileSync(symlinkTarget, "# real zshrc\n");
+
+        const strategy = createLinuxBwrapStrategy({ resolveBinary: () => "/usr/bin/bwrap" });
+        try {
+            const policy = resolveWorkspaceSandboxPolicy({
+                cwd: userHome,
+                home: tacoDir,
+                userHome,
+                platform: "linux",
+                readConfig: () => ({ sandbox: { enabled: true } }),
+            });
+            const wrapped = await strategy.wrap(makeSpec({ cwd: userHome }), policy);
+            assert.ok(wrapped.cleanup);
+
+            const gitconfig = join(userHome, ".gitconfig");
+            const bashrc = join(userHome, ".bashrc");
+            const zshrc = join(userHome, ".zshrc");
+            const profile = join(userHome, ".profile");
+            assert.equal(existsSync(gitconfig), true);
+            assert.equal(existsSync(bashrc), true);
+            assert.equal(existsSync(zshrc), true);
+            assert.equal(existsSync(profile), true);
+
+            // 1. Atomic rename replacement (new inode, non-empty).
+            renameSync(realGitconfigTmp, gitconfig);
+            // 2. In-place write (same inode, non-empty).
+            chmodSync(bashrc, 0o600);
+            writeFileSync(bashrc, "export FOO=bar\n");
+            // 3. Symlink replacement.
+            unlinkSync(zshrc);
+            symlinkSync(symlinkTarget, zshrc);
+
+            wrapped.cleanup();
+
+            assert.equal(readFileSync(gitconfig, "utf8"), "[user]\n\tname = Real\n");
+            assert.equal(readFileSync(bashrc, "utf8"), "export FOO=bar\n");
+            assert.equal(lstatSync(zshrc).isSymbolicLink(), true);
+            assert.equal(existsSync(profile), false, "untouched placeholder must still be removed");
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it("does not let a stale cleanup delete a recreated newer-generation placeholder", async () => {
+        const root = mkdtempSync(join(tmpdir(), "taco-bwrap-gen-"));
+        const userHome = join(root, "home");
+        const tacoDir = join(userHome, ".taco");
+        mkdirSync(tacoDir, { recursive: true });
+        const gitconfig = join(userHome, ".gitconfig");
+
+        const strategy = createLinuxBwrapStrategy({ resolveBinary: () => "/usr/bin/bwrap" });
+        try {
+            const policy = resolveWorkspaceSandboxPolicy({
+                cwd: userHome,
+                home: tacoDir,
+                userHome,
+                platform: "linux",
+                readConfig: () => ({ sandbox: { enabled: true } }),
+            });
+            const first = await strategy.wrap(makeSpec({ cwd: userHome }), policy);
+            assert.ok(first.cleanup);
+            assert.equal(existsSync(gitconfig), true);
+
+            // External removal followed by a newer wrap creating generation 2.
+            unlinkSync(gitconfig);
+            const second = await strategy.wrap(makeSpec({ cwd: userHome }), policy);
+            assert.ok(second.cleanup);
+            assert.equal(existsSync(gitconfig), true);
+
+            first.cleanup();
+            assert.equal(
+                existsSync(gitconfig),
+                true,
+                "stale cleanup must not delete generation 2 placeholder",
+            );
+
+            second.cleanup();
+            assert.equal(existsSync(gitconfig), false);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

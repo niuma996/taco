@@ -270,7 +270,7 @@ pub fn run_sandboxed(
     policy: &SandboxPolicy,
     program: &str,
     args: &[String],
-) -> Result<i32, String> {
+) -> Result<u32, String> {
     let job = create_sandbox_job(policy.max_processes)?;
     let token = create_restricted_token(policy.read_only)?;
     let mut cmd_line = to_wide_null(&build_windows_command_line(program, args));
@@ -330,7 +330,7 @@ pub fn run_sandboxed(
     if got_code == FALSE {
         return Err(win_err("GetExitCodeProcess"));
     }
-    Ok(exit_code as i32)
+    Ok(exit_code)
 }
 
 #[cfg(all(test, windows))]

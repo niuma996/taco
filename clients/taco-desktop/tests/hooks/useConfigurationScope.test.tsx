@@ -153,6 +153,29 @@ describe("useConfigurationScope", () => {
             withHidden.find((target) => target.value === "/Users/alice/work/web")?.label,
             "web",
         );
+        assert.equal(
+            withHidden.some((target) => target.value === "/Users/alice/worktrees/web"),
+            false,
+            "inactive hidden worktree must not remain in target options",
+        );
+
+        const withActiveHidden = buildConfigurationTargetOptions({
+            mode: "workspace",
+            activeCwd: "/Users/alice/worktrees/web",
+            workspaces: {
+                "/Users/alice/work/web": {},
+                "/Users/alice/worktrees/web": {},
+            },
+            hiddenWorkspaceCwds: new Set(["/Users/alice/worktrees/web"]),
+            conversations: [],
+        });
+        assert.deepEqual(
+            withActiveHidden.map((target) => [target.value, target.label]),
+            [
+                ["/Users/alice/work/web", "work/web"],
+                ["/Users/alice/worktrees/web", "worktrees/web"],
+            ],
+        );
     });
     it("pins the first asynchronously loaded target across subsequent list reordering", () => {
         const { result, rerender } = renderHook(

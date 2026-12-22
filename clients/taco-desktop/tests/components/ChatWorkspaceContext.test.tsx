@@ -161,4 +161,22 @@ describe("ChatWorkspaceContext", () => {
         expect(screen.getByRole("menuitemradio", { name: "web" })).toBeTruthy();
         expect(screen.getByRole("menuitemradio", { name: "taco" })).toBeTruthy();
     });
+
+    it("does not pass a bot:// cwd through path disambiguation or enable switching", () => {
+        const mixed = {
+            "/Users/alice/work/web": createEmptyWorkspace("/Users/alice/work/web", true),
+            "/Users/alice/github/taco": createEmptyWorkspace("/Users/alice/github/taco"),
+        };
+        render(
+            <ChatWorkspaceContext
+                cwd="bot://web"
+                workspaces={mixed}
+                switchable
+                onSelect={vi.fn()}
+            />,
+        );
+        expect(screen.getByText("web")).toBeTruthy();
+        expect(screen.queryByText(/bot:\//)).toBeNull();
+        expect(screen.queryByRole("button", { name: "session.switchWorkspace" })).toBeNull();
+    });
 });

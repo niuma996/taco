@@ -11,18 +11,14 @@
  * session reads.
  */
 
-import type {
-    AgentToolDetails,
-    CompactionFailureReason,
-    SessionId,
-    SubagentProgressDetails,
-} from "@taco-ai/protocol";
+import type { AgentToolDetails, SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
 import type { SubagentProgressSink } from "../../agents/types.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import {
     COMPACTION_END_EVENT,
     COMPACTION_START_EVENT,
+    type CompactionLifecycleEvent,
 } from "../compaction/compactionController.ts";
 import type { AttachedSession } from "../harness/attachedSession.ts";
 import { isAbortedTurn } from "../harness/harnessErrors.ts";
@@ -45,15 +41,7 @@ import {
     subagentTurnResult,
 } from "./subagentProgress.ts";
 
-type SubagentSessionEvent =
-    | HarnessEvent
-    | { type: typeof COMPACTION_START_EVENT; tokensBefore?: number }
-    | {
-          type: typeof COMPACTION_END_EVENT;
-          reason?: CompactionFailureReason;
-          committed?: { summaryChars: number; fromHook: boolean; tokensBefore?: number };
-          silent?: boolean;
-      };
+type SubagentSessionEvent = HarnessEvent | CompactionLifecycleEvent;
 
 export interface RunAttachedSubagentArgs {
     readonly subSessionId: SessionId;

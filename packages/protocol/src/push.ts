@@ -253,14 +253,20 @@ export interface SessionCompactionFinishedParams {
      * absence of the entry, not from an exception.
      *
      * Emitted on both outcomes, so the client can lift its input freeze
-     * unconditionally; only the toast copy branches on this field.
+     * unconditionally; only the toast copy branches on this field and `silent`.
      */
     failed: boolean;
     /**
+     * True when a non-committed end represents normal control flow (e.g.
+     * run-internal declined/aborted, session detach/delete) so clients lift
+     * their compacting state without showing a failure toast.
+     */
+    silent?: boolean;
+    /**
      * Machine-readable failure classification — the same enum the
      * `session.compact` RPC returns in `SessionCompactResult.reason`, so both
-     * report a failure identically. Present iff `failed` is true. Branch on
-     * this to pick localized copy.
+     * report a failure identically. Present iff `failed` is true and `silent`
+     * is not true. Branch on this to pick localized copy.
      */
     reason?: CompactionFailureReason;
     /**

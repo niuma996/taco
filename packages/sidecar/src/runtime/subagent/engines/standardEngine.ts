@@ -48,6 +48,7 @@ export function createStandardEngine(deps: StandardEngineDeps): AgentEngine {
                         thinkingLevel: "off",
                         model: args.model,
                         toolLoadPolicy: args.toolPolicy,
+                        instructionsInSystemPrompt: true,
                         getSubagentBudget: args.budget ? () => args.budget : undefined,
                     },
                     prepared.tools,

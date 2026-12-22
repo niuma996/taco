@@ -17,7 +17,7 @@ import { buildWorkspaceNameMap } from "@taco-ai/protocol";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronDown, Folder, FolderOpen, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DragHandleProps } from "../hooks/primitives/useDragResize";
 import { useFilePreview } from "../hooks/useFilePreview";
@@ -85,6 +85,7 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
     const roots = associatedDirs ?? EMPTY_ROOTS;
     const [selectedRoot, setSelectedRoot] = useState<string | null>(null);
     const [rootError, setRootError] = useState<string | null>(null);
+    const selectRootSeqRef = useRef(0);
     const currentRoot =
         selectedRoot && selectedRoot !== activeCwd && roots.includes(selectedRoot)
             ? selectedRoot
@@ -92,6 +93,7 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
 
     useEffect(() => {
         if (!activeCwd) return;
+        selectRootSeqRef.current += 1;
         setSelectedRoot(null);
         setRootError(null);
     }, [activeCwd]);
@@ -137,16 +139,19 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
 
     async function selectRoot(path: string) {
         if (path === currentRoot) return;
+        const seq = ++selectRootSeqRef.current;
         // Grant first: switching into a root the FS plugin cannot read would only
         // replace the current tree with an unexplained read error.
         if (path !== activeCwd) {
             try {
                 await tauriInvoke("set_fs_scope", { path });
             } catch (error) {
+                if (seq !== selectRootSeqRef.current) return;
                 console.warn("[taco] set_fs_scope failed:", error);
                 setRootError(t("files.grantFailed"));
                 return;
             }
+            if (seq !== selectRootSeqRef.current) return;
         }
         setRootError(null);
         preview.clear();

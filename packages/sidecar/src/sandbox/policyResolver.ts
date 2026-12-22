@@ -1,6 +1,7 @@
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImSandboxPolicy, TacoGlobalConfigShape } from "@taco-ai/protocol";
+import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import { resolveMasterTacoHomeAccess } from "../bots/masterAccessPolicy.ts";
 import { readGlobalConfig } from "../config/config.ts";
 import {
@@ -9,14 +10,20 @@ import {
     isToolchainCachesAllowed,
 } from "../config/configValidators.ts";
 import { tacoHome } from "../config/tacoHome.ts";
+import type { SandboxReviewContext } from "../permissions/commandDecisionReviewer.ts";
+import type { ShellSandboxResolver } from "../tools/shellTool.ts";
 import {
     canonicalizeSandboxPath,
+    isPathUnderRoot,
+    resolveHostBuildHookDenyPaths,
     resolveHostSensitiveDirs,
+    resolveLinkedWorktreeGitDirs,
     resolveLinuxEnsureCacheDirs,
     resolveTacoDeniedPaths,
     resolveTacoHomeReadOnlyDirs,
     resolveToolchainCacheRoots,
 } from "./paths.ts";
+import { defaultSandboxManager, type SandboxManager } from "./sandboxManager.ts";
 import type { SandboxPolicy } from "./types.ts";
 
 export interface ResolveSandboxPolicyOptions {
@@ -61,14 +68,22 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
 
     const writableSet = new Set<string>();
     const ensureSet = new Set<string>();
+    const readOnlySet = new Set<string>(resolveTacoHomeReadOnlyDirs(home));
+    const denyWriteFilesSet = new Set<string>();
     if (!readOnly) {
-        const candidates: string[] = [
+        const explicitCandidates: string[] = [
             options.cwd,
             ...(options.executionCwd ? [options.executionCwd] : []),
             ...(options.getAssociatedRoots?.() ?? []),
             ...(globalConfig.commandPermissions?.allowedDirectories ?? []),
-            tmpdir(),
         ];
+        const explicitRoots: string[] = [];
+        for (const candidate of explicitCandidates) {
+            const canonical = canonicalizeSandboxPath(candidate);
+            if (canonical) explicitRoots.push(canonical);
+        }
+
+        const candidates: string[] = [...explicitCandidates, tmpdir()];
         if (platform !== "win32") candidates.push("/tmp");
         const ensureCandidates: string[] = [];
         if (allowToolchainCaches) {
@@ -92,6 +107,20 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
                 ensureCandidates.push(...tacoOwned);
             }
         }
+
+        // Allow verified linked worktrees to update only `gitDir` and shared
+        // `commonDir/{objects,refs,logs}` while keeping `commonDir/config`,
+        // `gitDir/config.worktree`, admin pointers, and `hooks` write-protected.
+        const worktreeTargets = new Set<string>([options.cwd]);
+        if (options.executionCwd) worktreeTargets.add(options.executionCwd);
+        for (const target of worktreeTargets) {
+            const linked = resolveLinkedWorktreeGitDirs(target);
+            if (!linked) continue;
+            candidates.push(...linked.writableDirs);
+            for (const dir of linked.readOnlyDirs) readOnlySet.add(dir);
+            for (const file of linked.denyWriteFiles) denyWriteFilesSet.add(file);
+        }
+
         for (const candidate of candidates) {
             const canonical = canonicalizeSandboxPath(candidate);
             if (canonical) writableSet.add(canonical);
@@ -100,6 +129,32 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
             const canonical = canonicalizeSandboxPath(candidate);
             if (canonical) ensureSet.add(canonical);
         }
+
+        // Protect host config, executable bin, and build-hook paths when reachable via an
+        // ancestor writable root (e.g. `$HOME`), while respecting explicit workspaces inside them.
+        const hookDeny = resolveHostBuildHookDenyPaths(userHome);
+        for (const dir of hookDeny.dirs) {
+            const canonicalDir = canonicalizeSandboxPath(dir) ?? dir;
+            const underWritableAncestor = [...writableSet].some(
+                (root) => isPathUnderRoot(canonicalDir, root) && canonicalDir !== root,
+            );
+            const explicitlyAuthorized = explicitRoots.some((root) =>
+                isPathUnderRoot(root, canonicalDir),
+            );
+            if (underWritableAncestor && !explicitlyAuthorized) {
+                readOnlySet.add(dir);
+            }
+        }
+        for (const file of hookDeny.files) {
+            const canonicalFile = canonicalizeSandboxPath(file) ?? file;
+            const underWritable = [...writableSet].some((root) =>
+                isPathUnderRoot(canonicalFile, root),
+            );
+            const explicitlyAuthorized = explicitRoots.some((root) => root === canonicalFile);
+            if (underWritable && !explicitlyAuthorized) {
+                denyWriteFilesSet.add(file);
+            }
+        }
     }
 
     return {
@@ -107,12 +162,106 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
         cwd: canonicalizeSandboxPath(options.cwd) ?? options.cwd,
         writableRoots: [...writableSet],
         ...(ensureSet.size > 0 ? { ensureWritableDirs: [...ensureSet] } : {}),
-        readOnlyDirs: resolveTacoHomeReadOnlyDirs(home),
+        readOnlyDirs: [...readOnlySet],
         denyWriteDirs: hostSensitiveDirs,
+        ...(denyWriteFilesSet.size > 0 ? { denyWriteFiles: [...denyWriteFilesSet] } : {}),
         denyReadFiles: denied.files,
         denyReadDirs: [...denied.dirs, ...(denyHostCredentialReads ? hostSensitiveDirs : [])],
         readOnly,
         network,
         requireSandbox,
+    };
+}
+
+export interface WorkspaceSandboxResolverOptions {
+    readonly executionCwd: string;
+    readonly workspaceKey: string;
+    readonly getAssociatedRoots: () => readonly string[];
+    readonly getSessionKind: (sessionId: string) => "main" | "subagent";
+    readonly isIm: boolean;
+    readonly isBotScope: boolean;
+    readonly isMasterBot: () => boolean;
+    readonly isReadOnlyTurn: () => boolean;
+    readonly isUnattendedTurn: () => boolean;
+    readonly getImSandboxPolicy: () => ImSandboxPolicy | undefined;
+    readonly manager?: SandboxManager;
+}
+
+/**
+ * Single workspace sandbox resolver factory shared by the permission reviewer,
+ * session shell tools, and read-only subagent attach paths so all three stay
+ * consistent on policy derivation.
+ */
+export function createWorkspaceSandboxResolvers(opts: WorkspaceSandboxResolverOptions): {
+    resolveReviewerContext: () => Promise<SandboxReviewContext>;
+    createSessionSandboxResolver: (session: {
+        sessionId?: string;
+        isPlanActive: () => boolean;
+        hasPublishArtifact: () => boolean;
+    }) => ShellSandboxResolver;
+    resolveReadOnlySandbox: ShellSandboxResolver;
+} {
+    const manager = opts.manager ?? defaultSandboxManager;
+    const baseOptions = () => ({
+        executionCwd: opts.executionCwd,
+        getAssociatedRoots: opts.getAssociatedRoots,
+        isIm: opts.isIm,
+        isBotScope: opts.isBotScope,
+        isMasterBot: opts.isMasterBot,
+        isReadOnlyTurn: opts.isReadOnlyTurn,
+        isUnattendedTurn: opts.isUnattendedTurn,
+        imSandboxPolicy: opts.getImSandboxPolicy(),
+    });
+
+    return {
+        async resolveReviewerContext() {
+            const policy = resolveWorkspaceSandboxPolicy({
+                cwd: opts.executionCwd,
+                ...baseOptions(),
+            });
+            if (!policy.enabled) {
+                return { active: false, network: policy.network };
+            }
+            const status = await manager.getStatus();
+            const fullIsolation = status.available && status.isolationLevel !== "basic";
+            return {
+                active: fullIsolation,
+                ...(status.available ? { backend: status.backend } : {}),
+                network: policy.network,
+            };
+        },
+        createSessionSandboxResolver({ sessionId, isPlanActive, hasPublishArtifact }) {
+            return (ctx) => {
+                const sessionKind =
+                    ctx.sessionKind ?? (sessionId ? opts.getSessionKind(sessionId) : "main");
+                const isLocalMain = sessionKind === "main" && !opts.isIm;
+                return {
+                    manager,
+                    policy: resolveWorkspaceSandboxPolicy({
+                        cwd: ctx.env.cwd,
+                        ...baseOptions(),
+                        sessionKind,
+                        isPlanActive,
+                        ...(isLocalMain && sessionId && hasPublishArtifact()
+                            ? {
+                                  artifactStagingDir: sessionArtifactStagingDir(
+                                      opts.workspaceKey,
+                                      sessionId,
+                                  ),
+                              }
+                            : {}),
+                    }),
+                };
+            };
+        },
+        resolveReadOnlySandbox: (ctx) => ({
+            manager,
+            policy: resolveWorkspaceSandboxPolicy({
+                cwd: ctx.env.cwd,
+                ...baseOptions(),
+                sessionKind: "subagent",
+                forceReadOnly: true,
+            }),
+        }),
     };
 }

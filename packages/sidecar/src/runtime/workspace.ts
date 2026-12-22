@@ -18,7 +18,6 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
-import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
 import { isImBridgeSessionId } from "../bots/botPaths.ts";
 import { currentBotTurnGovernance, resolveEffectiveBotGovernance } from "../bots/botTurnContext.ts";
@@ -30,8 +29,7 @@ import {
 import { CheckpointManager } from "../checkpoints/manager.ts";
 import type { CheckpointMeta, CheckpointStore, RestoreOutcome } from "../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../config/config.ts";
-import { defaultSessionsRoot, readGlobalConfig } from "../config/config.ts";
-import { getSandboxNetworkMode, isSandboxEnabled } from "../config/configValidators.ts";
+import { defaultSessionsRoot } from "../config/config.ts";
 import { DEFAULT_PRODUCT_NAME } from "../config/productIdentity.ts";
 import {
     resolveWorkspaceConfigSources,
@@ -63,8 +61,7 @@ import type {
     ThinkingLevel,
 } from "../runtime/pi/types.ts";
 import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
-import { resolveWorkspaceSandboxPolicy } from "../sandbox/policyResolver.ts";
-import { defaultSandboxManager } from "../sandbox/sandboxManager.ts";
+import { createWorkspaceSandboxResolvers } from "../sandbox/policyResolver.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
 import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../tags/index.ts";
@@ -663,6 +660,20 @@ export class WorkspaceRuntime extends EventEmitter {
         };
         this.resolveManagedGlobalMemoryRoots =
             options.resolveManagedGlobalMemoryRoots ?? (() => []);
+        const sandboxResolvers = createWorkspaceSandboxResolvers({
+            executionCwd: this.executionCwd,
+            workspaceKey: this.workspaceKey,
+            getAssociatedRoots: () => this.associatedRoots(),
+            getSessionKind: (sessionId) => this.getSessionKind(asSessionId(sessionId)),
+            isIm,
+            isBotScope: this.scope.kind === "bot",
+            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
+            isReadOnlyTurn: () =>
+                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode === "read-only",
+            isUnattendedTurn: () =>
+                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive",
+            getImSandboxPolicy: () => this.resolveImPolicy()?.sandbox,
+        });
         this.permissionBroker = createWorkspacePermissionBroker({
             getExtensions: () => this.extensions,
             resolveDisplayContext: (sid) =>
@@ -694,21 +705,7 @@ export class WorkspaceRuntime extends EventEmitter {
                     this.sessionRegistry.getAttachedModel(asSessionId(sid)),
                 getDefaultModel: () => this.defaultModel,
             }),
-            resolveSandboxContext: async () => {
-                const sandboxCfg = readGlobalConfig().sandbox;
-                const imSandbox = this.resolveImPolicy()?.sandbox;
-                const network = imSandbox?.network ?? getSandboxNetworkMode(sandboxCfg);
-                if (!isSandboxEnabled(sandboxCfg)) {
-                    return { active: false, network };
-                }
-                const status = await defaultSandboxManager.getStatus();
-                const fullIsolation = status.available && status.isolationLevel !== "basic";
-                return {
-                    active: fullIsolation,
-                    ...(status.available ? { backend: status.backend } : {}),
-                    network,
-                };
-            },
+            resolveSandboxContext: () => sandboxResolvers.resolveReviewerContext(),
         });
         const toolContext = createWorkspaceToolContext({
             env: this.env,
@@ -732,41 +729,7 @@ export class WorkspaceRuntime extends EventEmitter {
             isWorktreeAvailable: () => this.worktreeAvailable,
             artifactStore: options.artifactStore,
             isPublishArtifactEnabled: options.isPublishArtifactEnabled,
-            createSessionSandboxResolver:
-                ({ sessionId, isPlanActive, hasPublishArtifact }) =>
-                (ctx) => {
-                    const sessionKind =
-                        ctx.sessionKind ?? (sessionId ? this.getSessionKind(sessionId) : "main");
-                    const isLocalMain = sessionKind === "main" && !isIm;
-                    return {
-                        manager: defaultSandboxManager,
-                        policy: resolveWorkspaceSandboxPolicy({
-                            cwd: ctx.env.cwd,
-                            executionCwd: this.executionCwd,
-                            getAssociatedRoots: () => this.associatedRoots(),
-                            sessionKind,
-                            isIm,
-                            isBotScope: this.scope.kind === "bot",
-                            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
-                            isPlanActive,
-                            isReadOnlyTurn: () =>
-                                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode ===
-                                "read-only",
-                            isUnattendedTurn: () =>
-                                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !==
-                                "interactive",
-                            imSandboxPolicy: this.resolveImPolicy()?.sandbox,
-                            ...(isLocalMain && sessionId && hasPublishArtifact()
-                                ? {
-                                      artifactStagingDir: sessionArtifactStagingDir(
-                                          this.workspaceKey,
-                                          sessionId,
-                                      ),
-                                  }
-                                : {}),
-                        }),
-                    };
-                },
+            createSessionSandboxResolver: sandboxResolvers.createSessionSandboxResolver,
         };
         // Extension declarations live in this workspace, not in a process-wide
         // table: two workspaces may declare the same tool name with different
@@ -1068,23 +1031,7 @@ export class WorkspaceRuntime extends EventEmitter {
             // Same source as the main session's <deferred_tools> listing: a
             // subagent prompt narrows it to the tools its profile declared.
             getDeferredToolCatalog,
-            resolveReadOnlySandbox: (ctx) => ({
-                manager: defaultSandboxManager,
-                policy: resolveWorkspaceSandboxPolicy({
-                    cwd: ctx.env.cwd,
-                    executionCwd: this.executionCwd,
-                    getAssociatedRoots: () => this.associatedRoots(),
-                    sessionKind: "subagent",
-                    isIm,
-                    isBotScope: this.scope.kind === "bot",
-                    isMasterBot: () => isMasterBot(this.resolveBotProfile()),
-                    isUnattendedTurn: () =>
-                        resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !==
-                        "interactive",
-                    imSandboxPolicy: this.resolveImPolicy()?.sandbox,
-                    forceReadOnly: true,
-                }),
-            }),
+            resolveReadOnlySandbox: sandboxResolvers.resolveReadOnlySandbox,
             workHooks: options.workHooks,
         });
 

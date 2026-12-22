@@ -1,14 +1,41 @@
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { tacoHome } from "../config/tacoHome.ts";
 import { commandOnPath } from "../lib/commandOnPath.ts";
 
 const DENIED_FILES = ["taco.json", "desktop.json"] as const;
 const DENIED_DIRS = ["channels", "signing"] as const;
 const HOST_SENSITIVE_CREDENTIAL_DIRS = [".ssh", ".aws", ".gnupg", ".kube"] as const;
+const HOST_BUILD_HOOK_DENY_DIRS = [
+    ".config",
+    join(".local", "bin"),
+    join("go", "bin"),
+    join(".cargo", "bin"),
+    join(".gradle", "init.d"),
+] as const;
+const HOST_BUILD_HOOK_DENY_FILES = [
+    join(".cargo", "config.toml"),
+    join(".cargo", "config"),
+    ".bashrc",
+    ".zshrc",
+    ".zprofile",
+    ".profile",
+    ".gitconfig",
+] as const;
 
 export function isSafeSandboxPath(value: string): boolean {
     return value.length > 0 && !/[\0\r\n]/.test(value);
+}
+
+/** True when `target` equals `root` or lies strictly beneath `root` on POSIX/Windows separators. */
+export function isPathUnderRoot(target: string, root: string): boolean {
+    if (!isSafeSandboxPath(target) || !isSafeSandboxPath(root)) return false;
+    const normTarget = target.length > 1 ? target.replace(/[\\/]+$/, "") : target;
+    const normRoot = root.length > 1 ? root.replace(/[\\/]+$/, "") : root;
+    if (normTarget === normRoot) return true;
+    const prefix = normRoot === "/" ? "/" : `${normRoot}/`;
+    const winPrefix = normRoot.endsWith("\\") ? normRoot : `${normRoot}\\`;
+    return normTarget.startsWith(prefix) || normTarget.startsWith(winPrefix);
 }
 
 /**
@@ -78,6 +105,157 @@ export function resolveHostSensitiveDirs(userHome: string): string[] {
         for (const variant of expandPathVariants(join(base, name))) out.add(variant);
     }
     return [...out];
+}
+
+/** Host config, executable bin, and build-hook paths kept read-only when an ancestor (e.g. `$HOME`) is writable. */
+export function resolveHostBuildHookDenyPaths(userHome: string): {
+    dirs: string[];
+    files: string[];
+} {
+    if (!isSafeSandboxPath(userHome)) return { dirs: [], files: [] };
+    const base = resolve(userHome);
+    const dirs = new Set<string>();
+    for (const rel of HOST_BUILD_HOOK_DENY_DIRS) {
+        for (const variant of expandPathVariants(join(base, rel))) dirs.add(variant);
+    }
+    const files = new Set<string>();
+    for (const rel of HOST_BUILD_HOOK_DENY_FILES) {
+        for (const variant of expandPathVariants(join(base, rel))) files.add(variant);
+    }
+    return { dirs: [...dirs], files: [...files] };
+}
+
+export interface LinkedWorktreeSandboxPaths {
+    readonly writableDirs: string[];
+    readonly readOnlyDirs: string[];
+    readonly denyWriteFiles: string[];
+}
+
+function isRegularFile(path: string): boolean {
+    return existsSync(path) && lstatSync(path).isFile();
+}
+
+function isExistingDir(path: string): boolean {
+    return existsSync(path) && statSync(path).isDirectory();
+}
+
+/**
+ * Resolve sandbox paths for an authentic linked Git worktree (`.git` file
+ * pointing to `<commonDir>/worktrees/<leaf>` with a matching back-pointer).
+ * Fails closed on symlinks, arbitrary `gitdir` targets, or mismatched
+ * `commondir` layouts, and exposes only narrow mutable subpaths so
+ * `.git/config`, `config.worktree`, `.git/hooks`, and main checkout state
+ * remain write-protected.
+ */
+export function resolveLinkedWorktreeGitDirs(cwd: string): LinkedWorktreeSandboxPaths | undefined {
+    if (!isSafeSandboxPath(cwd)) return undefined;
+    try {
+        let dir = canonicalizeSandboxPath(cwd) ?? resolve(cwd);
+        while (true) {
+            const dotGit = join(dir, ".git");
+            if (existsSync(dotGit)) {
+                const dotGitStat = lstatSync(dotGit);
+                if (dotGitStat.isSymbolicLink() || dotGitStat.isDirectory()) return undefined;
+                if (!dotGitStat.isFile()) return undefined;
+
+                const text = readFileSync(dotGit, "utf8");
+                const match = /^gitdir:\s*(.+)$/m.exec(text);
+                const rawGitDir = match?.[1]?.trim();
+                if (!rawGitDir || !isSafeSandboxPath(rawGitDir)) return undefined;
+
+                const resolvedGitDir = resolve(dir, rawGitDir);
+                if (!isExistingDir(resolvedGitDir)) return undefined;
+                const gitDir = canonicalizeSandboxPath(resolvedGitDir);
+                if (!gitDir || gitDir === "/") return undefined;
+
+                const commondirFile = join(gitDir, "commondir");
+                const gitdirBackFile = join(gitDir, "gitdir");
+                const wtHeadFile = join(gitDir, "HEAD");
+                if (
+                    !isRegularFile(commondirFile) ||
+                    !isRegularFile(gitdirBackFile) ||
+                    !isRegularFile(wtHeadFile)
+                ) {
+                    return undefined;
+                }
+
+                // Bidirectional back-pointer ensures `.git` cannot adopt an unrelated repo's gitDir.
+                const rawBack = readFileSync(gitdirBackFile, "utf8").trim();
+                if (!rawBack || !isSafeSandboxPath(rawBack)) return undefined;
+                const backDotGit = canonicalizeSandboxPath(resolve(gitDir, rawBack));
+                const expectedDotGit = canonicalizeSandboxPath(dotGit);
+                if (!backDotGit || !expectedDotGit || backDotGit !== expectedDotGit) {
+                    return undefined;
+                }
+
+                const rawCommon = readFileSync(commondirFile, "utf8").trim();
+                if (!rawCommon || !isSafeSandboxPath(rawCommon)) return undefined;
+                const resolvedCommon = resolve(gitDir, rawCommon);
+                if (!isExistingDir(resolvedCommon)) return undefined;
+                const commonDir = canonicalizeSandboxPath(resolvedCommon);
+                if (!commonDir || commonDir === "/") return undefined;
+
+                // Structural containment: gitDir must live directly under `<commonDir>/worktrees/<leaf>`.
+                if (
+                    basename(dirname(gitDir)) !== "worktrees" ||
+                    dirname(dirname(gitDir)) !== commonDir ||
+                    isPathUnderRoot(dir, commonDir)
+                ) {
+                    return undefined;
+                }
+
+                // Authentic Git commonDir markers.
+                if (
+                    !isRegularFile(join(commonDir, "HEAD")) ||
+                    !isExistingDir(join(commonDir, "objects")) ||
+                    !isExistingDir(join(commonDir, "refs"))
+                ) {
+                    return undefined;
+                }
+
+                const readOnlyDirs = new Set<string>();
+                for (const variant of expandPathVariants(join(gitDir, "hooks"))) {
+                    readOnlyDirs.add(variant);
+                }
+                for (const variant of expandPathVariants(join(commonDir, "hooks"))) {
+                    readOnlyDirs.add(variant);
+                }
+
+                const denyWriteFiles = new Set<string>();
+                const protectedFiles = [
+                    join(gitDir, "config"),
+                    join(gitDir, "config.lock"),
+                    join(gitDir, "config.worktree"),
+                    join(gitDir, "config.worktree.lock"),
+                    join(gitDir, "commondir"),
+                    join(gitDir, "gitdir"),
+                    join(commonDir, "config"),
+                    join(commonDir, "config.lock"),
+                ];
+                for (const file of protectedFiles) {
+                    for (const variant of expandPathVariants(file)) {
+                        denyWriteFiles.add(variant);
+                    }
+                }
+
+                return {
+                    writableDirs: [
+                        gitDir,
+                        join(commonDir, "objects"),
+                        join(commonDir, "refs"),
+                        join(commonDir, "logs"),
+                    ],
+                    readOnlyDirs: [...readOnlyDirs],
+                    denyWriteFiles: [...denyWriteFiles],
+                };
+            }
+            const parent = dirname(dir);
+            if (parent === dir) return undefined;
+            dir = parent;
+        }
+    } catch {
+        return undefined;
+    }
 }
 
 interface ToolCacheEntry {

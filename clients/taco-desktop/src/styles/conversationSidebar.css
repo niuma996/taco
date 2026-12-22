@@ -155,7 +155,8 @@ aside.conversation-sidebar {
 }
 
 .conversation-group:not(.expanded):hover .conversation-group-actions,
-.conversation-group:not(.expanded):focus-within .conversation-group-actions,
+.conversation-group:not(.expanded):has(:focus-visible) .conversation-group-actions,
+.conversation-group:not(.expanded) .conversation-group-actions:focus-within,
 .conversation-group-actions:has([data-state="open"]) {
     opacity: 1;
     pointer-events: auto;

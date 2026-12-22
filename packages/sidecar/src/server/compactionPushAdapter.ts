@@ -23,6 +23,7 @@ import { waitForEvent } from "../lib/async.ts";
 import {
     COMPACTION_END_EVENT,
     COMPACTION_START_EVENT,
+    type CompactionLifecycleEvent,
 } from "../runtime/compaction/compactionController.ts";
 import type { EmitPushFn } from "./pushTypes.ts";
 
@@ -96,7 +97,10 @@ export class CompactionPushAdapter {
 
         // ── compaction start: record t0 + tokensBefore, emit CompactionStarted ──
         if (evtType === COMPACTION_START_EVENT) {
-            const e = event as { tokensBefore?: number } | undefined;
+            const e = event as Extract<
+                CompactionLifecycleEvent,
+                { type: typeof COMPACTION_START_EVENT }
+            >;
             const tokensBefore = e?.tokensBefore ?? 0;
             this.inflight.set(this.key(cwd, sessionId), {
                 tokensBefore,
@@ -120,13 +124,10 @@ export class CompactionPushAdapter {
         // without reporting `failed: true`.
         if (evtType === COMPACTION_END_EVENT) {
             const start = this.inflight.get(this.key(cwd, sessionId));
-            const e = event as
-                | {
-                      reason?: CompactionFailureReason;
-                      committed?: CommittedCompactionMeta;
-                      silent?: boolean;
-                  }
-                | undefined;
+            const e = event as Extract<
+                CompactionLifecycleEvent,
+                { type: typeof COMPACTION_END_EVENT }
+            >;
             if (start) this.finish(cwd, sessionId, start, e?.committed, e?.reason, e?.silent);
             return true;
         }
@@ -158,7 +159,7 @@ export class CompactionPushAdapter {
     ): void {
         const key = this.key(cwd, sessionId);
         this.inflight.delete(key);
-        const failed = committed === undefined && !silent;
+        const failed = committed === undefined;
         const finished: SessionCompactionFinishedParams = {
             cwd,
             sessionId,
@@ -167,8 +168,11 @@ export class CompactionPushAdapter {
             durationMs: start ? Date.now() - start.t0 : 0,
             fromHook: committed?.fromHook,
             failed,
-            ...(failed && reason ? { reason } : {}),
-            ...(failed && !reason ? { failureMessage: "compaction did not commit a summary" } : {}),
+            ...(silent ? { silent: true } : {}),
+            ...(failed && !silent && reason ? { reason } : {}),
+            ...(failed && !silent && !reason
+                ? { failureMessage: "compaction did not commit a summary" }
+                : {}),
         };
         this.events.emit(`compaction:done:${key}`);
         this.emitPush(PushMethods.CompactionFinished, cwd, sessionId, finished);

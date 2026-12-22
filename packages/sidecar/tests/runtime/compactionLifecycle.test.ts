@@ -1203,10 +1203,12 @@ describe("session.compact failure classification", () => {
             );
             const finished = frames[1]?.params as {
                 failed: boolean;
+                silent?: boolean;
                 reason?: string;
                 failureMessage?: string;
             };
-            assert.equal(finished.failed, false);
+            assert.equal(finished.failed, true);
+            assert.equal(finished.silent, true);
             assert.equal(finished.reason, undefined);
             assert.equal(finished.failureMessage, undefined);
         }
@@ -1243,10 +1245,12 @@ describe("session.compact failure classification", () => {
         assert.equal(await disposeWait, true);
         const disposedFinished = disposeCase.frames[1]?.params as {
             failed: boolean;
+            silent?: boolean;
             reason?: string;
             failureMessage?: string;
         };
-        assert.equal(disposedFinished.failed, false);
+        assert.equal(disposedFinished.failed, true);
+        assert.equal(disposedFinished.silent, true);
         assert.equal(disposedFinished.reason, undefined);
         assert.equal(disposedFinished.failureMessage, undefined);
     });
@@ -1328,5 +1332,297 @@ describe("session.compact failure classification", () => {
             frames.map((f) => f.method),
             ["session.compaction_started", "session.compaction_finished"],
         );
+    });
+
+    it("serializes runCompact against a run-internal compaction during readTokensBefore and blocks concurrent runCompact", async () => {
+        // (a) Run-internal compaction starts + completes while runCompact awaits getContextUsage().
+        let releaseUsage!: () => void;
+        const usageGate = new Promise<void>((resolve) => {
+            releaseUsage = resolve;
+        });
+        let usageCalls = 0;
+        let releaseEntry!: () => void;
+        const entryGate = new Promise<void>((resolve) => {
+            releaseEntry = resolve;
+        });
+        const interleave = newMidRunHarness({
+            getContextUsage: async () => {
+                usageCalls++;
+                if (usageCalls === 1) await usageGate;
+                return { usedTokens: 50_000, model: { contextWindow: 100_000 } };
+            },
+            getEntry: async (id) => {
+                if (id === COMPACTED_ENTRY_ID) await entryGate;
+                return {
+                    type: "compaction",
+                    id: COMPACTED_ENTRY_ID,
+                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
+                    tokensBefore: 98_000,
+                    fromHook: false,
+                } as unknown as Entry;
+            },
+        });
+        const manualPromise = interleave.controller.compact();
+        await flushLifecycle();
+        interleave.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        interleave.emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "overflow",
+            status: "completed",
+            entryId: COMPACTED_ENTRY_ID,
+        });
+        releaseUsage();
+        await flushLifecycle();
+        assert.deepEqual(
+            interleave.frames.map((f) => f.method),
+            ["session.compaction_started"],
+            "manual compact must drain run-internal end queued during readTokensBefore",
+        );
+        releaseEntry();
+        const manualResult = await manualPromise;
+        await flushLifecycle();
+        assert.equal(manualResult.ok, true);
+        assert.deepEqual(
+            interleave.frames.map((f) => f.method),
+            [
+                "session.compaction_started",
+                "session.compaction_finished",
+                "session.compaction_started",
+                "session.compaction_finished",
+            ],
+        );
+
+        // (b) Concurrent manual compact returns busy without emitting a second start.
+        let releaseSlowUsage!: () => void;
+        const slowUsageGate = new Promise<void>((resolve) => {
+            releaseSlowUsage = resolve;
+        });
+        const concurrent = newMidRunHarness({
+            getContextUsage: async () => {
+                await slowUsageGate;
+                return { usedTokens: 50_000, model: { contextWindow: 100_000 } };
+            },
+        });
+        const first = concurrent.controller.compact();
+        const second = await concurrent.controller.compact();
+        assert.deepEqual(second, { ok: false, reason: "busy" });
+        releaseSlowUsage();
+        assert.equal((await first).ok, true);
+        await flushLifecycle();
+        assert.deepEqual(
+            concurrent.frames.map((f) => f.method),
+            ["session.compaction_started", "session.compaction_finished"],
+        );
+    });
+
+    it("resets lastObservedTokens after manual commit and preserves it after non-completed run-internal end", async () => {
+        const committed = newMidRunHarness();
+        committed.emit("turn_end", {
+            type: "turn_end",
+            lane: "main",
+            message: { role: "assistant", usage: { totalTokens: 77_000 } },
+        });
+        assert.equal((await committed.controller.compact()).ok, true);
+        await flushLifecycle();
+        committed.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "threshold",
+        });
+        const afterCommitStart = committed.frames.filter(
+            (f) => f.method === "session.compaction_started",
+        )[1]?.params as { tokensBefore: number };
+        assert.equal(afterCommitStart.tokensBefore, 0);
+
+        const declined = newMidRunHarness();
+        declined.emit("turn_end", {
+            type: "turn_end",
+            lane: "main",
+            message: { role: "assistant", usage: { totalTokens: 66_000 } },
+        });
+        declined.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "threshold",
+        });
+        declined.emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "threshold",
+            status: "declined",
+        });
+        declined.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "threshold",
+        });
+        const afterDeclineStart = declined.frames.filter(
+            (f) => f.method === "session.compaction_started",
+        )[1]?.params as { tokensBefore: number };
+        assert.equal(afterDeclineStart.tokensBefore, 66_000);
+    });
+
+    it("closes pending run-internal entry read on fault and dispose without emitting a stale finish frame", async () => {
+        for (const trigger of ["fault", "dispose"] as const) {
+            let releaseEntry!: () => void;
+            const entryGate = new Promise<void>((resolve) => {
+                releaseEntry = resolve;
+            });
+            const { adapter, frames, emit, disposers } = newMidRunHarness({
+                getEntry: async (id) => {
+                    if (id === COMPACTED_ENTRY_ID) await entryGate;
+                    return {
+                        type: "compaction",
+                        id: COMPACTED_ENTRY_ID,
+                        summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
+                        tokensBefore: 98_000,
+                        fromHook: false,
+                    } as unknown as Entry;
+                },
+            });
+            emit("turn_end", {
+                type: "turn_end",
+                lane: "main",
+                message: { role: "assistant", usage: { totalTokens: 88_000 } },
+            });
+            emit("compaction_start", {
+                type: "compaction_start",
+                lane: "main",
+                reason: "overflow",
+            });
+            emit("compaction_end", {
+                type: "compaction_end",
+                lane: "main",
+                reason: "overflow",
+                status: "completed",
+                entryId: COMPACTED_ENTRY_ID,
+            });
+            await flushLifecycle();
+            assert.equal(adapter.isCompressing(CWD, SESSION), true);
+            const waitEnd = adapter.awaitCompactionEnd(CWD, SESSION, 1_000);
+
+            if (trigger === "fault") {
+                emit("fault", { type: "fault", code: "storage", message: "boom" });
+            } else {
+                for (const dispose of disposers) dispose();
+            }
+
+            assert.equal(adapter.isCompressing(CWD, SESSION), false);
+            assert.equal(await waitEnd, true);
+            assert.deepEqual(
+                frames.map((f) => f.method),
+                ["session.compaction_started", "session.compaction_finished"],
+            );
+            const finished = frames[1]?.params as {
+                failed: boolean;
+                silent?: boolean;
+                reason?: string;
+            };
+            if (trigger === "fault") {
+                assert.equal(finished.failed, true);
+                assert.equal(finished.reason, "harness_error");
+                assert.equal(finished.silent, undefined);
+            } else {
+                assert.equal(finished.failed, true);
+                assert.equal(finished.silent, true);
+                assert.equal(finished.reason, undefined);
+            }
+
+            // Resolving the stale entry read afterwards must not emit a duplicate finish frame
+            // or reset lastObservedTokens.
+            releaseEntry();
+            await flushLifecycle();
+            assert.equal(frames.length, 2);
+            if (trigger === "fault") {
+                emit("compaction_start", {
+                    type: "compaction_start",
+                    lane: "main",
+                    reason: "threshold",
+                });
+                const nextStart = frames[2]?.params as { tokensBefore: number };
+                assert.equal(nextStart.tokensBefore, 88_000);
+            }
+        }
+    });
+
+    it("closes a pending run-internal entry read before emitting the next run-internal start", async () => {
+        let releaseFirstEntry!: () => void;
+        const firstEntryGate = new Promise<void>((resolve) => {
+            releaseFirstEntry = resolve;
+        });
+        const { adapter, frames, emit } = newMidRunHarness({
+            getEntry: async (id) => {
+                if (id === COMPACTED_ENTRY_ID) await firstEntryGate;
+                return {
+                    type: "compaction",
+                    id,
+                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
+                    tokensBefore: 98_000,
+                    fromHook: false,
+                } as unknown as Entry;
+            },
+        });
+
+        emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "overflow",
+            status: "completed",
+            entryId: COMPACTED_ENTRY_ID,
+        });
+        await flushLifecycle();
+        emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "threshold",
+        });
+        assert.deepEqual(
+            frames.map((f) => f.method),
+            [
+                "session.compaction_started",
+                "session.compaction_finished",
+                "session.compaction_started",
+            ],
+        );
+        const firstFinished = frames[1]?.params as { failed: boolean; silent?: boolean };
+        assert.equal(firstFinished.failed, true);
+        assert.equal(firstFinished.silent, true);
+        assert.equal(adapter.isCompressing(CWD, SESSION), true);
+
+        // Stale entry read from #1 must not emit a duplicate end or clear #2's inflight slot.
+        releaseFirstEntry();
+        await flushLifecycle();
+        assert.equal(frames.length, 3);
+        assert.equal(adapter.isCompressing(CWD, SESSION), true);
+
+        emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "threshold",
+            status: "completed",
+            entryId: "second-entry",
+        });
+        await flushLifecycle();
+        assert.deepEqual(
+            frames.map((f) => f.method),
+            [
+                "session.compaction_started",
+                "session.compaction_finished",
+                "session.compaction_started",
+                "session.compaction_finished",
+            ],
+        );
+        assert.equal((frames[3]?.params as { failed: boolean }).failed, false);
+        assert.equal(adapter.isCompressing(CWD, SESSION), false);
     });
 });

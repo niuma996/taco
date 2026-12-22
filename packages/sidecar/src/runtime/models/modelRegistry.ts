@@ -40,10 +40,9 @@ import type { Api, Model } from "../pi/types.ts";
 import type { SessionRegistry } from "../session/sessionRegistry.ts";
 import {
     buildCustomProvider,
-    DEFAULT_CUSTOM_CONTEXT_WINDOW,
-    DEFAULT_CUSTOM_MAX_TOKENS,
     modelInput,
     PI_API_BY_CUSTOM_API,
+    resolveModelTokenBudget,
 } from "./customProvider.ts";
 import type { ProviderKeyStore } from "./providerKeyStore.ts";
 
@@ -209,12 +208,7 @@ function extraModelTemplate(base: Provider): Model<Api> | undefined {
 function toExtraModel(entry: CustomModelEntry, base: Provider): Model<Api> | undefined {
     const template = extraModelTemplate(base);
     if (!template) return undefined;
-    const contextWindow = entry.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW;
-    // Cap an inherited template maxTokens to contextWindow so an added model
-    // never ends up with maxTokens > contextWindow. Explicit user-declared
-    // maxTokens is always honored verbatim.
-    const maxTokens =
-        entry.maxTokens ?? Math.min(template.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS, contextWindow);
+    const { contextWindow, maxTokens } = resolveModelTokenBudget(entry, template.maxTokens);
     return {
         id: entry.id,
         name: entry.name ?? entry.id,

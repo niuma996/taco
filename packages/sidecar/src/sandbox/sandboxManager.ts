@@ -66,7 +66,9 @@ export class SandboxManager {
                             ? "seatbelt_unavailable"
                             : this.platform === "linux"
                               ? "bwrap_userns_blocked"
-                              : "platform_unsupported",
+                              : this.platform === "win32"
+                                ? "windows_sandbox_failed"
+                                : "platform_unsupported",
                     detail: error instanceof Error ? error.message.split("\n")[0] : String(error),
                 }),
             )

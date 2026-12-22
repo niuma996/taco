@@ -1335,9 +1335,16 @@ describe("compactionPushAdapter", () => {
             assert.equal(adapter.isCompressing(cwd, sessionId), false);
             assert.equal(await wait, true);
 
-            const finished = finishedParams(frames);
-            assert.equal(finished.failed, false);
+            const finished = finishedParams(frames) as {
+                failed?: boolean;
+                silent?: boolean;
+                reason?: string;
+                failureMessage?: string;
+            };
+            assert.equal(finished.failed, true);
+            assert.equal(finished.silent, true);
             assert.equal(finished.reason, undefined);
+            assert.equal(finished.failureMessage, undefined);
             assert.equal(finished.failureMessage, undefined);
         });
     });

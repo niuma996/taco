@@ -17,26 +17,38 @@ const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 /** How long `close` still gets after SIGKILL before the wait is abandoned. */
 const FORCE_SETTLE_DELAY_MS = 500;
 const SANDBOX_WRAPPER_ERROR_RE = /(?:sandbox-exec:|bwrap:|taco-win-sandbox:)/i;
+const SANDBOX_SEATBELT_FS_DENY_RE =
+    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))/i;
+const SANDBOX_BWRAP_FS_DENY_RE = /Read-only file system|\bEROFS\b/i;
+const SANDBOX_WINDOWS_FS_DENY_RE =
+    /Access is denied|拒绝访问|UnauthorizedAccessException|\bERROR_ACCESS_DENIED\b|0x80070005/i;
 const SANDBOX_FS_DENY_RE =
-    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))|Access is denied|UnauthorizedAccessException|\bERROR_ACCESS_DENIED\b|0x80070005/i;
+    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))|Access is denied|拒绝访问|UnauthorizedAccessException|\bERROR_ACCESS_DENIED\b|0x80070005/i;
 const SANDBOX_NET_DENY_RE =
     /\bENETUNREACH\b|Network is unreachable|Temporary failure in name resolution|Could not resolve host|\bEAI_AGAIN\b|\bWSAEACCES\b|\bWSAENETUNREACH\b/i;
 
+function matchesSandboxFsDeny(stderr: string, backend: SandboxBackend | undefined): boolean {
+    if (backend === "seatbelt") return SANDBOX_SEATBELT_FS_DENY_RE.test(stderr);
+    if (backend === "bwrap") return SANDBOX_BWRAP_FS_DENY_RE.test(stderr);
+    if (backend === "windows-restricted") return SANDBOX_WINDOWS_FS_DENY_RE.test(stderr);
+    return SANDBOX_FS_DENY_RE.test(stderr);
+}
+
 /**
  * Heuristic check for failures likely caused by OS sandbox write, credential,
- * or network rules. Inspects `stderr` for filesystem/network errors so normal
- * test output written to `stdout` does not trigger false bypass prompts.
+ * or network rules. Inspects `stderr` only so normal command output written to
+ * `stdout` does not trigger false bypass prompts.
  */
 function isLikelySandboxDenial(
     stderr: string,
-    stdout: string,
     opts?: {
+        backend?: SandboxBackend;
         networkDenied?: boolean;
         readOnly?: boolean;
         isolationLevel?: SandboxIsolationLevel;
     },
 ): boolean {
-    if (SANDBOX_WRAPPER_ERROR_RE.test(stderr) || SANDBOX_WRAPPER_ERROR_RE.test(stdout)) {
+    if (SANDBOX_WRAPPER_ERROR_RE.test(stderr)) {
         return true;
     }
     // In Windows basic non-readOnly mode, filesystem/network bounds are not enforced,
@@ -44,7 +56,7 @@ function isLikelySandboxDenial(
     if (opts?.isolationLevel === "basic" && !opts.readOnly) {
         return false;
     }
-    if (SANDBOX_FS_DENY_RE.test(stderr)) return true;
+    if (matchesSandboxFsDeny(stderr, opts?.backend)) return true;
     if (
         opts?.networkDenied &&
         opts?.isolationLevel !== "basic" &&
@@ -188,184 +200,193 @@ export async function runShell(
               opts.sandbox.policy,
           )
         : undefined;
-    if (opts.signal?.aborted) {
-        throw new Error("Operation aborted");
-    }
-    if (wrapped?.blocked) {
-        return {
-            content: [
-                {
-                    type: "text",
-                    text: `[sandbox: ${wrapped.blockReason ?? "command blocked because OS command sandbox is required"}]`,
-                },
-            ],
-            details: {
-                exitCode: -1,
-                interrupted: false,
-                sandboxed: false,
-                sandboxBackend: wrapped.backend,
-                sandboxBlocked: true,
-            },
-            isError: true,
-        };
-    }
-    const effectiveSpec = wrapped?.spec ?? {
-        command,
-        args: spawnArgs,
-        cwd: opts.cwd,
-        env: childEnv,
-    };
-
-    // POSIX: both branches run in their own process group so `killProcessTree`
-    // can kill grandchildren spawned inside shell or sandbox wrappers.
-    const child =
-        effectiveSpec.args === null
-            ? spawn(effectiveSpec.command, {
-                  cwd: effectiveSpec.cwd,
-                  shell: true,
-                  env: effectiveSpec.env,
-                  detached: process.platform !== "win32",
-                  ...HIDDEN_WINDOWS_SPAWN,
-              })
-            : spawn(effectiveSpec.command, [...effectiveSpec.args], {
-                  cwd: effectiveSpec.cwd,
-                  env: effectiveSpec.env,
-                  detached: process.platform !== "win32",
-                  ...HIDDEN_WINDOWS_SPAWN,
-              });
-
-    let stdout = "";
-    let stderr = "";
-    let interrupted = false;
-
-    // Decode as UTF-8 across chunk boundaries. `Buffer.toString()` decodes each
-    // chunk in isolation, so a multibyte character split across two `data`
-    // events yields U+FFFD; StringDecoder buffers the trailing partial bytes.
-    // On Windows the caller injects a UTF-8 output preamble into the PowerShell
-    // command (see shellTool.ts) so the child's bytes really are UTF-8; on
-    // Unix bash/sh already emit UTF-8. Either way this decoder is correct.
-    const outDecoder = new StringDecoder("utf8");
-    const errDecoder = new StringDecoder("utf8");
-
-    const cap = MAX_OUTPUT_BYTES * 2;
-    child.stdout?.on("data", (data: Buffer) => {
-        stdout += outDecoder.write(data);
-        if (stdout.length > cap) stdout = stdout.slice(-cap);
-    });
-    child.stderr?.on("data", (data: Buffer) => {
-        stderr += errDecoder.write(data);
-        if (stderr.length > cap) stderr = stderr.slice(-cap);
-    });
-
-    let sigkillTimer: ReturnType<typeof setTimeout> | null = null;
-    let forceSettleTimer: ReturnType<typeof setTimeout> | null = null;
-    let forceSettle: (() => void) | null = null;
-    const escalate = () => {
-        escalateToSigkill(child);
-        // Timeout and abort can both escalate; drop the earlier handle so the
-        // stale timer is not left running past cleanup.
-        if (forceSettleTimer) clearTimeout(forceSettleTimer);
-        forceSettleTimer = setTimeout(() => forceSettle?.(), FORCE_SETTLE_DELAY_MS);
-    };
-    const timer = setTimeout(() => {
-        interrupted = true;
-        killProcessTree(child, "SIGTERM");
-        // POSIX: SIGTERM gives the child a chance to flush; SIGKILL after 5s is
-        // the hard backstop. Windows taskkill /F already forces termination;
-        // retry if the direct child is still alive after the delay.
-        sigkillTimer = setTimeout(escalate, sigkillDelayMs);
-    }, timeoutMs);
-
-    const onAbort = () => {
-        interrupted = true;
-        killProcessTree(child, "SIGTERM");
-        // Same backstop as the timeout path: a child that ignores SIGTERM
-        // must not hold the tool — and the parent's abort, which awaits it —
-        // open forever. Clear any timer the timeout path already set so the
-        // two escalations do not stack.
-        if (sigkillTimer) clearTimeout(sigkillTimer);
-        sigkillTimer = setTimeout(escalate, sigkillDelayMs);
-    };
-    opts.signal?.addEventListener("abort", onAbort, { once: true });
-
-    let exitCode: number;
     try {
-        exitCode = await new Promise<number>((resolvePromise) => {
-            let settled = false;
-            const settle = (code: number) => {
-                if (settled) return;
-                settled = true;
-                resolvePromise(code);
-            };
-            child.once("close", (code) => settle(code ?? 0));
-            child.once("error", () => settle(-1));
-            // `close` needs every holder of the inherited stdout/stderr pipes gone.
-            // A descendant that left the process group (setsid, double-fork, a
-            // detached spawn) survives the group kill and keeps them open, so it
-            // never fires — and the abort awaiting this call never settles. Drop
-            // the pipes and end the wait instead.
-            forceSettle = () => {
-                child.stdout?.destroy();
-                child.stderr?.destroy();
-                settle(-1);
-            };
-        });
-    } finally {
-        clearTimeout(timer);
-        if (sigkillTimer) clearTimeout(sigkillTimer);
-        if (forceSettleTimer) clearTimeout(forceSettleTimer);
-        opts.signal?.removeEventListener("abort", onAbort);
-    }
-
-    // Flush any bytes the decoder buffered waiting for the rest of a multibyte
-    // sequence. On a clean UTF-8 stream this returns "".
-    stdout += outDecoder.end();
-    stderr += errDecoder.end();
-
-    const outStr = truncate(stdout, MAX_OUTPUT_BYTES);
-    const errStr = truncate(stderr, MAX_OUTPUT_BYTES);
-
-    const parts: string[] = [];
-    if (outStr) parts.push(outStr);
-    if (errStr) parts.push(`[stderr]\n${errStr}`);
-    if (interrupted) parts.push(`[interrupted after ${timeoutMs}ms]`);
-    const networkDenied = opts.sandbox?.policy.network === "deny";
-    const readOnly = opts.sandbox?.policy.readOnly === true;
-    const isolationLevel = wrapped?.isolationLevel;
-    const sandboxDenied = Boolean(
-        wrapped?.applied &&
-            exitCode !== 0 &&
-            !interrupted &&
-            isLikelySandboxDenial(stderr, stdout, { networkDenied, readOnly, isolationLevel }),
-    );
-    if (sandboxDenied && wrapped) {
-        if (isolationLevel === "basic") {
-            const hint = readOnly
-                ? `[sandbox: command failed under Windows read-only Low Integrity mode (${wrapped.backend}); writes to standard user directories are blocked]`
-                : `[sandbox: command failed under Windows restricted sandbox (${wrapped.backend}); restricted token and Job Object limits are active]`;
-            parts.push(hint);
-        } else {
-            const networkClause = networkDenied ? ", outbound network," : "";
-            parts.push(
-                `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches${networkClause} as well as Taco credential paths, are restricted]`,
-            );
+        if (opts.signal?.aborted) {
+            throw new Error("Operation aborted");
         }
-    }
-    if (exitCode !== 0 && !interrupted) parts.push(`[exit code: ${exitCode}]`);
+        if (wrapped?.blocked) {
+            return {
+                content: [
+                    {
+                        type: "text",
+                        text: `[sandbox: ${wrapped.blockReason ?? "command blocked because OS command sandbox is required"}]`,
+                    },
+                ],
+                details: {
+                    exitCode: -1,
+                    interrupted: false,
+                    sandboxed: false,
+                    sandboxBackend: wrapped.backend,
+                    sandboxBlocked: true,
+                },
+                isError: true,
+            };
+        }
+        const effectiveSpec = wrapped?.spec ?? {
+            command,
+            args: spawnArgs,
+            cwd: opts.cwd,
+            env: childEnv,
+        };
 
-    return {
-        content: [{ type: "text", text: parts.join("\n") || "(no output)" }],
-        details: {
-            exitCode,
-            interrupted,
-            ...(wrapped
-                ? {
-                      sandboxed: wrapped.applied,
-                      ...(wrapped.applied ? { sandboxBackend: wrapped.backend } : {}),
-                      ...(sandboxDenied ? { sandboxDenied: true } : {}),
-                  }
-                : {}),
-        },
-        isError: exitCode !== 0 || interrupted,
-    };
+        // POSIX: both branches run in their own process group so `killProcessTree`
+        // can kill grandchildren spawned inside shell or sandbox wrappers.
+        const child =
+            effectiveSpec.args === null
+                ? spawn(effectiveSpec.command, {
+                      cwd: effectiveSpec.cwd,
+                      shell: true,
+                      env: effectiveSpec.env,
+                      detached: process.platform !== "win32",
+                      ...HIDDEN_WINDOWS_SPAWN,
+                  })
+                : spawn(effectiveSpec.command, [...effectiveSpec.args], {
+                      cwd: effectiveSpec.cwd,
+                      env: effectiveSpec.env,
+                      detached: process.platform !== "win32",
+                      ...HIDDEN_WINDOWS_SPAWN,
+                  });
+
+        let stdout = "";
+        let stderr = "";
+        let interrupted = false;
+
+        // Decode as UTF-8 across chunk boundaries. `Buffer.toString()` decodes each
+        // chunk in isolation, so a multibyte character split across two `data`
+        // events yields U+FFFD; StringDecoder buffers the trailing partial bytes.
+        // On Windows the caller injects a UTF-8 output preamble into the PowerShell
+        // command (see shellTool.ts) so the child's bytes really are UTF-8; on
+        // Unix bash/sh already emit UTF-8. Either way this decoder is correct.
+        const outDecoder = new StringDecoder("utf8");
+        const errDecoder = new StringDecoder("utf8");
+
+        const cap = MAX_OUTPUT_BYTES * 2;
+        child.stdout?.on("data", (data: Buffer) => {
+            stdout += outDecoder.write(data);
+            if (stdout.length > cap) stdout = stdout.slice(-cap);
+        });
+        child.stderr?.on("data", (data: Buffer) => {
+            stderr += errDecoder.write(data);
+            if (stderr.length > cap) stderr = stderr.slice(-cap);
+        });
+
+        let sigkillTimer: ReturnType<typeof setTimeout> | null = null;
+        let forceSettleTimer: ReturnType<typeof setTimeout> | null = null;
+        let forceSettle: (() => void) | null = null;
+        const escalate = () => {
+            escalateToSigkill(child);
+            // Timeout and abort can both escalate; drop the earlier handle so the
+            // stale timer is not left running past cleanup.
+            if (forceSettleTimer) clearTimeout(forceSettleTimer);
+            forceSettleTimer = setTimeout(() => forceSettle?.(), FORCE_SETTLE_DELAY_MS);
+        };
+        const timer = setTimeout(() => {
+            interrupted = true;
+            killProcessTree(child, "SIGTERM");
+            // POSIX: SIGTERM gives the child a chance to flush; SIGKILL after 5s is
+            // the hard backstop. Windows taskkill /F already forces termination;
+            // retry if the direct child is still alive after the delay.
+            sigkillTimer = setTimeout(escalate, sigkillDelayMs);
+        }, timeoutMs);
+
+        const onAbort = () => {
+            interrupted = true;
+            killProcessTree(child, "SIGTERM");
+            // Same backstop as the timeout path: a child that ignores SIGTERM
+            // must not hold the tool — and the parent's abort, which awaits it —
+            // open forever. Clear any timer the timeout path already set so the
+            // two escalations do not stack.
+            if (sigkillTimer) clearTimeout(sigkillTimer);
+            sigkillTimer = setTimeout(escalate, sigkillDelayMs);
+        };
+        opts.signal?.addEventListener("abort", onAbort, { once: true });
+
+        let exitCode: number;
+        try {
+            exitCode = await new Promise<number>((resolvePromise) => {
+                let settled = false;
+                const settle = (code: number) => {
+                    if (settled) return;
+                    settled = true;
+                    resolvePromise(code);
+                };
+                child.once("close", (code) => settle(code ?? 0));
+                child.once("error", () => settle(-1));
+                // `close` needs every holder of the inherited stdout/stderr pipes gone.
+                // A descendant that left the process group (setsid, double-fork, a
+                // detached spawn) survives the group kill and keeps them open, so it
+                // never fires — and the abort awaiting this call never settles. Drop
+                // the pipes and end the wait instead.
+                forceSettle = () => {
+                    child.stdout?.destroy();
+                    child.stderr?.destroy();
+                    settle(-1);
+                };
+            });
+        } finally {
+            clearTimeout(timer);
+            if (sigkillTimer) clearTimeout(sigkillTimer);
+            if (forceSettleTimer) clearTimeout(forceSettleTimer);
+            opts.signal?.removeEventListener("abort", onAbort);
+        }
+
+        // Flush any bytes the decoder buffered waiting for the rest of a multibyte
+        // sequence. On a clean UTF-8 stream this returns "".
+        stdout += outDecoder.end();
+        stderr += errDecoder.end();
+
+        const outStr = truncate(stdout, MAX_OUTPUT_BYTES);
+        const errStr = truncate(stderr, MAX_OUTPUT_BYTES);
+
+        const parts: string[] = [];
+        if (outStr) parts.push(outStr);
+        if (errStr) parts.push(`[stderr]\n${errStr}`);
+        if (interrupted) parts.push(`[interrupted after ${timeoutMs}ms]`);
+        const networkDenied = opts.sandbox?.policy.network === "deny";
+        const readOnly = opts.sandbox?.policy.readOnly === true;
+        const isolationLevel = wrapped?.isolationLevel;
+        const sandboxDenied = Boolean(
+            wrapped?.applied &&
+                exitCode !== 0 &&
+                !interrupted &&
+                isLikelySandboxDenial(stderr, {
+                    backend: wrapped?.backend,
+                    networkDenied,
+                    readOnly,
+                    isolationLevel,
+                }),
+        );
+        if (sandboxDenied && wrapped) {
+            if (isolationLevel === "basic") {
+                const hint = readOnly
+                    ? `[sandbox: command failed under Windows read-only Low Integrity mode (${wrapped.backend}); writes to standard user directories are blocked]`
+                    : `[sandbox: command failed under Windows restricted sandbox (${wrapped.backend}); restricted token and Job Object limits are active]`;
+                parts.push(hint);
+            } else {
+                const networkClause = networkDenied ? ", outbound network," : "";
+                parts.push(
+                    `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches${networkClause} as well as Taco credential paths, are restricted]`,
+                );
+            }
+        }
+        if (exitCode !== 0 && !interrupted) parts.push(`[exit code: ${exitCode}]`);
+
+        return {
+            content: [{ type: "text", text: parts.join("\n") || "(no output)" }],
+            details: {
+                exitCode,
+                interrupted,
+                ...(wrapped
+                    ? {
+                          sandboxed: wrapped.applied,
+                          ...(wrapped.applied ? { sandboxBackend: wrapped.backend } : {}),
+                          ...(sandboxDenied ? { sandboxDenied: true } : {}),
+                      }
+                    : {}),
+            },
+            isError: exitCode !== 0 || interrupted,
+        };
+    } finally {
+        wrapped?.cleanup?.();
+    }
 }

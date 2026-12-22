@@ -66,3 +66,42 @@ export function buildImChannelContextHook(
         return { messages: event.messages };
     };
 }
+
+/** Per-turn/session IM reply formatting and async-subagent guidance context. */
+export interface ImReplyGuidanceContext {
+    readonly mode: "im" | "im-bridge";
+    readonly hasAgent: boolean;
+    readonly hasPublishArtifact: boolean;
+}
+
+/**
+ * Context hook that appends `<im_reply_guidance>` for IM sessions and IM-bridged
+ * bot turns (`im-bridge-*` DMs and IM-triggered bot groups) without tying it to
+ * workspace-level `hideWorkspacePath` or polluting desktop bot DMs.
+ */
+export function buildImReplyGuidanceContextHook(
+    getGuidance: () =>
+        | ImReplyGuidanceContext
+        | undefined
+        | Promise<ImReplyGuidanceContext | undefined>,
+): (event: { messages: AgentMessage[] }) => Promise<{ messages: AgentMessage[] } | undefined> {
+    return async (event) => {
+        const guidance = await getGuidance();
+        if (!guidance) return undefined;
+        const lines: string[] = [];
+        // Only direct `im://` sessions wake back up on background subagent completion;
+        // bot bridge / group turns deliver the current turn's reply directly.
+        if (guidance.mode === "im" && guidance.hasAgent) {
+            lines.push(
+                "- In IM sessions, except for quick lookups finishing in a few seconds, prefer `background: true` for multi-file exploration, long analysis, or builds; after launching, send a brief acknowledgement and end the turn so the completion notice wakes you up to summarize results.",
+            );
+        }
+        lines.push(
+            guidance.hasPublishArtifact
+                ? "- Format replies for mobile reading: avoid wide Markdown tables and large raw code dumps; prefer short paragraphs and flat lists. For long deliverables, write the full output to the artifact directory and send it via `publishArtifact`, keeping only the core summary in the chat reply."
+                : "- Format replies for mobile reading: avoid wide Markdown tables and large raw code dumps; prefer short paragraphs and flat lists.",
+        );
+        appendUserTag(event.messages, tagWrap("im_reply_guidance", lines.join("\n")));
+        return { messages: event.messages };
+    };
+}

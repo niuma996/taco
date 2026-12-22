@@ -127,6 +127,15 @@ function classifyCompactFailure(e: unknown): CompactionFailureReason {
 export const COMPACTION_START_EVENT = "taco_compaction_start";
 export const COMPACTION_END_EVENT = "taco_compaction_end";
 
+export type CompactionLifecycleEvent =
+    | { type: typeof COMPACTION_START_EVENT; tokensBefore?: number }
+    | {
+          type: typeof COMPACTION_END_EVENT;
+          reason?: CompactionFailureReason;
+          committed?: { summaryChars: number; fromHook: boolean; tokensBefore?: number };
+          silent?: boolean;
+      };
+
 export interface CompactionControllerOptions {
     /** Owns the event bus the controller subscribes to. */
     harness: AgentHarness<ExecutionToolContext>;
@@ -222,6 +231,12 @@ export class CompactionController {
     private runCompactionLifecycle: Promise<void> = Promise.resolve();
     /** Guards run-internal end emissions and blocks `runCompact` from clobbering an active run-internal slot. */
     private runCompactionStarted = false;
+    /** True after run-internal `compaction_end(completed)` while `readCompactionEntry` is still in flight. */
+    private runCompactionPendingEnd = false;
+    /** Monotonic token invalidating stale async run-internal `end` reads after fault/dispose closes the pair. */
+    private runCompactionSeq = 0;
+    /** Single-flight lock so concurrent `runCompact` calls never overlap before lane admission. */
+    private runCompactInFlight = false;
     /** Latest token count reported by `turn_end` on this lane, used for synchronous run-internal `start` pushes. */
     private lastObservedTokens = 0;
     /**
@@ -280,34 +295,45 @@ export class CompactionController {
                 message: "run-internal compaction already in progress",
             }),
         });
-        if (this.runCompactionStarted) return busyResult();
-        await this.runCompactionLifecycle;
-        if (this.runCompactionStarted) return busyResult();
-        const tokensBefore = await this.readTokensBefore();
-        if (this.runCompactionStarted) return busyResult();
+        if (this.runCompactInFlight || this.runCompactionStarted) return busyResult();
+        this.runCompactInFlight = true;
         let started = false;
-        const emitStart = (): void => {
-            if (started) return;
-            started = true;
-            this.emitLifecycle({ phase: "start", tokensBefore });
-        };
-        let disposeStartListener: (() => void) | undefined;
-        if (request.kind === "manual") {
-            emitStart();
-        } else {
-            // lane.compact() always admits with reason "manual"; run-internal
-            // threshold/overflow compactions carry their own reason.
-            disposeStartListener = this.harness.events.on("compaction_start", (event) => {
-                if (event.lane === this.lane.name && event.reason === "manual") emitStart();
-            });
-        }
         let reason: CompactionFailureReason | undefined;
         let committed:
             | { summaryChars: number; fromHook: boolean; tokensBefore?: number }
             | undefined;
         let error: unknown;
         let previousKeep: number | undefined;
+        let disposeStartListener: (() => void) | undefined;
         try {
+            let tokensBefore = 0;
+            let tokensRead = false;
+            while (true) {
+                if (this.runCompactionStarted) return busyResult();
+                const pending = this.runCompactionLifecycle;
+                await pending;
+                if (this.runCompactionStarted) return busyResult();
+                if (!tokensRead) {
+                    tokensBefore = await this.readTokensBefore();
+                    tokensRead = true;
+                    continue;
+                }
+                if (this.runCompactionLifecycle === pending) break;
+            }
+            const emitStart = (): void => {
+                if (started) return;
+                started = true;
+                this.emitLifecycle({ phase: "start", tokensBefore });
+            };
+            if (request.kind === "manual") {
+                emitStart();
+            } else {
+                // lane.compact() always admits with reason "manual"; run-internal
+                // threshold/overflow compactions carry their own reason.
+                disposeStartListener = this.harness.events.on("compaction_start", (event) => {
+                    if (event.lane === this.lane.name && event.reason === "manual") emitStart();
+                });
+            }
             if (request.kind === "manual") {
                 const current = await this.harness.getCompactionSettings(harnessContext);
                 const entries = await this.getSessionEntries();
@@ -386,7 +412,10 @@ export class CompactionController {
                     : await this.lane.compact(undefined, harnessContext);
             if (!result.ok) throw toHarnessError("compact", result.error);
             // Admitted — keep the pair intact even if the start event was missed.
-            emitStart();
+            if (!started) {
+                started = true;
+                this.emitLifecycle({ phase: "start", tokensBefore });
+            }
             const record = result.value.compaction;
             if (record.status === "completed") {
                 // The record's `tipId` is the committed compaction entry (pi sets
@@ -400,6 +429,7 @@ export class CompactionController {
                     // committed summary as failure, and the RPC has to match.
                     reason = "harness_error";
                 } else {
+                    this.lastObservedTokens = 0;
                     committed = {
                         summaryChars: entry.summaryChars,
                         fromHook: entry.fromHook,
@@ -437,6 +467,7 @@ export class CompactionController {
                     ...(committed ? { committed } : {}),
                 });
             }
+            this.runCompactInFlight = false;
         }
         return reason === undefined ? { ok: true } : { ok: false, reason, error };
     }
@@ -455,13 +486,15 @@ export class CompactionController {
         return event.lane === this.lane.name && event.reason !== "manual";
     }
 
-    /** Synchronously close an open run-internal compaction pair, if any. */
+    /** Synchronously close an open run-internal compaction pair, if any (including in-flight entry reads). */
     private closeOpenRunCompaction(opts: {
         reason?: CompactionFailureReason;
         silent?: boolean;
     }): void {
-        if (!this.runCompactionStarted) return;
+        if (!this.runCompactionStarted && !this.runCompactionPendingEnd) return;
+        this.runCompactionSeq++;
         this.runCompactionStarted = false;
+        this.runCompactionPendingEnd = false;
         this.emitLifecycle({
             phase: "end",
             ...(opts.reason ? { reason: opts.reason } : {}),
@@ -629,7 +662,12 @@ export class CompactionController {
                 // Manual and post-run auto compactions go through `runCompact()`,
                 // which already emits its own paired lifecycle signals.
                 if (this.isRunInternalCompaction(event)) {
+                    if (this.runCompactionStarted || this.runCompactionPendingEnd) {
+                        this.closeOpenRunCompaction({ silent: true });
+                    }
+                    this.runCompactionSeq++;
                     this.runCompactionStarted = true;
+                    this.runCompactionPendingEnd = false;
                     this.emitLifecycle({
                         phase: "start",
                         tokensBefore: this.lastObservedTokens,
@@ -656,9 +694,13 @@ export class CompactionController {
                 }
                 if (this.isRunInternalCompaction(event) && this.runCompactionStarted) {
                     if (event.status === "completed") {
+                        const seq = this.runCompactionSeq;
                         this.runCompactionStarted = false;
+                        this.runCompactionPendingEnd = true;
                         this.enqueueRunCompactionLifecycle(async () => {
                             const entry = await this.readCompactionEntry(event.entryId);
+                            if (seq !== this.runCompactionSeq) return;
+                            this.runCompactionPendingEnd = false;
                             if (entry !== undefined) {
                                 this.lastObservedTokens = 0;
                                 this.emitLifecycle({

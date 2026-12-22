@@ -81,7 +81,40 @@ function anthropicModelShape(compatibility: AnthropicCompatibility | undefined) 
     };
 }
 
+/**
+ * Resolve `contextWindow` and `maxTokens` for a user-declared model entry.
+ * Invalid non-positive or non-integer values fall back safely; an inherited or
+ * default `maxTokens` is capped to `contextWindow`, while a valid explicit
+ * `entry.maxTokens` is honored verbatim.
+ */
+export function resolveModelTokenBudget(
+    entry: CustomModelEntry,
+    fallbackMaxTokens: number = DEFAULT_CUSTOM_MAX_TOKENS,
+): { contextWindow: number; maxTokens: number } {
+    const contextWindow =
+        typeof entry.contextWindow === "number" &&
+        Number.isInteger(entry.contextWindow) &&
+        entry.contextWindow > 0
+            ? entry.contextWindow
+            : DEFAULT_CUSTOM_CONTEXT_WINDOW;
+    const explicitMax =
+        typeof entry.maxTokens === "number" &&
+        Number.isInteger(entry.maxTokens) &&
+        entry.maxTokens > 0
+            ? entry.maxTokens
+            : undefined;
+    const fallbackMax =
+        Number.isInteger(fallbackMaxTokens) && fallbackMaxTokens > 0
+            ? fallbackMaxTokens
+            : DEFAULT_CUSTOM_MAX_TOKENS;
+    return {
+        contextWindow,
+        maxTokens: explicitMax ?? Math.min(fallbackMax, contextWindow),
+    };
+}
+
 function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api> {
+    const { contextWindow, maxTokens } = resolveModelTokenBudget(entry);
     return {
         id: entry.id,
         name: entry.name ?? entry.id,
@@ -92,8 +125,8 @@ function toModel(entry: CustomModelEntry, cfg: CustomProviderConfig): Model<Api>
         input: modelInput(entry),
         ...anthropicModelShape(mergedAnthropicCompatibility(entry, cfg)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: entry.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW,
-        maxTokens: entry.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS,
+        contextWindow,
+        maxTokens,
     };
 }
 

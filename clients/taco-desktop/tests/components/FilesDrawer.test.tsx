@@ -342,3 +342,43 @@ it("disambiguates colliding workspace and associated root names in the switcher"
     await user.click(trigger);
     expect(await screen.findByRole("menuitemradio", { name: /personal\/web/ })).toBeTruthy();
 });
+
+it("ignores stale set_fs_scope resolution when switching roots rapidly", async () => {
+    let resolveSlow!: () => void;
+    const slowGrant = new Promise<void>((resolve) => {
+        resolveSlow = resolve;
+    });
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd === "set_fs_scope" && (args as { path?: string })?.path === "/assoc") {
+            await slowGrant;
+        }
+        return undefined;
+    });
+    const client = {
+        gitInspect: vi.fn().mockResolvedValue({ status: "not_repository" }),
+        gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({
+            entries: [{ path: "/assoc" }, { path: "/assoc-b" }],
+        }),
+    };
+    const { rerender } = render(
+        <FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />,
+        { wrapper: queryWrapper().wrapper },
+    );
+    await screen.findByText("README.md");
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole("button", { name: /files\.switchRoot/ }));
+    await user.click(await screen.findByText("assoc"));
+
+    // Switch activeCwd while the first set_fs_scope is still in flight.
+    rerender(<FilesDrawer client={client} open activeCwd="/proj-b" onClose={() => {}} />);
+    await waitFor(() => {
+        const trigger = screen.getByRole("button", { name: /files\.switchRoot/ });
+        expect(trigger.textContent).toBe("proj-b");
+    });
+
+    resolveSlow();
+    await new Promise((r) => setTimeout(r, 20));
+    const trigger = screen.getByRole("button", { name: /files\.switchRoot/ });
+    expect(trigger.textContent).toBe("proj-b");
+});

@@ -340,6 +340,7 @@ export function validateCustomProviders(
                 );
             }
             requireModelInput(m as CustomModelEntry, source, "customProviders", e.id);
+            requireModelTokenBudgets(m as CustomModelEntry, source, "customProviders", e.id);
             const model = sanitizeModelCompatibility(
                 m as CustomModelEntry,
                 source,
@@ -438,6 +439,32 @@ function requireModelInput(
     }
 }
 
+function requirePositiveIntField(
+    value: unknown,
+    fieldName: string,
+    entryId: string,
+    source: string,
+    section: string,
+    owner: string,
+): void {
+    if (value === undefined) return;
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+        throw new Error(
+            `invalid ${section} from ${source}: ${fieldName} of ${entryId} must be a positive integer (${owner})`,
+        );
+    }
+}
+
+function requireModelTokenBudgets(
+    entry: CustomModelEntry,
+    source: string,
+    section: string,
+    owner: string,
+): void {
+    requirePositiveIntField(entry.contextWindow, "contextWindow", entry.id, source, section, owner);
+    requirePositiveIntField(entry.maxTokens, "maxTokens", entry.id, source, section, owner);
+}
+
 /**
  * Validate providerExtraModels. Whole-object replace semantics (same as
  * customProviders). Keys must NOT use the `custom:` prefix — custom providers
@@ -474,6 +501,7 @@ export function validateProviderExtraModels(
             }
             const entry = m as CustomModelEntry;
             requireModelInput(entry, source, "providerExtraModels", providerId);
+            requireModelTokenBudgets(entry, source, "providerExtraModels", providerId);
             const model = sanitizeModelCompatibility(
                 entry,
                 source,

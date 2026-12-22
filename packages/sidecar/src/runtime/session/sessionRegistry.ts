@@ -130,6 +130,11 @@ export interface AttachOptions {
      */
     ephemeralMcpServers?: readonly McpServerConfig[];
     /**
+     * True when the caller already embedded `<instructions>` into `systemPrompt`
+     * (e.g. `prepareChildAttach` on subagent spawn/resume).
+     */
+    instructionsInSystemPrompt?: boolean;
+    /**
      * Connection holding a reference to this attach. References are counted
      * per connection so one client's detach cannot unmount a session another
      * client is still driving.
@@ -1458,6 +1463,9 @@ export class SessionRegistry extends EventEmitter {
                     getToolContext: this.getToolContext,
                     sessionCwd: this.sessionCwd,
                     sessionKind,
+                    ...(opts.instructionsInSystemPrompt !== undefined
+                        ? { instructionsInSystemPrompt: opts.instructionsInSystemPrompt }
+                        : {}),
                     shouldAbortOperation: (operationId) =>
                         this.shouldAbortOperation?.(sessionId, operationId) ??
                         Promise.resolve(false),

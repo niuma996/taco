@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import { asSessionId, type WorkspaceId } from "@taco-ai/protocol";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
+import { buildCustomProvider } from "../../src/runtime/models/customProvider.ts";
 import {
     type BuiltinProviderEntry,
     ModelRegistry,
@@ -975,6 +976,24 @@ describe("ModelRegistry — pi-native all-resident catalog", () => {
             const typesafe = listed.find((p) => p.id === "typesafe");
             assert.equal(typesafe?.models.length, 0);
             assert.equal(typesafe?.classifierModels?.[0]?.id, "jev-latest");
+        });
+
+        it("caps default maxTokens to contextWindow for small custom provider models", () => {
+            const custom = buildCustomProvider({
+                id: "custom:local",
+                name: "Local",
+                api: "chatcomplete",
+                baseUrl: "http://localhost:1234/v1",
+                models: [
+                    { id: "small", contextWindow: 4096 },
+                    { id: "explicit", contextWindow: 4096, maxTokens: 2048 },
+                ],
+            });
+            const small = custom.getModels().find((m) => m.id === "small");
+            const explicit = custom.getModels().find((m) => m.id === "explicit");
+            assert.equal(small?.contextWindow, 4096);
+            assert.equal(small?.maxTokens, 4096);
+            assert.equal(explicit?.maxTokens, 2048);
         });
     });
 });

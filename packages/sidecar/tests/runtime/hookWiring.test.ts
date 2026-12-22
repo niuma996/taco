@@ -217,7 +217,7 @@ describe("hookWiring — shared configuration sources", () => {
         }
     });
 
-    it("skips <instructions> context injection for subagent sessions", async () => {
+    it("skips <instructions> context injection only when instructionsInSystemPrompt is true", async () => {
         const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
         const { tmpdir } = await import("node:os");
         const { join } = await import("node:path");
@@ -230,19 +230,32 @@ describe("hookWiring — shared configuration sources", () => {
                 files: { claudeMd: true, designMd: true },
             };
 
-            const subagent = makeHarness();
-            await wireHarnessHooks(subagent.harness, minimalLane, {
+            const bakedSubagent = makeHarness();
+            await wireHarnessHooks(bakedSubagent.harness, minimalLane, {
+                cwd: root,
+                sessionKind: "subagent",
+                instructionsInSystemPrompt: true,
+                getInstructionsConfig: () => instructionsConfig,
+                getThinkingLevel: () => "off",
+                models: createModels(),
+            });
+            const bakedOutput = await fireAll(bakedSubagent.contextHandlers);
+            assert.ok(
+                !bakedOutput.includes("<instructions"),
+                `baked subagent must not inject <instructions> via context hook, got: ${JSON.stringify(bakedOutput)}`,
+            );
+
+            const directSubagent = makeHarness();
+            await wireHarnessHooks(directSubagent.harness, minimalLane, {
                 cwd: root,
                 sessionKind: "subagent",
                 getInstructionsConfig: () => instructionsConfig,
                 getThinkingLevel: () => "off",
                 models: createModels(),
             });
-            const subagentOutput = await fireAll(subagent.contextHandlers);
-            assert.ok(
-                !subagentOutput.includes("<instructions"),
-                `subagent must not inject <instructions> via context hook, got: ${JSON.stringify(subagentOutput)}`,
-            );
+            const directOutput = await fireAll(directSubagent.contextHandlers);
+            assert.ok(directOutput.includes("Parent claude instructions"));
+            assert.ok(directOutput.includes("Parent design instructions"));
 
             const main = makeHarness();
             await wireHarnessHooks(main.harness, minimalLane, {
@@ -258,5 +271,56 @@ describe("hookWiring — shared configuration sources", () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
+    });
+
+    it("injects <im_reply_guidance> only when getImReplyGuidance returns a mode", async () => {
+        const imCase = makeHarness();
+        await wireHarnessHooks(imCase.harness, minimalLane, {
+            cwd: "/tmp/ws",
+            sessionKind: "main",
+            instructionsInSystemPrompt: true,
+            getImReplyGuidance: () => ({
+                mode: "im",
+                hasAgent: true,
+                hasPublishArtifact: true,
+            }),
+            getThinkingLevel: () => "off",
+            models: createModels(),
+        });
+        const imOut = await fireAll(imCase.contextHandlers);
+        assert.match(imOut, /<im_reply_guidance>/);
+        assert.match(imOut, /prefer `background: true`/);
+        assert.match(imOut, /Format replies for mobile reading/);
+        assert.match(imOut, /publishArtifact/);
+
+        const bridgeCase = makeHarness();
+        await wireHarnessHooks(bridgeCase.harness, minimalLane, {
+            cwd: "/tmp/ws",
+            sessionKind: "main",
+            instructionsInSystemPrompt: true,
+            getImReplyGuidance: () => ({
+                mode: "im-bridge",
+                hasAgent: true,
+                hasPublishArtifact: false,
+            }),
+            getThinkingLevel: () => "off",
+            models: createModels(),
+        });
+        const bridgeOut = await fireAll(bridgeCase.contextHandlers);
+        assert.match(bridgeOut, /<im_reply_guidance>/);
+        assert.ok(!bridgeOut.includes("prefer `background: true`"));
+        assert.match(bridgeOut, /Format replies for mobile reading/);
+
+        const desktopCase = makeHarness();
+        await wireHarnessHooks(desktopCase.harness, minimalLane, {
+            cwd: "/tmp/ws",
+            sessionKind: "main",
+            instructionsInSystemPrompt: true,
+            getImReplyGuidance: () => undefined,
+            getThinkingLevel: () => "off",
+            models: createModels(),
+        });
+        const desktopOut = await fireAll(desktopCase.contextHandlers);
+        assert.ok(!desktopOut.includes("<im_reply_guidance>"));
     });
 });

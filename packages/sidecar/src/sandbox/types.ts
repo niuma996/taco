@@ -9,6 +9,8 @@ export interface SandboxPolicy {
     readonly readOnlyDirs?: readonly string[];
     /** Directories blocked from writes even when an ancestor (e.g. `$HOME`) is writable. */
     readonly denyWriteDirs?: readonly string[];
+    /** Files blocked from writes (without masking reads) even when an ancestor is writable. */
+    readonly denyWriteFiles?: readonly string[];
     readonly denyReadFiles: readonly string[];
     readonly denyReadDirs: readonly string[];
     readonly readOnly: boolean;
@@ -32,6 +34,8 @@ export interface SandboxWrapResult {
     readonly spec: SpawnSpec;
     readonly blocked?: boolean;
     readonly blockReason?: string;
+    /** Optional teardown hook releasing ephemeral mountpoints after the command exits. */
+    readonly cleanup?: () => void;
 }
 
 export interface SandboxStrategy {

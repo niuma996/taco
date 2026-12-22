@@ -340,6 +340,35 @@ describe("customProvider", () => {
                 /anthropicCompatibility/,
             );
         });
+
+        it("rejects non-positive, non-integer, NaN, or string contextWindow/maxTokens", () => {
+            for (const bad of [0, -100, 12.5, Number.NaN, "4096"]) {
+                for (const field of ["contextWindow", "maxTokens"] as const) {
+                    assert.throws(
+                        () =>
+                            validateCustomProviders(
+                                [{ ...VALID, models: [{ id: "m", [field]: bad as never }] }],
+                                "test",
+                            ),
+                        new RegExp(`${field} of m must be a positive integer`),
+                    );
+                    assert.throws(
+                        () =>
+                            validateProviderExtraModels(
+                                { openai: [{ id: "m", [field]: bad as never }] },
+                                "test",
+                            ),
+                        new RegExp(`${field} of m must be a positive integer`),
+                    );
+                }
+            }
+            const ok = validateCustomProviders(
+                [{ ...VALID, models: [{ id: "m", contextWindow: 4096, maxTokens: 1024 }] }],
+                "test",
+            );
+            assert.equal(ok?.[0]?.models[0]?.contextWindow, 4096);
+            assert.equal(ok?.[0]?.models[0]?.maxTokens, 1024);
+        });
     });
 });
 

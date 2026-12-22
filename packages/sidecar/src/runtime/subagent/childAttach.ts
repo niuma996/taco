@@ -27,8 +27,6 @@ import {
     formatDeferredToolsForSystemPrompt,
 } from "../../prompts/formatCatalogForSystemPrompt.ts";
 import type { EnvironmentContext } from "../../prompts/index.ts";
-import { resolveWorkspaceSandboxPolicy } from "../../sandbox/policyResolver.ts";
-import { defaultSandboxManager } from "../../sandbox/sandboxManager.ts";
 import type { ResolveExtensionFileAccess } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import { createShellTool, type ShellSandboxResolver } from "../../tools/shellTool.ts";
@@ -75,7 +73,7 @@ export interface ChildAttachDeps {
     readonly resolveExtensionFileAccess?: ResolveExtensionFileAccess;
     readonly getDeferredToolCatalog?: () => readonly DeferredToolCatalogEntry[];
     /** Parent workspace read-only sandbox resolver so read-only children inherit IM/unattended policies. */
-    readonly resolveReadOnlySandbox?: ShellSandboxResolver;
+    readonly resolveReadOnlySandbox: ShellSandboxResolver;
 }
 
 export interface ChildAttachArgs {
@@ -135,16 +133,7 @@ export async function prepareChildAttach(
         const shell = createShellTool({
             permissionBroker: readonlyBroker,
             sessionId: args.sessionId,
-            resolveSandbox:
-                deps.resolveReadOnlySandbox ??
-                ((ctx) => ({
-                    manager: defaultSandboxManager,
-                    policy: resolveWorkspaceSandboxPolicy({
-                        cwd: ctx.env.cwd,
-                        executionCwd: ctx.env.cwd,
-                        forceReadOnly: true,
-                    }),
-                })),
+            resolveSandbox: deps.resolveReadOnlySandbox,
         });
         // The tool schema and routing guide must describe the isolated broker,
         // not advertise commands or approval routes it will always refuse.
