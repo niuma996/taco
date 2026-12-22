@@ -16,7 +16,7 @@ use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
 #[cfg(windows)]
 use windows_sys::Win32::Security::{
     CreateRestrictedToken, GetLengthSid, SetTokenInformation, TokenIntegrityLevel,
-    DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, TOKEN_ADJUST_DEFAULT,
+    DISABLE_MAX_PRIVILEGE, PSID, TOKEN_ADJUST_DEFAULT,
     TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 #[cfg(windows)]
@@ -152,11 +152,12 @@ fn create_restricted_token(read_only: bool) -> Result<OwnedHandle, String> {
     let current = OwnedHandle(raw_current);
 
     let mut raw_restricted: HANDLE = null_mut();
-    // Prefer LUA_TOKEN | DISABLE_MAX_PRIVILEGE so Administrators group SIDs become deny-only.
-    let mut created = unsafe {
+    // Avoid LUA_TOKEN: it creates a filtered LSA logon session that fails CSRSS
+    // registration (0xC0000142) when spawned via CreateProcessAsUserW.
+    let created = unsafe {
         CreateRestrictedToken(
             current.0,
-            DISABLE_MAX_PRIVILEGE | LUA_TOKEN,
+            DISABLE_MAX_PRIVILEGE,
             0,
             null(),
             0,
@@ -166,21 +167,6 @@ fn create_restricted_token(read_only: bool) -> Result<OwnedHandle, String> {
             &mut raw_restricted,
         )
     };
-    if created == FALSE {
-        created = unsafe {
-            CreateRestrictedToken(
-                current.0,
-                DISABLE_MAX_PRIVILEGE,
-                0,
-                null(),
-                0,
-                null(),
-                0,
-                null(),
-                &mut raw_restricted,
-            )
-        };
-    }
     if created == FALSE {
         return Err(win_err("CreateRestrictedToken"));
     }
