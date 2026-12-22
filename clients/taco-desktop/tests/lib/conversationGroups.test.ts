@@ -89,6 +89,19 @@ describe("conversation navigation models", () => {
         );
     });
 
+    it("disambiguates duplicate workspace basenames with minimal unique suffixes", () => {
+        const groups = buildWorkspaceGroups({
+            "/Users/alice/work/web": createEmptyWorkspace("/Users/alice/work/web"),
+            "/Users/alice/personal/web": createEmptyWorkspace("/Users/alice/personal/web"),
+            "/Users/alice/github/taco": createEmptyWorkspace("/Users/alice/github/taco"),
+        });
+
+        assert.deepEqual(
+            groups.map((group) => group.label),
+            ["work/web", "personal/web", "taco"],
+        );
+    });
+
     it("flattens IM conversations across channels and peer directories", () => {
         const items = buildChannelConversationItems(
             [

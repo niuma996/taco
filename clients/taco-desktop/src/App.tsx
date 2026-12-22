@@ -614,6 +614,7 @@ export default function App() {
         outerMode: conversationMode,
         outerTargetCwd: capabilityTargetCwd,
         workspaces,
+        hiddenWorkspaceCwds,
         conversations,
         bots: botCluster.bots,
         onBeforeShortcutOpen: closeTopbarPopovers,
@@ -842,12 +843,24 @@ export default function App() {
         );
     }
 
+    const visibleWorkspaceCwds = useMemo(
+        () =>
+            Object.keys(wsApi.workspaces).filter(
+                (cwd) =>
+                    !cwd.startsWith(IM_CWD_PREFIX) &&
+                    !cwd.startsWith(BOT_CWD_PREFIX) &&
+                    !hiddenWorkspaceCwds.has(cwd),
+            ),
+        [hiddenWorkspaceCwds, wsApi.workspaces],
+    );
+
     const topbarContext = useMemo(
         () =>
             resolveTopbarContext({
                 conversationMode,
                 activeCwd,
                 owningWorkspaceCwd,
+                workspaceCwds: visibleWorkspaceCwds,
                 conversations,
                 bots: botCluster.bots,
                 groups: botCluster.groups,
@@ -866,6 +879,7 @@ export default function App() {
             conversations,
             owningWorkspaceCwd,
             t,
+            visibleWorkspaceCwds,
         ],
     );
 
@@ -1066,6 +1080,7 @@ export default function App() {
                                     onOpenChange={setWorkQueuePopoverOpen}
                                     client={client}
                                     workspaces={workspaces}
+                                    hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                                     overview={workOverview}
                                     onResolvePermission={resolveCommandPermissionIn}
                                     onOpenSession={openSessionTarget}
@@ -1330,6 +1345,7 @@ export default function App() {
                 pushNotification={pushNotification}
                 activeCwd={activeCwd}
                 owningWorkspaceCwd={owningWorkspaceCwd}
+                hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                 workspaces={workspaces}
                 modelOptions={filteredOptions}
                 defaultCwdSettled={defaultCwdSettled}

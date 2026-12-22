@@ -323,3 +323,22 @@ it("stays on the current root when the directory grant fails", async () => {
     expect(screen.getByText("README.md")).toBeTruthy();
     expect(screen.queryByText("notes.md")).toBeNull();
 });
+
+it("disambiguates colliding workspace and associated root names in the switcher", async () => {
+    const client = {
+        gitInspect: vi.fn().mockResolvedValue({ status: "not_repository" }),
+        gitInit: vi.fn(),
+        workspaceAssociationsGet: vi.fn().mockResolvedValue({
+            entries: [{ path: "/Users/alice/personal/web" }],
+        }),
+    };
+    render(
+        <FilesDrawer client={client} open activeCwd="/Users/alice/work/web" onClose={() => {}} />,
+        { wrapper: queryWrapper().wrapper },
+    );
+    const trigger = await screen.findByRole("button", { name: /files\.switchRoot/ });
+    expect(trigger.textContent).toBe("work/web");
+    const user = userEvent.setup({ delay: null });
+    await user.click(trigger);
+    expect(await screen.findByRole("menuitemradio", { name: /personal\/web/ })).toBeTruthy();
+});

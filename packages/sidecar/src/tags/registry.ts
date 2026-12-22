@@ -56,6 +56,20 @@ const BUILTIN_TAG_REGISTRY = {
             "Bot group awareness (group_id + attention + roster) — injected during bot group turns only",
     }),
 
+    /** Host-synthesized metadata and unattended guidance for a scheduled job turn. */
+    scheduled_job: defineTag({
+        name: "scheduled_job",
+        scope: "user-context",
+        // NOT `drop`: drop-policy runs on every LLM call and would strip the
+        // guidance before the model reads it. `summarize` keeps it visible to
+        // the model like ordinary turn context.
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Host-synthesized metadata and unattended guidance prepended to a scheduled job prompt",
+    }),
+
     /** Host-synthesized onboarding trigger for a bot's first DM turn — model-visible, hidden in TUI. */
     bot_onboarding: defineTag({
         name: "bot_onboarding",

@@ -13,6 +13,7 @@
  */
 
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { buildWorkspaceNameMap } from "@taco-ai/protocol";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronDown, Folder, FolderOpen, RefreshCw } from "lucide-react";
@@ -152,6 +153,14 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
         setSelectedRoot(path === activeCwd ? null : path);
     }
 
+    const rootNameMap = useMemo(
+        () => buildWorkspaceNameMap([activeCwd ?? "", ...roots].filter(Boolean)),
+        [activeCwd, roots],
+    );
+    const currentRootLabel = currentRoot
+        ? (rootNameMap.get(currentRoot) ?? lastSegment(currentRoot))
+        : "";
+
     // Early return after hooks: a closed panel renders nothing but keeps
     // tree/preview state alive for the next open.
     if (!open) return null;
@@ -188,9 +197,9 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
                                     });
                                 }}
                                 aria-label={t("files.revealRoot", {
-                                    name: lastSegment(currentRoot),
+                                    name: currentRootLabel,
                                 })}
-                                title={t("files.revealRoot", { name: lastSegment(currentRoot) })}
+                                title={t("files.revealRoot", { name: currentRootLabel })}
                             >
                                 <FolderOpen size={14} aria-hidden="true" />
                             </IconButton>
@@ -212,6 +221,7 @@ function FilesDrawerBody(props: FilesDrawerProps & { associatedDirs?: readonly s
                                     workspaceRoot={activeCwd}
                                     currentRoot={currentRoot}
                                     roots={roots}
+                                    rootNameMap={rootNameMap}
                                     onSelect={(path) => void selectRoot(path)}
                                 />
                             )}
@@ -260,10 +270,12 @@ function FilesRootSwitcher(props: {
     workspaceRoot: string;
     currentRoot: string;
     roots: readonly string[];
+    rootNameMap: ReadonlyMap<string, string>;
     onSelect: (root: string) => void;
 }) {
     const { t } = useT();
-    const { workspaceRoot, currentRoot, roots, onSelect } = props;
+    const { workspaceRoot, currentRoot, roots, rootNameMap, onSelect } = props;
+    const currentRootLabel = rootNameMap.get(currentRoot) ?? lastSegment(currentRoot);
     return (
         <div className="files-root-switcher">
             <DropdownMenu.Root>
@@ -271,11 +283,11 @@ function FilesRootSwitcher(props: {
                     <button
                         type="button"
                         className="files-root-trigger"
-                        aria-label={`${t("files.switchRoot")}: ${lastSegment(currentRoot)}`}
+                        aria-label={`${t("files.switchRoot")}: ${currentRootLabel}`}
                         title={currentRoot}
                     >
                         <Folder size={14} aria-hidden="true" />
-                        <span className="files-root-trigger-name">{lastSegment(currentRoot)}</span>
+                        <span className="files-root-trigger-name">{currentRootLabel}</span>
                         <ChevronDown size={12} aria-hidden="true" />
                     </button>
                 </DropdownMenu.Trigger>
@@ -296,7 +308,11 @@ function FilesRootSwitcher(props: {
                             <DropdownMenu.Label className="files-root-menu-label">
                                 {t("files.workspaceRoot")}
                             </DropdownMenu.Label>
-                            <FilesRootMenuItem path={workspaceRoot} currentRoot={currentRoot} />
+                            <FilesRootMenuItem
+                                path={workspaceRoot}
+                                label={rootNameMap.get(workspaceRoot) ?? lastSegment(workspaceRoot)}
+                                currentRoot={currentRoot}
+                            />
                             <DropdownMenu.Separator className="ui-menu-separator" />
                             <DropdownMenu.Label className="files-root-menu-label">
                                 {t("files.associatedDirs")}
@@ -305,6 +321,7 @@ function FilesRootSwitcher(props: {
                                 <FilesRootMenuItem
                                     key={path}
                                     path={path}
+                                    label={rootNameMap.get(path) ?? lastSegment(path)}
                                     currentRoot={currentRoot}
                                 />
                             ))}
@@ -316,13 +333,13 @@ function FilesRootSwitcher(props: {
     );
 }
 
-function FilesRootMenuItem(props: { path: string; currentRoot: string }) {
-    const { path, currentRoot } = props;
+function FilesRootMenuItem(props: { path: string; label: string; currentRoot: string }) {
+    const { path, label, currentRoot } = props;
     return (
         <DropdownMenu.RadioItem className="ui-menu-item files-root-item" value={path}>
             <Folder size={14} aria-hidden="true" />
             <span className="files-root-item-text">
-                <span className="files-root-item-name">{lastSegment(path)}</span>
+                <span className="files-root-item-name">{label}</span>
                 <span className="files-root-item-path" title={path}>
                     {path}
                 </span>

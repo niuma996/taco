@@ -5,7 +5,11 @@ import { afterEach, describe, it, vi } from "vitest";
 import { WorkspaceAssociationsDialog } from "../../src/components/WorkspaceAssociationsDialog";
 
 vi.mock("react-i18next", () => ({
-    useTranslation: vi.fn(() => ({ t: (key: string) => key, i18n: { language: "en" } })),
+    useTranslation: vi.fn(() => ({
+        t: (key: string, params?: Record<string, unknown>) =>
+            params?.workspace ? `${key}:${String(params.workspace)}` : key,
+        i18n: { language: "en" },
+    })),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -84,5 +88,18 @@ describe("WorkspaceAssociationsDialog grants", () => {
         renderDialog(client, { onOpenConfiguration: () => {} });
         await vi.waitFor(() => assert.ok(screen.getByText("associations.openSkills")));
         assert.equal(screen.getAllByText("associations.openSkills").length, 1);
+    });
+
+    it("disambiguates the dialog title when another workspace shares the basename", async () => {
+        const { client } = clientStub([]);
+        renderDialog(client, {
+            workspace: "/Users/alice/work/web",
+            workspaceCwds: [
+                "/Users/alice/work/web",
+                "/Users/alice/personal/web",
+                "/Users/alice/github/taco",
+            ],
+        });
+        await vi.waitFor(() => assert.ok(screen.getByText("associations.title:work/web")));
     });
 });

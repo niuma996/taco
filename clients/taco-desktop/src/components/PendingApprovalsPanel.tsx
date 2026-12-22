@@ -16,7 +16,12 @@
  */
 
 import type { CommandPermissionRequest, CommandPermissionScope } from "@taco-ai/protocol";
-import { IM_CWD_PREFIX, parseImCwd } from "@taco-ai/protocol";
+import {
+    BOT_CWD_PREFIX,
+    buildWorkspaceNameMap,
+    IM_CWD_PREFIX,
+    parseImCwd,
+} from "@taco-ai/protocol";
 import { ShieldQuestionMark } from "lucide-react";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -41,9 +46,11 @@ export function collectPendingPermissions(
 
 export function PendingApprovalsPanel({
     workspaces,
+    hiddenWorkspaceCwds,
     onResolve,
 }: {
     workspaces: Readonly<Record<string, WorkspaceState>>;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     onResolve: (
         cwd: string,
         requestId: string,
@@ -54,6 +61,14 @@ export function PendingApprovalsPanel({
     const { t } = useT();
     const entries = collectPendingPermissions(workspaces);
     const pending = entries.length > 0;
+    const isLocalCwd = (cwd: string) =>
+        !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX);
+    const nameMap = buildWorkspaceNameMap([
+        ...Object.keys(workspaces).filter(
+            (cwd) => isLocalCwd(cwd) && !hiddenWorkspaceCwds?.has(cwd),
+        ),
+        ...entries.map((entry) => entry.cwd).filter(isLocalCwd),
+    ]);
     return (
         <PopoverPanel
             className="ui-popover-panel--approvals"
@@ -100,7 +115,8 @@ export function PendingApprovalsPanel({
                                     visible session, and it may live in another
                                     workspace. Always name both origins. */}
                                 <div className="pending-approval-source">
-                                    {t("session.pendingPermissionsFrom")}: {workspaceLabel(cwd)} ·{" "}
+                                    {t("session.pendingPermissionsFrom")}:{" "}
+                                    {workspaceLabel(cwd, nameMap)} ·{" "}
                                     {sessionLabel(request, workspaces[cwd])}
                                 </div>
                             </CommandPermissionPrompt>
@@ -112,8 +128,8 @@ export function PendingApprovalsPanel({
     );
 }
 
-function workspaceLabel(cwd: string): string {
-    if (!cwd.startsWith(IM_CWD_PREFIX)) return lastSegment(cwd);
+function workspaceLabel(cwd: string, nameMap: ReadonlyMap<string, string>): string {
+    if (!cwd.startsWith(IM_CWD_PREFIX)) return nameMap.get(cwd) ?? lastSegment(cwd);
     return parseImCwd(cwd)?.channelId ?? cwd;
 }
 

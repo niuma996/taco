@@ -77,6 +77,7 @@ export interface UseConfigModalStateInput {
     outerMode: WorkspaceMode;
     outerTargetCwd: string | undefined;
     workspaces: Record<string, unknown>;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     conversations: readonly ImConversationEntry[] | null;
     bots?: readonly BotProfile[];
     /** Enable global ⌘, / Ctrl+, shortcut to toggle the modal. Defaults to true. */
@@ -109,6 +110,7 @@ export function useConfigModalState({
     outerMode,
     outerTargetCwd,
     workspaces,
+    hiddenWorkspaceCwds,
     conversations,
     bots,
     enableShortcut = true,
@@ -131,6 +133,7 @@ export function useConfigModalState({
                 mode: "workspace",
                 activeCwd: outerMode === "workspace" ? outerTargetCwd : undefined,
                 workspaces,
+                hiddenWorkspaceCwds,
                 conversations,
                 bots,
             }),
@@ -138,6 +141,7 @@ export function useConfigModalState({
                 mode: "im",
                 activeCwd: outerMode === "im" ? outerTargetCwd : undefined,
                 workspaces,
+                hiddenWorkspaceCwds,
                 conversations,
                 bots,
             }),
@@ -145,11 +149,12 @@ export function useConfigModalState({
                 mode: "bot",
                 activeCwd: outerMode === "bot" ? outerTargetCwd : undefined,
                 workspaces,
+                hiddenWorkspaceCwds,
                 conversations,
                 bots,
             }),
         }),
-        [outerMode, outerTargetCwd, workspaces, conversations, bots],
+        [outerMode, outerTargetCwd, workspaces, hiddenWorkspaceCwds, conversations, bots],
     );
 
     const targetOptions = optionsByMode[modalMode];

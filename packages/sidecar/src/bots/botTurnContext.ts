@@ -95,6 +95,38 @@ export function originPolicyCeiling(origin: BotTurnOrigin): BotUnattendedPolicy 
 }
 
 /**
+ * Resolve governance for an explicit origin and optional bot profile without
+ * requiring an active `AsyncLocalStorage` context.
+ *
+ * Used both by `resolveEffectiveBotGovernance` (live turn enforcement) and by
+ * prompt wrappers such as `<im_bridge_inbound>` that are built before the
+ * turn runs.
+ */
+export function resolveGovernanceForOrigin(
+    origin: BotTurnOrigin,
+    botProfile?: Pick<BotProfile, "toolsPolicy">,
+    options?: {
+        readonly workTracked?: boolean;
+        readonly unattendedPolicy?: BotUnattendedPolicy;
+    },
+): EffectiveBotGovernance {
+    const configured: BotUnattendedPolicy =
+        options?.unattendedPolicy ?? botProfile?.toolsPolicy.unattendedPolicy ?? "read-only";
+    const ceiling = originPolicyCeiling(origin);
+    const policy: BotUnattendedPolicy =
+        ceiling === "interactive" || POLICY_RANK[configured] <= POLICY_RANK[ceiling]
+            ? configured
+            : ceiling;
+    const mode: EffectiveUnattendedMode = origin !== "desktop-dm" ? policy : "interactive";
+    return {
+        origin,
+        policy,
+        mode,
+        workTracked: options?.workTracked === true,
+    };
+}
+
+/**
  * Resolve the effective governance mode for the current turn.
  *
  * Works identically on `bot://` runtimes (using `botProfile`) and on local
@@ -110,18 +142,8 @@ export function resolveEffectiveBotGovernance(
     const explicit = governanceStore.getStore();
     const groupCtx = currentBotGroupTurnContext();
     const origin: BotTurnOrigin = explicit?.origin ?? (groupCtx ? "bot-group" : "desktop-dm");
-    const configured: BotUnattendedPolicy =
-        explicit?.unattendedPolicy ?? botProfile?.toolsPolicy.unattendedPolicy ?? "read-only";
-    const ceiling = originPolicyCeiling(origin);
-    const policy: BotUnattendedPolicy =
-        ceiling === "interactive" || POLICY_RANK[configured] <= POLICY_RANK[ceiling]
-            ? configured
-            : ceiling;
-    const mode: EffectiveUnattendedMode = origin !== "desktop-dm" ? policy : "interactive";
-    return {
-        origin,
-        policy,
-        mode,
-        workTracked: explicit?.workTracked === true,
-    };
+    return resolveGovernanceForOrigin(origin, botProfile, {
+        workTracked: explicit?.workTracked,
+        unattendedPolicy: explicit?.unattendedPolicy,
+    });
 }

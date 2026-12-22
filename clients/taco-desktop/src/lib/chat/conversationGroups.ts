@@ -1,5 +1,6 @@
 import {
     BOT_CWD_PREFIX,
+    buildWorkspaceNameMap,
     IM_CWD_PREFIX,
     type ImChatType,
     type ImConversationEntry,
@@ -51,38 +52,39 @@ export function buildWorkspaceGroups(
     unread: Readonly<Record<string, true>> = {},
     hiddenWorkspaceCwds: ReadonlySet<string> = new Set(),
 ): WorkspaceConversationGroup[] {
-    return Object.values(workspaces)
+    const localWorkspaces = Object.values(workspaces)
         .filter(
             (workspace) =>
                 !workspace.cwd.startsWith(IM_CWD_PREFIX) &&
                 !workspace.cwd.startsWith(BOT_CWD_PREFIX),
         )
-        .filter((workspace) => !hiddenWorkspaceCwds.has(workspace.cwd))
-        .map<WorkspaceConversationGroup>((workspace) => ({
-            key: `workspace:${workspace.cwd}`,
-            kind: "workspace",
-            cwd: workspace.cwd,
-            label: workspaceLabel(workspace.cwd),
-            items: workspace.sessions.map((session) => {
-                const activity = getConversationActivity(workspace, session.id);
-                return {
-                    cwd: workspace.cwd,
-                    sessionId: session.id,
-                    label: session.name || session.id.slice(0, 8),
-                    updatedAt: session.updatedAt ?? session.createdAt,
-                    pending: activity.running,
-                    ...activity,
-                    unread: Boolean(
-                        unread[
-                            conversationActivityKey({
-                                workspace: workspace.cwd,
-                                sessionId: session.id,
-                            })
-                        ],
-                    ),
-                };
-            }),
-        }));
+        .filter((workspace) => !hiddenWorkspaceCwds.has(workspace.cwd));
+    const nameMap = buildWorkspaceNameMap(localWorkspaces.map((workspace) => workspace.cwd));
+    return localWorkspaces.map<WorkspaceConversationGroup>((workspace) => ({
+        key: `workspace:${workspace.cwd}`,
+        kind: "workspace",
+        cwd: workspace.cwd,
+        label: nameMap.get(workspace.cwd) ?? workspaceLabel(workspace.cwd),
+        items: workspace.sessions.map((session) => {
+            const activity = getConversationActivity(workspace, session.id);
+            return {
+                cwd: workspace.cwd,
+                sessionId: session.id,
+                label: session.name || session.id.slice(0, 8),
+                updatedAt: session.updatedAt ?? session.createdAt,
+                pending: activity.running,
+                ...activity,
+                unread: Boolean(
+                    unread[
+                        conversationActivityKey({
+                            workspace: workspace.cwd,
+                            sessionId: session.id,
+                        })
+                    ],
+                ),
+            };
+        }),
+    }));
 }
 
 /**

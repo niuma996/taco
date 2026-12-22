@@ -26,7 +26,7 @@ import type {
     WorkspaceAssociationKey,
     WorkspaceAssociationScope,
 } from "@taco-ai/protocol";
-import { makeImPeerAssociationId, parseImCwd } from "@taco-ai/protocol";
+import { buildWorkspaceNameMap, makeImPeerAssociationId, parseImCwd } from "@taco-ai/protocol";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, FolderPlus, Trash } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -53,6 +53,8 @@ export interface WorkspaceAssociationsDialogProps {
     /** The workspace whose associations are being edited — a directory path
      *  or an `im://` conversation URL. */
     workspace: string;
+    /** Open local workspace paths used to compute a minimal unique suffix for the title. */
+    workspaceCwds?: readonly string[];
     /**
      * Open the skills or agents pane on one associated directory.
      *
@@ -67,6 +69,7 @@ export function WorkspaceAssociationsDialog({
     onClose,
     client,
     workspace,
+    workspaceCwds,
     onOpenConfiguration,
 }: WorkspaceAssociationsDialogProps) {
     const { t } = useT();
@@ -166,7 +169,13 @@ export function WorkspaceAssociationsDialog({
         if (ok) onClose();
     }, [draft, key, onClose, save]);
 
-    const workspaceLabel = imRoute ? imRoute.peerId : lastSegment(workspace);
+    const workspaceLabel = useMemo(() => {
+        if (imRoute) return imRoute.peerId;
+        if (!workspace) return "";
+        const localCwds = (workspaceCwds ?? []).filter((cwd) => !parseImCwd(cwd));
+        const nameMap = buildWorkspaceNameMap([...localCwds, workspace]);
+        return nameMap.get(workspace) ?? lastSegment(workspace);
+    }, [imRoute, workspace, workspaceCwds]);
 
     return (
         <Modal

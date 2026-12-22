@@ -561,12 +561,26 @@ describe("IM workspace withholds the path from parent and children alike", () =>
                 getAssociatedRoots?: () => readonly string[];
             }
         ).getAssociatedRoots;
+        const getSessionAssociatedContext = (
+            gated.sessionRegistry as unknown as {
+                getAssociatedWorkspacesContext?: (sessionId: string) => {
+                    mode: string;
+                    roots: readonly string[];
+                };
+            }
+        ).getAssociatedWorkspacesContext;
         assert.ok(getSessionAssociatedRoots);
+        assert.ok(getSessionAssociatedContext);
         try {
             assert.deepEqual(
                 getSessionAssociatedRoots(),
                 [],
                 "deny+deny suppresses filesystem paths in session context",
+            );
+            assert.deepEqual(
+                getSessionAssociatedContext("any"),
+                { mode: "names-only", roots: [localCwd] },
+                "IM deny+deny exposes names-only awareness without paths",
             );
             assert.deepEqual(
                 gated.associatedRoots(),
@@ -579,17 +593,85 @@ describe("IM workspace withholds the path from parent and children alike", () =>
                 [localCwd],
                 "fsTools read-only exposes roots for reading",
             );
+            assert.deepEqual(getSessionAssociatedContext("any"), {
+                mode: "labeled-paths",
+                roots: [localCwd],
+            });
             policy.tools.fsTools = "allow";
             assert.deepEqual(
                 getSessionAssociatedRoots(),
                 [localCwd],
                 "fsTools allow exposes roots",
             );
+            assert.deepEqual(getSessionAssociatedContext("any"), {
+                mode: "labeled-paths",
+                roots: [localCwd],
+            });
             policy.tools.fsTools = "deny";
             policy.tools.shell = "allow";
             assert.deepEqual(getSessionAssociatedRoots(), [localCwd], "shell allow exposes roots");
+            assert.deepEqual(getSessionAssociatedContext("any"), {
+                mode: "labeled-paths",
+                roots: [localCwd],
+            });
         } finally {
             await gated.dispose();
+        }
+    });
+
+    it("uses channel associated-workspace modes only for bot im-bridge sessions", async () => {
+        const botPolicy = {
+            fsTools: "deny" as "deny" | "read-only" | "allow",
+            shell: "deny" as "deny" | "allow",
+            subagents: "deny" as "deny" | "allow",
+        };
+        const botWs = new WorkspaceRuntime({
+            providerKeyStore: new ProviderKeyStore({}),
+            scope: createWorkspaceScope(asWorkspaceId("bot://helper"), sessionsRoot),
+            sessionsRoot,
+            resolveBotProfile: () => ({
+                id: "helper",
+                name: "Helper",
+                handle: "helper",
+                description: "",
+                toolsPolicy: botPolicy,
+                inheritGlobalMemory: false,
+                inheritGlobalInstructions: false,
+                archived: false,
+                createdAt: 0,
+                updatedAt: 0,
+            }),
+            resolveAssociations: () => ({ roots: [localCwd], entries: [{ path: localCwd }] }),
+        });
+        const getContext = (
+            botWs.sessionRegistry as unknown as {
+                getAssociatedWorkspacesContext?: (sessionId: string) => {
+                    mode: string;
+                    roots: readonly string[];
+                };
+            }
+        ).getAssociatedWorkspacesContext;
+        assert.ok(getContext);
+        try {
+            assert.deepEqual(getContext("im-bridge-wecom-1"), {
+                mode: "names-only",
+                roots: [localCwd],
+            });
+            assert.deepEqual(getContext("desktop-dm-1"), {
+                mode: "paths",
+                roots: [],
+            });
+            botPolicy.fsTools = "read-only";
+            assert.deepEqual(getContext("im-bridge-wecom-1"), {
+                mode: "labeled-paths",
+                roots: [localCwd],
+            });
+            assert.deepEqual(getContext("desktop-dm-1"), {
+                mode: "paths",
+                roots: [localCwd],
+            });
+        } finally {
+            await botWs.dispose();
         }
     });
 

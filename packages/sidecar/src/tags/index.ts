@@ -12,7 +12,11 @@ export { buildCoalesceTailTagsContextHook } from "./appendUserTag.ts";
 export { buildArtifactOutputContextHook } from "./artifactOutputContext.ts";
 export { buildArtifactStagingContextHook } from "./artifactStagingContext.ts";
 export { rehydrateAskUserDetails } from "./askUserRehydrate.ts";
-export { buildAssociatedWorkspacesContextHook } from "./associatedWorkspacesContext.ts";
+export {
+    type AssociatedWorkspacesContextSnapshot,
+    type AssociatedWorkspacesMode,
+    buildAssociatedWorkspacesContextHook,
+} from "./associatedWorkspacesContext.ts";
 export { buildBotGroupContextHook } from "./botGroupContext.ts";
 
 export { buildCompactionReminderHook } from "./compactionReminder.ts";

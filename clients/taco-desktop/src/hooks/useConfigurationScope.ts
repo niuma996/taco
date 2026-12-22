@@ -1,5 +1,6 @@
 import {
     type BotProfile,
+    buildWorkspaceNameMap,
     type ImConversationEntry,
     makeBotCwd,
     makeImCwd,
@@ -25,6 +26,7 @@ export interface UseConfigurationScopeInput {
     mode: WorkspaceMode;
     activeCwd: string | undefined;
     workspaces: Record<string, unknown>;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     conversations: readonly ImConversationEntry[] | null;
     bots?: readonly BotProfile[];
     /**
@@ -46,12 +48,14 @@ export function buildConfigurationTargetOptions({
     mode,
     activeCwd,
     workspaces,
+    hiddenWorkspaceCwds,
     conversations,
     bots,
 }: {
     mode: WorkspaceMode;
     activeCwd: string | undefined;
     workspaces: Record<string, unknown>;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     conversations: readonly ImConversationEntry[] | null;
     bots?: readonly BotProfile[];
 }): ConfigurationTargetOption[] {
@@ -98,7 +102,19 @@ export function buildConfigurationTargetOptions({
         });
     }
     const expectedKind = mode === "im" ? "channel" : mode === "bot" ? "bot" : "workspace";
-    return [...options.values()].filter((option) => option.kind === expectedKind);
+    const filtered = [...options.values()].filter((option) => option.kind === expectedKind);
+    if (expectedKind !== "workspace") return filtered;
+    const nameMap = buildWorkspaceNameMap(
+        filtered
+            .filter(
+                (option) => !hiddenWorkspaceCwds?.has(option.value) || option.value === activeCwd,
+            )
+            .map((option) => option.value),
+    );
+    return filtered.map((option) => ({
+        ...option,
+        label: nameMap.get(option.value) ?? lastSegment(option.value),
+    }));
 }
 
 /** Starts on the main chat target; manual configuration choices never switch chats. */
@@ -107,6 +123,7 @@ export function useConfigurationScope({
     mode,
     activeCwd,
     workspaces,
+    hiddenWorkspaceCwds,
     conversations,
     bots,
     requestedScope,
@@ -119,10 +136,11 @@ export function useConfigurationScope({
                 mode,
                 activeCwd,
                 workspaces,
+                hiddenWorkspaceCwds,
                 conversations,
                 bots,
             }),
-        [activeCwd, workspaces, conversations, bots, mode],
+        [activeCwd, workspaces, hiddenWorkspaceCwds, conversations, bots, mode],
     );
     const chatTarget = targetOptions.find((option) => option.value === activeCwd)?.value;
     const initialTarget = chatTarget ?? targetOptions[0]?.value;

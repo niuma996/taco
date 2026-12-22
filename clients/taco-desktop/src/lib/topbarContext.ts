@@ -8,6 +8,7 @@ import {
     BOT_CWD_PREFIX,
     type BotGroupProfile,
     type BotProfile,
+    buildWorkspaceNameMap,
     IM_CWD_PREFIX,
     type ImConversationEntry,
     makeBotCwd,
@@ -30,6 +31,8 @@ export interface ResolveTopbarContextInput {
     conversationMode: WorkspaceMode;
     activeCwd: string;
     owningWorkspaceCwd: string;
+    /** Open local workspace cwds used for minimal unique suffix disambiguation. */
+    workspaceCwds?: readonly string[];
     conversations: readonly ImConversationEntry[] | null;
     bots: readonly BotProfile[];
     groups: readonly BotGroupProfile[];
@@ -47,6 +50,7 @@ export function resolveTopbarContext({
     conversationMode,
     activeCwd,
     owningWorkspaceCwd,
+    workspaceCwds,
     conversations,
     bots,
     groups,
@@ -106,11 +110,25 @@ export function resolveTopbarContext({
         activeCwd && !activeCwd.startsWith(IM_CWD_PREFIX) && !activeCwd.startsWith(BOT_CWD_PREFIX)
             ? activeCwd
             : "";
+    const localCwds = [
+        ...(workspaceCwds ?? []).filter(
+            (cwd) => !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX),
+        ),
+        ...(localCwd ? [localCwd] : []),
+        ...(owningWorkspaceCwd &&
+        !owningWorkspaceCwd.startsWith(IM_CWD_PREFIX) &&
+        !owningWorkspaceCwd.startsWith(BOT_CWD_PREFIX)
+            ? [owningWorkspaceCwd]
+            : []),
+    ];
+    const nameMap = buildWorkspaceNameMap(localCwds);
     return {
-        targetLabel: localCwd ? lastSegment(localCwd) : t("shell.noActiveTarget"),
+        targetLabel: localCwd
+            ? (nameMap.get(localCwd) ?? lastSegment(localCwd))
+            : t("shell.noActiveTarget"),
         meta:
             localCwd && owningWorkspaceCwd && owningWorkspaceCwd !== localCwd
-                ? lastSegment(owningWorkspaceCwd)
+                ? (nameMap.get(owningWorkspaceCwd) ?? lastSegment(owningWorkspaceCwd))
                 : undefined,
         actionLabel: t("shell.configWorkspace"),
         actionDisabled: !localCwd,

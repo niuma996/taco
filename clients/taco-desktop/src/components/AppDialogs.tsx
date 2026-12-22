@@ -13,6 +13,7 @@
  */
 import {
     asWorkspaceId,
+    BOT_CWD_PREFIX,
     type BotGroupProfile,
     type BotProfile,
     IM_CWD_PREFIX,
@@ -64,6 +65,7 @@ export interface AppDialogsProps {
     pushNotification: UseWorkspacesApi["pushNotification"];
     activeCwd: string;
     owningWorkspaceCwd: string;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     workspaces: UseWorkspacesApi["workspaces"];
     modelOptions: ModelOption[];
     defaultCwdSettled: boolean;
@@ -330,6 +332,12 @@ export function AppDialogs(props: AppDialogsProps) {
                 onOpenConfiguration={openAssociatedConfiguration}
                 client={client}
                 workspace={associationsTarget?.workspace ?? ""}
+                workspaceCwds={Object.keys(props.workspaces).filter(
+                    (cwd) =>
+                        !cwd.startsWith(IM_CWD_PREFIX) &&
+                        !cwd.startsWith(BOT_CWD_PREFIX) &&
+                        !props.hiddenWorkspaceCwds?.has(cwd),
+                )}
             />
             {lifecycle.desktopConfig !== null &&
                 isOnboardingRequired(lifecycle.desktopConfig) &&

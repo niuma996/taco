@@ -17,52 +17,123 @@
  * nothing to say about it, and a tag naming zero directories is noise.
  */
 
+import { homedir } from "node:os";
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
+import {
+    type DisambiguateWorkspaceNamesOptions,
+    disambiguateWorkspaceNames as disambiguateWorkspaceNamesCore,
+} from "@taco-ai/protocol";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 import { appendUserTag } from "./appendUserTag.ts";
 import { findBalancedTagsSkippingFences } from "./fenceAware.ts";
 import { escapeTagText, tagWrap } from "./xmlTag.ts";
+
+export type AssociatedWorkspacesMode = "paths" | "labeled-paths" | "names-only";
+
+export interface AssociatedWorkspacesContextSnapshot {
+    readonly mode: AssociatedWorkspacesMode;
+    readonly roots: readonly string[];
+}
 
 export interface BuildAssociatedWorkspacesContextHookOptions {
     /**
      * The workspace's associated directories, resolved on every call so a
      * grant added or removed mid-session reaches the next turn.
      */
-    getRoots: () => readonly string[];
+    getRoots?: () => readonly string[];
+    /**
+     * Mode-aware snapshot resolver for channel surfaces (`names-only` /
+     * `labeled-paths`) and desktop surfaces (`paths`). When omitted, falls
+     * back to `getRoots` with mode `"paths"`.
+     */
+    getContext?: () => AssociatedWorkspacesContextSnapshot;
+}
+
+const ASSOCIATED_WORKSPACES_HEADER =
+    "Authorized directories associated with this workspace. You may pass their full paths to file, search, or shell tools when relevant to the user's request (check here if a referenced file or topic is not in the current working directory):";
+
+const ASSOCIATED_WORKSPACES_LABELED_HEADER =
+    "Authorized directories associated with this workspace. You may pass their full `path` values internally to file, search, shell, or workspace-delegation tools when relevant; when mentioning a workspace to the user, refer to it by `name` (never expose raw host absolute paths):";
+
+const ASSOCIATED_WORKSPACES_NAMES_ONLY_HEADER =
+    "Associated workspaces (name only; direct filesystem and shell tools are disabled in this channel):";
+
+function headerForMode(mode: AssociatedWorkspacesMode): string {
+    switch (mode) {
+        case "paths":
+            return ASSOCIATED_WORKSPACES_HEADER;
+        case "labeled-paths":
+            return ASSOCIATED_WORKSPACES_LABELED_HEADER;
+        case "names-only":
+            return ASSOCIATED_WORKSPACES_NAMES_ONLY_HEADER;
+    }
+}
+
+/**
+ * Compute minimal unique suffix names for associated workspace paths without
+ * exposing `$HOME` or filesystem root prefixes.
+ *
+ * Delegates to `@taco-ai/protocol`'s shared helper, defaulting `homeDir` to
+ * Node's `homedir()`.
+ */
+export function disambiguateWorkspaceNames(
+    roots: readonly string[],
+    options?: DisambiguateWorkspaceNamesOptions,
+): string[] {
+    return disambiguateWorkspaceNamesCore(roots, {
+        homeDir: options?.homeDir ?? homedir(),
+        stripUserHomePrefix: options?.stripUserHomePrefix ?? true,
+    });
+}
+
+function renderEntries(mode: AssociatedWorkspacesMode, roots: readonly string[]): string[] {
+    if (mode === "paths") {
+        return roots.map((r) => `- ${escapeTagText(r)}`);
+    }
+    const names = disambiguateWorkspaceNames(roots);
+    if (mode === "names-only") {
+        return names.map((name) => `- ${escapeTagText(name)}`);
+    }
+    return roots.map(
+        (root, idx) =>
+            `- name: ${escapeTagText(names[idx] ?? "workspace")} | path: ${escapeTagText(root)}`,
+    );
+}
+
+function renderTag(header: string, entries: readonly string[]): string {
+    return tagWrap("associated_workspaces", [header, ...entries].join("\n"));
 }
 
 export function buildAssociatedWorkspacesContextHook(
     opts: BuildAssociatedWorkspacesContextHookOptions,
 ): (event: ContextEvent) => ContextResult | undefined {
     return (event: ContextEvent): ContextResult | undefined => {
-        const roots = opts.getRoots();
-        if (roots.length === 0) return undefined;
-        if (hasSameRoots(event.messages, roots)) return undefined;
-        appendUserTag(event.messages, renderTag(roots));
+        const snapshot: AssociatedWorkspacesContextSnapshot = opts.getContext
+            ? opts.getContext()
+            : { mode: "paths", roots: opts.getRoots?.() ?? [] };
+        const uniqueRoots = [...new Set(snapshot.roots.filter((r) => r.length > 0))];
+        if (uniqueRoots.length === 0) return undefined;
+        const header = headerForMode(snapshot.mode);
+        const entries = renderEntries(snapshot.mode, uniqueRoots);
+        if (hasSameRenderedTag(event.messages, header, entries)) return undefined;
+        appendUserTag(event.messages, renderTag(header, entries));
         return { messages: event.messages };
     };
 }
 
-const ASSOCIATED_WORKSPACES_HEADER =
-    "Authorized directories associated with this workspace. You may pass their full paths to file, search, or shell tools when relevant to the user's request (check here if a referenced file or topic is not in the current working directory):";
-
-function renderTag(roots: readonly string[]): string {
-    return tagWrap(
-        "associated_workspaces",
-        [ASSOCIATED_WORKSPACES_HEADER, ...roots.map((r) => `- ${escapeTagText(r)}`)].join("\n"),
-    );
-}
-
 /**
- * True when the window already carries a tag naming exactly these roots.
- *
- * Compared as a SET, not as text: the same directories in a different order
- * are the same association, and re-appending for a reorder would churn the
- * context tail for no change in meaning.
+ * True when the latest `<associated_workspaces>` tag in the window already
+ * matches the current mode header and entry set (order-insensitive on entries,
+ * mode-sensitive on header so policy flips re-inject immediately).
  */
-function hasSameRoots(messages: ReadonlyArray<AgentMessage>, roots: readonly string[]): boolean {
-    const escapedRoots = roots.map(escapeTagText);
-    for (const msg of messages) {
+function hasSameRenderedTag(
+    messages: ReadonlyArray<AgentMessage>,
+    expectedHeader: string,
+    expectedEntries: readonly string[],
+): boolean {
+    const expectedSorted = [...expectedEntries].sort();
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const msg = messages[i];
         const content = (msg as { content?: unknown }).content;
         let text: string;
         if (typeof content === "string") {
@@ -81,19 +152,20 @@ function hasSameRoots(messages: ReadonlyArray<AgentMessage>, roots: readonly str
         } else {
             continue;
         }
-        for (const match of findBalancedTagsSkippingFences(text, "associated_workspaces")) {
-            const lines = match.inner
-                .split("\n")
-                .map((line) => line.trim())
-                .filter((line) => line.length > 0 && line !== ASSOCIATED_WORKSPACES_HEADER);
-            const existing = lines.map((line) => (line.startsWith("- ") ? line.slice(2) : line));
-            if (
-                existing.length === escapedRoots.length &&
-                existing.every((r) => escapedRoots.includes(r))
-            ) {
-                return true;
-            }
-        }
+        const matches = findBalancedTagsSkippingFences(text, "associated_workspaces");
+        if (matches.length === 0) continue;
+        const latest = matches[matches.length - 1];
+        if (!latest) continue;
+        const lines = latest.inner
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0);
+        if (lines.length === 0) return false;
+        const [header, ...entries] = lines;
+        if (header !== expectedHeader) return false;
+        if (entries.length !== expectedSorted.length) return false;
+        const actualSorted = [...entries].sort();
+        return actualSorted.every((entry, idx) => entry === expectedSorted[idx]);
     }
     return false;
 }

@@ -8,6 +8,7 @@ import { TopbarContextPill } from "../../src/components/TopbarContextPill";
 import { WorkQueuePopover } from "../../src/components/WorkQueuePopover";
 import { useTargetCapabilityCounts } from "../../src/hooks/useTargetCapabilityCounts";
 import type { WorkspaceState } from "../../src/lib/chat/workspaceReducer";
+import { resolveTopbarContext } from "../../src/lib/topbarContext";
 import { EMPTY_WORK_STATE } from "../../src/lib/workOverview";
 
 vi.mock("../../src/i18n/useI18n", () => ({
@@ -38,6 +39,28 @@ describe("TopbarContextPill", () => {
 
         await user.click(screen.getByRole("button", { name: "Configure bot" }));
         expect(onOpenConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it("disambiguates resolveTopbarContext targetLabel and owning workspace meta", () => {
+        const ctx = resolveTopbarContext({
+            conversationMode: "workspace",
+            activeCwd: "/Users/alice/work/web",
+            owningWorkspaceCwd: "/Users/alice/personal/web",
+            workspaceCwds: [
+                "/Users/alice/work/web",
+                "/Users/alice/personal/web",
+                "/Users/alice/github/taco",
+            ],
+            conversations: null,
+            bots: [],
+            groups: [],
+            activeGroupId: null,
+            t: (key) => key,
+            openConfigModal: vi.fn(),
+            openBotGroupDialog: vi.fn(),
+        });
+        expect(ctx.targetLabel).toBe("work/web");
+        expect(ctx.meta).toBe("personal/web");
     });
 });
 

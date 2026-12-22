@@ -2,7 +2,10 @@ import { strict as assert } from "node:assert";
 import type { ImConversationEntry } from "@taco-ai/protocol";
 import { act, renderHook } from "@testing-library/react";
 import { describe, it } from "vitest";
-import { useConfigurationScope } from "../../src/hooks/useConfigurationScope";
+import {
+    buildConfigurationTargetOptions,
+    useConfigurationScope,
+} from "../../src/hooks/useConfigurationScope";
 
 const conversation: ImConversationEntry = {
     channelId: "wecom",
@@ -114,6 +117,42 @@ describe("useConfigurationScope", () => {
         );
         assert.equal(result.current.targetCwd, undefined);
         assert.equal(result.current.hasTarget, false);
+    });
+
+    it("disambiguates colliding workspace target labels", () => {
+        const targets = buildConfigurationTargetOptions({
+            mode: "workspace",
+            activeCwd: "/Users/alice/work/web",
+            workspaces: {
+                "/Users/alice/work/web": {},
+                "/Users/alice/personal/web": {},
+                "/Users/alice/github/taco": {},
+            },
+            conversations: [],
+        });
+        assert.deepEqual(
+            targets.map((target) => [target.value, target.label]),
+            [
+                ["/Users/alice/work/web", "work/web"],
+                ["/Users/alice/personal/web", "personal/web"],
+                ["/Users/alice/github/taco", "taco"],
+            ],
+        );
+
+        const withHidden = buildConfigurationTargetOptions({
+            mode: "workspace",
+            activeCwd: "/Users/alice/work/web",
+            workspaces: {
+                "/Users/alice/work/web": {},
+                "/Users/alice/worktrees/web": {},
+            },
+            hiddenWorkspaceCwds: new Set(["/Users/alice/worktrees/web"]),
+            conversations: [],
+        });
+        assert.equal(
+            withHidden.find((target) => target.value === "/Users/alice/work/web")?.label,
+            "web",
+        );
     });
     it("pins the first asynchronously loaded target across subsequent list reordering", () => {
         const { result, rerender } = renderHook(

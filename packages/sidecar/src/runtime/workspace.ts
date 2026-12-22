@@ -20,6 +20,7 @@ import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
 import { sessionArtifactStagingDir } from "../artifacts/artifactStaging.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
+import { isImBridgeSessionId } from "../bots/botPaths.ts";
 import { currentBotTurnGovernance, resolveEffectiveBotGovernance } from "../bots/botTurnContext.ts";
 import { isMasterBot } from "../bots/masterAccessPolicy.ts";
 import {
@@ -66,7 +67,7 @@ import { resolveWorkspaceSandboxPolicy } from "../sandbox/policyResolver.ts";
 import { defaultSandboxManager } from "../sandbox/sandboxManager.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
-import type { ImChannelContext } from "../tags/index.ts";
+import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../tags/index.ts";
 import {
     NoopTaskPushAdapter,
     type TaskPushAdapter,
@@ -966,6 +967,29 @@ export class WorkspaceRuntime extends EventEmitter {
                     return [];
                 }
                 return this.associatedRoots();
+            },
+            // Mode-aware `<associated_workspaces>` rendering: channels receive
+            // minimal disambiguated names (`names-only` when fs+shell are denied,
+            // `labeled-paths` when tools are enabled) while desktop surfaces keep
+            // the original `paths` format unchanged.
+            getAssociatedWorkspacesContext: (sessionId): AssociatedWorkspacesContextSnapshot => {
+                const allRoots = this.associatedRoots();
+                if (allRoots.length === 0) return { mode: "paths", roots: [] };
+                const policy = this.resolveToolPolicy();
+                const toolsDenied = Boolean(
+                    policy && policy.fsTools === "deny" && policy.shell === "deny",
+                );
+                const isChannelSurface =
+                    isIm ||
+                    isImBridgeSessionId(sessionId) ||
+                    currentBotTurnGovernance()?.origin === "im-bridge";
+                if (isChannelSurface) {
+                    return {
+                        mode: toolsDenied ? "names-only" : "labeled-paths",
+                        roots: allRoots,
+                    };
+                }
+                return { mode: "paths", roots: toolsDenied ? [] : allRoots };
             },
             // Plan mode is read-only except for the plan document. A write
             // outside it is put to the user through the same prompt channel

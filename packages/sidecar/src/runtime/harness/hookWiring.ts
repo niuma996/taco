@@ -38,6 +38,7 @@ import {
 import { readSkillFrontmatter } from "../../skills/skillFrontmatter.ts";
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
+    type AssociatedWorkspacesContextSnapshot,
     buildArtifactOutputContextHook,
     buildArtifactStagingContextHook,
     buildAssociatedWorkspacesContextHook,
@@ -153,6 +154,8 @@ export interface HookWiringOptions {
      * `<associated_workspaces>` context tag names them for the model.
      */
     getAssociatedRoots?: () => readonly string[];
+    /** Mode-aware snapshot resolver for `<associated_workspaces>` tag rendering. */
+    getAssociatedWorkspacesContext?: () => AssociatedWorkspacesContextSnapshot;
     /** Extension context hooks (builtins + external); undefined treated as empty. */
     extensionContextHooks?: ContextHookBuckets;
     /** Extension tool_call interceptors; undefined treated as empty. */
@@ -452,9 +455,14 @@ function wireProtocolContextHooks(
         );
     }
     // 3a. append `<associated_workspaces>` and `<artifact_staging>`
-    if (opts.getAssociatedRoots) {
+    if (opts.getAssociatedRoots || opts.getAssociatedWorkspacesContext) {
         disposers.push(
-            onContext(buildAssociatedWorkspacesContextHook({ getRoots: opts.getAssociatedRoots })),
+            onContext(
+                buildAssociatedWorkspacesContextHook({
+                    getRoots: opts.getAssociatedRoots,
+                    getContext: opts.getAssociatedWorkspacesContext,
+                }),
+            ),
         );
     }
     if (opts.getArtifactStagingDir) {

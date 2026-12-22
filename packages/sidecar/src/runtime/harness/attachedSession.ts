@@ -51,7 +51,7 @@ import type {
 import type { PlanModeState } from "../../plan/planMode.ts";
 import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
-import type { ImChannelContext } from "../../tags/index.ts";
+import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import type { TaskStore } from "../../tasks/taskTypes.ts";
 import { createAddToolsTool } from "../../tools/addTools.ts";
@@ -233,6 +233,8 @@ export interface AttachedSessionOptions {
      * a grant added or removed mid-session reaches the next turn.
      */
     getAssociatedRoots?: () => readonly string[];
+    /** Mode-aware snapshot resolver for `<associated_workspaces>` tag rendering. */
+    getAssociatedWorkspacesContext?: () => AssociatedWorkspacesContextSnapshot;
     /**
      * Asks the user to approve a plan-mode write outside the plan document.
      * Absent in contexts with no approval UI; the gate then keeps refusing.
@@ -1020,6 +1022,7 @@ export class AttachedSession extends EventEmitter {
                 // The workspace's associated directories — the `<associated_workspaces>`
                 // tag names them for the model.
                 getAssociatedRoots: args.getAssociatedRoots,
+                getAssociatedWorkspacesContext: args.getAssociatedWorkspacesContext,
                 // Session-private artifact staging dir for local main sessions so
                 // visual HTML reports can be written without dirtying the workspace.
                 ...(artifactStagingDir ? { getArtifactStagingDir: () => artifactStagingDir } : {}),

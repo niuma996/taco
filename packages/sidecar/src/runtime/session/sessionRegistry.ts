@@ -50,7 +50,7 @@ import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { SpawnSkillSubagentOptions } from "../../skills/skillTool.ts";
 import { createSkillTool } from "../../skills/skillTool.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
-import type { ImChannelContext } from "../../tags/index.ts";
+import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import { type AgentTypeDescriptor, createAgentTool } from "../../tools/agent.ts";
 import { createAgentAbortTool } from "../../tools/agentAbort.ts";
@@ -307,6 +307,14 @@ export interface SessionRegistryOptions {
      */
     readonly getAssociatedRoots?: () => readonly string[];
     /**
+     * Mode-aware snapshot resolver for `<associated_workspaces>` tag rendering.
+     * Kept separate from `getAssociatedRoots` so tool-layer path checks stay
+     * unchanged while channels render `names-only` / `labeled-paths`.
+     */
+    readonly getAssociatedWorkspacesContext?: (
+        sessionId: SessionId,
+    ) => AssociatedWorkspacesContextSnapshot;
+    /**
      * Asks the user to approve a plan-mode write outside the plan document.
      * WorkspaceRuntime binds this to the workspace's permission broker;
      * absent (tests, no approval UI) leaves the gate refusing such writes.
@@ -370,6 +378,9 @@ export class SessionRegistry extends EventEmitter {
      * grant added or removed mid-session reaches the next turn.
      */
     readonly getAssociatedRoots?: () => readonly string[];
+    readonly getAssociatedWorkspacesContext?: (
+        sessionId: SessionId,
+    ) => AssociatedWorkspacesContextSnapshot;
     /** Plan-mode write approval, bound to the workspace's permission broker. */
     readonly requestPlanWriteApproval?: (
         sessionId: SessionId,
@@ -547,6 +558,7 @@ export class SessionRegistry extends EventEmitter {
         this.configSources = options.configSources;
         this.getImChannelContext = options.getImChannelContext;
         this.getAssociatedRoots = options.getAssociatedRoots;
+        this.getAssociatedWorkspacesContext = options.getAssociatedWorkspacesContext;
         this.requestPlanWriteApproval = options.requestPlanWriteApproval;
         this.resolveUnattendedMode = options.resolveUnattendedMode;
         this.getToolContext = options.getToolContext;
@@ -1435,6 +1447,10 @@ export class SessionRegistry extends EventEmitter {
                     configSources: this.configSources,
                     getImChannelContext: this.getImChannelContext,
                     getAssociatedRoots: this.getAssociatedRoots,
+                    getAssociatedWorkspacesContext: (() => {
+                        const resolver = this.getAssociatedWorkspacesContext;
+                        return resolver ? () => resolver(sessionId) : undefined;
+                    })(),
                     requestPlanWriteApproval: requestPlanWriteApproval
                         ? (request) => requestPlanWriteApproval(sessionId, request)
                         : undefined,

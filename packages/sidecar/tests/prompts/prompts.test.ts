@@ -741,8 +741,33 @@ describe("projectContextForPrompt", () => {
         assert.match(out, /<channel_safety>/);
         assert.match(
             out,
-            /Do not reveal the current working directory, absolute filesystem paths, or project structure/,
+            /Do not reveal the current working directory or raw host absolute filesystem paths/,
         );
+        assert.match(out, /use its short name and relative file paths/);
+    });
+
+    it("adds IM-only async subagent and mobile/artifact guidance only when hideWorkspacePath is true", () => {
+        const imWithBoth = buildSystemPrompt({
+            tools: [stubTool("read"), stubTool("agent"), stubTool("publishArtifact")],
+            hideWorkspacePath: true,
+        });
+        assert.match(imWithBoth, /prefer `background: true`/);
+        assert.match(imWithBoth, /Format replies for mobile reading/);
+        assert.match(imWithBoth, /publishArtifact/);
+
+        const imWithoutPublish = buildSystemPrompt({
+            tools: [stubTool("read")],
+            hideWorkspacePath: true,
+        });
+        assert.ok(!imWithoutPublish.includes("prefer `background: true`"));
+        assert.match(imWithoutPublish, /Format replies for mobile reading/);
+        assert.ok(!imWithoutPublish.includes("send it via `publishArtifact`"));
+
+        const local = buildSystemPrompt({
+            tools: [stubTool("read"), stubTool("agent"), stubTool("publishArtifact")],
+        });
+        assert.ok(!local.includes("In IM sessions, except for quick lookups"));
+        assert.ok(!local.includes("Format replies for mobile reading"));
     });
 
     it("omits the channel_safety paragraph for normal workspaces", () => {

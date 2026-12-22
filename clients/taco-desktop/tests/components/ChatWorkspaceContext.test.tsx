@@ -116,4 +116,49 @@ describe("ChatWorkspaceContext", () => {
         expect(screen.getByText("wecom · conversationNav.groupBadge / chat-1")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "session.switchWorkspace" })).toBeNull();
     });
+
+    it("disambiguates colliding workspace names in header and dropdown options", async () => {
+        const colliding = {
+            "/Users/alice/work/web": createEmptyWorkspace("/Users/alice/work/web", true),
+            "/Users/alice/personal/web": createEmptyWorkspace("/Users/alice/personal/web"),
+            "/Users/alice/github/taco": createEmptyWorkspace("/Users/alice/github/taco"),
+        };
+        const onSelect = vi.fn();
+        render(
+            <ChatWorkspaceContext
+                cwd="/Users/alice/work/web"
+                workspaces={colliding}
+                switchable
+                onSelect={onSelect}
+            />,
+        );
+        expect(screen.getByText("work/web")).toBeTruthy();
+        const user = userEvent.setup({ delay: null });
+        await user.click(screen.getByRole("button", { name: "session.switchWorkspace" }));
+        expect(screen.getByRole("menuitemradio", { name: "work/web" })).toBeTruthy();
+        expect(screen.getByRole("menuitemradio", { name: "taco" })).toBeTruthy();
+        await user.click(screen.getByRole("menuitemradio", { name: "personal/web" }));
+        expect(onSelect).toHaveBeenCalledWith("/Users/alice/personal/web");
+    });
+
+    it("excludes bot:// workspaces from disambiguation and dropdown options", async () => {
+        const mixed = {
+            "/Users/alice/work/web": createEmptyWorkspace("/Users/alice/work/web", true),
+            "bot://web": createEmptyWorkspace("bot://web"),
+            "/Users/alice/github/taco": createEmptyWorkspace("/Users/alice/github/taco"),
+        };
+        render(
+            <ChatWorkspaceContext
+                cwd="/Users/alice/work/web"
+                workspaces={mixed}
+                switchable
+                onSelect={vi.fn()}
+            />,
+        );
+        expect(screen.getByText("web")).toBeTruthy();
+        const user = userEvent.setup({ delay: null });
+        await user.click(screen.getByRole("button", { name: "session.switchWorkspace" }));
+        expect(screen.getByRole("menuitemradio", { name: "web" })).toBeTruthy();
+        expect(screen.getByRole("menuitemradio", { name: "taco" })).toBeTruthy();
+    });
 });

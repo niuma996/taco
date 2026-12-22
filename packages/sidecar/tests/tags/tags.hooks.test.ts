@@ -3,8 +3,12 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import type { ContextEvent } from "@taco-ai/extension-api";
+import { disambiguateWorkspaceNames as disambiguateDesktopNames } from "@taco-ai/protocol";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
-import { buildAssociatedWorkspacesContextHook } from "../../src/tags/associatedWorkspacesContext.ts";
+import {
+    buildAssociatedWorkspacesContextHook,
+    disambiguateWorkspaceNames,
+} from "../../src/tags/associatedWorkspacesContext.ts";
 import { buildCompactionReminderHook } from "../../src/tags/compactionReminder.ts";
 
 function compactionUserMsg(text: string): AgentMessage {
@@ -118,5 +122,100 @@ describe("buildAssociatedWorkspacesContextHook", () => {
             getRoots: () => ["/Users/alice/notes", "/Users/alice/docs"],
         });
         assert.equal(reordered({ messages } as ContextEvent), undefined);
+    });
+
+    it("renders names-only without leaking host paths and re-injects on mode switch", () => {
+        let mode: "names-only" | "labeled-paths" = "names-only";
+        const roots = ["/Users/alice/work/web", "/Users/alice/personal/web"];
+        const hook = buildAssociatedWorkspacesContextHook({
+            getContext: () => ({ mode, roots }),
+        });
+        const messages = [compactionUserMsg("what projects do I have?")];
+
+        const first = hook({ messages } as ContextEvent);
+        assert.ok(first);
+        const namesText = firstText(messages[1] as AgentMessage);
+        assert.ok(namesText.includes("name only; direct filesystem and shell tools are disabled"));
+        assert.ok(namesText.includes("- work/web"));
+        assert.ok(namesText.includes("- personal/web"));
+        assert.ok(!namesText.includes("/Users/alice"), "names-only must not leak host paths");
+
+        // Same mode + reordered roots is a no-op.
+        const reordered = buildAssociatedWorkspacesContextHook({
+            getContext: () => ({ mode: "names-only", roots: [...roots].reverse() }),
+        });
+        assert.equal(reordered({ messages } as ContextEvent), undefined);
+
+        // Switching to labeled-paths re-injects immediately.
+        mode = "labeled-paths";
+        const second = hook({ messages } as ContextEvent);
+        assert.ok(second);
+        const labeledText = firstText(messages[2] as AgentMessage);
+        assert.ok(labeledText.includes("- name: work/web | path: /Users/alice/work/web"));
+        assert.ok(labeledText.includes("- name: personal/web | path: /Users/alice/personal/web"));
+
+        // Switching back to names-only checks the LATEST tag and re-injects again.
+        mode = "names-only";
+        const third = hook({ messages } as ContextEvent);
+        assert.ok(third);
+        assert.ok(!firstText(messages[3] as AgentMessage).includes("/Users/alice"));
+    });
+
+    it("disambiguates workspace names minimally without exposing home prefixes", () => {
+        assert.deepEqual(
+            disambiguateWorkspaceNames(
+                ["/Users/alice/github/taco", "/Users/alice/work/web", "/Users/alice/personal/web"],
+                { homeDir: "/Users/alice" },
+            ),
+            ["taco", "work/web", "personal/web"],
+        );
+        // Exhausted identical safe suffixes fall back to deterministic #1/#2 numbering.
+        assert.deepEqual(
+            disambiguateWorkspaceNames(["/Users/alice/app", "/Users/bob/app"], {
+                homeDir: "/Users/alice",
+            }),
+            ["app #1", "app #2"],
+        );
+        // Windows paths strip drive and user profile prefix cleanly.
+        assert.deepEqual(
+            disambiguateWorkspaceNames(
+                ["C:\\Users\\alice\\work\\api", "C:\\Users\\alice\\oss\\api"],
+                {
+                    homeDir: "C:\\Users\\alice",
+                },
+            ),
+            ["work/api", "oss/api"],
+        );
+        // Home directory itself becomes a neutral label instead of username.
+        assert.deepEqual(
+            disambiguateWorkspaceNames(["/Users/alice"], { homeDir: "/Users/alice" }),
+            ["workspace"],
+        );
+        // Generated `#N` suffixes must not collide with an existing directory name.
+        const unique = disambiguateWorkspaceNames(
+            ["/Users/a/app", "/Users/b/app", "/Users/c/app #2"],
+            { homeDir: "/Users/a", stripUserHomePrefix: true },
+        );
+        assert.deepEqual(unique, ["app #1", "app #3", "app #2"]);
+        // Desktop default preserves user segments so /Users/alice stays readable.
+        assert.deepEqual(disambiguateDesktopNames(["/Users/alice"]), ["alice"]);
+        assert.deepEqual(disambiguateDesktopNames(["/Users/alice/work", "/Users/bob/work"]), [
+            "alice/work",
+            "bob/work",
+        ]);
+    });
+
+    it("deduplicates repeated exact roots before rendering names-only entries", () => {
+        const hook = buildAssociatedWorkspacesContextHook({
+            getContext: () => ({
+                mode: "names-only",
+                roots: ["/Users/alice/app", "/Users/alice/app"],
+            }),
+        });
+        const messages = [compactionUserMsg("hi")];
+        assert.ok(hook({ messages } as ContextEvent));
+        const text = firstText(messages[1] as AgentMessage);
+        assert.ok(text.includes("- app"));
+        assert.ok(!text.includes("app #1"));
     });
 });

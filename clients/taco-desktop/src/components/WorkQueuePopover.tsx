@@ -8,7 +8,12 @@
  */
 
 import type { CommandPermissionScope, SessionTarget } from "@taco-ai/protocol";
-import { IM_CWD_PREFIX, parseImCwd } from "@taco-ai/protocol";
+import {
+    BOT_CWD_PREFIX,
+    buildWorkspaceNameMap,
+    IM_CWD_PREFIX,
+    parseImCwd,
+} from "@taco-ai/protocol";
 import { Activity, RefreshCw } from "lucide-react";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
@@ -27,6 +32,7 @@ export interface WorkQueuePopoverProps {
     onOpenChange: (open: boolean) => void;
     client: TacoClient;
     workspaces: Readonly<Record<string, WorkspaceState>>;
+    hiddenWorkspaceCwds?: ReadonlySet<string>;
     overview: UseWorkOverviewResult;
     onResolvePermission: (
         cwd: string,
@@ -37,8 +43,8 @@ export interface WorkQueuePopoverProps {
     onOpenSession: (target: SessionTarget) => void;
 }
 
-function approvalWorkspaceLabel(cwd: string): string {
-    if (!cwd.startsWith(IM_CWD_PREFIX)) return lastSegment(cwd);
+function approvalWorkspaceLabel(cwd: string, nameMap: ReadonlyMap<string, string>): string {
+    if (!cwd.startsWith(IM_CWD_PREFIX)) return nameMap.get(cwd) ?? lastSegment(cwd);
     return parseImCwd(cwd)?.channelId ?? cwd;
 }
 
@@ -47,12 +53,21 @@ export function WorkQueuePopover({
     onOpenChange,
     client,
     workspaces,
+    hiddenWorkspaceCwds,
     overview,
     onResolvePermission,
     onOpenSession,
 }: WorkQueuePopoverProps) {
     const { t } = useT();
     const pendingPermissions = collectPendingPermissions(workspaces);
+    const isLocalCwd = (cwd: string) =>
+        !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX);
+    const nameMap = buildWorkspaceNameMap([
+        ...Object.keys(workspaces).filter(
+            (cwd) => isLocalCwd(cwd) && !hiddenWorkspaceCwds?.has(cwd),
+        ),
+        ...pendingPermissions.map((entry) => entry.cwd).filter(isLocalCwd),
+    ]);
     const activeWorkCount =
         overview.state.groups.running.length + overview.state.groups.attention.length;
     const badgeCount = pendingPermissions.length + activeWorkCount;
@@ -125,7 +140,8 @@ export function WorkQueuePopover({
                                         >
                                             <div className="pending-approval-source">
                                                 {t("session.pendingPermissionsFrom")}:{" "}
-                                                {approvalWorkspaceLabel(cwd)} · {sessionLabel}
+                                                {approvalWorkspaceLabel(cwd, nameMap)} ·{" "}
+                                                {sessionLabel}
                                             </div>
                                         </CommandPermissionPrompt>
                                     </li>

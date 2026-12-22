@@ -1,6 +1,13 @@
 /** Current chat's workspace/channel identity in the main session header. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { deriveImChatType, type ImChatType, parseImCwd } from "@taco-ai/protocol";
+import {
+    BOT_CWD_PREFIX,
+    buildWorkspaceNameMap,
+    deriveImChatType,
+    IM_CWD_PREFIX,
+    type ImChatType,
+    parseImCwd,
+} from "@taco-ai/protocol";
 import { Check, ChevronDown, Folder, MessagesCircle } from "lucide-react";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -22,15 +29,21 @@ export function ChatWorkspaceContext(props: ChatWorkspaceContextProps) {
     if (!props.cwd) return null;
     const im = parseImCwd(props.cwd);
     const isGroup = im ? (props.imChatType ?? deriveImChatType(im)) === "group" : false;
+    const options = Object.values(props.workspaces).filter(
+        (workspace) =>
+            !workspace.cwd.startsWith(IM_CWD_PREFIX) &&
+            !workspace.cwd.startsWith(BOT_CWD_PREFIX) &&
+            !props.hiddenWorkspaceCwds?.has(workspace.cwd),
+    );
+    const nameMap = buildWorkspaceNameMap([
+        ...options.map((workspace) => workspace.cwd),
+        ...(im ? [] : [props.cwd]),
+    ]);
     const label = im
         ? isGroup
             ? `${im.channelId} · ${t("conversationNav.groupBadge")} / ${im.chatId}`
             : `${im.channelId} / ${im.chatId}`
-        : lastSegment(props.cwd);
-    const options = Object.values(props.workspaces).filter(
-        (workspace) =>
-            !workspace.cwd.startsWith("im://") && !props.hiddenWorkspaceCwds?.has(workspace.cwd),
-    );
+        : (nameMap.get(props.cwd) ?? lastSegment(props.cwd));
     const canSwitch = !im && props.switchable && options.length > 1;
     const content = (
         <>
@@ -85,7 +98,7 @@ export function ChatWorkspaceContext(props: ChatWorkspaceContextProps) {
                             >
                                 <Folder size={14} aria-hidden="true" />
                                 <span className="ui-menu-label" title={workspace.cwd}>
-                                    {lastSegment(workspace.cwd)}
+                                    {nameMap.get(workspace.cwd) ?? lastSegment(workspace.cwd)}
                                 </span>
                                 {workspace.cwd === props.cwd && (
                                     <Check size={14} aria-hidden="true" />

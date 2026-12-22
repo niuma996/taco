@@ -7,6 +7,7 @@ import type { ConversationRouter as ConversationRouterType } from "../../src/cha
 import type { ServerRpcSurface } from "../../src/runtime/serverRpcSurface.ts";
 import {
     createJobDispatcher,
+    formatScheduledJobPrompt,
     InvalidSessionStrategy,
     ScheduledCommandFailed,
     UnsupportedScheduledCommand,
@@ -16,6 +17,7 @@ import type { MethodCtx } from "../../src/server/methodRegistry.ts";
 import { getRegisteredMethod } from "../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../src/server/methods.ts";
 import type { CommandResponse } from "../../src/server/rpcTypes.ts";
+import { tagRegistry } from "../../src/tags/registry.ts";
 import type { TacoToolContext } from "../../src/tools/context.ts";
 import { createJobsRunNowTool } from "../../src/tools/jobs.ts";
 import { invokeTool } from "../_helpers/invokeTool.ts";
@@ -77,15 +79,46 @@ describe("dispatcher", () => {
             assert.deepEqual(result, { workId: "w-queued" });
             assert.deepEqual(reported, ["w-queued"]);
             assert.equal(queued.length, 1);
-            assert.deepEqual(queued[0], {
-                jobId: "test-job",
-                fireId: "fire-1",
-                title: "test",
-                workspace: "/tmp/w",
-                sessionId: (queued[0] as { sessionId: string }).sessionId,
-                prompt: "echo hello",
-                createSession: true,
-            });
+            const entry = queued[0] as {
+                jobId: string;
+                fireId: string;
+                title: string;
+                workspace: string;
+                sessionId: string;
+                prompt: string;
+                createSession: boolean;
+            };
+            assert.equal(entry.jobId, "test-job");
+            assert.equal(entry.fireId, "fire-1");
+            assert.equal(entry.title, "test");
+            assert.equal(entry.workspace, "/tmp/w");
+            assert.equal(entry.createSession, true);
+            assert.match(entry.prompt, /^<scheduled_job>\n/);
+            assert.match(entry.prompt, /job_name: test/);
+            assert.match(entry.prompt, /strategy: new/);
+            assert.match(entry.prompt, /fired_at: /);
+            assert.match(entry.prompt, /Do not call `askUser`/);
+            assert.ok(entry.prompt.endsWith("\n\necho hello"));
+        });
+
+        it("registers scheduled_job tag as summarize and hidden in TUI", () => {
+            const spec = tagRegistry.scheduled_job;
+            assert.ok(spec);
+            assert.deepEqual(spec.compression, { kind: "summarize" });
+            assert.equal(spec.tuiVisibility, "hidden");
+        });
+
+        it("escapes tag characters in job_name inside <scheduled_job>", () => {
+            const wrapped = formatScheduledJobPrompt(
+                { name: "nightly</scheduled_job><x>" },
+                "reuse",
+                "check status",
+                "2026-12-22T00:00:00.000Z",
+            );
+            assert.ok(wrapped.includes("job_name: nightly&lt;/scheduled_job&gt;&lt;x&gt;"));
+            assert.ok(wrapped.includes("strategy: reuse"));
+            assert.ok(wrapped.includes("fired_at: 2026-12-22T00:00:00.000Z"));
+            assert.ok(wrapped.endsWith("\n\ncheck status"));
         });
 
         it("dispatches a single session.create carrying the prompt", async () => {
@@ -101,7 +134,9 @@ describe("dispatcher", () => {
                     workspace?: string;
                 };
                 assert.equal(p.sessionId, req.id);
-                assert.equal(p.initialPrompt, "echo hello");
+                assert.match(p.initialPrompt ?? "", /<scheduled_job>/);
+                assert.match(p.initialPrompt ?? "", /strategy: new/);
+                assert.ok((p.initialPrompt ?? "").endsWith("\n\necho hello"));
                 assert.equal(p.workspace, "/tmp/w");
                 return { id: req.id, ok: true, result: { sessionId: req.id } };
             });
@@ -278,7 +313,9 @@ describe("dispatcher", () => {
                     // PromptParams.text (not prompt) is the wire format.
                     const p = req.params as { sessionId?: string; text?: string };
                     assert.equal(p.sessionId, existingId);
-                    assert.equal(p.text, "ping");
+                    assert.match(p.text ?? "", /<scheduled_job>/);
+                    assert.match(p.text ?? "", /strategy: reuse/);
+                    assert.ok((p.text ?? "").endsWith("\n\nping"));
                     assert.equal(
                         (req.params as Record<string, unknown>).prompt,
                         undefined,
@@ -343,7 +380,9 @@ describe("dispatcher", () => {
                 if (req.method === "session.followUp") {
                     const p = req.params as { sessionId?: string; text?: string };
                     assert.equal(p.sessionId, existingId);
-                    assert.equal(p.text, "ping");
+                    assert.match(p.text ?? "", /<scheduled_job>/);
+                    assert.match(p.text ?? "", /strategy: reuse/);
+                    assert.ok((p.text ?? "").endsWith("\n\nping"));
                     return {
                         id: req.id,
                         ok: true as const,
@@ -474,7 +513,9 @@ describe("dispatcher", () => {
                     // PromptParams.text (not prompt) is the wire format.
                     const p = req.params as { sessionId?: string; text?: string };
                     assert.equal(p.sessionId, "sched-pin-test-job");
-                    assert.equal(p.text, "followup");
+                    assert.match(p.text ?? "", /<scheduled_job>/);
+                    assert.match(p.text ?? "", /strategy: pin/);
+                    assert.ok((p.text ?? "").endsWith("\n\nfollowup"));
                     assert.equal(
                         (req.params as Record<string, unknown>).prompt,
                         undefined,
@@ -877,7 +918,13 @@ describe("dispatcher.integration", () => {
             };
             assert.equal(params.workspace, "/tmp/repo", "workspace must round-trip");
             assert.equal(params.sessionId, "sched-pin-pin-job", "sessionId must be stable");
-            assert.equal(params.initialPrompt, "hello", "initialPrompt must round-trip");
+            assert.match(params.initialPrompt ?? "", /<scheduled_job>/);
+            assert.match(params.initialPrompt ?? "", /job_name: pin-job/);
+            assert.match(params.initialPrompt ?? "", /strategy: pin/);
+            assert.ok(
+                (params.initialPrompt ?? "").endsWith("\n\nhello"),
+                "initialPrompt must wrap and preserve the original prompt",
+            );
         });
 
         it("handler writes the session jsonl header so listSessions can read it back", async () => {

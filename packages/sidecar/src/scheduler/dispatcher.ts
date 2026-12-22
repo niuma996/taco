@@ -31,6 +31,8 @@ import { textFromAgentMessage } from "../runtime/harness/messageText.ts";
 import type { QueuedOutcome, QueuedWatch } from "../runtime/harness/queuedWatch.ts";
 import type { AgentMessage } from "../runtime/pi/types.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
+import { tagWrap } from "../tags/builder.ts";
+import { escapeTagText } from "../tags/xmlTag.ts";
 import type { ScheduledFireSettle, ScheduledWorkHooks } from "../work/workHooks.ts";
 import { isBuiltinJob } from "./builtinJobs.ts";
 import { isJobCaller } from "./invocationContext.ts";
@@ -165,6 +167,24 @@ type TurnOutcome =
      */
     | { kind: "queued"; entryId: string };
 
+export function formatScheduledJobPrompt(
+    job: Pick<Job, "name">,
+    strategy: SessionStrategy,
+    rawPrompt: string,
+    firedAtIso: string,
+): string {
+    const header = tagWrap(
+        "scheduled_job",
+        [
+            `job_name: ${escapeTagText(job.name)}`,
+            `strategy: ${strategy}`,
+            `fired_at: ${firedAtIso}`,
+            "This is an unattended scheduled trigger. Do not call `askUser` and do not end with follow-up confirmation questions. Complete the actionable work within scope and output a self-contained summary (state briefly if there are no changes or issues).",
+        ].join("\n"),
+    );
+    return `${header}\n\n${rawPrompt}`;
+}
+
 async function invokeAgent(
     server: DispatchSurface,
     job: Job,
@@ -177,6 +197,7 @@ async function invokeAgent(
         throw new Error("agent.invoke requires args.prompt");
     }
     const strategy = resolveStrategy(job.sessionStrategy, workspace);
+    const wrappedPrompt = formatScheduledJobPrompt(job, strategy, prompt, new Date().toISOString());
     const { onPinnedSessionCreated } = options;
     // The session id is known before the turn starts on every strategy, so the
     // Work exists, and the history can point at it, while the turn runs.
@@ -186,13 +207,13 @@ async function invokeAgent(
         createSession = false,
     ) =>
         server.queueScheduled && fire
-            ? queueTurn(server, job, workspace, sessionId, prompt, createSession, fire)
+            ? queueTurn(server, job, workspace, sessionId, wrappedPrompt, createSession, fire)
             : trackTurn(server, options.work, job, workspace, sessionId, fire, turn);
 
     switch (strategy) {
         case "new": {
             const id = `sched-${randomUUID()}`;
-            return run(id, () => createWithPrompt(server, workspace, id, prompt), true);
+            return run(id, () => createWithPrompt(server, workspace, id, wrappedPrompt), true);
         }
         case "reuse": {
             const existing = await lookupSession(server, workspace);
@@ -201,7 +222,7 @@ async function invokeAgent(
                     `reuse strategy: no session bound to ${workspace}`,
                 );
             }
-            return run(existing, () => attachAndPrompt(server, workspace, existing, prompt));
+            return run(existing, () => attachAndPrompt(server, workspace, existing, wrappedPrompt));
         }
         case "pin": {
             const id = `sched-pin-${job.id}`;
@@ -223,7 +244,7 @@ async function invokeAgent(
             for (const candidate of new Set(pinned ? [pinned, id] : [id])) {
                 if (!(await sessionExists(server, workspace, candidate))) continue;
                 const result = await run(candidate, () =>
-                    attachAndPrompt(server, workspace, candidate, prompt),
+                    attachAndPrompt(server, workspace, candidate, wrappedPrompt),
                 );
                 if (candidate !== pinned && onPinnedSessionCreated) {
                     await onPinnedSessionCreated(job.id, candidate, job.generation);
@@ -237,7 +258,7 @@ async function invokeAgent(
             }
             const result = await run(
                 id,
-                () => createWithPrompt(server, workspace, id, prompt),
+                () => createWithPrompt(server, workspace, id, wrappedPrompt),
                 true,
             );
             if (onPinnedSessionCreated) {

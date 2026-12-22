@@ -7,12 +7,16 @@ import { type BotProfile, createRpcRequest, type ImRoute, RPC } from "@taco-ai/p
 import {
     BotChannelBindingStore,
     BotChannelBridge,
+    buildBotInboundPrompt,
     isChannelRouteAllowed,
     makeImBridgeSessionId,
 } from "../../src/bots/botChannelBridge.ts";
 import { botConfigPath } from "../../src/bots/botPaths.ts";
 import { BotStore } from "../../src/bots/botStore.ts";
-import { currentBotTurnGovernance } from "../../src/bots/botTurnContext.ts";
+import {
+    currentBotTurnGovernance,
+    resolveGovernanceForOrigin,
+} from "../../src/bots/botTurnContext.ts";
 import type { ConversationRouter } from "../../src/channels/conversationRouter.ts";
 import { DefaultChannelContext } from "../../src/channels/ingress.ts";
 import type { ChannelConfigStore } from "../../src/channels/types.ts";
@@ -181,8 +185,84 @@ describe("BotChannelBridge inbound & outbound", () => {
         assert.equal(enqueued[0]?.workspace, "bot://support");
         assert.equal(enqueued[0]?.sessionId, expectedSid);
         assert.equal(enqueued[0]?.media?.length, 1);
-        assert.match(enqueued[0]?.text ?? "", /<im_bridge_inbound>/);
+        const inboundText = enqueued[0]?.text ?? "";
+        assert.match(inboundText, /<im_bridge_inbound>/);
+        assert.match(inboundText, /untrusted input/i);
+        assert.match(inboundText, /read-only/i);
+        assert.match(inboundText, /<associated_workspaces>/);
+        assert.ok(!inboundText.includes("askUser"), "must not inject askUser prohibition");
         assert.equal(enqueued[0]?.deliveryTarget.bindingId, "bind-1");
+    });
+
+    it("resolves governance dynamically in buildBotInboundPrompt and resolveGovernanceForOrigin", () => {
+        const message = {
+            channelId: "wecom",
+            peerId: "user-1",
+            chatId: "chat-1",
+            platformMessageId: "m1",
+            kind: "text" as const,
+            text: "hi",
+        };
+        const readOnlyPrompt = buildBotInboundPrompt(message, "hi", {
+            botProfile: makeBot({
+                toolsPolicy: {
+                    fsTools: "read-only",
+                    shell: "deny",
+                    subagents: "deny",
+                    unattendedPolicy: "read-only",
+                },
+            }),
+            workTracked: true,
+        });
+        assert.match(readOnlyPrompt, /read-only/i);
+        assert.match(readOnlyPrompt, /untrusted input/i);
+        assert.match(readOnlyPrompt, /short `name`/);
+        assert.ok(!readOnlyPrompt.includes("askUser"));
+
+        const deniedPrompt = buildBotInboundPrompt(message, "hi", {
+            botProfile: makeBot({
+                toolsPolicy: {
+                    fsTools: "deny",
+                    shell: "deny",
+                    subagents: "deny",
+                    unattendedPolicy: "read-only",
+                },
+            }),
+            workTracked: true,
+        });
+        assert.match(deniedPrompt, /short names only/i);
+        assert.ok(!deniedPrompt.includes("full `path` values"));
+
+        // Even with allow-scoped profile, im-bridge origin ceiling clamps to read-only today.
+        const allowBot = makeBot({
+            toolsPolicy: {
+                fsTools: "allow",
+                shell: "allow",
+                subagents: "allow",
+                unattendedPolicy: "allow-scoped",
+            },
+        });
+        assert.equal(
+            resolveGovernanceForOrigin("im-bridge", allowBot, { workTracked: true }).mode,
+            "read-only",
+        );
+        assert.equal(
+            resolveGovernanceForOrigin("delegation", allowBot, { workTracked: true }).mode,
+            "allow-scoped",
+        );
+        assert.equal(
+            resolveGovernanceForOrigin("bot-dm", allowBot, { workTracked: true }).mode,
+            "queue-approval",
+        );
+        assert.equal(
+            resolveGovernanceForOrigin("desktop-dm", allowBot, { workTracked: false }).mode,
+            "interactive",
+        );
+        const clampedPrompt = buildBotInboundPrompt(message, "hi", {
+            botProfile: allowBot,
+            workTracked: true,
+        });
+        assert.match(clampedPrompt, /read-only/i);
     });
 
     it("prevents ghost im:// sessions in InboxIngress when a channel is bound to a bot", async () => {

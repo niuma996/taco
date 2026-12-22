@@ -38,6 +38,11 @@ export type {
     WorkspaceAssociationScope,
 } from "./schemas/workspace.js";
 export { WORKSPACE_ASSOCIATION_SCOPES } from "./schemas/workspace.js";
+export {
+    buildWorkspaceNameMap,
+    type DisambiguateWorkspaceNamesOptions,
+    disambiguateWorkspaceNames,
+} from "./workspaceNames.js";
 
 /**
  * Which level an association set is stored at.

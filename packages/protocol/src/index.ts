@@ -671,4 +671,10 @@ export type {
     WorkspaceReportOpenedParams,
     WorkspaceReportOpenedResult,
 } from "./workspace.js";
-export { makeImPeerAssociationId, WORKSPACE_ASSOCIATION_SCOPES } from "./workspace.js";
+export {
+    buildWorkspaceNameMap,
+    type DisambiguateWorkspaceNamesOptions,
+    disambiguateWorkspaceNames,
+    makeImPeerAssociationId,
+    WORKSPACE_ASSOCIATION_SCOPES,
+} from "./workspace.js";
