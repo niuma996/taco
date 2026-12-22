@@ -146,6 +146,42 @@ describe("SubagentPanel — 列表", () => {
         assert.equal(toggle.getAttribute("aria-expanded"), "true");
     });
 
+    it("keeps current-turn avatar colors distinct and stable when toggling earlier history", async () => {
+        const olderTools = Array.from({ length: 10 }, (_, i) =>
+            agentTool({
+                id: `old-${i}`,
+                details: { subSessionId: `sub-old-${i}`, agentType: "Explore" },
+            }),
+        );
+        const currentTools = ["call_12345", "call_12346", "call_12347", "call_12348"].map((id, i) =>
+            agentTool({
+                id,
+                details: { subSessionId: `sub-new-${i}`, agentType: "reviewer" },
+            }),
+        );
+        const { container } = renderPanel({
+            messages: [
+                { id: "u1", kind: "user", text: "old question", ts: 0 },
+                asst("a1", olderTools),
+                { id: "u2", kind: "user", text: "new question", ts: 1 },
+                asst("a2", currentTools),
+            ],
+        });
+        const currentColors = () =>
+            Array.from(container.querySelectorAll(".subagent-card [data-avatar-color]"))
+                .slice(0, 4)
+                .map((el) => el.getAttribute("data-avatar-color"));
+
+        const initial = currentColors();
+        assert.equal(initial.length, 4);
+        assert.equal(new Set(initial).size, 4);
+
+        const toggle = screen.getByRole("button", { name: /subagents\.earlierGroup/ });
+        await userEvent.click(toggle);
+        assert.equal(container.querySelectorAll(".subagent-card").length, 14);
+        assert.deepEqual(currentColors(), initial);
+    });
+
     it("shows elapsed time for running and finished subagents", () => {
         const base = Date.now();
         renderPanel({

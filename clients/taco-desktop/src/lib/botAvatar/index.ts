@@ -3,6 +3,7 @@
  */
 
 export {
+    assignDistinctBotAvatars,
     type BotAvatarIdentity,
     DEFAULT_BOT_AVATAR_IDENTITY,
     parseBotAvatarIdentity,

@@ -25,7 +25,7 @@ import { useStickToBottom } from "../../hooks/primitives/useStickToBottom";
 import { useMessageWindow } from "../../hooks/useMessageWindow";
 import { useSubagent } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
-import { pickDefaultBotAvatar } from "../../lib/botAvatar";
+import { assignDistinctBotAvatars, pickDefaultBotAvatar } from "../../lib/botAvatar";
 import { messageIdentityKey } from "../../lib/chat/sessionState";
 import { filterSubagents, type SubagentEntry } from "../../lib/chat/subagentList";
 import { BotAvatar } from "../bots/BotAvatar";
@@ -42,6 +42,21 @@ import { SubagentRow } from "./SubagentRow";
 /** Both the prompt block and a user bubble in this pane clamp to this many
  *  lines — the panel is a side column, so anything longer has to fold. */
 const PROMPT_MAX_LINES = 5;
+
+/** Assign within each turn group over the full list so search filtering and
+ *  collapsed history never recolor cards, and a busy history never eats the
+ *  current turn's palette. */
+function assignSubagentAvatars(entries: readonly SubagentEntry[]): Map<string, string> {
+    const avatars = assignDistinctBotAvatars(
+        entries.filter((entry) => entry.isCurrentTurn).map((entry) => entry.firstToolCallId),
+    );
+    for (const [seed, avatar] of assignDistinctBotAvatars(
+        entries.filter((entry) => !entry.isCurrentTurn).map((entry) => entry.firstToolCallId),
+    )) {
+        avatars.set(seed, avatar);
+    }
+    return avatars;
+}
 
 export function SubagentPanel({
     entries,
@@ -73,6 +88,8 @@ export function SubagentPanel({
     const [listCollapsed, setListCollapsed] = useState({ key: sessionKey, collapsed: false });
 
     const shown = useMemo(() => filterSubagents(entries, query), [entries, query]);
+    const avatars = useMemo(() => assignSubagentAvatars(entries), [entries]);
+    const avatarFor = (seed: string): string => avatars.get(seed) ?? pickDefaultBotAvatar(seed);
     const earlierEntries = useMemo(
         () => entries.filter((entry) => !entry.isCurrentTurn),
         [entries],
@@ -127,7 +144,7 @@ export function SubagentPanel({
                 <BotAvatar
                     bot={{
                         name: selected.agentType,
-                        avatar: pickDefaultBotAvatar(selected.firstToolCallId),
+                        avatar: avatarFor(selected.firstToolCallId),
                     }}
                     size="sm"
                 />
@@ -209,6 +226,7 @@ export function SubagentPanel({
                                     entry={entry}
                                     selected={entry.subSessionId === selectedSubSessionId}
                                     now={now}
+                                    avatar={avatarFor(entry.firstToolCallId)}
                                     onSelect={onSelect}
                                     onStop={onStopSubagent}
                                 />
@@ -255,6 +273,7 @@ export function SubagentPanel({
                                                     entry.subSessionId === selectedSubSessionId
                                                 }
                                                 now={now}
+                                                avatar={avatarFor(entry.firstToolCallId)}
                                                 onSelect={onSelect}
                                                 onStop={onStopSubagent}
                                             />

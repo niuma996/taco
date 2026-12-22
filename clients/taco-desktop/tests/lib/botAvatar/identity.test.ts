@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { renderAvatarSvg, validateAvatar } from "open-bot-avatar";
 import {
     AVATAR_SHAPES,
+    assignDistinctBotAvatars,
     cssColorToHex,
     DEFAULT_AVATAR_COLOR,
     DEFAULT_AVATAR_SHAPE,
@@ -55,6 +56,33 @@ describe("botAvatar identity", () => {
         const b = pickDefaultBotAvatar("researcher");
         assert.equal(a, b);
         assert.notEqual(parseBotAvatarIdentity(a), undefined);
+    });
+
+    it("decorrelates colors for sequential tool call ids", () => {
+        const colors = ["call_12345", "call_12346", "call_12347", "call_12348"].map(
+            (seed) => parseBotAvatarIdentity(pickDefaultBotAvatar(seed))?.color,
+        );
+        assert.equal(new Set(colors).size, 4);
+    });
+
+    it("assigns distinct colors within 8 seeds regardless of preferred color, and stays stable on append", () => {
+        const firstColor = parseBotAvatarIdentity(pickDefaultBotAvatar("seed-0"))?.color;
+        const seeds: string[] = [];
+        for (let i = 0; seeds.length < 8 && i < 1000; i++) {
+            if (parseBotAvatarIdentity(pickDefaultBotAvatar(`seed-${i}`))?.color === firstColor) {
+                seeds.push(`seed-${i}`);
+            }
+        }
+        assert.equal(seeds.length, 8);
+
+        const eight = assignDistinctBotAvatars(seeds);
+        const colors = seeds.map((seed) => parseBotAvatarIdentity(eight.get(seed))?.color);
+        assert.equal(new Set(colors).size, 8);
+
+        const moreSeeds = Array.from({ length: 56 }, (_, i) => `extra-${i}`);
+        const sixtyFour = assignDistinctBotAvatars([...seeds, ...moreSeeds]);
+        for (const seed of seeds) assert.equal(sixtyFour.get(seed), eight.get(seed));
+        assert.equal(new Set(sixtyFour.values()).size, 64);
     });
 
     it("normalizes CSS color formats to #rrggbb hex for static SVG rendering", () => {

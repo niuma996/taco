@@ -81,6 +81,7 @@ export function SubagentRow({
     entry,
     selected,
     now,
+    avatar,
     onSelect,
     onStop,
 }: {
@@ -88,6 +89,8 @@ export function SubagentRow({
     selected: boolean;
     /** Current wall clock for running cards' elapsed timer. */
     now: number;
+    /** Panel-assigned deduplicated avatar; falls back to the id-seeded avatar. */
+    avatar?: string;
     onSelect: (subSessionId: string) => void;
     /** Stop this subagent without aborting the whole session (subagent.abort). */
     onStop?: (subSessionId: string) => void;
@@ -96,15 +99,13 @@ export function SubagentRow({
     const detached = entry.subSessionId === null;
     const running = entry.status === "running" || entry.status === "background";
     const stoppable = running && !detached;
-    // The first tool call id is persisted with the transcript and survives
-    // reloads and conversation continuations, so the generated identity stays
-    // stable across panel reopens (unlike a seed that switches once a
-    // subSessionId arrives).
-    const avatar = useMemo(
-        () => pickDefaultBotAvatar(entry.firstToolCallId),
-        [entry.firstToolCallId],
+    // firstToolCallId is persisted with the transcript, so the fallback seed
+    // stays stable across panel reopens and continuations.
+    const resolvedAvatar = avatar ?? pickDefaultBotAvatar(entry.firstToolCallId);
+    const bot = useMemo(
+        () => ({ name: entry.agentType, avatar: resolvedAvatar }),
+        [entry.agentType, resolvedAvatar],
     );
-    const bot = useMemo(() => ({ name: entry.agentType, avatar }), [entry.agentType, avatar]);
     // `speaking` maps to the working animation, which keeps the bot body and
     // sweeps ribbons around it; `thinking` replaces the body with dots. Only
     // running status animates; terminal states stay still.
