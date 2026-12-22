@@ -1,5 +1,5 @@
 import rehypeShikiFromHighlighter, { type RehypeShikiCoreOptions } from "@shikijs/rehype/core";
-import { type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useMemo, useSyncExternalStore } from "react";
 import Markdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Highlighter } from "shiki";
@@ -12,6 +12,7 @@ import {
     SHIKI_THEMES,
     subscribeHighlighter,
 } from "../lib/shikiHighlighter";
+import { hasUnclosedCodeFence, splitStreamingMarkdownBlocks } from "../lib/streamingMarkdownBlocks";
 import { CodeBlockWithCopy } from "./CodeBlockWithCopy";
 import { ScrollableTable } from "./ScrollableTable";
 
@@ -89,6 +90,7 @@ class BoundedCache implements HighlightCache {
 // Module-level so every render passes the same references.
 const REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [remarkGfm];
 const NO_REHYPE_PLUGINS: PluginList = [];
+const EMPTY_LANGS: readonly string[] = [];
 const COMPONENTS = { pre: CodeBlockWithCopy, table: ScrollableTable };
 const NOOP_SUBSCRIBE = (): (() => void) => () => undefined;
 
@@ -120,11 +122,69 @@ interface AssistantMarkdownProps {
     text: string;
     /** Optional className for the outer wrapper div. */
     className?: string;
+    /**
+     * Split completed prefix blocks into memoized chunks and defer Shiki on an
+     * unclosed trailing code fence so streaming deltas avoid full-doc re-parses
+     * and BoundedCache pollution.
+     */
+    streaming?: boolean;
     /** Extra element overrides merged over the defaults. Callers must memoize. */
     components?: Options["components"];
     /** Custom URL sanitizer (e.g. to allow an in-app scheme). Callers must memoize. */
     urlTransform?: Options["urlTransform"];
 }
+
+interface MarkdownChunkProps {
+    text: string;
+    skipHighlight: boolean;
+    components?: Options["components"];
+    urlTransform?: Options["urlTransform"];
+}
+
+/**
+ * Renders one markdown root with no extra wrapper div so streaming chunks
+ * remain direct children of `.md-assistant` and keep identical edge margins.
+ */
+const MarkdownChunk = memo(function MarkdownChunk({
+    text,
+    skipHighlight,
+    components,
+    urlTransform,
+}: MarkdownChunkProps): ReactNode {
+    const langs = useMemo(
+        () => (skipHighlight ? EMPTY_LANGS : fenceLanguages(text)),
+        [text, skipHighlight],
+    );
+    const hasFencedLangs = langs.length > 0;
+    // Subscribe only when the chunk contains language-tagged code fences, and
+    // only re-render when one of *this chunk's* languages loads.
+    const langReadyKey = useSyncExternalStore(
+        hasFencedLangs ? subscribeHighlighter : NOOP_SUBSCRIBE,
+        () => getLanguagesReadyKey(langs),
+    );
+    const highlighter = hasFencedLangs ? getHighlighter() : null;
+    // A no-op once loaded; the language-key change re-runs this render path.
+    if (hasFencedLangs) {
+        ensureLanguages(langs);
+    }
+
+    // Synchronous react-markdown re-parses on every render; parse only when
+    // the text or this chunk's loaded grammars change.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: langReadyKey is the trigger — a newly loaded grammar for this chunk must re-highlight the same text.
+    return useMemo(
+        () => (
+            <Markdown
+                remarkPlugins={REMARK_PLUGINS}
+                rehypePlugins={rehypePluginsFor(highlighter)}
+                components={components ? { ...COMPONENTS, ...components } : COMPONENTS}
+                urlTransform={urlTransform}
+            >
+                {text}
+            </Markdown>
+        ),
+        [text, highlighter, langReadyKey, components, urlTransform],
+    );
+});
 
 /**
  * Renders an assistant message body as GFM markdown with shiki-powered fenced
@@ -143,39 +203,48 @@ interface AssistantMarkdownProps {
 export function AssistantMarkdown({
     text,
     className,
+    streaming = false,
     components,
     urlTransform,
 }: AssistantMarkdownProps) {
-    const langs = useMemo(() => fenceLanguages(text), [text]);
-    const hasFencedLangs = langs.length > 0;
-    // Subscribe only when the message actually contains language-tagged code
-    // fences, and only re-render when one of *this message's* languages loads.
-    const langReadyKey = useSyncExternalStore(
-        hasFencedLangs ? subscribeHighlighter : NOOP_SUBSCRIBE,
-        () => getLanguagesReadyKey(langs),
+    const blocks = useMemo(
+        () => (streaming ? splitStreamingMarkdownBlocks(text) : null),
+        [text, streaming],
     );
-    const highlighter = hasFencedLangs ? getHighlighter() : null;
-    // A no-op once loaded; the language-key change re-runs this render path.
-    if (hasFencedLangs) {
-        ensureLanguages(langs);
+    if (blocks) {
+        const skipTailHighlight = blocks.tail.length > 0 && hasUnclosedCodeFence(blocks.tail);
+        return (
+            <div className={className ?? "md-assistant"}>
+                {blocks.completed.map((block, index) => (
+                    <MarkdownChunk
+                        key={index}
+                        text={block}
+                        skipHighlight={false}
+                        components={components}
+                        urlTransform={urlTransform}
+                    />
+                ))}
+                {blocks.tail.length > 0 && (
+                    <MarkdownChunk
+                        key={blocks.completed.length}
+                        text={blocks.tail}
+                        skipHighlight={skipTailHighlight}
+                        components={components}
+                        urlTransform={urlTransform}
+                    />
+                )}
+            </div>
+        );
     }
 
-    // Synchronous react-markdown re-parses on every render; parse only when
-    // the text or this message's loaded grammars change.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: langReadyKey is the trigger — a newly loaded grammar for this message must re-highlight the same text.
-    const body: ReactNode = useMemo(
-        () => (
-            <Markdown
-                remarkPlugins={REMARK_PLUGINS}
-                rehypePlugins={rehypePluginsFor(highlighter)}
-                components={components ? { ...COMPONENTS, ...components } : COMPONENTS}
+    return (
+        <div className={className ?? "md-assistant"}>
+            <MarkdownChunk
+                text={text}
+                skipHighlight={false}
+                components={components}
                 urlTransform={urlTransform}
-            >
-                {text}
-            </Markdown>
-        ),
-        [text, highlighter, langReadyKey, components, urlTransform],
+            />
+        </div>
     );
-
-    return <div className={className ?? "md-assistant"}>{body}</div>;
 }

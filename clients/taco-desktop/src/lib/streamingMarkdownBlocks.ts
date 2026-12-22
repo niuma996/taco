@@ -11,6 +11,41 @@
 
 const LIST_ITEM_RE = /^\s*(?:\d+[.)]|[-*+])\s/;
 const CONTINUATION_RE = /^(?: {2,}|\t|\s*>|\s*\|)/;
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+interface OpenFence {
+    readonly char: "`" | "~";
+    readonly length: number;
+}
+
+/** Track CommonMark fenced code blocks (length, marker char, no info string on close). */
+function updateFenceState(fence: OpenFence | undefined, line: string): OpenFence | undefined {
+    const normalized = line.endsWith("\r") ? line.slice(0, -1) : line;
+    const match = normalized.match(FENCE_RE);
+    if (!match) return fence;
+    const marker = match[1];
+    const rest = match[2] ?? "";
+    if (!marker) return fence;
+    const char = marker[0] as "`" | "~";
+    if (!fence) {
+        // Inline triple-backtick spans (e.g. ```code```) are not opening fences.
+        if (char === "`" && rest.includes("`")) return undefined;
+        return { char, length: marker.length };
+    }
+    if (char === fence.char && marker.length >= fence.length && rest.trim().length === 0) {
+        return undefined;
+    }
+    return fence;
+}
+
+/** Return true when `text` ends inside an unclosed fenced code block. */
+export function hasUnclosedCodeFence(text: string): boolean {
+    let fence: OpenFence | undefined;
+    for (const line of text.split("\n")) {
+        fence = updateFenceState(fence, line);
+    }
+    return fence !== undefined;
+}
 
 function nextNonEmptyLine(lines: readonly string[], from: number): string | undefined {
     for (let i = from; i < lines.length; i++) {
@@ -40,15 +75,13 @@ export function splitStreamingMarkdownBlocks(text: string): {
     const lines = text.split("\n");
     const completed: string[] = [];
     let buf: string[] = [];
-    let fence: string | undefined;
+    let fence: OpenFence | undefined;
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i] ?? "";
-        const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-        if (fenceMatch) {
-            const marker = fenceMatch[1]?.[0];
-            if (!fence) fence = marker;
-            else if (fence === marker) fence = undefined;
+        const nextFence = updateFenceState(fence, line);
+        if (nextFence !== fence) {
+            fence = nextFence;
             buf.push(line);
             continue;
         }

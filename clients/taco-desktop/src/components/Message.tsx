@@ -277,7 +277,9 @@ export const Message = memo(function Message({
                 {m.thinking.map((b, i) => (
                     <ThinkingBlock key={`${m.id}-think-${i}`} block={b} />
                 ))}
-                {m.text && <AssistantMarkdown text={m.text} />}
+                {m.text && (
+                    <AssistantMarkdown text={m.text} streaming={isTurnInProgress && isLastInTurn} />
+                )}
                 {m.tools.map((tool) => (
                     <ToolCardShell key={`${m.id}-${tool.id}`} tool={tool}>
                         <CommandPermissionActions

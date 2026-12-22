@@ -192,3 +192,52 @@ describe("AssistantMarkdown code blocks", () => {
         SHIKI_TEST_TIMEOUT_MS,
     );
 });
+
+describe("AssistantMarkdown streaming mode", () => {
+    it(
+        "uses one .md-assistant wrapper, defers Shiki on unclosed tail fences, and highlights once closed",
+        async () => {
+            const prefix = "```python\nprint(1)\n```\n\n";
+            const openTail = "```typescript\nconst value = 42;";
+            const { container, rerender } = render(
+                <AssistantMarkdown text={`${prefix}${openTail}`} streaming={true} />,
+            );
+
+            // Single .md-assistant wrapper keeps edge-margin collapse identical to settled renders.
+            expect(container.querySelectorAll(".md-assistant").length).toBe(1);
+            // Completed python block gets highlighted while open typescript block stays plain.
+            await waitFor(
+                () => {
+                    const highlighted = container.querySelectorAll(".md-code-block pre.shiki");
+                    expect(highlighted.length).toBe(1);
+                },
+                { timeout: 15000 },
+            );
+            const blocks = container.querySelectorAll(".md-code-block");
+            expect(blocks.length).toBe(2);
+            expect(blocks[1]?.querySelector(".md-code-lang")?.textContent).toBe("typescript");
+            expect(blocks[1]?.querySelector("pre.shiki")).toBeNull();
+
+            // Once the closing fence lands, the tail block highlights in place.
+            rerender(<AssistantMarkdown text={`${prefix}${openTail}\n\`\`\``} streaming={true} />);
+            await waitFor(
+                () => {
+                    expect(container.querySelectorAll(".md-code-block pre.shiki").length).toBe(2);
+                },
+                { timeout: 15000 },
+            );
+        },
+        SHIKI_TEST_TIMEOUT_MS,
+    );
+
+    it("resolves cross-block reference links once streaming settles", () => {
+        const text = "See [docs][1] for details.\n\n[1]: https://example.com";
+        const { container, rerender } = render(<AssistantMarkdown text={text} streaming={true} />);
+        expect(container.querySelector("a")).toBeNull();
+
+        rerender(<AssistantMarkdown text={text} streaming={false} />);
+        const link = container.querySelector("a");
+        expect(link).toBeTruthy();
+        expect(link?.getAttribute("href")).toBe("https://example.com");
+    });
+});
