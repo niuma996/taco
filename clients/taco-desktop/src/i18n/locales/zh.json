@@ -269,7 +269,8 @@
     "noConversations": "暂无会话",
     "groupBadge": "群聊",
     "noWorkspaces": "暂无已打开的工作区",
-    "openFolder": "打开文件夹",
+    "openFolder": "创建工作区",
+    "collapseAll": "收起全部工作区",
     "manageChannels": "管理渠道",
     "filterByChannel": "按渠道筛选",
     "allChannels": "全部渠道"

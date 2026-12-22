@@ -104,25 +104,89 @@ describe("Sidebar conversation groups", () => {
         expect(screen.queryByRole("button", { name: "conversationNav.openFolder" })).toBeNull();
     });
 
-    it("puts new-session, search and associations on the expanded workspace row", async () => {
-        const input = props();
+    it("puts new-session and search on the row and associations inside the more menu", async () => {
+        const input = props({ onConfigureWorkspace: vi.fn() });
         render(<Sidebar {...input} />);
         const user = userEvent.setup({ delay: null });
-        // Group "one" is active and expanded by default; its row carries all three.
+        // Group "one" is active and expanded by default.
         const one = screen.getByRole("region", { name: "one" });
         await user.click(within(one).getByRole("button", { name: "session.newChat" }));
         expect(input.onNewSession).toHaveBeenCalledWith("/repo/one");
-        await user.click(within(one).getByRole("button", { name: "activity.manageAssociations" }));
-        expect(input.onManageAssociations).toHaveBeenCalledWith({ workspace: "/repo/one" });
+        expect(
+            within(one).queryByRole("button", { name: "activity.manageAssociations" }),
+        ).toBeNull();
+        expect(within(one).queryByRole("button", { name: "shell.configureTarget" })).toBeNull();
         expect(within(one).getByRole("button", { name: "pane.searchLabel" })).toBeTruthy();
+
+        await user.click(within(one).getByRole("button", { name: "workspaceRemoval.moreActions" }));
+        await user.click(screen.getByRole("menuitem", { name: "activity.manageAssociations" }));
+        expect(input.onManageAssociations).toHaveBeenCalledWith({ workspace: "/repo/one" });
+
+        await user.click(within(one).getByRole("button", { name: "workspaceRemoval.moreActions" }));
+        await user.click(screen.getByRole("menuitem", { name: "shell.configureTarget" }));
+        expect(input.onConfigureWorkspace).toHaveBeenCalledWith("/repo/one");
 
         await user.click(screen.getByRole("button", { name: "conversationNav.expandGroup two" }));
         const two = screen.getByRole("region", { name: "two" });
         await user.click(within(two).getByRole("button", { name: "session.newChat" }));
         expect(input.onNewSession).toHaveBeenCalledWith("/repo/two");
-        await user.click(within(two).getByRole("button", { name: "activity.manageAssociations" }));
+        await user.click(within(two).getByRole("button", { name: "workspaceRemoval.moreActions" }));
+        await user.click(screen.getByRole("menuitem", { name: "activity.manageAssociations" }));
         expect(input.onManageAssociations).toHaveBeenCalledWith({ workspace: "/repo/two" });
-        expect(within(two).getByRole("button", { name: "pane.searchLabel" })).toBeTruthy();
+    });
+
+    it("keeps collapsed row actions mounted and renders search first only when expanded", () => {
+        const input = props({ expandedWorkspaces: ["/repo/one"] });
+        render(<Sidebar {...input} />);
+        const two = screen.getByRole("region", { name: "two" });
+        expect(within(two).getByRole("button", { name: "session.newChat" })).toBeTruthy();
+        expect(
+            within(two).getByRole("button", { name: "workspaceRemoval.moreActions" }),
+        ).toBeTruthy();
+        expect(within(two).queryByRole("button", { name: "pane.searchLabel" })).toBeNull();
+
+        const one = screen.getByRole("region", { name: "one" });
+        const actions = within(one)
+            .getByRole("button", { name: "workspaceRemoval.moreActions" })
+            .closest(".conversation-group-actions");
+        expect(actions).not.toBeNull();
+        const labels = Array.from(actions?.querySelectorAll("button") ?? []).map((btn) =>
+            btn.getAttribute("aria-label"),
+        );
+        expect(labels).toEqual([
+            "pane.searchLabel",
+            "session.newChat",
+            "workspaceRemoval.moreActions",
+        ]);
+    });
+
+    it("collapses all expanded workspaces from the header button", async () => {
+        const onExpandedWorkspacesChange = vi.fn();
+        const input = props({
+            expandedWorkspaces: ["/repo/one", "/repo/two"],
+            onExpandedWorkspacesChange,
+        });
+        const { rerender } = render(<Sidebar {...input} />);
+        const user = userEvent.setup({ delay: null });
+        const collapseAll = screen.getByRole("button", { name: "conversationNav.collapseAll" });
+        expect(collapseAll.hasAttribute("disabled")).toBe(false);
+
+        await user.click(collapseAll);
+        expect(onExpandedWorkspacesChange).toHaveBeenCalledWith([]);
+        expect(
+            screen.getByRole("button", { name: "conversationNav.expandGroup one" }),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole("button", { name: "conversationNav.expandGroup two" }),
+        ).toBeTruthy();
+
+        expect(
+            screen
+                .getByRole("button", { name: "conversationNav.collapseAll" })
+                .hasAttribute("disabled"),
+        ).toBe(true);
+        rerender(<Sidebar {...input} mode="im" expandedWorkspaces={[]} />);
+        expect(screen.queryByRole("button", { name: "conversationNav.collapseAll" })).toBeNull();
     });
 
     it("reveals the search box at the top of the expanded workspace group", async () => {
@@ -161,6 +225,31 @@ describe("Sidebar conversation groups", () => {
 
         expect(within(one).queryByRole("textbox", { name: "pane.searchLabel" })).toBeNull();
         expect(document.activeElement).toBe(twoBox);
+    });
+
+    it("hides and clears group search when collapsing its group or collapsing all", async () => {
+        const oneSearch = searchResult({ query: "abc" });
+        const input = props({
+            expandedWorkspaces: ["/repo/one", "/repo/two"],
+            searches: searchesFor({ "/repo/one": oneSearch }),
+        });
+        render(<Sidebar {...input} />);
+        const user = userEvent.setup({ delay: null });
+        const one = screen.getByRole("region", { name: "one" });
+        await user.click(within(one).getByRole("button", { name: "pane.searchLabel" }));
+        expect(within(one).getByRole("textbox", { name: "pane.searchLabel" })).toBeTruthy();
+
+        await user.click(screen.getByRole("button", { name: "conversationNav.collapseGroup one" }));
+        expect(oneSearch.setQuery).toHaveBeenCalledWith("");
+        await user.click(screen.getByRole("button", { name: "conversationNav.expandGroup one" }));
+        expect(within(one).queryByRole("textbox", { name: "pane.searchLabel" })).toBeNull();
+
+        await user.click(within(one).getByRole("button", { name: "pane.searchLabel" }));
+        expect(within(one).getByRole("textbox", { name: "pane.searchLabel" })).toBeTruthy();
+        await user.click(screen.getByRole("button", { name: "conversationNav.collapseAll" }));
+        expect(oneSearch.setQuery).toHaveBeenCalledWith("");
+        await user.click(screen.getByRole("button", { name: "conversationNav.expandGroup one" }));
+        expect(within(one).queryByRole("textbox", { name: "pane.searchLabel" })).toBeNull();
     });
 
     it("shows all workspaces and opens a session with its own workspace identity", async () => {
@@ -689,13 +778,22 @@ describe("workspace removal menus", () => {
         },
     );
 
-    it("hides the removal menu while the workspace group is collapsed", () => {
+    it("removes a collapsed workspace through its row menu without expanding it", async () => {
         const input = props({ expandedWorkspaces: [] });
         render(<Sidebar {...input} />);
+        const user = userEvent.setup();
         const group = screen.getByRole("region", { name: "two" });
+        await user.click(
+            within(group).getByRole("button", { name: "workspaceRemoval.moreActions" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "workspaceRemoval.remove" }));
+        expect(input.onRemoveWorkspace).toHaveBeenCalledWith({
+            cwd: "/repo/two",
+            cleanup: false,
+        });
         expect(
-            within(group).queryByRole("button", { name: "workspaceRemoval.moreActions" }),
-        ).toBeNull();
+            screen.getByRole("button", { name: "conversationNav.expandGroup two" }),
+        ).toBeTruthy();
     });
 
     it("temporarily removes an IM conversation without deleting or navigating", async () => {

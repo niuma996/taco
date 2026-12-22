@@ -269,7 +269,8 @@
     "noConversations": "No conversations",
     "groupBadge": "Group",
     "noWorkspaces": "No workspaces opened",
-    "openFolder": "Open folder",
+    "openFolder": "New workspace",
+    "collapseAll": "Collapse all workspaces",
     "manageChannels": "Manage channels",
     "filterByChannel": "Filter by channel",
     "allChannels": "All channels"

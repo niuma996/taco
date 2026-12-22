@@ -10,6 +10,7 @@ import {
     Folder,
     FolderPlus,
     Link2,
+    ListCollapse,
     LoaderCircle,
     Plus,
     Search,
@@ -19,7 +20,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SessionList } from "../components/SessionList";
-import { IconButton } from "../components/ui/IconButton";
 import { SearchInput } from "../components/ui/SearchInput";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
 import { useT } from "../i18n/useI18n";
@@ -232,11 +232,26 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         loadWorkspaceGroup,
     ]);
 
+    const closeGroupSearch = (cwd: string): void => {
+        if (!openSearches.has(cwd)) return;
+        setOpenSearches((current) => {
+            if (!current.has(cwd)) return current;
+            const next = new Set(current);
+            next.delete(cwd);
+            return next;
+        });
+        props.searches.forWorkspace(cwd).setQuery("");
+    };
+
     const toggleGroup = (group: WorkspaceConversationGroup): void => {
         const open = expandedGroupKeys.has(group.key);
         const nextExpanded = new Set(expandedGroupKeys);
-        if (open) nextExpanded.delete(group.key);
-        else nextExpanded.add(group.key);
+        if (open) {
+            nextExpanded.delete(group.key);
+            closeGroupSearch(group.cwd);
+        } else {
+            nextExpanded.add(group.key);
+        }
         setExpandedGroupKeys(nextExpanded);
         props.onExpandedWorkspacesChange?.(
             [...nextExpanded]
@@ -248,6 +263,17 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         if (workspace?.listTotal !== undefined) return;
         loadWorkspaceGroup(group);
     };
+
+    const collapseAllGroups = (): void => {
+        for (const cwd of openSearches) {
+            props.searches.forWorkspace(cwd).setQuery("");
+        }
+        setOpenSearches(new Set());
+        setExpandedGroupKeys(new Set());
+        props.onExpandedWorkspacesChange?.([]);
+    };
+
+    const hasExpandedGroup = workspaceGroups.some((group) => expandedGroupKeys.has(group.key));
 
     const loadMoreGroup = async (group: WorkspaceConversationGroup): Promise<void> => {
         setFailedMoreGroups((current) => {
@@ -516,6 +542,18 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                             </DropdownMenu.Portal>
                         </DropdownMenu.Root>
                     )}
+                    {props.mode === "workspace" && (
+                        <button
+                            type="button"
+                            className="conversation-sidebar-action"
+                            aria-label={t("conversationNav.collapseAll")}
+                            title={t("conversationNav.collapseAll")}
+                            disabled={!hasExpandedGroup}
+                            onClick={collapseAllGroups}
+                        >
+                            <ListCollapse size={14} aria-hidden="true" />
+                        </button>
+                    )}
                     {props.mode === "workspace" && props.onOpenFolder && (
                         <button
                             type="button"
@@ -575,130 +613,156 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                                           </span>
                                           {renderGroupStatus(group)}
                                       </button>
-                                      {isExpanded && (
-                                          <div className="conversation-group-actions">
+                                      <div className="conversation-group-actions">
+                                          {isExpanded && workspaceHasRecords && (
                                               <button
                                                   type="button"
-                                                  className="conversation-sidebar-action"
-                                                  aria-label={t("session.newChat")}
-                                                  title={t("session.newChat")}
-                                                  onClick={() => props.onNewSession(group.cwd)}
+                                                  className={`conversation-sidebar-action${searchVisible(group.cwd) ? " active" : ""}`}
+                                                  aria-label={t("pane.searchLabel")}
+                                                  aria-expanded={searchVisible(group.cwd)}
+                                                  onClick={() => {
+                                                      if (searchVisible(group.cwd)) {
+                                                          closeGroupSearch(group.cwd);
+                                                      } else {
+                                                          pendingSearchFocusRef.current = group.cwd;
+                                                          setOpenSearches((current) =>
+                                                              new Set(current).add(group.cwd),
+                                                          );
+                                                      }
+                                                  }}
                                               >
-                                                  <Plus size={13} aria-hidden="true" />
+                                                  <Search size={13} aria-hidden="true" />
                                               </button>
-                                              {workspaceHasRecords && (
-                                                  <button
-                                                      type="button"
-                                                      className={`conversation-sidebar-action${searchVisible(group.cwd) ? " active" : ""}`}
-                                                      aria-label={t("pane.searchLabel")}
-                                                      aria-expanded={searchVisible(group.cwd)}
-                                                      onClick={() => {
-                                                          if (searchVisible(group.cwd)) {
-                                                              search.setQuery("");
-                                                              setOpenSearches((current) => {
-                                                                  const next = new Set(current);
-                                                                  next.delete(group.cwd);
-                                                                  return next;
-                                                              });
-                                                          } else {
-                                                              pendingSearchFocusRef.current =
-                                                                  group.cwd;
-                                                              setOpenSearches((current) =>
-                                                                  new Set(current).add(group.cwd),
-                                                              );
-                                                          }
-                                                      }}
-                                                  >
-                                                      <Search size={13} aria-hidden="true" />
-                                                  </button>
-                                              )}
-                                              {props.onManageAssociations && (
-                                                  <button
-                                                      type="button"
-                                                      className="conversation-sidebar-action"
-                                                      aria-label={t("activity.manageAssociations")}
-                                                      title={t("activity.manageAssociations")}
-                                                      onClick={() =>
-                                                          props.onManageAssociations?.({
-                                                              workspace: group.cwd,
-                                                          })
-                                                      }
-                                                  >
-                                                      <Link2 size={13} aria-hidden="true" />
-                                                  </button>
-                                              )}
-                                              {props.onConfigureWorkspace && (
-                                                  <button
-                                                      type="button"
-                                                      className="conversation-sidebar-action"
-                                                      aria-label={t("shell.configureTarget", {
-                                                          name: group.label,
-                                                      })}
-                                                      title={t("shell.configureTarget", {
-                                                          name: group.label,
-                                                      })}
-                                                      onClick={() =>
-                                                          props.onConfigureWorkspace?.(group.cwd)
-                                                      }
-                                                  >
-                                                      <SlidersHorizontal
-                                                          size={13}
-                                                          aria-hidden="true"
-                                                      />
-                                                  </button>
-                                              )}
-                                          </div>
-                                      )}
-                                      {isExpanded && props.onRemoveWorkspace && (
-                                          <DropdownMenu.Root>
-                                              <DropdownMenu.Trigger asChild>
-                                                  <IconButton
-                                                      aria-label={t("workspaceRemoval.moreActions")}
-                                                      title={t("workspaceRemoval.moreActions")}
-                                                  >
-                                                      <Ellipsis size={14} aria-hidden="true" />
-                                                  </IconButton>
-                                              </DropdownMenu.Trigger>
-                                              <DropdownMenu.Portal>
-                                                  <DropdownMenu.Content
-                                                      className="ui-menu"
-                                                      side="top"
-                                                      align="end"
-                                                      sideOffset={4}
-                                                      collisionPadding={8}
-                                                  >
-                                                      <DropdownMenu.Item
-                                                          className="ui-menu-item"
-                                                          onSelect={() =>
-                                                              props.onRemoveWorkspace?.({
-                                                                  cwd: group.cwd,
-                                                                  cleanup: false,
-                                                              })
-                                                          }
+                                          )}
+                                          <button
+                                              type="button"
+                                              className="conversation-sidebar-action"
+                                              aria-label={t("session.newChat")}
+                                              title={t("session.newChat")}
+                                              onClick={() => props.onNewSession(group.cwd)}
+                                          >
+                                              <Plus size={13} aria-hidden="true" />
+                                          </button>
+                                          {(props.onManageAssociations ||
+                                              props.onConfigureWorkspace ||
+                                              props.onRemoveWorkspace) && (
+                                              <DropdownMenu.Root>
+                                                  <DropdownMenu.Trigger asChild>
+                                                      <button
+                                                          type="button"
+                                                          className="conversation-sidebar-action"
+                                                          aria-label={t(
+                                                              "workspaceRemoval.moreActions",
+                                                          )}
+                                                          title={t("workspaceRemoval.moreActions")}
                                                       >
-                                                          <EyeOff size={14} aria-hidden="true" />
-                                                          <span className="ui-menu-label">
-                                                              {t("workspaceRemoval.remove")}
-                                                          </span>
-                                                      </DropdownMenu.Item>
-                                                      <DropdownMenu.Item
-                                                          className="ui-menu-item session-actions-menu-danger"
-                                                          onSelect={() =>
-                                                              props.onRemoveWorkspace?.({
-                                                                  cwd: group.cwd,
-                                                                  cleanup: true,
-                                                              })
-                                                          }
+                                                          <Ellipsis size={13} aria-hidden="true" />
+                                                      </button>
+                                                  </DropdownMenu.Trigger>
+                                                  <DropdownMenu.Portal>
+                                                      <DropdownMenu.Content
+                                                          className="ui-menu"
+                                                          side="top"
+                                                          align="end"
+                                                          sideOffset={4}
+                                                          collisionPadding={8}
                                                       >
-                                                          <Trash size={14} aria-hidden="true" />
-                                                          <span className="ui-menu-label">
-                                                              {t("workspaceRemoval.removeAndClean")}
-                                                          </span>
-                                                      </DropdownMenu.Item>
-                                                  </DropdownMenu.Content>
-                                              </DropdownMenu.Portal>
-                                          </DropdownMenu.Root>
-                                      )}
+                                                          {props.onManageAssociations && (
+                                                              <DropdownMenu.Item
+                                                                  className="ui-menu-item"
+                                                                  onSelect={() =>
+                                                                      props.onManageAssociations?.({
+                                                                          workspace: group.cwd,
+                                                                      })
+                                                                  }
+                                                              >
+                                                                  <Link2
+                                                                      size={14}
+                                                                      aria-hidden="true"
+                                                                  />
+                                                                  <span className="ui-menu-label">
+                                                                      {t(
+                                                                          "activity.manageAssociations",
+                                                                      )}
+                                                                  </span>
+                                                              </DropdownMenu.Item>
+                                                          )}
+                                                          {props.onConfigureWorkspace && (
+                                                              <DropdownMenu.Item
+                                                                  className="ui-menu-item"
+                                                                  onSelect={() =>
+                                                                      props.onConfigureWorkspace?.(
+                                                                          group.cwd,
+                                                                      )
+                                                                  }
+                                                              >
+                                                                  <SlidersHorizontal
+                                                                      size={14}
+                                                                      aria-hidden="true"
+                                                                  />
+                                                                  <span className="ui-menu-label">
+                                                                      {t("shell.configureTarget", {
+                                                                          name: group.label,
+                                                                      })}
+                                                                  </span>
+                                                              </DropdownMenu.Item>
+                                                          )}
+                                                          {props.onRemoveWorkspace &&
+                                                              (props.onManageAssociations ||
+                                                                  props.onConfigureWorkspace) && (
+                                                                  <DropdownMenu.Separator className="ui-menu-separator" />
+                                                              )}
+                                                          {props.onRemoveWorkspace && (
+                                                              <>
+                                                                  <DropdownMenu.Item
+                                                                      className="ui-menu-item"
+                                                                      onSelect={() =>
+                                                                          props.onRemoveWorkspace?.(
+                                                                              {
+                                                                                  cwd: group.cwd,
+                                                                                  cleanup: false,
+                                                                              },
+                                                                          )
+                                                                      }
+                                                                  >
+                                                                      <EyeOff
+                                                                          size={14}
+                                                                          aria-hidden="true"
+                                                                      />
+                                                                      <span className="ui-menu-label">
+                                                                          {t(
+                                                                              "workspaceRemoval.remove",
+                                                                          )}
+                                                                      </span>
+                                                                  </DropdownMenu.Item>
+                                                                  <DropdownMenu.Item
+                                                                      className="ui-menu-item session-actions-menu-danger"
+                                                                      onSelect={() =>
+                                                                          props.onRemoveWorkspace?.(
+                                                                              {
+                                                                                  cwd: group.cwd,
+                                                                                  cleanup: true,
+                                                                              },
+                                                                          )
+                                                                      }
+                                                                  >
+                                                                      <Trash
+                                                                          size={14}
+                                                                          aria-hidden="true"
+                                                                      />
+                                                                      <span className="ui-menu-label">
+                                                                          {t(
+                                                                              "workspaceRemoval.removeAndClean",
+                                                                          )}
+                                                                      </span>
+                                                                  </DropdownMenu.Item>
+                                                              </>
+                                                          )}
+                                                      </DropdownMenu.Content>
+                                                  </DropdownMenu.Portal>
+                                              </DropdownMenu.Root>
+                                          )}
+                                      </div>
                                   </div>
                                   {isExpanded && (
                                       <div className="conversation-group-body">
