@@ -8,6 +8,54 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-23
+
+This release introduces OS-level command sandboxing, adds associated-directory
+switching and git line stats to the files drawer, and improves streaming
+performance and compaction reliability.
+
+### Added
+
+- OS command sandbox: shell commands run inside Seatbelt (macOS), bubblewrap
+  (Linux), or a basic restricted-token helper (Windows), with filesystem write
+  bounds, credential and config-hook protection, network on/off, toolchain
+  cache access, one-time unsandboxed retry approval, IM network policy and
+  `requireSandbox`, and Settings → Permissions controls. — `desktop` +
+  `sidecar` + `protocol`
+- Associated roots and git line stats: the files drawer can switch between
+  primary and associated roots and shows added/deleted line counts. —
+  `desktop` + `sidecar` + `protocol`
+
+### Changed
+
+- Desktop rendering: memoized streaming Markdown blocks, deferred code
+  highlighting, and fewer redundant topbar/subagent re-renders. — `desktop`
+- Model budgets and prompts: custom models default to a 256k context window
+  when unset with bounded inherited output caps; leaner channel/scheduled
+  prompts with per-turn IM reply guidance; consistent disambiguation of
+  duplicate workspace names. — `sidecar` + `desktop` + `protocol`
+
+### Fixed
+
+- Compaction lifecycle: serializes run-internal compaction, emits `silent` on
+  normal non-committed ends instead of false failure toasts, and resets tracked
+  token usage on commit. — `sidecar` + `protocol` + `desktop`
+- Desktop polish: group composer draft flash, same-batch subagent avatar color
+  collisions, and keyboard focus visibility in collapsed sidebar groups. —
+  `desktop`
+
+### Upgrade notes
+
+- Sandbox is enabled by default: macOS works out of the box; Linux needs
+  `bubblewrap` (otherwise local commands run unsandboxed with a Settings guide,
+  and IM policies with `requireSandbox: true` refuse shell execution); Windows
+  provides basic isolation only. — `sidecar` + `desktop`
+- Custom models without explicit `contextWindow` now default to `256000`
+  instead of `128000`. — `sidecar`
+- Wire protocol remains `3.0` (compatible with `0.5.2`); additive fields:
+  `sandboxBypass` permission kind, `silent` on `session.compaction.finished`,
+  and `sandbox` on IM policy. — `all`
+
 ## [0.5.2] — 2026-12-21
 
 This release adds legacy SSE transport for MCP servers and a richer subagent
