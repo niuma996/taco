@@ -494,4 +494,69 @@ describe("Bots desktop UI", () => {
             tail: "1. First item\n\n2. Second item",
         });
     });
+
+    it("isolates composer keystrokes from message rows and resets draft on group switch", () => {
+        const timeSpy = vi.spyOn(Date.prototype, "toLocaleTimeString");
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m1",
+                groupId: "squad",
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content: "Existing message",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+        ];
+
+        const { rerender } = render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const initialRowRenders = timeSpy.mock.calls.length;
+        expect(initialRowRenders).toBeGreaterThan(0);
+
+        const textarea = screen.getByRole("combobox") as HTMLTextAreaElement;
+        fireEvent.change(textarea, { target: { value: "Hello", selectionStart: 5 } });
+        fireEvent.change(textarea, { target: { value: "Hello @e", selectionStart: 8 } });
+        expect(screen.getByRole("listbox")).toBeTruthy();
+        expect(timeSpy.mock.calls.length).toBe(initialRowRenders);
+
+        fireEvent.click(screen.getByRole("button", { name: "bots.quoteMessage" }));
+        expect(screen.getByText("Engineer: Existing message")).toBeTruthy();
+
+        rerender(
+            <ToastProvider>
+                <BotGroupPane
+                    group={{ ...SAMPLE_GROUP, id: "squad-2", name: "Second Squad" }}
+                    bots={SAMPLE_BOTS}
+                    messages={[]}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("");
+        expect(screen.queryByText("Engineer: Existing message")).toBeNull();
+        timeSpy.mockRestore();
+    });
 });
