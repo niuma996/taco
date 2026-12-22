@@ -16,7 +16,7 @@ use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
 #[cfg(windows)]
 use windows_sys::Win32::Security::{
     CreateRestrictedToken, GetLengthSid, SetTokenInformation, TokenIntegrityLevel,
-    DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, SE_GROUP_INTEGRITY, TOKEN_ADJUST_DEFAULT,
+    DISABLE_MAX_PRIVILEGE, LUA_TOKEN, PSID, TOKEN_ADJUST_DEFAULT,
     TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 #[cfg(windows)]
@@ -33,6 +33,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
     JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
 };
+#[cfg(windows)]
+use windows_sys::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     CreateProcessAsUserW, GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, ResumeThread,
@@ -196,7 +198,7 @@ fn create_restricted_token(read_only: bool) -> Result<OwnedHandle, String> {
         let sid = LocalSid(raw_sid);
 
         let mut label: TOKEN_MANDATORY_LABEL = unsafe { zeroed() };
-        label.Label.Attributes = SE_GROUP_INTEGRITY;
+        label.Label.Attributes = SE_GROUP_INTEGRITY as u32;
         label.Label.Sid = sid.0;
         // Win32 requires the buffer length to cover both TOKEN_MANDATORY_LABEL and the SID body.
         let info_len = size_of::<TOKEN_MANDATORY_LABEL>() as u32 + unsafe { GetLengthSid(sid.0) };
