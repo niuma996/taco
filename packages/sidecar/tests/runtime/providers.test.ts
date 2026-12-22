@@ -6,7 +6,10 @@ import { strict as assert } from "node:assert";
 import { after, afterEach, before, describe, it } from "node:test";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
 import { validateCustomProviders, validateProviderExtraModels } from "../../src/config/config.ts";
-import { buildCustomProvider } from "../../src/runtime/models/customProvider.ts";
+import {
+    buildCustomProvider,
+    DEFAULT_CUSTOM_CONTEXT_WINDOW,
+} from "../../src/runtime/models/customProvider.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 
 describe("customProvider", () => {
@@ -41,6 +44,13 @@ describe("customProvider", () => {
             const m1 = models[1] as unknown as { id: string; name: string };
             assert.equal(m1.id, "llm-smart");
             assert.equal(m1.name, "llm-smart", "default name falls back to id");
+        });
+
+        it("defaults contextWindow to 256000 when omitted", () => {
+            const p = buildCustomProvider(VALID);
+            const m = p.getModels()[0];
+            assert.equal(DEFAULT_CUSTOM_CONTEXT_WINDOW, 256_000);
+            assert.equal(m?.contextWindow, 256_000);
         });
 
         it("maps response → openai-responses api", () => {

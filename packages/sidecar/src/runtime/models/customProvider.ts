@@ -22,7 +22,7 @@ import type {
 } from "@taco-ai/protocol";
 
 /** Default contextWindow for custom models. */
-export const DEFAULT_CUSTOM_CONTEXT_WINDOW = 128_000;
+export const DEFAULT_CUSTOM_CONTEXT_WINDOW = 256_000;
 /** Default maxTokens for custom models. */
 export const DEFAULT_CUSTOM_MAX_TOKENS = 8_192;
 

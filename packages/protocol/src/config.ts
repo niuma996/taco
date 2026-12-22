@@ -325,7 +325,7 @@ export interface CustomModelEntry {
     name?: string;
     /** Per-model override of {@link CustomProviderConfig.anthropicCompatibility}. */
     anthropicCompatibility?: AnthropicCompatibility;
-    /** Context window in tokens, default 128000. */
+    /** Context window in tokens, default 256000. */
     contextWindow?: number;
     /** Per-output cap in tokens, default 8192. */
     maxTokens?: number;

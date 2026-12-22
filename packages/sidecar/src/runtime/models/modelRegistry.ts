@@ -209,6 +209,12 @@ function extraModelTemplate(base: Provider): Model<Api> | undefined {
 function toExtraModel(entry: CustomModelEntry, base: Provider): Model<Api> | undefined {
     const template = extraModelTemplate(base);
     if (!template) return undefined;
+    const contextWindow = entry.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW;
+    // Cap an inherited template maxTokens to contextWindow so an added model
+    // never ends up with maxTokens > contextWindow. Explicit user-declared
+    // maxTokens is always honored verbatim.
+    const maxTokens =
+        entry.maxTokens ?? Math.min(template.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS, contextWindow);
     return {
         id: entry.id,
         name: entry.name ?? entry.id,
@@ -225,8 +231,8 @@ function toExtraModel(entry: CustomModelEntry, base: Provider): Model<Api> | und
         // thinking support, not for whether this hand-added id sees images.
         input: modelInput(entry),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: entry.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW,
-        maxTokens: entry.maxTokens ?? template.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS,
+        contextWindow,
+        maxTokens,
     };
 }
 

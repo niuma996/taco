@@ -738,6 +738,44 @@ describe("ModelRegistry — pi-native all-resident catalog", () => {
             // An undeclared window stays undeclared — the server default applies
             // and the settings UI must not write that default into the config.
             assert.equal(view?.models.find((m) => m.id === "extra-2")?.contextWindow, undefined);
+            assert.equal(models.getModel("stub-a", "extra-2")?.contextWindow, 256_000);
+        });
+
+        it("caps inherited template maxTokens to contextWindow unless explicitly declared", () => {
+            const store = new ProviderKeyStore({});
+            const template = stubProvider("stub-a", "model-a").getModels()[0];
+            assert.ok(template);
+            const hugeTemplate = {
+                ...stubProvider("stub-a", "model-a"),
+                getModels: () => [{ ...template, id: "m3", reasoning: true, maxTokens: 524_288 }],
+            };
+            const withinWindowTemplate = {
+                ...stubProvider("stub-b", "model-b"),
+                getModels: () => [{ ...template, id: "m4", reasoning: true, maxTokens: 100_000 }],
+            };
+            new ModelRegistry({
+                models,
+                sessionRegistry: makeSessionRegistry(),
+                providerKeyStore: store,
+                builtinProviders: [
+                    { id: "stub-a", name: "Stub A", factory: () => hugeTemplate },
+                    { id: "stub-b", name: "Stub B", factory: () => withinWindowTemplate },
+                ],
+                providerExtraModels: {
+                    "stub-a": [
+                        { id: "default-window" },
+                        { id: "small-window", contextWindow: 128_000 },
+                        { id: "explicit-max", contextWindow: 128_000, maxTokens: 160_000 },
+                    ],
+                    "stub-b": [{ id: "within-window", contextWindow: 128_000 }],
+                },
+            });
+            assert.equal(models.getModel("stub-a", "default-window")?.contextWindow, 256_000);
+            assert.equal(models.getModel("stub-a", "default-window")?.maxTokens, 256_000);
+            assert.equal(models.getModel("stub-a", "small-window")?.contextWindow, 128_000);
+            assert.equal(models.getModel("stub-a", "small-window")?.maxTokens, 128_000);
+            assert.equal(models.getModel("stub-b", "within-window")?.maxTokens, 100_000);
+            assert.equal(models.getModel("stub-a", "explicit-max")?.maxTokens, 160_000);
         });
 
         it("an added model sees images only when the user declares it, not from its template", () => {
