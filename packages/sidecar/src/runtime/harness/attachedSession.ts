@@ -871,6 +871,7 @@ export class AttachedSession extends EventEmitter {
                               type: COMPACTION_END_EVENT,
                               reason: signal.reason,
                               committed: signal.committed,
+                              ...(signal.silent ? { silent: true } : {}),
                           },
                 ),
         });

@@ -14,7 +14,7 @@ import { createLogger } from "../../lib/logger.ts";
 import { isBusyError, toHarnessError } from "../harness/harnessErrors.ts";
 import type { AgentLane, Entry, ExecutionToolContext } from "../pi/types.ts";
 import type { AgentHarness } from "../pi/values.ts";
-import { CompactionError, NothingToCompact, prepareCompaction } from "../pi/values.ts";
+import { CompactionError, LaneBusy, NothingToCompact, prepareCompaction } from "../pi/values.ts";
 import {
     deriveCompactionSettings,
     estimateCompactableTokens,
@@ -46,37 +46,38 @@ export type Now = () => number;
 
 /**
  * Compaction lifecycle signal. Emitted as a strictly paired start/end around
- * every manual compaction and every admitted auto-compaction, so downstream
- * consumers (the push adapter's in-flight map, the desktop input freeze) can
- * never be left latched on.
+ * manual/post-run compactions (`runCompact`) and run-internal threshold or
+ * overflow compactions (`subscribe`), so downstream consumers (the push
+ * adapter's in-flight map, the desktop input freeze) cannot stay latched on.
  *
- * pi 0.85 does emit `compaction_start` and `compaction_end` on the same event
- * bus, but the sidecar's own pair is kept because pi's events do not cover the
- * paths this interlock has to survive:
- *
- *   1. `LaneBusy` / `NothingToCompact` are returned from admission, before any
- *      drive runs — pi emits nothing at all, yet the push layer must still see
- *      a `start`/`end` pair or the desktop input freeze latches.
- *   2. `compaction_end` carries only `entryId`, not the figures the toast wants.
- *
- * Success is reported through `committed`, NOT through a `session_compact`
- * event: pi 0.85 has no such event, so a consumer waiting for one sees every
- * compaction as a failure.
+ * `runCompact` owns admission refusals (`LaneBusy` / `NothingToCompact`) where
+ * pi emits nothing. `subscribe` handles run-internal `compaction_start` /
+ * `compaction_end` synchronously on start and closes any open pair on `fault`
+ * or disposer teardown. Success is reported through `committed`, not through a
+ * `session_compact` event (pi 0.85 has no such event).
  */
 export type CompactionLifecycleSignal =
     | { phase: "start"; tokensBefore: number }
     | {
           phase: "end";
           /**
-           * Set when `harness.compact()` threw, or when the operation settled
-           * without a readable committed entry (hook decline, abort, or
-           * completed-but-unreadable). An unset `reason` with an unset
-           * `committed` means the classification pipeline itself did not run.
+           * Set when compaction failed without a committed summary and was not
+           * marked `silent`. An unset `reason` with an unset `committed` and
+           * `silent` means the classification pipeline itself did not run.
            */
           reason?: CompactionFailureReason;
           /** Present only when a compaction entry was committed. */
-          committed?: { summaryChars: number; fromHook: boolean };
+          committed?: { summaryChars: number; fromHook: boolean; tokensBefore?: number };
+          /** Non-fatal end without a committed entry (e.g. run-internal declined/aborted or dispose). */
+          silent?: boolean;
       };
+
+/** Map a non-completed pi compaction operation status to a wire failure reason. */
+function classifyCompactionStatus(
+    status: "declined" | "aborted" | "failed",
+): CompactionFailureReason {
+    return status === "declined" ? "cancelled" : status === "aborted" ? "aborted" : "harness_error";
+}
 
 /**
  * Map a compaction failure onto the wire-visible failure reason.
@@ -217,6 +218,12 @@ export class CompactionController {
     private compactionCheck: Promise<void> = Promise.resolve();
     /** Controllers for post-run checks that are queued or running. */
     private readonly autoCompactionAborts = new Set<AbortController>();
+    /** Serializes async run-internal `compaction_end` entry reads ahead of subsequent `runCompact` starts. */
+    private runCompactionLifecycle: Promise<void> = Promise.resolve();
+    /** Guards run-internal end emissions and blocks `runCompact` from clobbering an active run-internal slot. */
+    private runCompactionStarted = false;
+    /** Latest token count reported by `turn_end` on this lane, used for synchronous run-internal `start` pushes. */
+    private lastObservedTokens = 0;
     /**
      * Short-TTL cache for `effectiveCompaction()`. `undefined` means not cached
      * or invalidated. The `settings.write` handler invalidates after writing,
@@ -263,16 +270,26 @@ export class CompactionController {
         request: CompactRequest,
     ): Promise<{ ok: true } | { ok: false; reason: CompactionFailureReason; error: unknown }> {
         const { signal } = request;
+        const busyResult = () => ({
+            ok: false as const,
+            reason: "busy" as const,
+            error: new LaneBusy({
+                lane: this.lane.name,
+                operationId: "run-compaction",
+                operationKind: "compaction",
+                message: "run-internal compaction already in progress",
+            }),
+        });
+        if (this.runCompactionStarted) return busyResult();
+        await this.runCompactionLifecycle;
+        if (this.runCompactionStarted) return busyResult();
         const tokensBefore = await this.readTokensBefore();
+        if (this.runCompactionStarted) return busyResult();
         let started = false;
         const emitStart = (): void => {
             if (started) return;
             started = true;
-            try {
-                this.onLifecycle?.({ phase: "start", tokensBefore });
-            } catch (e) {
-                log.error("compaction lifecycle start sink threw:", e);
-            }
+            this.emitLifecycle({ phase: "start", tokensBefore });
         };
         let disposeStartListener: (() => void) | undefined;
         if (request.kind === "manual") {
@@ -285,7 +302,9 @@ export class CompactionController {
             });
         }
         let reason: CompactionFailureReason | undefined;
-        let committed: { summaryChars: number; fromHook: boolean } | undefined;
+        let committed:
+            | { summaryChars: number; fromHook: boolean; tokensBefore?: number }
+            | undefined;
         let error: unknown;
         let previousKeep: number | undefined;
         try {
@@ -381,18 +400,17 @@ export class CompactionController {
                     // committed summary as failure, and the RPC has to match.
                     reason = "harness_error";
                 } else {
-                    committed = { summaryChars: entry.summaryChars, fromHook: entry.fromHook };
+                    committed = {
+                        summaryChars: entry.summaryChars,
+                        fromHook: entry.fromHook,
+                        tokensBefore: entry.tokensBefore,
+                    };
                 }
             } else {
                 // `declined` means a `before_compaction` hook refused; `aborted`
                 // and `failed` speak for themselves. None of them throw in 0.85,
                 // so the reason has to be derived from the operation record.
-                reason =
-                    record.status === "declined"
-                        ? "cancelled"
-                        : record.status === "aborted"
-                          ? "aborted"
-                          : "harness_error";
+                reason = classifyCompactionStatus(record.status);
             }
         } catch (e) {
             reason = classifyCompactFailure(e);
@@ -412,18 +430,51 @@ export class CompactionController {
                     log.error("compaction failed to restore keepRecentTokens:", e);
                 }
             }
-            try {
-                if (started)
-                    this.onLifecycle?.({
-                        phase: "end",
-                        ...(reason ? { reason } : {}),
-                        ...(committed ? { committed } : {}),
-                    });
-            } catch (e) {
-                log.error("compaction lifecycle end sink threw:", e);
+            if (started) {
+                this.emitLifecycle({
+                    phase: "end",
+                    ...(reason ? { reason } : {}),
+                    ...(committed ? { committed } : {}),
+                });
             }
         }
         return reason === undefined ? { ok: true } : { ok: false, reason, error };
+    }
+
+    /** Safely forward a lifecycle signal to the sink without throwing into callers. */
+    private emitLifecycle(signal: CompactionLifecycleSignal): void {
+        try {
+            this.onLifecycle?.(signal);
+        } catch (e) {
+            log.error(`compaction lifecycle ${signal.phase} sink threw:`, e);
+        }
+    }
+
+    /** True when a compaction event originates from a run (`threshold`/`overflow`), not `lane.compact()`. */
+    private isRunInternalCompaction(event: { lane?: string; reason?: string }): boolean {
+        return event.lane === this.lane.name && event.reason !== "manual";
+    }
+
+    /** Synchronously close an open run-internal compaction pair, if any. */
+    private closeOpenRunCompaction(opts: {
+        reason?: CompactionFailureReason;
+        silent?: boolean;
+    }): void {
+        if (!this.runCompactionStarted) return;
+        this.runCompactionStarted = false;
+        this.emitLifecycle({
+            phase: "end",
+            ...(opts.reason ? { reason: opts.reason } : {}),
+            ...(opts.silent ? { silent: true } : {}),
+        });
+    }
+
+    /** Enqueue a run-internal lifecycle transition on the serialized chain. */
+    private enqueueRunCompactionLifecycle(step: () => Promise<void>): void {
+        const next = this.runCompactionLifecycle.then(step);
+        this.runCompactionLifecycle = next.catch((e) => {
+            log.error("run-internal compaction lifecycle failed:", e);
+        });
     }
 
     /**
@@ -544,12 +595,46 @@ export class CompactionController {
         );
 
         disposers.push(
+            this.harness.events.on("turn_end", (event) => {
+                if (event.lane !== this.lane.name) return;
+                const usage = (
+                    event.message as {
+                        usage?: {
+                            totalTokens?: number;
+                            input?: number;
+                            output?: number;
+                            cacheRead?: number;
+                            cacheWrite?: number;
+                        };
+                    }
+                )?.usage;
+                if (!usage) return;
+                const total =
+                    usage.totalTokens ||
+                    (usage.input ?? 0) +
+                        (usage.output ?? 0) +
+                        (usage.cacheRead ?? 0) +
+                        (usage.cacheWrite ?? 0);
+                if (total > 0) this.lastObservedTokens = total;
+            }),
+        );
+
+        disposers.push(
             this.harness.events.on("compaction_start", (event) => {
                 log.info("compaction_start", {
                     lane: event.lane,
                     runId: event.runId,
                     reason: event.reason,
                 });
+                // Manual and post-run auto compactions go through `runCompact()`,
+                // which already emits its own paired lifecycle signals.
+                if (this.isRunInternalCompaction(event)) {
+                    this.runCompactionStarted = true;
+                    this.emitLifecycle({
+                        phase: "start",
+                        tokensBefore: this.lastObservedTokens,
+                    });
+                }
             }),
         );
 
@@ -569,6 +654,35 @@ export class CompactionController {
                 } else {
                     log.warn("compaction_end", fields);
                 }
+                if (this.isRunInternalCompaction(event) && this.runCompactionStarted) {
+                    if (event.status === "completed") {
+                        this.runCompactionStarted = false;
+                        this.enqueueRunCompactionLifecycle(async () => {
+                            const entry = await this.readCompactionEntry(event.entryId);
+                            if (entry !== undefined) {
+                                this.lastObservedTokens = 0;
+                                this.emitLifecycle({
+                                    phase: "end",
+                                    committed: {
+                                        summaryChars: entry.summaryChars,
+                                        fromHook: entry.fromHook,
+                                        tokensBefore: entry.tokensBefore,
+                                    },
+                                });
+                            } else {
+                                this.emitLifecycle({ phase: "end", reason: "harness_error" });
+                            }
+                        });
+                    } else if (event.status === "declined" || event.status === "aborted") {
+                        // Hook decline or Stop during a background run-internal compaction
+                        // is normal control flow — close the pair without a failure toast.
+                        this.closeOpenRunCompaction({ silent: true });
+                    } else {
+                        this.closeOpenRunCompaction({
+                            reason: classifyCompactionStatus(event.status),
+                        });
+                    }
+                }
                 // Maintain the consumed set for pinOnce tenants (e.g. `skill_body`)
                 // so subsequent compactions retire them to a 1-line index unless
                 // freshly re-invoked.
@@ -581,6 +695,16 @@ export class CompactionController {
                     .catch(() => undefined);
             }),
         );
+
+        disposers.push(
+            this.harness.events.on("fault", () => {
+                this.closeOpenRunCompaction({ reason: "harness_error" });
+            }),
+        );
+
+        disposers.push(() => {
+            this.closeOpenRunCompaction({ silent: true });
+        });
 
         return disposers;
     }

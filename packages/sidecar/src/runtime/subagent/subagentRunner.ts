@@ -11,10 +11,19 @@
  * session reads.
  */
 
-import type { AgentToolDetails, SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
+import type {
+    AgentToolDetails,
+    CompactionFailureReason,
+    SessionId,
+    SubagentProgressDetails,
+} from "@taco-ai/protocol";
 import type { SubagentProgressSink } from "../../agents/types.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
+import {
+    COMPACTION_END_EVENT,
+    COMPACTION_START_EVENT,
+} from "../compaction/compactionController.ts";
 import type { AttachedSession } from "../harness/attachedSession.ts";
 import { isAbortedTurn } from "../harness/harnessErrors.ts";
 import type { AgentToolResult, HarnessEvent } from "../pi/types.ts";
@@ -30,10 +39,21 @@ import {
     partialResult,
     SUBAGENT_STOPPED_TEXT,
     type SubagentResumability,
+    subagentNoticeResult,
     subagentStartedResult,
     subagentTimeoutText,
     subagentTurnResult,
 } from "./subagentProgress.ts";
+
+type SubagentSessionEvent =
+    | HarnessEvent
+    | { type: typeof COMPACTION_START_EVENT; tokensBefore?: number }
+    | {
+          type: typeof COMPACTION_END_EVENT;
+          reason?: CompactionFailureReason;
+          committed?: { summaryChars: number; fromHook: boolean; tokensBefore?: number };
+          silent?: boolean;
+      };
 
 export interface RunAttachedSubagentArgs {
     readonly subSessionId: SessionId;
@@ -132,7 +152,21 @@ export async function runAttachedSubagent(
     let lastTurnText: string | undefined;
     let hitCap = false;
     let acceptingUpdates = true;
-    const onTurnEnd = (event: HarnessEvent): void => {
+    const notify = (text: string): void => {
+        if (!onUpdate || !acceptingUpdates) return;
+        publish(subagentNoticeResult({ subSessionId, agentType, turns: turnsUsed, text }));
+    };
+    const onSessionEvent = (event: SubagentSessionEvent): void => {
+        if (event.type === COMPACTION_START_EVENT) {
+            notify("compacting context\u2026");
+            return;
+        }
+        if (event.type === COMPACTION_END_EVENT) {
+            if (event.committed) notify("context compacted");
+            else if (!event.silent && event.reason)
+                notify(`context compaction failed (${event.reason})`);
+            return;
+        }
         if (event.type !== "turn_end") return;
         turnsUsed++;
         // The budget object is the same one the reminder hook reads, so the
@@ -161,7 +195,7 @@ export async function runAttachedSubagent(
             }),
         );
     };
-    attached.on("event", onTurnEnd);
+    attached.on("event", onSessionEvent);
 
     // Propagate cancellation into the child harness. `args.signal?.aborted`
     // below only covers a signal that fired before the prompt; without this
@@ -245,7 +279,7 @@ export async function runAttachedSubagent(
         };
     } finally {
         acceptingUpdates = false;
-        attached.off("event", onTurnEnd);
+        attached.off("event", onSessionEvent);
         args.signal?.removeEventListener("abort", onAbortSignal);
     }
 

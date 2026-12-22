@@ -6,6 +6,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { asSessionId } from "@taco-ai/protocol";
+import {
+    COMPACTION_END_EVENT,
+    COMPACTION_START_EVENT,
+} from "../../src/runtime/compaction/compactionController.ts";
 import type { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
 import type { AgentToolResult } from "../../src/runtime/pi/types.ts";
 import { LaneBusy } from "../../src/runtime/pi/values.ts";
@@ -650,6 +654,53 @@ describe("subagentRunner", () => {
             });
 
             assert.equal(result.resultText, "no model configured");
+        });
+
+        it("publishes live notices for context compaction start and end events", async () => {
+            const attached = new FakeAttached();
+            const updates: string[] = [];
+            attached.prompt = async () => {
+                attached.emit({ type: COMPACTION_START_EVENT, tokensBefore: 98_000 } as never);
+                attached.emit({
+                    type: COMPACTION_END_EVENT,
+                    committed: { summaryChars: 1200, fromHook: false, tokensBefore: 98_500 },
+                } as never);
+                attached.emit({ type: COMPACTION_START_EVENT, tokensBefore: 99_000 } as never);
+                attached.emit({
+                    type: COMPACTION_END_EVENT,
+                    silent: true,
+                } as never);
+                attached.emit({ type: COMPACTION_START_EVENT, tokensBefore: 99_500 } as never);
+                attached.emit({
+                    type: COMPACTION_END_EVENT,
+                    reason: "harness_error",
+                } as never);
+                attached.emit(turnEnd("done"));
+            };
+            const result = await runAttachedSubagent({
+                subSessionId: asSessionId("sub-compact"),
+                attached: attached.asSession(),
+                prompt: "go",
+                agentType: "reviewer",
+                onUpdate: (update) => {
+                    const part = update.content[0];
+                    if (part?.type === "text") updates.push(part.text);
+                },
+                readLastAssistantText: async () => ({ text: "done", isEmpty: false }),
+            });
+
+            assert.equal(result.isError, false);
+            assert.equal(updates.includes("Subagent reviewer: compacting context…"), true);
+            assert.equal(updates.includes("Subagent reviewer: context compacted"), true);
+            assert.equal(
+                updates.includes("Subagent reviewer: context compaction failed (harness_error)"),
+                true,
+            );
+            assert.equal(
+                updates.filter((u) => u.includes("context compaction failed")).length,
+                1,
+                "silent compaction end (declined/aborted) must not emit a failure notice",
+            );
         });
     });
 });

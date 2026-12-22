@@ -1317,5 +1317,28 @@ describe("compactionPushAdapter", () => {
             assert.equal(finished.reason, undefined);
             assert.equal(finished.failureMessage, "compaction did not commit a summary");
         });
+
+        it("clearSession closes an open compaction silently and releases waiters", async () => {
+            const { adapter, frames } = newRecordingAdapter();
+            const cwd = asWorkspaceId("/tmp/ws");
+            const sessionId = asSessionId("sess-clear");
+
+            // No-op when nothing is in flight.
+            adapter.clearSession(cwd, sessionId);
+            assert.equal(frames.length, 0);
+
+            start(adapter, cwd, sessionId);
+            assert.equal(adapter.isCompressing(cwd, sessionId), true);
+            const wait = adapter.awaitCompactionEnd(cwd, sessionId, 1_000);
+
+            adapter.clearSession(cwd, sessionId);
+            assert.equal(adapter.isCompressing(cwd, sessionId), false);
+            assert.equal(await wait, true);
+
+            const finished = finishedParams(frames);
+            assert.equal(finished.failed, false);
+            assert.equal(finished.reason, undefined);
+            assert.equal(finished.failureMessage, undefined);
+        });
     });
 });

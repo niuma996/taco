@@ -32,6 +32,12 @@ interface InflightCompaction {
     fromHook?: boolean;
 }
 
+interface CommittedCompactionMeta {
+    summaryChars: number;
+    fromHook: boolean;
+    tokensBefore?: number;
+}
+
 export class CompactionPushAdapter {
     /** key = `${cwd}\0${sessionId}` (avoids collisions when the same sessionId appears under multiple workspaces) */
     private readonly inflight = new Map<string, InflightCompaction>();
@@ -73,6 +79,13 @@ export class CompactionPushAdapter {
         return wait.promise;
     }
 
+    /** Clear any in-flight compaction for a session (e.g. detach/delete) silently. */
+    clearSession(cwd: WorkspaceId, sessionId: SessionId): void {
+        const start = this.inflight.get(this.key(cwd, sessionId));
+        if (!start) return;
+        this.finish(cwd, sessionId, start, undefined, undefined, true);
+    }
+
     /**
      * Handle a session.event. If it is compaction-related, assembles a push
      * frame and returns true. Returning false means it is NOT compaction-
@@ -99,20 +112,22 @@ export class CompactionPushAdapter {
         }
 
         // ── compaction end: the unwind guarantee and the success signal ──
-        // Emitted from CompactionController's `finally`, so it arrives on every
-        // path out of harness.compact() — including the admission failures
-        // (busy / nothing to compact) that never reach pi's drive and therefore
-        // produce no pi event at all. `committed` is how success is reported;
-        // there is no separate success event to wait for.
+        // Emitted by CompactionController from `runCompact`'s `finally` (for
+        // manual and post-run auto compaction) and from the run-internal
+        // `compaction_end` / `fault` / dispose paths (for threshold/overflow
+        // compaction). `committed` carries the summary stats on success;
+        // `silent` closes a non-fatal end (e.g. declined/aborted/detached)
+        // without reporting `failed: true`.
         if (evtType === COMPACTION_END_EVENT) {
             const start = this.inflight.get(this.key(cwd, sessionId));
             const e = event as
                 | {
                       reason?: CompactionFailureReason;
-                      committed?: { summaryChars: number; fromHook: boolean };
+                      committed?: CommittedCompactionMeta;
+                      silent?: boolean;
                   }
                 | undefined;
-            if (start) this.finish(cwd, sessionId, start, e?.committed, e?.reason);
+            if (start) this.finish(cwd, sessionId, start, e?.committed, e?.reason, e?.silent);
             return true;
         }
 
@@ -137,16 +152,17 @@ export class CompactionPushAdapter {
         cwd: WorkspaceId,
         sessionId: SessionId,
         start: InflightCompaction | undefined,
-        committed: { summaryChars: number; fromHook: boolean } | undefined,
+        committed: CommittedCompactionMeta | undefined,
         reason?: CompactionFailureReason,
+        silent = false,
     ): void {
         const key = this.key(cwd, sessionId);
         this.inflight.delete(key);
-        const failed = committed === undefined;
+        const failed = committed === undefined && !silent;
         const finished: SessionCompactionFinishedParams = {
             cwd,
             sessionId,
-            tokensBefore: start?.tokensBefore ?? 0,
+            tokensBefore: committed?.tokensBefore || start?.tokensBefore || 0,
             summaryChars: committed?.summaryChars ?? 0,
             durationMs: start ? Date.now() - start.t0 : 0,
             fromHook: committed?.fromHook,

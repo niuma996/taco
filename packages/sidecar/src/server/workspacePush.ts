@@ -241,6 +241,7 @@ export class WorkspacePush {
             ws.publishCurrentPlanSnapshot(e.sessionId);
         });
         ws.on("session.detached", (e: RuntimePushEvent) => {
+            this.compaction.clearSession(workspaceKey, e.sessionId);
             if (botScope) hooks.onBotSessionEnded?.(botScope.botId, e.sessionId);
         });
         ws.on("session.error", (e: RuntimePushEvent) => {
@@ -251,6 +252,7 @@ export class WorkspacePush {
             });
         });
         ws.on("session.deleted", (e: { sessionId: SessionId }) => {
+            this.compaction.clearSession(workspaceKey, e.sessionId);
             if (botScope) hooks.onBotSessionEnded?.(botScope.botId, e.sessionId);
             this.sessionDeleted(workspaceKey, e.sessionId);
         });

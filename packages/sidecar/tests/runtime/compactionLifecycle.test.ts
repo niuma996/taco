@@ -1016,4 +1016,317 @@ describe("session.compact failure classification", () => {
         assert.equal(prepared.value.turnPrefixMessages.length, 1);
         assert.equal(prepared.value.retainedTail.length, 2);
     });
+
+    function newMidRunHarness(opts?: {
+        getContextUsage?: () => Promise<{ usedTokens: number; model: { contextWindow: number } }>;
+        getEntry?: (id: string) => Promise<Entry | undefined>;
+    }) {
+        const { adapter, frames } = newAdapter();
+        const listeners = new Map<string, Array<(event: unknown) => void>>();
+        const emit = (type: string, event: unknown): void => {
+            for (const listener of listeners.get(type) ?? []) listener(event);
+        };
+        const lifecycleSignals: CompactionLifecycleSignal[] = [];
+        const harness = {
+            events: {
+                on(type: string, listener: (event: unknown) => void) {
+                    const list = listeners.get(type) ?? [];
+                    list.push(listener);
+                    listeners.set(type, list);
+                    return () => {
+                        listeners.set(
+                            type,
+                            (listeners.get(type) ?? []).filter((l) => l !== listener),
+                        );
+                    };
+                },
+            },
+            getCompactionSettings: async () => ({
+                enabled: true,
+                reserveTokens: 16_384,
+                keepRecentTokens: 2_000,
+            }),
+            setCompactionSettings: async () => {},
+        } as unknown as AgentHarness<ExecutionToolContext>;
+        const lane = {
+            name: "main",
+            waitForIdle: async () => {},
+            getModel: async () => ({ contextWindow: 128_000 }),
+            compact: async () => {
+                emit("compaction_start", {
+                    type: "compaction_start",
+                    lane: "main",
+                    reason: "manual",
+                });
+                emit("compaction_end", {
+                    type: "compaction_end",
+                    lane: "main",
+                    reason: "manual",
+                    status: "completed",
+                    entryId: COMPACTED_ENTRY_ID,
+                });
+                return Result.ok({
+                    compaction: {
+                        operationId: "op-manual",
+                        kind: "compaction" as const,
+                        status: "completed" as const,
+                        fromTipId: null,
+                        tipId: COMPACTED_ENTRY_ID,
+                        startedAt: 0,
+                        endedAt: 1,
+                    },
+                });
+            },
+        } as unknown as AgentLane;
+        const controller = new CompactionController({
+            harness,
+            lane,
+            compaction: { enabled: true, threshold: 0.7 },
+            getContextUsage:
+                opts?.getContextUsage ??
+                (async () => ({ usedTokens: 98_000, model: { contextWindow: 128_000 } })),
+            getSessionEntries: async () => compactableEntries(),
+            getEntry:
+                opts?.getEntry ??
+                (async (id: string) =>
+                    id === COMPACTED_ENTRY_ID
+                        ? ({
+                              type: "compaction",
+                              id: COMPACTED_ENTRY_ID,
+                              summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
+                              tokensBefore: 98_000,
+                              fromHook: false,
+                          } as unknown as Entry)
+                        : undefined),
+            onLifecycle: (signal) => {
+                lifecycleSignals.push(signal);
+                adapter.handleSessionEvent(
+                    CWD,
+                    SESSION,
+                    signal.phase === "start"
+                        ? { type: "taco_compaction_start", tokensBefore: signal.tokensBefore }
+                        : {
+                              type: "taco_compaction_end",
+                              reason: signal.reason,
+                              committed: signal.committed,
+                              ...(signal.silent ? { silent: true } : {}),
+                          },
+                );
+            },
+        });
+        const disposers = controller.subscribe();
+        return { controller, adapter, frames, lifecycleSignals, emit, disposers };
+    }
+
+    async function flushLifecycle(): Promise<void> {
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    it("bridges completed run-internal overflow and threshold compactions synchronously on start with entry tokensBefore on finish", async () => {
+        for (const reason of ["overflow", "threshold"] as const) {
+            const { frames, emit } = newMidRunHarness();
+            emit("turn_end", {
+                type: "turn_end",
+                lane: "main",
+                message: { usage: { totalTokens: 96_500 } },
+            });
+            emit("compaction_start", { type: "compaction_start", lane: "main", reason });
+            assert.deepEqual(
+                frames.map((f) => f.method),
+                ["session.compaction_started"],
+                "start must emit synchronously before compaction_end",
+            );
+            assert.equal((frames[0]?.params as { tokensBefore: number }).tokensBefore, 96_500);
+
+            emit("compaction_end", {
+                type: "compaction_end",
+                lane: "main",
+                reason,
+                status: "completed",
+                entryId: COMPACTED_ENTRY_ID,
+            });
+            await flushLifecycle();
+
+            assert.deepEqual(
+                frames.map((f) => f.method),
+                ["session.compaction_started", "session.compaction_finished"],
+            );
+            assert.deepEqual(
+                {
+                    failed: (frames[1]?.params as { failed: boolean }).failed,
+                    summaryChars: (frames[1]?.params as { summaryChars: number }).summaryChars,
+                    tokensBefore: (frames[1]?.params as { tokensBefore: number }).tokensBefore,
+                },
+                { failed: false, summaryChars: COMPACTED_SUMMARY_CHARS, tokensBefore: 98_000 },
+            );
+        }
+    });
+
+    it("reports failed run-internal compaction as harness_error and closes declined/aborted silently", async () => {
+        const failedCase = newMidRunHarness();
+        failedCase.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        failedCase.emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "overflow",
+            status: "failed",
+        });
+        assert.deepEqual(
+            failedCase.frames.map((f) => f.method),
+            ["session.compaction_started", "session.compaction_finished"],
+        );
+        const failedParams = failedCase.frames[1]?.params as { failed: boolean; reason?: string };
+        assert.equal(failedParams.failed, true);
+        assert.equal(failedParams.reason, "harness_error");
+
+        for (const status of ["declined", "aborted"] as const) {
+            const { frames, emit } = newMidRunHarness();
+            emit("compaction_start", {
+                type: "compaction_start",
+                lane: "main",
+                reason: "overflow",
+            });
+            emit("compaction_end", {
+                type: "compaction_end",
+                lane: "main",
+                reason: "overflow",
+                status,
+            });
+            assert.deepEqual(
+                frames.map((f) => f.method),
+                ["session.compaction_started", "session.compaction_finished"],
+            );
+            const finished = frames[1]?.params as {
+                failed: boolean;
+                reason?: string;
+                failureMessage?: string;
+            };
+            assert.equal(finished.failed, false);
+            assert.equal(finished.reason, undefined);
+            assert.equal(finished.failureMessage, undefined);
+        }
+    });
+
+    it("closes an open run-internal compaction on fault and on disposer teardown", async () => {
+        const faultCase = newMidRunHarness();
+        faultCase.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        const faultWait = faultCase.adapter.awaitCompactionEnd(CWD, SESSION, 1_000);
+        faultCase.emit("fault", { type: "fault", code: "storage", message: "boom" });
+        assert.equal(faultCase.adapter.isCompressing(CWD, SESSION), false);
+        assert.equal(await faultWait, true);
+        assert.deepEqual(
+            {
+                failed: (faultCase.frames[1]?.params as { failed: boolean }).failed,
+                reason: (faultCase.frames[1]?.params as { reason?: string }).reason,
+            },
+            { failed: true, reason: "harness_error" },
+        );
+
+        const disposeCase = newMidRunHarness();
+        disposeCase.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "threshold",
+        });
+        const disposeWait = disposeCase.adapter.awaitCompactionEnd(CWD, SESSION, 1_000);
+        for (const dispose of disposeCase.disposers) dispose();
+        assert.equal(disposeCase.adapter.isCompressing(CWD, SESSION), false);
+        assert.equal(await disposeWait, true);
+        const disposedFinished = disposeCase.frames[1]?.params as {
+            failed: boolean;
+            reason?: string;
+            failureMessage?: string;
+        };
+        assert.equal(disposedFinished.failed, false);
+        assert.equal(disposedFinished.reason, undefined);
+        assert.equal(disposedFinished.failureMessage, undefined);
+    });
+
+    it("prevents runCompact from clobbering an active run-internal compaction or overtaking its entry read", async () => {
+        // (a) Active run-internal compaction → manual compact returns busy without overwriting inflight.
+        const activeCase = newMidRunHarness();
+        activeCase.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        const busyResult = await activeCase.controller.compact();
+        assert.deepEqual(busyResult, { ok: false, reason: "busy" });
+        assert.equal(activeCase.adapter.isCompressing(CWD, SESSION), true);
+        assert.deepEqual(
+            activeCase.frames.map((f) => f.method),
+            ["session.compaction_started"],
+        );
+
+        // (b) Completed run-internal compaction waiting on getEntry → manual compact waits for its finished frame.
+        let releaseEntry!: () => void;
+        const entryGate = new Promise<void>((resolve) => {
+            releaseEntry = resolve;
+        });
+        const raceCase = newMidRunHarness({
+            getEntry: async (id) => {
+                if (id === COMPACTED_ENTRY_ID) await entryGate;
+                return {
+                    type: "compaction",
+                    id: COMPACTED_ENTRY_ID,
+                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
+                    tokensBefore: 98_000,
+                    fromHook: false,
+                } as unknown as Entry;
+            },
+        });
+        raceCase.emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "overflow",
+        });
+        raceCase.emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "overflow",
+            status: "completed",
+            entryId: COMPACTED_ENTRY_ID,
+        });
+        const manualPromise = raceCase.controller.compact();
+        await flushLifecycle();
+        assert.deepEqual(
+            raceCase.frames.map((f) => f.method),
+            ["session.compaction_started"],
+            "manual compact must not emit start before the pending run-internal end settles",
+        );
+
+        releaseEntry();
+        const manualResult = await manualPromise;
+        await flushLifecycle();
+        assert.equal(manualResult.ok, true);
+        assert.deepEqual(
+            raceCase.frames.map((f) => f.method),
+            [
+                "session.compaction_started",
+                "session.compaction_finished",
+                "session.compaction_started",
+                "session.compaction_finished",
+            ],
+        );
+    });
+
+    it("does not double-emit manual compaction events owned by runCompact()", async () => {
+        const { controller, frames } = newMidRunHarness();
+        const result = await controller.compact();
+        await flushLifecycle();
+        assert.equal(result.ok, true);
+        assert.deepEqual(
+            frames.map((f) => f.method),
+            ["session.compaction_started", "session.compaction_finished"],
+        );
+    });
 });
