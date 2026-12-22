@@ -11,6 +11,7 @@ site/
 # Desktop / Tauri build artifacts
 clients/*/dist/
 clients/*/src-tauri/target/
+crates/*/target/
 clients/*/src-tauri/binaries/
 clients/*/src-tauri/generated/
 clients/*/src-tauri/gen/

@@ -29,7 +29,11 @@ import {
     escapeSbplString,
 } from "../../src/sandbox/strategies/macosSeatbelt.ts";
 import { createNoopStrategy } from "../../src/sandbox/strategies/noop.ts";
-import { createWindowsFallbackStrategy } from "../../src/sandbox/strategies/windowsFallback.ts";
+import {
+    buildWindowsSandboxArgs,
+    createWindowsRestrictedStrategy,
+    resolveWindowsSandboxBinary,
+} from "../../src/sandbox/strategies/windowsRestricted.ts";
 import type { SandboxPolicy, SandboxStrategy, SpawnSpec } from "../../src/sandbox/types.ts";
 import { runShell } from "../../src/tools/shell.ts";
 import { createShellTool } from "../../src/tools/shellTool.ts";
@@ -66,7 +70,7 @@ function restoreDefaultPlatformStrategy(): void {
             : process.platform === "linux"
               ? createLinuxBwrapStrategy()
               : process.platform === "win32"
-                ? createWindowsFallbackStrategy()
+                ? createWindowsRestrictedStrategy()
                 : createNoopStrategy("platform_unsupported");
     defaultSandboxManager.registerStrategy(process.platform, strategy);
     defaultSandboxManager.resetProbeCache();
@@ -627,14 +631,198 @@ describe("resolveWorkspaceSandboxPolicy", () => {
 });
 
 describe("SandboxManager and runShell integration", () => {
-    it("falls back honestly on Windows, skips when disabled, and retries failed probes after TTL", async () => {
-        const winManager = new SandboxManager("win32", { win32: createWindowsFallbackStrategy() });
-        assert.deepEqual(await winManager.getStatus(), {
+    it("reports Windows restricted states honestly, enforces basic fail-closed, checks win32 caches/errors, and retries failed probes after TTL", async () => {
+        const missingHelper = new SandboxManager("win32", {
+            win32: createWindowsRestrictedStrategy({ resolveBinary: () => undefined }),
+        });
+        assert.deepEqual(await missingHelper.getStatus(), {
+            backend: "windows-restricted",
+            available: false,
+            reason: "windows_helper_missing",
+        });
+        assert.equal((await missingHelper.wrap(makeSpec(), makePolicy())).applied, false);
+
+        // Source-mode fallback must resolve to <repo>/crates/..., not packages/crates/...
+        const seenCandidates: string[] = [];
+        const expectedDevBin = join(
+            import.meta.dirname,
+            "..",
+            "..",
+            "..",
+            "..",
+            "crates",
+            "taco-win-sandbox",
+            "target",
+            "release",
+            "taco-win-sandbox.exe",
+        );
+        const foundDevBin = resolveWindowsSandboxBinary({
+            env: {},
+            resourcesDir: "/fake/packages/sidecar/src",
+            pathExists: (p) => {
+                seenCandidates.push(p);
+                return p === expectedDevBin;
+            },
+        });
+        assert.equal(foundDevBin, expectedDevBin);
+        assert.ok(seenCandidates.every((p) => !p.includes("packages/crates")));
+
+        const failedDirect = createWindowsRestrictedStrategy({
+            resolveBinary: () => "C:\\taco\\taco-win-sandbox.exe",
+            runProbe: async () => ({ ok: false, detail: "win32 err 5" }),
+        });
+        assert.equal(
+            (await failedDirect.wrap(makeSpec({ args: ["cmd"] }), makePolicy())).applied,
+            false,
+        );
+
+        const failedHelper = new SandboxManager("win32", {
+            win32: createWindowsRestrictedStrategy({
+                resolveBinary: () => "C:\\taco\\taco-win-sandbox.exe",
+                runProbe: async () => ({ ok: false, detail: "win32 err 5" }),
+            }),
+        });
+        assert.deepEqual(await failedHelper.getStatus(), {
+            backend: "windows-restricted",
+            available: false,
+            reason: "windows_sandbox_failed",
+            detail: "win32 err 5",
+        });
+
+        const basicDirect = createWindowsRestrictedStrategy({
+            resolveBinary: () => "C:\\taco\\taco-win-sandbox.exe",
+            runProbe: async () => ({ ok: true, isolationLevel: "basic" }),
+        });
+        // Unprobed wrap() auto-probes and returns isolationLevel.
+        const autoWrapped = await basicDirect.wrap(
+            makeSpec({ command: "powershell.exe", args: ["-Command", "pwd"] }),
+            makePolicy(),
+        );
+        assert.equal(autoWrapped.applied, true);
+        assert.equal(autoWrapped.isolationLevel, "basic");
+
+        assert.throws(
+            () => buildWindowsSandboxArgs(makeSpec({ args: null }), makePolicy()),
+            /explicit argv/,
+        );
+
+        const basicHelper = new SandboxManager("win32", {
+            win32: createWindowsRestrictedStrategy({
+                resolveBinary: () => "C:\\taco\\taco-win-sandbox.exe",
+                runProbe: async () => ({ ok: true, isolationLevel: "basic" }),
+            }),
+        });
+        assert.deepEqual(await basicHelper.getStatus(), {
+            backend: "windows-restricted",
+            available: true,
+            isolationLevel: "basic",
+        });
+        assert.deepEqual(
+            buildWindowsSandboxArgs(
+                makeSpec({ command: "powershell.exe", args: ["-NoProfile", "-Command", "pwd"] }),
+                makePolicy({ readOnly: true }),
+            ),
+            ["--read-only", "--", "powershell.exe", "-NoProfile", "-Command", "pwd"],
+        );
+        assert.deepEqual(
+            buildWindowsSandboxArgs(
+                makeSpec({ command: "powershell.exe", args: ["-Command", "pwd"] }),
+                makePolicy({ readOnly: false }),
+            ),
+            ["--", "powershell.exe", "-Command", "pwd"],
+        );
+        const basicRequired = await basicHelper.checkRequiredSandbox(
+            makePolicy({ requireSandbox: true }),
+        );
+        assert.ok(basicRequired?.blockReason.includes("basic isolation"));
+
+        const winCaches = resolveToolchainCacheRoots("C:\\Users\\alice", "win32", {
+            LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+            APPDATA: "C:\\Users\\alice\\AppData\\Roaming",
+        });
+        assert.ok(winCaches.some((p) => p.includes("npm-cache")));
+        assert.ok(winCaches.some((p) => p.includes("pnpm") && p.includes("store")));
+        assert.ok(winCaches.some((p) => p.includes("pip") && p.includes("Cache")));
+        assert.ok(winCaches.some((p) => p.includes("uv") && p.includes("cache")));
+        assert.ok(winCaches.some((p) => p.includes("go-build")));
+        assert.ok(!winCaches.some((p) => p.endsWith("AppData\\Roaming\\npm")));
+        assert.ok(!winCaches.some((p) => p.endsWith(".cargo/bin") || p.endsWith(".cargo\\bin")));
+
+        const safeFallbackCaches = resolveToolchainCacheRoots("C:\\Users\\alice", "win32", {
+            LOCALAPPDATA: "C:\\bad\npath",
+            APPDATA: "C:\\bad\0path",
+        });
+        assert.ok(safeFallbackCaches.every((p) => !p.includes("bad")));
+
+        const noopWin = new SandboxManager("win32", {
+            win32: createNoopStrategy("windows_unsupported"),
+        });
+        assert.deepEqual(await noopWin.getStatus(), {
             backend: "none",
             available: false,
             reason: "windows_unsupported",
         });
-        assert.equal((await winManager.wrap(makeSpec(), makePolicy())).applied, false);
+
+        if (process.platform !== "win32") {
+            const makeWinErrManager = (stderrLine: string) =>
+                new SandboxManager(process.platform, {
+                    [process.platform]: {
+                        id: "windows-restricted",
+                        async probe() {
+                            return {
+                                backend: "windows-restricted",
+                                available: true,
+                                isolationLevel: "basic",
+                            };
+                        },
+                        async wrap(spec: SpawnSpec) {
+                            return {
+                                applied: true,
+                                backend: "windows-restricted",
+                                isolationLevel: "basic",
+                                spec: {
+                                    command: "/bin/sh",
+                                    args: ["-c", `echo '${stderrLine}' >&2; exit 1`],
+                                    cwd: spec.cwd,
+                                    env: spec.env,
+                                },
+                            };
+                        },
+                    },
+                });
+            // Non-readOnly basic mode must ignore generic Access is denied.
+            const nonRoDenied = await runShell("echo blocked", null, {
+                cwd: tmpdir(),
+                sandbox: {
+                    manager: makeWinErrManager("Access is denied"),
+                    policy: makePolicy({ readOnly: false }),
+                },
+            });
+            assert.equal(nonRoDenied.details.sandboxDenied, undefined);
+
+            // readOnly basic mode treats Access is denied as Low-IL denial with truthful wording.
+            const roDenied = await runShell("echo blocked", null, {
+                cwd: tmpdir(),
+                sandbox: {
+                    manager: makeWinErrManager("Access is denied"),
+                    policy: makePolicy({ readOnly: true }),
+                },
+            });
+            assert.equal(roDenied.details.sandboxDenied, true);
+            assert.match(roDenied.content[0]?.text ?? "", /Low Integrity mode/);
+
+            // Helper-prefixed errors always report sandboxDenied with restricted-mode wording.
+            const wrapperDenied = await runShell("echo blocked", null, {
+                cwd: tmpdir(),
+                sandbox: {
+                    manager: makeWinErrManager("taco-win-sandbox: CreateProcessAsUserW failed"),
+                    policy: makePolicy({ readOnly: false }),
+                },
+            });
+            assert.equal(wrapperDenied.details.sandboxDenied, true);
+            assert.match(wrapperDenied.content[0]?.text ?? "", /restricted token and Job Object/);
+            assert.ok(!(wrapperDenied.content[0]?.text ?? "").includes("credential paths"));
+        }
 
         const manager = new SandboxManager(process.platform, {
             [process.platform]: createNoopStrategy("disabled"),

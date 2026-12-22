@@ -107,7 +107,7 @@ export function createMacOsSeatbeltStrategy(deps?: {
         id: "seatbelt",
         async probe() {
             const result = await runProbe();
-            if (result.ok) return { backend: "seatbelt", available: true };
+            if (result.ok) return { backend: "seatbelt", available: true, isolationLevel: "full" };
             return {
                 backend: "seatbelt",
                 available: false,
@@ -122,6 +122,7 @@ export function createMacOsSeatbeltStrategy(deps?: {
             return {
                 applied: true,
                 backend: "seatbelt",
+                isolationLevel: "full",
                 spec: {
                     command: binaryPath,
                     args: ["-p", profile, ...inner],

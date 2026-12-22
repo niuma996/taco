@@ -58,6 +58,8 @@ export function PermissionsTab({
     const sandboxAllowToolchainCaches = global.sandbox?.allowToolchainCaches ?? true;
     const sandboxStatus = global.sandboxStatus;
     const sandboxActive = sandboxEnabled && sandboxStatus?.available === true;
+    const sandboxBasicIsolation = sandboxActive && sandboxStatus?.isolationLevel === "basic";
+    const sandboxFullIsolation = sandboxActive && !sandboxBasicIsolation;
     const showLinuxTroubleshoot =
         sandboxEnabled &&
         sandboxStatus !== undefined &&
@@ -69,15 +71,21 @@ export function PermissionsTab({
             ? "macOS Seatbelt"
             : sandboxStatus?.backend === "bwrap"
               ? "Linux Bubblewrap"
-              : "";
+              : sandboxStatus?.backend === "windows-restricted"
+                ? "Windows Restricted"
+                : "";
     const sandboxUnavailableMessage =
-        sandboxStatus?.reason === "windows_unsupported"
-            ? t("settings.sandboxUnavailableWindows")
-            : sandboxStatus?.reason === "bwrap_not_found"
-              ? t("settings.sandboxUnavailableBwrapMissing")
-              : sandboxStatus?.reason === "bwrap_userns_blocked"
-                ? t("settings.sandboxUnavailableBwrapUserns")
-                : t("settings.sandboxUnavailableGeneric");
+        sandboxStatus?.reason === "windows_helper_missing"
+            ? t("settings.sandboxUnavailableWinHelperMissing")
+            : sandboxStatus?.reason === "windows_sandbox_failed"
+              ? t("settings.sandboxUnavailableWinFailed")
+              : sandboxStatus?.reason === "windows_unsupported"
+                ? t("settings.sandboxUnavailableWindows")
+                : sandboxStatus?.reason === "bwrap_not_found"
+                  ? t("settings.sandboxUnavailableBwrapMissing")
+                  : sandboxStatus?.reason === "bwrap_userns_blocked"
+                    ? t("settings.sandboxUnavailableBwrapUserns")
+                    : t("settings.sandboxUnavailableGeneric");
 
     const decisionOptions = classifierOptions ?? [];
     const configuredDecision = config.decisionModel;
@@ -172,7 +180,7 @@ export function PermissionsTab({
                 </p>
                 {permissionMode === "full" && (
                     <Callout tone="warn" role="alert">
-                        {sandboxActive
+                        {sandboxFullIsolation
                             ? t("settings.permissionsFullWarn")
                             : t("settings.permissionsFullUnsandboxedWarn")}
                     </Callout>
@@ -184,6 +192,10 @@ export function PermissionsTab({
                     !sandboxEnabled ? (
                         <Badge tone="neutral" size="xs">
                             {t("settings.sandboxBadgeOff")}
+                        </Badge>
+                    ) : sandboxBasicIsolation ? (
+                        <Badge tone="info" size="xs">
+                            {t("settings.sandboxBadgeBasic", { backend: sandboxBackendLabel })}
                         </Badge>
                     ) : sandboxActive ? (
                         <Badge tone="ok" size="xs">
@@ -217,7 +229,11 @@ export function PermissionsTab({
                     <>
                         <SettingsRow
                             title={t("settings.sandboxNetworkTitle")}
-                            description={t("settings.sandboxNetworkDesc")}
+                            description={
+                                sandboxBasicIsolation
+                                    ? `${t("settings.sandboxNetworkDesc")} ${t("settings.sandboxBasicSubsettingHint")}`
+                                    : t("settings.sandboxNetworkDesc")
+                            }
                             control={
                                 <SegmentedControl
                                     label={t("settings.sandboxNetworkTitle")}
@@ -226,12 +242,12 @@ export function PermissionsTab({
                                         {
                                             value: "allow",
                                             label: t("settings.sandboxNetworkAllow"),
-                                            disabled: saving,
+                                            disabled: saving || sandboxBasicIsolation,
                                         },
                                         {
                                             value: "deny",
                                             label: t("settings.sandboxNetworkDeny"),
-                                            disabled: saving,
+                                            disabled: saving || sandboxBasicIsolation,
                                         },
                                     ]}
                                     onValueChange={(network) =>
@@ -245,12 +261,16 @@ export function PermissionsTab({
                         />
                         <SettingsRow
                             title={t("settings.sandboxCachesTitle")}
-                            description={t("settings.sandboxCachesDesc")}
+                            description={
+                                sandboxBasicIsolation
+                                    ? `${t("settings.sandboxCachesDesc")} ${t("settings.sandboxBasicSubsettingHint")}`
+                                    : t("settings.sandboxCachesDesc")
+                            }
                             control={
                                 <Switch
                                     label={t("settings.sandboxCachesTitle")}
                                     checked={sandboxAllowToolchainCaches}
-                                    disabled={saving}
+                                    disabled={saving || sandboxBasicIsolation}
                                     onChange={(allowToolchainCaches) =>
                                         void save({
                                             kind: "global",
@@ -261,6 +281,9 @@ export function PermissionsTab({
                             }
                         />
                     </>
+                )}
+                {sandboxBasicIsolation && (
+                    <Callout tone="info">{t("settings.sandboxBasicWindowsDesc")}</Callout>
                 )}
                 {sandboxEnabled && sandboxStatus && !sandboxStatus.available && (
                     <Callout tone="info">{sandboxUnavailableMessage}</Callout>

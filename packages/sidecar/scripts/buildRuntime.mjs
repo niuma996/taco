@@ -11,6 +11,7 @@
  *     manifest.json           (version, node, target, sha256)
  */
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
     chmodSync,
@@ -83,6 +84,9 @@ async function main() {
     const bridgeOut = buildCodexBridge(libDir);
     copyShellParserAssets(libDir);
     copyPdfJsAssets(libDir);
+    const winSandboxSha256 = triple.endsWith("-pc-windows-msvc")
+        ? stageWindowsSandboxHelper(triple, libDir, strict)
+        : undefined;
 
     // Copy assets: agents / skills builtin — clear dest first for idempotent builds.
     // (Removing entries from src won't leave stale .md in dist; see smoke.test.ts builtin assertions).
@@ -175,6 +179,7 @@ async function main() {
         target: triple,
         bundleSha256: bundleSha,
         codexCommunicationBridgeSha256: sha256File(bridgeOut),
+        ...(winSandboxSha256 ? { winSandboxHelperSha256: winSandboxSha256 } : {}),
         runtimeSha256: nodeSha,
         // Daemon-mode detection: grep the bundle for the literal the runtime
         // gates on. We can't trust `sidecarVersion` to signal "has daemon
@@ -223,6 +228,41 @@ function chmod755(p) {
 
 function nodeBinaryName(triple) {
     return triple.endsWith("-msvc") ? "taco-sidecar-node.exe" : "taco-sidecar-node";
+}
+
+function stageWindowsSandboxHelper(triple, libDir, strict) {
+    const manifestPath = join(REPO_ROOT, "crates", "taco-win-sandbox", "Cargo.toml");
+    const prebuilt = process.env.TACO_WIN_SANDBOX_BIN;
+    let sourceBin = prebuilt && existsSync(prebuilt) ? prebuilt : undefined;
+    if (!sourceBin) {
+        const res = spawnSync(
+            "cargo",
+            ["build", "--release", "--manifest-path", manifestPath, "--target", triple],
+            { cwd: REPO_ROOT, stdio: "inherit" },
+        );
+        const built = join(
+            REPO_ROOT,
+            "crates",
+            "taco-win-sandbox",
+            "target",
+            triple,
+            "release",
+            "taco-win-sandbox.exe",
+        );
+        if (res.status === 0 && existsSync(built)) {
+            sourceBin = built;
+        } else {
+            const msg = `[buildRuntime] failed to build taco-win-sandbox.exe for ${triple}`;
+            if (strict) throw new Error(msg);
+            console.warn(`[buildRuntime] WARNING: ${msg}; continuing without Windows helper`);
+            return undefined;
+        }
+    }
+    const dest = join(libDir, "taco-win-sandbox.exe");
+    copyFileSync(sourceBin, dest);
+    const sha = sha256File(dest);
+    console.log(`  win-sandbox: ${dest} (${sha.slice(0, 12)}…)`);
+    return sha;
 }
 
 await main();

@@ -120,6 +120,19 @@ jobs:
       # @taco-ai/shared (their exports point at ./dist/*.js).
       - run: pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 
+      - name: Install Rust toolchain (Windows sandbox helper)
+        if: matrix.os == 'windows-2022'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build (Windows sandbox helper)
+        if: matrix.os == 'windows-2022'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/taco-win-sandbox -> target
+          shared-key: taco-win-sandbox-${{ matrix.target }}
+
       - name: Build runtime
         run: pnpm --filter @taco-ai/sidecar package:runtime -- --target ${{ matrix.target }} --strict
 

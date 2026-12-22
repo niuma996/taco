@@ -1,4 +1,4 @@
-import type { SandboxBackend, SandboxStatus } from "@taco-ai/protocol";
+import type { SandboxBackend, SandboxIsolationLevel, SandboxStatus } from "@taco-ai/protocol";
 
 export interface SandboxPolicy {
     readonly enabled: boolean;
@@ -19,7 +19,7 @@ export interface SandboxPolicy {
 
 export interface SpawnSpec {
     readonly command: string;
-    /** Null means run `command` through Unix `/bin/sh -c`; non-null is explicit argv. */
+    /** Null means run `command` through Unix `/bin/sh -c`; Windows strategies require explicit argv. */
     readonly args: readonly string[] | null;
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
@@ -28,6 +28,7 @@ export interface SpawnSpec {
 export interface SandboxWrapResult {
     readonly applied: boolean;
     readonly backend: SandboxBackend;
+    readonly isolationLevel?: SandboxIsolationLevel;
     readonly spec: SpawnSpec;
     readonly blocked?: boolean;
     readonly blockReason?: string;

@@ -207,6 +207,7 @@ export type {
     PermissionRequestKind,
     SandboxBackend,
     SandboxConfig,
+    SandboxIsolationLevel,
     SandboxNetworkMode,
     SandboxStatus,
     SandboxUnavailableReason,

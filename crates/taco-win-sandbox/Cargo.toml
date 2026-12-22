@@ -1,0 +1,23 @@
+[package]
+name = "taco-win-sandbox"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight Windows OS sandbox helper for Taco shell commands"
+license = "MIT"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

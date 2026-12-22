@@ -181,13 +181,17 @@ export interface CommandPermissionConfig {
     decisionModel?: string;
 }
 
-export type SandboxBackend = "seatbelt" | "bwrap" | "none";
+export type SandboxBackend = "seatbelt" | "bwrap" | "windows-restricted" | "none";
+
+export type SandboxIsolationLevel = "full" | "basic";
 
 export type SandboxUnavailableReason =
     | "disabled"
     | "bwrap_not_found"
     | "bwrap_userns_blocked"
     | "seatbelt_unavailable"
+    | "windows_helper_missing"
+    | "windows_sandbox_failed"
     | "windows_unsupported"
     | "platform_unsupported";
 
@@ -205,6 +209,12 @@ export interface SandboxConfig {
 export interface SandboxStatus {
     backend: SandboxBackend;
     available: boolean;
+    /**
+     * `"full"` enforces filesystem write bounds, credential protection, and network rules.
+     * `"basic"` enforces Job Object process-tree cleanup, Restricted Token, and Low-IL
+     * read-only mode without AppContainer workspace-write or network blocking.
+     */
+    isolationLevel?: SandboxIsolationLevel;
     reason?: SandboxUnavailableReason;
     detail?: string;
 }

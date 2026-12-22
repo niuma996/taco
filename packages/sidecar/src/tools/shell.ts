@@ -5,7 +5,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import type { SandboxBackend } from "@taco-ai/protocol";
+import type { SandboxBackend, SandboxIsolationLevel } from "@taco-ai/protocol";
 import { HIDDEN_WINDOWS_SPAWN } from "../lib/hiddenWindowsSpawn.ts";
 import { isInjectedEnvKey, scrubbedProcessEnv } from "../runtime/models/providerKeyStore.ts";
 import type { TextContent } from "../runtime/pi/types.ts";
@@ -16,11 +16,11 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB
 /** How long `close` still gets after SIGKILL before the wait is abandoned. */
 const FORCE_SETTLE_DELAY_MS = 500;
-const SANDBOX_WRAPPER_ERROR_RE = /(?:sandbox-exec:|bwrap:)/i;
+const SANDBOX_WRAPPER_ERROR_RE = /(?:sandbox-exec:|bwrap:|taco-win-sandbox:)/i;
 const SANDBOX_FS_DENY_RE =
-    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))/i;
+    /Read-only file system|\bEROFS\b|Operation not permitted|\bEPERM\b(?:\s*[:,]|[^\n]*(?:open|write|mkdir|unlink|rename|chmod|connect|bind))|Access is denied|UnauthorizedAccessException|\bERROR_ACCESS_DENIED\b|0x80070005/i;
 const SANDBOX_NET_DENY_RE =
-    /\bENETUNREACH\b|Network is unreachable|Temporary failure in name resolution|Could not resolve host|\bEAI_AGAIN\b/i;
+    /\bENETUNREACH\b|Network is unreachable|Temporary failure in name resolution|Could not resolve host|\bEAI_AGAIN\b|\bWSAEACCES\b|\bWSAENETUNREACH\b/i;
 
 /**
  * Heuristic check for failures likely caused by OS sandbox write, credential,
@@ -30,13 +30,28 @@ const SANDBOX_NET_DENY_RE =
 function isLikelySandboxDenial(
     stderr: string,
     stdout: string,
-    opts?: { networkDenied?: boolean },
+    opts?: {
+        networkDenied?: boolean;
+        readOnly?: boolean;
+        isolationLevel?: SandboxIsolationLevel;
+    },
 ): boolean {
     if (SANDBOX_WRAPPER_ERROR_RE.test(stderr) || SANDBOX_WRAPPER_ERROR_RE.test(stdout)) {
         return true;
     }
+    // In Windows basic non-readOnly mode, filesystem/network bounds are not enforced,
+    // so generic "Access is denied" errors are unrelated to sandboxing.
+    if (opts?.isolationLevel === "basic" && !opts.readOnly) {
+        return false;
+    }
     if (SANDBOX_FS_DENY_RE.test(stderr)) return true;
-    if (opts?.networkDenied && SANDBOX_NET_DENY_RE.test(stderr)) return true;
+    if (
+        opts?.networkDenied &&
+        opts?.isolationLevel !== "basic" &&
+        SANDBOX_NET_DENY_RE.test(stderr)
+    ) {
+        return true;
+    }
     return false;
 }
 
@@ -315,17 +330,26 @@ export async function runShell(
     if (errStr) parts.push(`[stderr]\n${errStr}`);
     if (interrupted) parts.push(`[interrupted after ${timeoutMs}ms]`);
     const networkDenied = opts.sandbox?.policy.network === "deny";
+    const readOnly = opts.sandbox?.policy.readOnly === true;
+    const isolationLevel = wrapped?.isolationLevel;
     const sandboxDenied = Boolean(
         wrapped?.applied &&
             exitCode !== 0 &&
             !interrupted &&
-            isLikelySandboxDenial(stderr, stdout, { networkDenied }),
+            isLikelySandboxDenial(stderr, stdout, { networkDenied, readOnly, isolationLevel }),
     );
     if (sandboxDenied && wrapped) {
-        const networkClause = networkDenied ? ", outbound network," : "";
-        parts.push(
-            `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches${networkClause} as well as Taco credential paths, are restricted]`,
-        );
+        if (isolationLevel === "basic") {
+            const hint = readOnly
+                ? `[sandbox: command failed under Windows read-only Low Integrity mode (${wrapped.backend}); writes to standard user directories are blocked]`
+                : `[sandbox: command failed under Windows restricted sandbox (${wrapped.backend}); restricted token and Job Object limits are active]`;
+            parts.push(hint);
+        } else {
+            const networkClause = networkDenied ? ", outbound network," : "";
+            parts.push(
+                `[sandbox: command failed under OS command sandbox (${wrapped.backend}); writes outside workspace, authorized directories, and toolchain caches${networkClause} as well as Taco credential paths, are restricted]`,
+            );
+        }
     }
     if (exitCode !== 0 && !interrupted) parts.push(`[exit code: ${exitCode}]`);
 

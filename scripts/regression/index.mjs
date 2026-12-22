@@ -74,6 +74,34 @@ function verifyFiles(runtime) {
     for (const chunk of ["lib/sidecar-pdf-read.mjs", "lib/sidecar-pdf-edit.mjs"]) {
         assert.ok(statSync(join(runtime, chunk)).size > 0, `missing or empty PDF bundle: ${chunk}`);
     }
+    if (process.platform === "win32") {
+        const helperPath = join(runtime, "lib", "taco-win-sandbox.exe");
+        assert.ok(existsSync(helperPath), `missing Windows sandbox helper: ${helperPath}`);
+        assert.ok(statSync(helperPath).size > 0, `empty Windows sandbox helper: ${helperPath}`);
+        assert.equal(
+            typeof manifest.winSandboxHelperSha256,
+            "string",
+            "missing checksum: lib/taco-win-sandbox.exe",
+        );
+        const actual = createHash("sha256").update(readFileSync(helperPath)).digest("hex");
+        assert.equal(
+            actual,
+            manifest.winSandboxHelperSha256,
+            "checksum mismatch: lib/taco-win-sandbox.exe",
+        );
+        const probe = spawnSync(helperPath, ["--probe"], { encoding: "utf8", timeout: 5_000 });
+        assert.equal(
+            probe.status,
+            0,
+            `taco-win-sandbox --probe failed: ${probe.stdout}\n${probe.stderr}`,
+        );
+        const parsed = JSON.parse(probe.stdout.trim());
+        assert.equal(
+            parsed.available,
+            true,
+            `taco-win-sandbox reported unavailable: ${probe.stdout}`,
+        );
+    }
     return { manifest, nodeName };
 }
 

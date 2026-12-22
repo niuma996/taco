@@ -153,7 +153,7 @@ export function createLinuxBwrapStrategy(deps?: {
             const result = await runProbe(bin);
             if (result.ok) {
                 cachedBinary = bin;
-                return { backend: "bwrap", available: true };
+                return { backend: "bwrap", available: true, isolationLevel: "full" };
             }
             cachedBinary = undefined;
             return {
@@ -191,6 +191,7 @@ export function createLinuxBwrapStrategy(deps?: {
             return {
                 applied: true,
                 backend: "bwrap",
+                isolationLevel: "full",
                 spec: {
                     command: bin,
                     args: buildBwrapArgs(spec, policy, pathExists),

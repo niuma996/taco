@@ -270,8 +270,14 @@ explicit choice):
   writable, and credential masking. Reports `bwrap_not_found` or
   `bwrap_userns_blocked` when unavailable (failed probes retry automatically
   after a short TTL).
-- **Windows**: currently falls back cleanly without OS sandboxing and reports
-  `windows_unsupported` in `sandboxStatus`.
+- **Windows**: uses the bundled `taco-win-sandbox.exe` helper
+  (`windows-restricted`, `isolationLevel: "basic"`) to enforce Job Object
+  process-tree cleanup, Restricted Token privilege stripping, and Low-IL
+  read-only enforcement without modifying repository NTFS ACLs. Full
+  AppContainer workspace-write bounds, credential isolation, and outbound
+  network blocking are not yet active, so `requireSandbox: true` stays
+  fail-closed and `full` access keeps the unsandboxed warning. Reports
+  `windows_helper_missing` or `windows_sandbox_failed` when unavailable.
 - Desktop-settings only: `configPatch` and `config.patch` refuse modifications
   to `sandbox` so a model cannot disable its own containment boundary.
 

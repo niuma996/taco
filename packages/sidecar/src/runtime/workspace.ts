@@ -701,8 +701,9 @@ export class WorkspaceRuntime extends EventEmitter {
                     return { active: false, network };
                 }
                 const status = await defaultSandboxManager.getStatus();
+                const fullIsolation = status.available && status.isolationLevel !== "basic";
                 return {
-                    active: status.available,
+                    active: fullIsolation,
                     ...(status.available ? { backend: status.backend } : {}),
                     network,
                 };

@@ -222,7 +222,7 @@ OS 级命令沙箱独立于 `commandPermissions.mode` 生效（即使开启 `"fu
 - **Codex 子代理**：使用 Codex 原生沙箱（默认 `"read-only"`），不嵌套外层 OS 沙箱包装器。
 - **macOS**：基于 `/usr/bin/sandbox-exec`（Seatbelt）将写入限制在工作区、关联/授权目录、临时目录与本地工具链缓存内，并阻止读写 `$TACO_HOME/{taco.json,desktop.json,channels,signing}`。
 - **Linux**：基于 `bwrap`（bubblewrap）隔离 PID/IPC/UTS 命名空间并只读挂载根目录，仅对已存在的授权目录和本地工具链缓存开启可写 `--bind`；当祖先目录可写时先对 `$TACO_HOME` 做 `--ro-bind` 锁定以防抢先创建未生成凭据文件，最后遮蔽凭据路径；不可用时上报 `bwrap_not_found` 或 `bwrap_userns_blocked`（失败探针短 TTL 后自动重试）。
-- **Windows**：当前诚实降级为透传，并在 `sandboxStatus` 中上报 `windows_unsupported`。
+- **Windows**：通过内置 `taco-win-sandbox.exe`（`windows-restricted`，`isolationLevel: "basic"`）提供 Job Object 进程树清理、Restricted Token 降权与 Low-IL 只读保护（零 NTFS ACL 改动）。AppContainer 工作区写边界、凭据隔离与断网尚未启用，因此 `requireSandbox: true` 仍保持 fail-closed，`full` 模式仍显示强风险警告；助手缺失或初始化失败时上报 `windows_helper_missing` / `windows_sandbox_failed`。
 - 仅限桌面设置修改：`configPatch` 工具与 `config.patch` RPC 会拒绝修改 `sandbox`，防止模型自行关闭沙箱边界。
 
 支持的 key：

@@ -172,6 +172,27 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - working-directory: clients/taco-desktop/src-tauri
         run: cargo test --all-targets
+      - working-directory: crates/taco-win-sandbox
+        run: cargo clippy --all-targets -- -D warnings
+      - working-directory: crates/taco-win-sandbox
+        run: cargo test --all-targets
+
+  rust-win-sandbox:
+    name: rust-win-sandbox (windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/taco-win-sandbox -> target
+          shared-key: taco-win-sandbox-ci
+      - working-directory: crates/taco-win-sandbox
+        run: cargo clippy --all-targets -- -D warnings
+      - working-directory: crates/taco-win-sandbox
+        run: cargo test --all-targets
 
   # ── Consumer pack-smoke ──────────────────────────────────────
   # Heavy: packs release tarballs into a fresh dir, installs them, exercises

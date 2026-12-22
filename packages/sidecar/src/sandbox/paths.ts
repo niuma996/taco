@@ -121,7 +121,11 @@ const LINUX_EXTRA_TOOL_CACHE_ENTRIES: readonly ToolCacheEntry[] = [
  * (e.g. `~/.config`, `~/.local/bin`, `~/.cargo/bin`, `~/.cargo/config.toml`,
  * `~/go/bin`, `~/.gradle/init.d`, `~/.ssh`).
  */
-export function resolveToolchainCacheRoots(userHome: string, platform: NodeJS.Platform): string[] {
+export function resolveToolchainCacheRoots(
+    userHome: string,
+    platform: NodeJS.Platform,
+    env: NodeJS.ProcessEnv = process.env,
+): string[] {
     if (!isSafeSandboxPath(userHome)) return [];
     const common = [
         join(userHome, ".cache"),
@@ -139,6 +143,25 @@ export function resolveToolchainCacheRoots(userHome: string, platform: NodeJS.Pl
         return [
             ...common,
             ...LINUX_EXTRA_TOOL_CACHE_ENTRIES.map((entry) => join(userHome, entry.relPath)),
+        ];
+    }
+    if (platform === "win32") {
+        const localAppData =
+            env.LOCALAPPDATA && isSafeSandboxPath(env.LOCALAPPDATA)
+                ? env.LOCALAPPDATA
+                : join(userHome, "AppData", "Local");
+        const appData =
+            env.APPDATA && isSafeSandboxPath(env.APPDATA)
+                ? env.APPDATA
+                : join(userHome, "AppData", "Roaming");
+        return [
+            join(localAppData, "npm-cache"),
+            join(appData, "npm-cache"),
+            join(localAppData, "pnpm", "store"),
+            join(localAppData, "pip", "Cache"),
+            join(localAppData, "uv", "cache"),
+            join(localAppData, "go-build"),
+            ...common,
         ];
     }
     return [];

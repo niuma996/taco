@@ -2,7 +2,7 @@ import type { SandboxBackend, SandboxStatus } from "@taco-ai/protocol";
 import { createLinuxBwrapStrategy } from "./strategies/linuxBwrap.ts";
 import { createMacOsSeatbeltStrategy } from "./strategies/macosSeatbelt.ts";
 import { createNoopStrategy } from "./strategies/noop.ts";
-import { createWindowsFallbackStrategy } from "./strategies/windowsFallback.ts";
+import { createWindowsRestrictedStrategy } from "./strategies/windowsRestricted.ts";
 import type { SandboxPolicy, SandboxStrategy, SandboxWrapResult, SpawnSpec } from "./types.ts";
 
 const DEFAULT_FAILED_PROBE_TTL_MS = 5_000;
@@ -26,7 +26,7 @@ export class SandboxManager {
         this.fallback = createNoopStrategy("platform_unsupported");
         this.strategies.set("darwin", createMacOsSeatbeltStrategy());
         this.strategies.set("linux", createLinuxBwrapStrategy());
-        this.strategies.set("win32", createWindowsFallbackStrategy());
+        this.strategies.set("win32", createWindowsRestrictedStrategy());
         if (strategies) {
             for (const [key, strategy] of Object.entries(strategies)) {
                 if (strategy) this.strategies.set(key as NodeJS.Platform, strategy);
@@ -103,6 +103,13 @@ export class SandboxManager {
             return {
                 backend: status.backend,
                 blockReason: `OS command sandbox is required by channel policy, but unavailable (${status.reason ?? "unavailable"}${status.detail ? `: ${status.detail}` : ""}).`,
+            };
+        }
+        if (status.isolationLevel === "basic") {
+            return {
+                backend: status.backend,
+                blockReason:
+                    "OS command sandbox is required by channel policy, but the active backend only provides basic isolation (Job Object, Restricted Token, and Low-IL read-only) without full write, credential, or network containment.",
             };
         }
         return undefined;

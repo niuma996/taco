@@ -710,4 +710,66 @@ describe("PermissionsTab — command sandbox", () => {
         expect(screen.getByText("settings.sandboxTroubleshootBwrapUserns")).toBeTruthy();
         expect(screen.getByText("Operation not permitted")).toBeTruthy();
     });
+
+    it("renders basic Windows isolation honestly and handles missing helper status", async () => {
+        const basicClient = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "full", allow: [], deny: [] },
+                    sandbox: { enabled: true },
+                    sandboxStatus: {
+                        backend: "windows-restricted",
+                        available: true,
+                        isolationLevel: "basic",
+                    },
+                },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        const { loadGlobalConfig } = await import("../../../src/lib/globalConfig");
+        await loadGlobalConfig(basicClient);
+
+        render(<PermissionsTab client={basicClient} />);
+        expect(screen.getByText("settings.sandboxBadgeBasic")).toBeTruthy();
+        expect(screen.getByText("settings.sandboxBasicWindowsDesc")).toBeTruthy();
+        expect(screen.getByText("settings.permissionsFullUnsandboxedWarn")).toBeTruthy();
+        const basicNetGroup = screen.getByRole("radiogroup", {
+            name: "settings.sandboxNetworkTitle",
+        });
+        expect(
+            (
+                within(basicNetGroup).getByRole("radio", {
+                    name: "settings.sandboxNetworkDeny",
+                }) as HTMLButtonElement
+            ).disabled,
+        ).toBe(true);
+        expect(
+            (
+                screen.getByRole("switch", {
+                    name: "settings.sandboxCachesTitle",
+                }) as HTMLButtonElement
+            ).disabled,
+        ).toBe(true);
+
+        cleanup();
+        const missingClient = {
+            settingsGet: async () => ({
+                global: {
+                    commandPermissions: { mode: "auto", allow: [], deny: [] },
+                    sandbox: { enabled: true },
+                    sandboxStatus: {
+                        backend: "windows-restricted",
+                        available: false,
+                        reason: "windows_helper_missing",
+                    },
+                },
+            }),
+            settingsWrite: vi.fn(),
+        } as unknown as TacoClient;
+        await loadGlobalConfig(missingClient);
+
+        render(<PermissionsTab client={missingClient} />);
+        expect(screen.getByText("settings.sandboxBadgeUnavailable")).toBeTruthy();
+        expect(screen.getByText("settings.sandboxUnavailableWinHelperMissing")).toBeTruthy();
+    });
 });
