@@ -559,4 +559,59 @@ describe("Bots desktop UI", () => {
         expect(screen.queryByText("Engineer: Existing message")).toBeNull();
         timeSpy.mockRestore();
     });
+
+    it("does not restore a failed send draft into a newly selected group", async () => {
+        let rejectSend!: (err: Error) => void;
+        const onSend = vi.fn(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectSend = reject;
+                }),
+        );
+
+        const { rerender } = render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={[]}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={onSend}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const textarea = screen.getByRole("combobox") as HTMLTextAreaElement;
+        fireEvent.change(textarea, { target: { value: "Group A draft", selectionStart: 13 } });
+        fireEvent.keyDown(textarea, { key: "Enter" });
+        expect(onSend).toHaveBeenCalledTimes(1);
+
+        rerender(
+            <ToastProvider>
+                <BotGroupPane
+                    group={{ ...SAMPLE_GROUP, id: "squad-2", name: "Second Squad" }}
+                    bots={SAMPLE_BOTS}
+                    messages={[]}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        rejectSend(new Error("network down"));
+        await waitFor(() => {
+            expect(screen.getByText("bots.sendFailed")).toBeTruthy();
+        });
+        expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("");
+    });
 });

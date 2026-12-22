@@ -620,8 +620,8 @@ export function BotGroupPane({
                     )}
 
                     <BotGroupComposer
+                        key={group.id}
                         ref={composerRef}
-                        groupId={group.id}
                         members={members}
                         anyBusy={anyBusy}
                         onSend={onSend}

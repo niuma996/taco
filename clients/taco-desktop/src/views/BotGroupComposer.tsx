@@ -56,7 +56,6 @@ export interface BotGroupComposerHandle {
 }
 
 export interface BotGroupComposerProps {
-    readonly groupId: string;
     readonly members: readonly BotProfile[];
     readonly anyBusy: boolean;
     readonly onSend: (
@@ -71,10 +70,7 @@ export interface BotGroupComposerProps {
 }
 
 export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupComposerProps>(
-    function BotGroupComposer(
-        { groupId, members, anyBusy, onSend, onStageAttachment, onAbort },
-        ref,
-    ) {
+    function BotGroupComposer({ members, anyBusy, onSend, onStageAttachment, onAbort }, ref) {
         const { t } = useT();
         const { show: showToast } = useToast();
         const mentionListboxId = useId();
@@ -88,22 +84,19 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
         const textareaRef = useRef<HTMLTextAreaElement | null>(null);
         const attachmentsRef = useRef(attachments);
         attachmentsRef.current = attachments;
+        const mountedRef = useRef(true);
 
-        const prevGroupIdRef = useRef(groupId);
-        // Reset staged draft items and input when switching between groups and revoke preview blob URLs.
+        // Parent keys BotGroupComposer by group.id so switching groups remounts cleanly;
+        // revoke any staged preview blob URLs on unmount.
         useEffect(() => {
-            if (prevGroupIdRef.current === groupId) return;
-            prevGroupIdRef.current = groupId;
-            const previous = attachmentsRef.current;
-            if (previous.length > 0) revokeAttachmentPreviews(previous);
-            setInput("");
-            setCaret(0);
-            setMentionDismissed(false);
-            setMentionIndex(0);
-            if (textareaRef.current) textareaRef.current.style.height = "auto";
-            setAttachments([]);
-            setQuotes([]);
-        }, [groupId]);
+            mountedRef.current = true;
+            return () => {
+                mountedRef.current = false;
+                if (attachmentsRef.current.length > 0) {
+                    revokeAttachmentPreviews(attachmentsRef.current);
+                }
+            };
+        }, []);
 
         useImperativeHandle(
             ref,
@@ -208,14 +201,18 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
                 });
                 revokeAttachmentPreviews(nextAttachments);
             } catch (err) {
-                // Restore draft so the user does not lose text/attachments on failure.
-                setInput(trimmed);
-                setAttachments(nextAttachments);
-                setQuotes(nextQuotes);
+                if (mountedRef.current) {
+                    // Restore draft so the user does not lose text/attachments on failure.
+                    setInput(trimmed);
+                    setAttachments(nextAttachments);
+                    setQuotes(nextQuotes);
+                } else {
+                    revokeAttachmentPreviews(nextAttachments);
+                }
                 const message = err instanceof Error ? err.message : String(err);
                 showToast(t("bots.sendFailed", { message }), "error");
             } finally {
-                setSending(false);
+                if (mountedRef.current) setSending(false);
             }
         };
 
