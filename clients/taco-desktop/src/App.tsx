@@ -35,6 +35,7 @@ import { AppTopbar } from "./components/AppTopbar";
 import { BotConfigDrawer } from "./components/bots/BotConfigDrawer";
 import { BotDmSessionTabs } from "./components/bots/BotDmSessionTabs";
 import { FilesDrawer } from "./components/FilesDrawer";
+import { ModeStagePlaceholder } from "./components/ModeStagePlaceholder";
 import { WindowControls } from "./components/WindowControls";
 import { useChatInputState } from "./hooks/primitives/useChatInputState";
 import { useStableCallback } from "./hooks/primitives/useStableCallback";
@@ -50,6 +51,7 @@ import { useConfigModalState } from "./hooks/useConfigModalState";
 import { useConversationActivity } from "./hooks/useConversationActivity";
 import { useConversationDrafts } from "./hooks/useConversationDrafts";
 import { useConversationMode } from "./hooks/useConversationMode";
+import { useConversationModeNavigation } from "./hooks/useConversationModeNavigation";
 import { useConversationsPane } from "./hooks/useConversationsPane";
 import { useLinkedWorktreePaths } from "./hooks/useGitWorkspace";
 import { useLlmDump } from "./hooks/useLlmDump";
@@ -80,7 +82,7 @@ import {
 } from "./lib/clientSettings";
 import { TacoClient } from "./lib/clients/tacoClient.ts";
 import { writeToClipboard } from "./lib/clipboard";
-import { modeForCwd, type WorkspaceMode } from "./lib/conversationMode";
+import { modeForCwd } from "./lib/conversationMode";
 import { defaultModelForNewSession, loadGlobalConfig } from "./lib/globalConfig";
 import { createLatestRequestGuard } from "./lib/latestRequest";
 import type { MemoryEditState } from "./lib/memoryPaneTypes";
@@ -176,8 +178,8 @@ export default function App() {
         clearNotifications,
         initFromStorage,
         reloadAllWorkspaces,
-        switchWorkspace,
-        attachSession,
+        openWorkspaceSession,
+        enterWorkspaceDraft,
         openNewSession,
         openImConversation,
         openBotWorkspace,
@@ -621,8 +623,50 @@ export default function App() {
     const closeTopbarPopovers = useCallback(() => {
         setWorkQueuePopoverOpen(false);
     }, []);
+    const visibleWorkspaceCwds = useMemo(
+        () =>
+            Object.keys(wsApi.workspaces).filter(
+                (cwd) =>
+                    !cwd.startsWith(IM_CWD_PREFIX) &&
+                    !cwd.startsWith(BOT_CWD_PREFIX) &&
+                    !hiddenWorkspaceCwds.has(cwd),
+            ),
+        [hiddenWorkspaceCwds, wsApi.workspaces],
+    );
+    const targetMatchesMode = useMemo(() => {
+        if (conversationMode === "bot") {
+            if (botCluster.activeGroupId) {
+                return botCluster.groups.some((group) => group.id === botCluster.activeGroupId);
+            }
+            return (
+                activeCwd.startsWith(BOT_CWD_PREFIX) &&
+                botCluster.bots.some((bot) => makeBotCwd(bot.id) === activeCwd)
+            );
+        }
+        if (conversationMode === "im") {
+            return activeCwd.startsWith(IM_CWD_PREFIX) && Boolean(workspaces[activeCwd]);
+        }
+        return (
+            Boolean(activeCwd) &&
+            !activeCwd.startsWith(IM_CWD_PREFIX) &&
+            !activeCwd.startsWith(BOT_CWD_PREFIX) &&
+            Boolean(workspaces[activeCwd])
+        );
+    }, [
+        activeCwd,
+        botCluster.activeGroupId,
+        botCluster.bots,
+        botCluster.groups,
+        conversationMode,
+        workspaces,
+    ]);
+    const effectiveCwd = targetMatchesMode && !botCluster.activeGroupId ? activeCwd : "";
+    const effectiveSid = effectiveCwd ? activeSid : undefined;
+    const effectiveOwningWorkspaceCwd = effectiveCwd ? owningWorkspaceCwd : "";
     const capabilityTargetCwd =
-        conversationMode === "bot" && botCluster.activeGroupId ? undefined : activeCwd || undefined;
+        conversationMode === "bot" && botCluster.activeGroupId
+            ? undefined
+            : effectiveCwd || undefined;
     const configModal = useConfigModalState({
         outerMode: conversationMode,
         outerTargetCwd: capabilityTargetCwd,
@@ -656,21 +700,48 @@ export default function App() {
         () => sessionOpenRequestGuardRef.current.begin(),
         [],
     );
-    const selectConversationMode = useCallback(
-        (mode: WorkspaceMode) => {
-            sessionOpenRequestGuardRef.current.invalidate();
-            if (mode !== "bot") botCluster.setActiveGroupId(null);
-            setConversationMode(mode);
-        },
-        [botCluster.setActiveGroupId, setConversationMode],
+    const invalidateSessionOpenRequest = useCallback(
+        () => sessionOpenRequestGuardRef.current.invalidate(),
+        [],
     );
+    const {
+        selectConversationMode,
+        retryModeNavigation,
+        cancelPendingModeNavigation,
+        modeNavState,
+        channelFilter,
+        setChannelFilter,
+    } = useConversationModeNavigation({
+        client,
+        conversationMode,
+        setConversationMode,
+        startupMode: lifecycle.desktopConfig?.startupMode,
+        startupReady: lifecycle.desktopConfig !== null,
+        activeCwd,
+        workspaces,
+        visibleWorkspaceCwds,
+        conversations,
+        conversationsError,
+        refreshConversations,
+        botSettled: botCluster.settled,
+        refreshBots: botCluster.refreshBots,
+        setActiveGroupId: botCluster.setActiveGroupId,
+        uiLanguage,
+        enterWorkspaceDraft,
+        openImConversation,
+        openBotWorkspace,
+        beginSessionOpenRequest,
+        invalidateSessionOpenRequest,
+        targetMatchesMode,
+        transportUnavailable: defaultCwdSettled && !activeCwd && !transportCwd,
+    });
     const { openBotDm, activeGroup, activeDrawerBot, botDmTabs, activeBotDmTab, selectBotDmTab } =
         useBotDmNavigation({
             client,
             botCluster,
             conversationMode,
-            activeCwd,
-            activeSid,
+            activeCwd: effectiveCwd,
+            activeSid: effectiveSid,
             uiLanguage,
             openBotWorkspace,
             beginSessionOpenRequest,
@@ -684,12 +755,12 @@ export default function App() {
     );
     /**
      * Shared route for sidebar chats, Works, approvals and channel conversations.
-     * IM conversations already have
-     * a full path; a filesystem session needs its workspace switched to first
-     * (which loads its session list) before the attach is meaningful.
+     * IM conversations already have a full path; a filesystem session opens
+     * directly into its loading state without flashing a previous chat.
      */
     const openSessionTarget = useCallback(
         ({ workspace, sessionId }: SessionTarget): void => {
+            cancelPendingModeNavigation();
             setConversationMode(modeForCwd(workspace));
             botCluster.setActiveGroupId(null);
             if (workspace.startsWith(IM_CWD_PREFIX)) {
@@ -699,28 +770,22 @@ export default function App() {
                 void openBotWorkspace(workspace, sessionId, isCurrent);
             } else {
                 const isCurrent = sessionOpenRequestGuardRef.current.begin();
-                void (async () => {
-                    try {
-                        await switchWorkspace(workspace);
-                        if (!isCurrent()) return;
-                        await attachSession(workspace, sessionId);
-                    } catch (err) {
-                        if (!isCurrent()) return;
-                        pushNotification(`Cannot open session: ${(err as Error).message}`);
-                    }
-                })();
+                void openWorkspaceSession(workspace, sessionId, isCurrent).catch((err: unknown) => {
+                    if (!isCurrent()) return;
+                    pushNotification(`Cannot open session: ${(err as Error).message}`);
+                });
             }
             configModal.closeModal();
         },
         [
-            attachSession,
             botCluster.setActiveGroupId,
+            cancelPendingModeNavigation,
             configModal.closeModal,
             openBotWorkspace,
             openImConversationFromUi,
+            openWorkspaceSession,
             pushNotification,
             setConversationMode,
-            switchWorkspace,
         ],
     );
     const openWorkSession = useCallback(
@@ -761,18 +826,19 @@ export default function App() {
         },
         [associationsTarget?.workspace, configModal.openModal],
     );
-    const checkpointsActive = conversationMode === "workspace" && Boolean(activeSid);
+    const checkpointsActive =
+        conversationMode === "workspace" && Boolean(effectiveCwd && effectiveSid);
     const checkpoints = useCheckpointsPane(
         client,
         checkpointsActive,
-        activeCwd,
-        activeSid,
+        effectiveCwd,
+        effectiveSid,
         pushNotification,
     );
 
     useEffect(() => {
-        if (conversationMode === "workspace" && activeSid && !runInFlight) checkpoints.refresh();
-    }, [conversationMode, activeSid, runInFlight, checkpoints.refresh]);
+        if (conversationMode === "workspace" && effectiveSid && !runInFlight) checkpoints.refresh();
+    }, [conversationMode, effectiveSid, runInFlight, checkpoints.refresh]);
 
     // Chat auto-scroll lives in ChatPane: observer + scroll listener lifecycles
     // follow ChatPane mount/unmount. App never unmounts and <main> is swapped by
@@ -804,6 +870,14 @@ export default function App() {
     }
 
     function requestNewSession(cwd: string): void {
+        if (cwd !== activeCwd) {
+            cancelPendingModeNavigation();
+            const isCurrent = sessionOpenRequestGuardRef.current.begin();
+            void enterWorkspaceDraft(cwd, isCurrent);
+            if (rightPanel.panel === "tasks" || rightPanel.panel === "subagents")
+                rightPanel.close();
+            return;
+        }
         if (input.trim() !== "" || attachments.length > 0 || quotes.length > 0) {
             pendingNewDraft.current = wsApi.composerTarget;
             setPendingNewSessionCwd(cwd);
@@ -842,23 +916,12 @@ export default function App() {
         );
     }
 
-    const visibleWorkspaceCwds = useMemo(
-        () =>
-            Object.keys(wsApi.workspaces).filter(
-                (cwd) =>
-                    !cwd.startsWith(IM_CWD_PREFIX) &&
-                    !cwd.startsWith(BOT_CWD_PREFIX) &&
-                    !hiddenWorkspaceCwds.has(cwd),
-            ),
-        [hiddenWorkspaceCwds, wsApi.workspaces],
-    );
-
     const topbarContext = useMemo(
         () =>
             resolveTopbarContext({
                 conversationMode,
-                activeCwd,
-                owningWorkspaceCwd,
+                activeCwd: effectiveCwd,
+                owningWorkspaceCwd: effectiveOwningWorkspaceCwd,
                 workspaceCwds: visibleWorkspaceCwds,
                 conversations,
                 bots: botCluster.bots,
@@ -869,14 +932,14 @@ export default function App() {
                 openBotGroupDialog: (group) => setBotGroupDialog({ open: true, editing: group }),
             }),
         [
-            activeCwd,
             botCluster.activeGroupId,
             botCluster.bots,
             botCluster.groups,
             configModal.openModal,
             conversationMode,
             conversations,
-            owningWorkspaceCwd,
+            effectiveCwd,
+            effectiveOwningWorkspaceCwd,
             t,
             visibleWorkspaceCwds,
         ],
@@ -901,8 +964,8 @@ export default function App() {
                     onModeChange={selectConversationMode}
                     channelAvailability={channelAvailability}
                     topbarContext={topbarContext}
-                    activeCwd={activeCwd}
-                    activeSid={activeSid}
+                    activeCwd={effectiveCwd}
+                    activeSid={effectiveSid}
                     workspaces={workspaces}
                     hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                     notifications={notifications}
@@ -924,11 +987,17 @@ export default function App() {
                     <div className="sidebar-shell">
                         <AppSidebar
                             conversationMode={conversationMode}
-                            activeCwd={activeCwd}
+                            activeCwd={effectiveCwd}
                             botCluster={botCluster}
                             configModal={configModal}
                             wsApi={wsApi}
                             conversationsPane={conversationsPane}
+                            channelFilter={channelFilter}
+                            onChannelFilterChange={setChannelFilter}
+                            onSelectBotGroup={() => {
+                                invalidateSessionOpenRequest();
+                                cancelPendingModeNavigation();
+                            }}
                             sessionSearches={sessionSearches}
                             channelAvailability={channelAvailability}
                             conversationActivity={conversationActivity}
@@ -937,7 +1006,10 @@ export default function App() {
                             hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                             capabilityCounts={capabilityCounts}
                             hasUpdateBadge={lifecycle.updateStatus.available !== null}
-                            openBotDm={openBotDm}
+                            openBotDm={(bot) => {
+                                cancelPendingModeNavigation();
+                                openBotDm(bot);
+                            }}
                             openSessionTarget={openSessionTarget}
                             requestNewSession={requestNewSession}
                             onNewBot={() => setBotCreateOpen(true)}
@@ -968,7 +1040,7 @@ export default function App() {
                                 }
                                 openBotDm={openBotDm}
                             />
-                        ) : (
+                        ) : targetMatchesMode ? (
                             <AppChatStage
                                 client={client}
                                 wsApi={wsApi}
@@ -976,9 +1048,9 @@ export default function App() {
                                 drafts={drafts}
                                 chatInput={chatInput}
                                 t={t}
-                                activeCwd={activeCwd}
-                                activeSid={activeSid}
-                                owningWorkspaceCwd={owningWorkspaceCwd}
+                                activeCwd={effectiveCwd}
+                                activeSid={effectiveSid}
+                                owningWorkspaceCwd={effectiveOwningWorkspaceCwd}
                                 hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                                 conversations={conversations}
                                 busy={busy}
@@ -1021,12 +1093,40 @@ export default function App() {
                                     ) : undefined
                                 }
                             />
+                        ) : (
+                            <ModeStagePlaceholder
+                                mode={conversationMode}
+                                status={modeNavState.status}
+                                error={modeNavState.error}
+                                hasItems={
+                                    conversationMode === "workspace"
+                                        ? visibleWorkspaceCwds.length > 0
+                                        : conversationMode === "im"
+                                          ? (conversations?.length ?? 0) > 0
+                                          : botCluster.bots.length > 0 ||
+                                            botCluster.groups.length > 0
+                                }
+                                onRetry={retryModeNavigation}
+                                onOpenFolder={() => void wsApi.browseAndOpen()}
+                                onManageChannels={() =>
+                                    configModal.openModal({ section: "channels" })
+                                }
+                                onNewBot={() => setBotCreateOpen(true)}
+                            />
                         )}
                         {/* Inline right-side panel (same layer as TaskPanel). Renders nothing while closed. */}
                         <FilesDrawer
-                            client={activeCwd?.startsWith(IM_CWD_PREFIX) ? undefined : client}
-                            open={rightPanel.panel === "files"}
-                            activeCwd={activeCwd}
+                            client={
+                                !effectiveCwd || effectiveCwd.startsWith(IM_CWD_PREFIX)
+                                    ? undefined
+                                    : client
+                            }
+                            open={
+                                rightPanel.panel === "files" &&
+                                Boolean(effectiveCwd) &&
+                                conversationMode !== "im"
+                            }
+                            activeCwd={effectiveCwd}
                             onClose={rightPanel.close}
                             resizeHandleProps={rightPanel.resizeHandleProps}
                             resizeLabel={t("rightPanel.resizeHandle")}

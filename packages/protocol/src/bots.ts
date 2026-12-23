@@ -151,6 +151,12 @@ export interface BotsListResult {
     readonly bots: BotProfile[];
     /** Current non-idle live states keyed by botId, used to hydrate clients on connect or workspace switch. */
     readonly liveStates?: Readonly<Record<string, BotLiveState>>;
+    /**
+     * Non-persisted content activity timestamp (epoch ms) for each bot's
+     * verified `defaultDmSessionId`, computed read-only without instantiating
+     * dormant bot runtimes. Omitted for bots with no verified main DM session.
+     */
+    readonly dmActivityByBotId?: Readonly<Record<string, number>>;
 }
 
 export type BotsGetParams = ParamsOf<typeof botsGetSchema>;

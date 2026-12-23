@@ -79,8 +79,11 @@ export interface UseWorkspacesApi {
     openWorkspace: (rawCwd: string) => Promise<boolean>;
     forgetWorkspace: (cwd: string) => Promise<void>;
     browseAndOpen: () => Promise<void>;
+    /** Switch to a local workspace and enter its draft, reusing any unsent draft id. */
     switchWorkspace: (cwd: string) => Promise<void>;
-    attachSession: (cwd: string, sid: string) => Promise<void>;
+    attachSession: (cwd: string, sid: string) => Promise<boolean>;
+    /** Open a session in a local workspace, entering its loading state synchronously without flashing the previous chat. */
+    openWorkspaceSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<boolean>;
     /** Navigate a live source conversation to its managed handoff; stale notices are ignored. */
     acceptWorktreeHandoff: (params: WorktreeHandoffParams) => Promise<void>;
     /**
@@ -92,7 +95,12 @@ export interface UseWorkspacesApi {
      * WorkspaceState via INIT (required because attachSession's ATTACH
      * reducer case is a no-op when no entry exists for the cwd).
      */
-    openImConversation: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
+    openImConversation: (
+        cwd: string,
+        sid: string,
+        isCurrent?: () => boolean,
+        opts?: { readonly rollbackOnFailure?: boolean },
+    ) => Promise<boolean>;
     /**
      * Open a first-class bot DM workspace (`bot://<botId>`). Like
      * `openImConversation`, this seeds WorkspaceState and starts the sidecar
@@ -102,7 +110,11 @@ export interface UseWorkspacesApi {
         cwd: string,
         sid?: string,
         isCurrent?: () => boolean,
-        opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+        opts?: {
+            readonly onboard?: boolean;
+            readonly uiLocale?: SupportedLocale;
+            readonly rollbackOnFailure?: boolean;
+        },
     ) => Promise<boolean>;
     /** Rebuild a session after the sidecar's bounded realtime replay window has expired. */
     restoreSessionSnapshot: (
@@ -116,15 +128,17 @@ export interface UseWorkspacesApi {
     renameSession: (cwd: string, sid: string, name: string) => Promise<void>;
 
     // ── session lifecycle ──
-    /** Switch workspace and create a draft only if no newer navigation supersedes the request. */
+    /** Switch workspace and create a fresh draft only if no newer navigation supersedes the request. */
     openNewSession: (cwd: string) => Promise<boolean>;
+    /** Switch workspace and enter its draft, reusing any unsent draft id instead of discarding it. */
+    enterWorkspaceDraft: (cwd: string, isCurrent?: () => boolean) => Promise<boolean>;
     /**
      * Clear the current active session + messages without any backend call.
      * The first real send creates the session on the server and pulls the id
      * from the response. Sessions list is preserved so the user can re-attach
      * to a prior chat from the sidebar.
      */
-    beginPendingNewSession: (cwd: string) => void;
+    beginPendingNewSession: (cwd: string, opts?: { readonly reuseExisting?: boolean }) => void;
     /**
      * Send prompt → boolean reached backend (true sent/created, clears input; false empty/invalid/threw, keep input).
      * On session_busy degrades once to steerPrompt; STEER_PROMPT_HANDOFF forbids a second hop.

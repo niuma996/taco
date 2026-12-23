@@ -11,7 +11,7 @@ import {
     makeBotCwd,
 } from "@taco-ai/protocol";
 import { Plus, Settings2, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar } from "../components/bots/BotAvatar";
 import { BotGroupAvatar } from "../components/bots/BotGroupAvatar";
 import { Badge } from "../components/ui/Badge";
@@ -66,7 +66,36 @@ export function BotsSidebar({
 }: BotsSidebarProps) {
     const { t } = useT();
     const [query, setQuery] = useState("");
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const previousQueryRef = useRef(query);
+    const lastRevealedTargetRef = useRef<string | null>(null);
     const normalized = query.trim().toLowerCase();
+
+    useLayoutEffect(() => {
+        if (previousQueryRef.current === query) return;
+        previousQueryRef.current = query;
+        lastRevealedTargetRef.current = null;
+        if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+        }
+    }, [query]);
+
+    const botSidebarItemCount = bots.length + groups.length;
+    useLayoutEffect(() => {
+        if (!activeGroupId && !activeCwd) {
+            lastRevealedTargetRef.current = null;
+            return;
+        }
+        if (botSidebarItemCount === 0) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const targetKey = `${normalized}\0${activeGroupId ? `group:${activeGroupId}` : `bot:${activeCwd}`}`;
+        if (lastRevealedTargetRef.current === targetKey) return;
+        const targetEl = container.querySelector<HTMLElement>(".bots-sidebar__item.is-active");
+        if (!targetEl) return;
+        lastRevealedTargetRef.current = targetKey;
+        targetEl.scrollIntoView?.({ block: "nearest" });
+    }, [activeCwd, activeGroupId, botSidebarItemCount, normalized]);
 
     const filteredBots = useMemo(
         () =>
@@ -109,7 +138,7 @@ export function BotsSidebar({
                 </div>
             )}
 
-            <div className="bots-sidebar__scroll">
+            <div className="bots-sidebar__scroll" ref={scrollContainerRef}>
                 <section className="bots-sidebar__section">
                     <div className="bots-sidebar__header">
                         <span className="bots-sidebar__title">{t("bots.sectionBots")}</span>

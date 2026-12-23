@@ -614,4 +614,53 @@ describe("Bots desktop UI", () => {
         });
         expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("");
     });
+
+    it("resets BotsSidebar scrollTop on search change and reveals newly selected active bot", () => {
+        const scrollIntoView = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scrollIntoView;
+        try {
+            const baseProps = {
+                bots: SAMPLE_BOTS,
+                groups: [SAMPLE_GROUP],
+                loading: false,
+                error: null,
+                activeCwd: "",
+                activeGroupId: null,
+                memberStatusByGroup: {},
+                onSelectBot: vi.fn(),
+                onSelectGroup: vi.fn(),
+                onNewBot: vi.fn(),
+                onNewGroup: vi.fn(),
+                onEditBot: vi.fn(),
+                onEditGroup: vi.fn(),
+                onRetry: vi.fn(),
+            };
+            const { container, rerender } = render(<BotsSidebar {...baseProps} />);
+            const scrollEl = container.querySelector(".bots-sidebar__scroll") as HTMLElement;
+            expect(scrollEl).toBeTruthy();
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            rerender(<BotsSidebar {...baseProps} activeCwd="bot://rev" />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+
+            // Re-render for the same active bot must not scroll again.
+            rerender(<BotsSidebar {...baseProps} activeCwd="bot://rev" bots={[...SAMPLE_BOTS]} />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+            scrollEl.scrollTop = 200;
+            const search = screen.getByPlaceholderText("bots.searchPlaceholder");
+            fireEvent.change(search, { target: { value: "rev" } });
+            expect(scrollEl.scrollTop).toBe(0);
+            expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+            // Clearing search re-reveals the active bot row.
+            fireEvent.change(search, { target: { value: "" } });
+            expect(scrollIntoView).toHaveBeenCalledTimes(3);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
 });

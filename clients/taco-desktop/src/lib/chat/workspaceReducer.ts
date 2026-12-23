@@ -152,6 +152,8 @@ export type WorkspaceAction =
       }
     | { type: "LOAD_SESSIONS_FAILED"; cwd: string; error: string }
     | { type: "ADD_SESSION"; cwd: string; session: SessionMeta; makeActive?: boolean }
+    /** Synchronously switch a workspace into opening `sid` without flashing its previous session. */
+    | { type: "PREPARE_SESSION_OPEN"; cwd: string; sid: string }
     /** The user opened `sid`; its attach + history load is in flight. */
     | { type: "ATTACH_START"; cwd: string; sid: string }
     /** Opening `sid` failed before any history arrived; fall back to what was shown. */
@@ -855,6 +857,34 @@ export function workspacesReducer(
                     ? {}
                     : { activeSession: action.session.id, draftId: undefined }),
             }));
+        case "PREPARE_SESSION_OPEN": {
+            const ws = state[action.cwd] ?? createEmptyWorkspace(action.cwd);
+            return updateWs({ ...state, [action.cwd]: ws }, action.cwd, (existing) => {
+                if (existing.activeSession === action.sid) {
+                    return existing.loadingSessionId === undefined
+                        ? undefined
+                        : { loadingSessionId: undefined };
+                }
+                if (hasSessionCache(existing, action.sid)) {
+                    return {
+                        ...patchSession(existing, action.sid, {}),
+                        activeSession: action.sid,
+                        draftId: undefined,
+                        loadingSessionId: undefined,
+                    };
+                }
+                const session = getSessionState(existing, action.sid) ?? createSessionState();
+                return {
+                    ...patchSession(existing, action.sid, {
+                        sync: "recovering",
+                        historyRequestRevision: session.revision,
+                    }),
+                    activeSession: undefined,
+                    draftId: undefined,
+                    loadingSessionId: action.sid,
+                };
+            });
+        }
         case "ATTACH_START":
             return updateWs(state, action.cwd, (ws) => {
                 if (ws.activeSession === action.sid)

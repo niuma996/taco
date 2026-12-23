@@ -17,7 +17,7 @@ import {
     SlidersHorizontal,
     Trash,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SessionList } from "../components/SessionList";
 import { SearchInput } from "../components/ui/SearchInput";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
@@ -43,6 +43,9 @@ export interface ConversationSidebarProps {
     conversations: readonly ImConversationEntry[] | null;
     conversationsLoading: boolean;
     conversationsError: string | null;
+    /** Optional controlled channel filter lifted into the mode navigation coordinator. */
+    channelFilter?: string | null;
+    onChannelFilterChange?: (filter: string | null) => void;
     /** A bound channel is connected; false means the list is empty for another reason. */
     channelsConnected?: boolean;
     searches: UseSessionSearchesResult;
@@ -98,7 +101,31 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
     const [failedMoreGroups, setFailedMoreGroups] = useState<Set<string>>(new Set());
     const attemptedLoadsRef = useRef(new Set<string>());
     const pendingLoadsRef = useRef(new Set<string>());
-    const [channelFilter, setChannelFilter] = useState<string | null>(null);
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const previousModeRef = useRef<WorkspaceMode>(props.mode);
+    const previousChannelFilterRef = useRef<string | null>(null);
+    const lastRevealedTargetRef = useRef<string | null>(null);
+    const [uncontrolledChannelFilter, setUncontrolledChannelFilter] = useState<string | null>(null);
+    const channelFilter =
+        props.channelFilter !== undefined ? props.channelFilter : uncontrolledChannelFilter;
+    const setChannelFilter = props.onChannelFilterChange ?? setUncontrolledChannelFilter;
+
+    useLayoutEffect(() => {
+        const modeChanged = previousModeRef.current !== props.mode;
+        const filterChanged =
+            props.mode === "im" && previousChannelFilterRef.current !== channelFilter;
+        if (!modeChanged && !filterChanged) return;
+        previousModeRef.current = props.mode;
+        previousChannelFilterRef.current = channelFilter;
+        lastRevealedTargetRef.current = null;
+        if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+        }
+    }, [channelFilter, props.mode]);
+
+    const activeWorkspaceSessionId = props.activeCwd
+        ? props.workspaces[props.activeCwd]?.activeSession
+        : undefined;
     const workspaceOrderRef = useRef(new Map<string, number>());
     const nextWorkspaceOrderRef = useRef(0);
 
@@ -137,6 +164,29 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         () => [...new Set((props.conversations ?? []).map((item) => item.channelId))].sort(),
         [props.conversations],
     );
+    const sidebarItemCount = props.mode === "im" ? channelItems.length : workspaceGroups.length;
+    useLayoutEffect(() => {
+        if (!props.activeCwd) {
+            lastRevealedTargetRef.current = null;
+            return;
+        }
+        if (sidebarItemCount === 0) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const filterScope = props.mode === "im" ? (channelFilter ?? "") : "";
+        const targetKey = `${props.mode}\0${filterScope}\0${props.activeCwd}\0${activeWorkspaceSessionId ?? ""}`;
+        if (lastRevealedTargetRef.current === targetKey) return;
+        const targetEl =
+            props.mode === "im"
+                ? container.querySelector<HTMLElement>(".session-item.active")
+                : (container.querySelector<HTMLElement>(".session-item.active") ??
+                  container.querySelector<HTMLElement>(
+                      '[data-active-workspace="true"] > .conversation-group-header',
+                  ));
+        if (!targetEl) return;
+        lastRevealedTargetRef.current = targetKey;
+        targetEl.scrollIntoView?.({ block: "nearest" });
+    }, [activeWorkspaceSessionId, channelFilter, props.activeCwd, props.mode, sidebarItemCount]);
     const visibleChannelItems = channelFilter
         ? channelItems.filter((item) => item.channelId === channelFilter)
         : channelItems;
@@ -145,7 +195,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
         if (channelFilter && props.conversations && !channelIds.includes(channelFilter)) {
             setChannelFilter(null);
         }
-    }, [channelFilter, channelIds, props.conversations]);
+    }, [channelFilter, channelIds, props.conversations, setChannelFilter]);
 
     useEffect(() => {
         if (props.mode !== "workspace") return;
@@ -577,7 +627,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                     )}
                 </div>
             </div>
-            <div className="conversation-sidebar-scroll">
+            <div className="conversation-sidebar-scroll" ref={scrollContainerRef}>
                 {props.mode === "im"
                     ? renderChannelList()
                     : workspaceGroups.map((group) => {
@@ -590,6 +640,9 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                           return (
                               <section
                                   className={`conversation-group${isExpanded ? " expanded" : ""}`}
+                                  data-active-workspace={
+                                      group.cwd === props.activeCwd ? "true" : undefined
+                                  }
                                   key={group.key}
                                   aria-label={group.label}
                               >

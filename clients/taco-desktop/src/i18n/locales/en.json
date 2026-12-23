@@ -229,6 +229,24 @@
     "imDisabled": "No channel is set up yet — add and bind one in the Channels pane.",
     "imNotConnected": "The channel is not connected yet — retry it in the Channels pane."
   },
+  "modeNav": {
+    "loading": "Loading conversation…",
+    "errorTitle": "Could not open conversation",
+    "errorDesc": "Something went wrong while switching to this view. Retry to load it again.",
+    "openRecent": "Open recent chat",
+    "unselectedWorkspaceTitle": "No workspace selected",
+    "unselectedWorkspaceDesc": "Choose a workspace from the sidebar, or open the most recent one.",
+    "unselectedImTitle": "No channel chat selected",
+    "unselectedImDesc": "Pick a conversation from the sidebar, or open the most recent one.",
+    "unselectedBotTitle": "No bot selected",
+    "unselectedBotDesc": "Pick a bot or group from the sidebar, or open the most recent bot.",
+    "emptyWorkspaceTitle": "No workspace open",
+    "emptyWorkspaceDesc": "Open a local folder to start coding and chatting with an agent.",
+    "emptyImTitle": "No channel chats yet",
+    "emptyImDesc": "Connect a channel and send a message to see conversations here.",
+    "emptyBotTitle": "No bots yet",
+    "emptyBotDesc": "Create a bot to start a dedicated direct conversation or group."
+  },
   "workspaceRemoval": {
     "moreActions": "Workspace actions",
     "remove": "Remove from list",

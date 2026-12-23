@@ -53,14 +53,27 @@ export interface UseWorkspaceLifecycleApi {
     openWorkspace: (rawCwd: string) => Promise<boolean>;
     browseAndOpen: () => Promise<void>;
     /** Whether the switch still owns navigation when loading finishes. */
-    switchWorkspace: (cwd: string) => Promise<boolean>;
-    attachSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
-    openImConversation: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<void>;
+    switchWorkspace: (
+        cwd: string,
+        opts?: { readonly targetSessionId?: string },
+    ) => Promise<boolean>;
+    /** Returns true when the session is ready and active, false on failure or cancellation. */
+    attachSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<boolean>;
+    openImConversation: (
+        cwd: string,
+        sid: string,
+        isCurrent?: () => boolean,
+        opts?: { readonly rollbackOnFailure?: boolean },
+    ) => Promise<boolean>;
     openBotWorkspace: (
         cwd: string,
         sid?: string,
         isCurrent?: () => boolean,
-        opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+        opts?: {
+            readonly onboard?: boolean;
+            readonly uiLocale?: SupportedLocale;
+            readonly rollbackOnFailure?: boolean;
+        },
     ) => Promise<boolean>;
     restoreSessionSnapshot: (
         cwd: string,
@@ -87,7 +100,7 @@ export interface UseWorkspaceLifecycleApi {
     /** Re-attach the given session, reading through a ref so callers created
      *  before this hook's callbacks (e.g. the SidecarAction dispatcher) can
      *  reach the latest closure without a TDZ or stale-capture hazard. */
-    attachSessionRef: MutableRefObject<(cwd: string, sid: string) => Promise<void>>;
+    attachSessionRef: MutableRefObject<(cwd: string, sid: string) => Promise<boolean>>;
 }
 
 /**
@@ -135,6 +148,7 @@ export function useWorkspaceLifecycle({
     const navigationVersion = useRef(0);
     const connectionGeneration = useRef(0);
     const listEpochs = useRef(new Map<string, number>());
+    const inFlightListLoads = useRef(new Map<string, Promise<void>>());
     const listedWorkspaces = useRef(new Set<string>());
     const removedWorkspaces = useRef(new Set<string>());
     const activeCwdRef = useRef(activeCwd);
@@ -208,41 +222,55 @@ export function useWorkspaceLifecycle({
                 nextCursor: result.nextCursor
                     ? { updatedAt: result.nextCursor.updatedAt, id: result.nextCursor.id }
                     : undefined,
-                total: result.total,
+                total:
+                    result.total ??
+                    (append
+                        ? workspacesRef.current[cwd]?.listTotal
+                        : (result.sessions ?? []).length),
                 append,
             });
         },
-        [dispatchWs],
+        [dispatchWs, workspacesRef],
     );
 
     const loadWorkspaceSessions = useCallback(
-        async (cwd: string): Promise<void> => {
-            const isCurrent = beginList(cwd, false);
-            // The stderr listener must be up before the sidecar can emit a
-            // startup line, or the first log is dropped (Tauri's event bus
-            // is fire-and-forget). initFromStorage awaits this once at mount;
-            // any other code path that calls client.start must do the same.
-            await sidecarLogListenerReady;
-            // debugMode no longer needs to be passed per-call: the Rust host reads
-            // it from ~/.taco/desktop.json at spawn time, so every spawn
-            // (prewarm, reconnect, Apply & Restart) sees the current value.
-            for (let attempt = 0; attempt < 2; attempt++) {
-                await client.start(asWorkspaceId(cwd));
-                // Default page size (no full:true) — pagination must actually page on
-                // initial load, not fetch every session up front.
-                if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
-                const generation = connectionGeneration.current;
-                const list = await client.sessionList({ workspace: asWorkspaceId(cwd) });
-                if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
-                if (generation === connectionGeneration.current) {
-                    dispatchListResult(cwd, list, false);
-                    return;
+        (cwd: string): Promise<void> => {
+            const existing = inFlightListLoads.current.get(cwd);
+            if (existing) return existing;
+            const request = (async () => {
+                const isCurrent = beginList(cwd, false);
+                // The stderr listener must be up before the sidecar can emit a
+                // startup line, or the first log is dropped (Tauri's event bus
+                // is fire-and-forget). initFromStorage awaits this once at mount;
+                // any other code path that calls client.start must do the same.
+                await sidecarLogListenerReady;
+                // debugMode no longer needs to be passed per-call: the Rust host reads
+                // it from ~/.taco/desktop.json at spawn time, so every spawn
+                // (prewarm, reconnect, Apply & Restart) sees the current value.
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    await client.start(asWorkspaceId(cwd));
+                    // Default page size (no full:true) — pagination must actually page on
+                    // initial load, not fetch every session up front.
+                    if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
+                    const generation = connectionGeneration.current;
+                    const list = await client.sessionList({ workspace: asWorkspaceId(cwd) });
+                    if (!isCurrent() || removedWorkspaces.current.has(cwd)) return;
+                    if (generation === connectionGeneration.current) {
+                        dispatchListResult(cwd, list, false);
+                        return;
+                    }
+                    // A reconnect or epoch bump invalidated the in-flight response.
+                    // If another path already populated the list, nothing left to do.
+                    if (workspacesRef.current[cwd]?.listTotal !== undefined) return;
                 }
-                // A reconnect or epoch bump invalidated the in-flight response.
-                // If another path already populated the list, nothing left to do.
-                if (workspacesRef.current[cwd]?.listTotal !== undefined) return;
-            }
-            throw new Error("session list interrupted by reconnect");
+                throw new Error("session list interrupted by reconnect");
+            })().finally(() => {
+                if (inFlightListLoads.current.get(cwd) === request) {
+                    inFlightListLoads.current.delete(cwd);
+                }
+            });
+            inFlightListLoads.current.set(cwd, request);
+            return request;
         },
         [client, dispatchListResult, beginList, workspacesRef],
     );
@@ -275,8 +303,8 @@ export function useWorkspaceLifecycle({
         async (cwd: string): Promise<void> => {
             const workspace = workspacesRef.current[cwd];
             if (
-                !workspace ||
-                workspace.listTotal !== undefined ||
+                removedWorkspaces.current.has(cwd) ||
+                workspace?.listTotal !== undefined ||
                 listedWorkspaces.current.has(cwd)
             ) {
                 return;
@@ -291,7 +319,7 @@ export function useWorkspaceLifecycle({
             cwd: string,
             sessionId: string,
             isCurrent: () => boolean = () => true,
-        ): Promise<void> => {
+        ): Promise<boolean> => {
             const currentNavigation = beginNavigation();
             const navigationIsCurrent = () =>
                 currentNavigation() && isCurrent() && !removedWorkspaces.current.has(cwd);
@@ -324,7 +352,7 @@ export function useWorkspaceLifecycle({
                     execution: cached.execution,
                     makeActive: true,
                 });
-                return;
+                return navigationIsCurrent();
             }
             const synchronization = sessionSynchronization(client);
             let attachResult: Awaited<ReturnType<typeof client.sessionAttach>>;
@@ -334,7 +362,7 @@ export function useWorkspaceLifecycle({
                     sessionId: asSessionId(sessionId),
                 });
             } catch (err) {
-                if (!connectionIsCurrent()) return;
+                if (!connectionIsCurrent()) return false;
                 console.error("[taco] sessionAttach failed", cwd, sessionId, err);
                 if (navigationIsCurrent())
                     pushNotification(`Cannot open session: ${(err as Error).message}`);
@@ -343,24 +371,26 @@ export function useWorkspaceLifecycle({
                 } else {
                     releaseLoading();
                 }
-                return;
+                return false;
             }
-            if (!connectionIsCurrent()) return;
+            if (!connectionIsCurrent()) return false;
             if (synchronization && typeof client.sessionSnapshotGet === "function") {
                 const restored = await synchronization.refresh(
                     cwd,
                     sessionId,
                     cached?.kind ?? "main",
                 );
-                if (!connectionIsCurrent()) return;
+                if (!connectionIsCurrent()) return false;
                 if (!restored) {
                     releaseLoading();
-                    return;
+                    return false;
                 }
-                if (navigationIsCurrent())
+                if (navigationIsCurrent()) {
                     dispatchWs({ type: "SELECT_SESSION", cwd, sid: sessionId });
-                else releaseLoading("ATTACH_FINISHED");
-                return;
+                    return true;
+                }
+                releaseLoading("ATTACH_FINISHED");
+                return false;
             }
             const inFlightAgentToolCallIds = attachResult?.inFlightAgentToolCallIds;
             const settledBackgroundSubSessionIds = attachResult?.settledBackgroundSubSessionIds;
@@ -372,19 +402,20 @@ export function useWorkspaceLifecycle({
                     sessionId: asSessionId(sessionId),
                 });
             } catch (err) {
-                if (!connectionIsCurrent()) return;
+                if (!connectionIsCurrent()) return false;
                 console.error("[taco] sessionHistory failed", cwd, sessionId, err);
                 if (navigationIsCurrent())
                     pushNotification(`Cannot load session history: ${(err as Error).message}`);
                 // Failed history is not an authoritative empty transcript.
                 releaseLoading();
-                return;
+                return false;
             }
-            if (!connectionIsCurrent()) return;
+            if (!connectionIsCurrent()) return false;
             const messages = historyToUiMessages(
                 hist.entries as Parameters<typeof historyToUiMessages>[0],
                 { inFlightAgentToolCallIds },
             );
+            const active = navigationIsCurrent();
             dispatchWs({
                 type: "ATTACH",
                 cwd,
@@ -396,7 +427,7 @@ export function useWorkspaceLifecycle({
                 activeSubagentChatRuns,
                 execution: attachResult?.execution,
                 executionRevision,
-                makeActive: navigationIsCurrent(),
+                makeActive: active,
             });
             // Hydrate the captured target only if no newer push replaced its entry.
             try {
@@ -406,7 +437,7 @@ export function useWorkspaceLifecycle({
                     workspace: asWorkspaceId(cwd),
                     sessionId: asSessionId(sessionId),
                 });
-                if (!connectionIsCurrent()) return;
+                if (!connectionIsCurrent()) return active;
                 if (
                     workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.taskSnapshot ===
                     previousTasks
@@ -422,7 +453,7 @@ export function useWorkspaceLifecycle({
             } catch {
                 /* Older sidecars may lack this RPC. */
             }
-            if (!connectionIsCurrent()) return;
+            if (!connectionIsCurrent()) return active;
             try {
                 const previousPlan =
                     workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.planState;
@@ -430,7 +461,7 @@ export function useWorkspaceLifecycle({
                     workspace: asWorkspaceId(cwd),
                     sessionId: asSessionId(sessionId),
                 });
-                if (!connectionIsCurrent()) return;
+                if (!connectionIsCurrent()) return active;
                 if (
                     workspacesRef.current[cwd]?.sessionStatesById[sessionId]?.planState ===
                     previousPlan
@@ -446,6 +477,7 @@ export function useWorkspaceLifecycle({
             } catch {
                 /* Older sidecars may lack this RPC. */
             }
+            return active;
         },
         [client, dispatchWs, pushNotification, workspacesRef, beginNavigation],
     );
@@ -466,8 +498,11 @@ export function useWorkspaceLifecycle({
     const pendingSessionReloadRef = useRef(false);
 
     const switchWorkspace = useCallback(
-        async (cwd: string): Promise<boolean> => {
+        async (cwd: string, opts?: { readonly targetSessionId?: string }): Promise<boolean> => {
             const navigationIsCurrent = beginNavigation();
+            if (opts?.targetSessionId) {
+                dispatchWs({ type: "PREPARE_SESSION_OPEN", cwd, sid: opts.targetSessionId });
+            }
             setActiveCwd(cwd);
             persistActiveCwd(cwd);
             dispatchWs({ type: "SET_ACTIVE", cwd });
@@ -478,7 +513,11 @@ export function useWorkspaceLifecycle({
             // from one that was fetched and is genuinely empty (total 0). Refetching
             // on every switch would put a `session.list` on a hot UI path.
             let ws = workspacesRef.current[cwd];
-            if (ws && ws.listTotal === undefined && !listedWorkspaces.current.has(cwd)) {
+            if (
+                !removedWorkspaces.current.has(cwd) &&
+                ws?.listTotal === undefined &&
+                !listedWorkspaces.current.has(cwd)
+            ) {
                 try {
                     await loadWorkspaceSessions(cwd);
                     ws = workspacesRef.current[cwd];
@@ -829,12 +868,15 @@ export function useWorkspaceLifecycle({
             plan: VirtualOpenPlan,
             failureLabel: string,
             failureLog: string,
+            opts?: { readonly rollbackOnFailure?: boolean },
         ): Promise<boolean> => {
+            const rollbackOnFailure = opts?.rollbackOnFailure ?? true;
             removedWorkspaces.current.delete(cwd);
             let navigationIsCurrent = beginNavigation();
             const addedNew = !workspacesRef.current[cwd];
             const owner = Symbol("virtual-open");
             virtualOpenOwners.current.set(cwd, owner);
+            let activated = false;
             const discardIfStale = (): boolean => {
                 if (isCurrent() && navigationIsCurrent() && !removedWorkspaces.current.has(cwd))
                     return false;
@@ -853,6 +895,30 @@ export function useWorkspaceLifecycle({
                 }
                 return true;
             };
+            const handleFailure = (err?: unknown): false => {
+                if (discardIfStale()) return false;
+                if (err !== undefined) {
+                    const msg = `${failureLabel}${(err as Error).message}`;
+                    console.error(failureLog, cwd, err);
+                    pushNotification(msg);
+                }
+                // Roll back the half-opened workspace so a later retry starts
+                // from a clean state instead of a dangling empty entry.
+                if (addedNew && virtualOpenOwners.current.get(cwd) === owner) {
+                    dispatchWs({ type: "REMOVE_WORKSPACE", cwd });
+                    virtualOpenOwners.current.delete(cwd);
+                }
+                if (rollbackOnFailure) {
+                    if (prevActive) {
+                        setActiveCwd(prevActive);
+                        dispatchWs({ type: "SET_ACTIVE", cwd: prevActive });
+                    }
+                } else if (activated) {
+                    setActiveCwd("");
+                    dispatchWs({ type: "SET_ACTIVE", cwd: "" });
+                }
+                return false;
+            };
             if (discardIfStale()) return false;
             // Seed WorkspaceState FIRST — the ATTACH reducer is a no-op without
             // an existing entry, so the order is load-bearing.
@@ -868,17 +934,18 @@ export function useWorkspaceLifecycle({
             // `workspaces.active` field — the next launch would resolve an
             // activeCwd with no WorkspaceState.
             const activate = (): void => {
+                activated = true;
                 setActiveCwd(cwd);
                 dispatchWs({ type: "SET_ACTIVE", cwd });
             };
-            const attach = async (sid: string): Promise<void> => {
+            const attach = async (sid: string): Promise<boolean> => {
                 const externalVersion = getExternalNavigationVersion?.();
                 const attaching = attachSession(cwd, sid, isCurrent);
                 const version = getNavigationVersion();
                 navigationIsCurrent = () =>
                     version === getNavigationVersion() &&
                     externalVersion === getExternalNavigationVersion?.();
-                await attaching;
+                return attaching;
             };
             try {
                 // Same path openWorkspace uses: awaits sidecarLogListenerReady,
@@ -892,14 +959,19 @@ export function useWorkspaceLifecycle({
                 if (plan.activateBeforeAttach) {
                     const resolved = await plan.resolveSid(discardIfStale);
                     if (resolved.aborted) return false;
+                    if (resolved.sid) {
+                        dispatchWs({ type: "PREPARE_SESSION_OPEN", cwd, sid: resolved.sid });
+                    }
                     activate();
                     if (resolved.sid) {
-                        await attach(resolved.sid);
+                        const attached = await attach(resolved.sid);
+                        if (!attached) return handleFailure();
                         if (discardIfStale()) return false;
                     }
                     return true;
                 }
-                await attach(plan.sid);
+                const attached = await attach(plan.sid);
+                if (!attached) return handleFailure();
                 if (discardIfStale()) return false;
                 // Activation stays after the awaited work so an obsolete request
                 // can never take the UI back while a newer mode switch is in
@@ -907,20 +979,7 @@ export function useWorkspaceLifecycle({
                 activate();
                 return true;
             } catch (err) {
-                if (discardIfStale()) return false;
-                const msg = `${failureLabel}${(err as Error).message}`;
-                console.error(failureLog, cwd, err);
-                pushNotification(msg);
-                // Roll back the half-opened workspace so a later retry starts
-                // from a clean state instead of a dangling empty entry.
-                if (addedNew) {
-                    dispatchWs({ type: "REMOVE_WORKSPACE", cwd });
-                }
-                if (prevActive) {
-                    setActiveCwd(prevActive);
-                    dispatchWs({ type: "SET_ACTIVE", cwd: prevActive });
-                }
-                return false;
+                return handleFailure(err);
             }
         },
         [
@@ -938,15 +997,20 @@ export function useWorkspaceLifecycle({
     );
 
     const openImConversation = useCallback(
-        async (cwd: string, sid: string, isCurrent: () => boolean = () => true): Promise<void> => {
-            await openVirtualWorkspace(
+        async (
+            cwd: string,
+            sid: string,
+            isCurrent: () => boolean = () => true,
+            opts?: { readonly rollbackOnFailure?: boolean },
+        ): Promise<boolean> =>
+            openVirtualWorkspace(
                 cwd,
                 isCurrent,
                 { activateBeforeAttach: false, sid },
                 "Failed to open IM conversation: ",
                 "[taco] openImConversation failed",
-            );
-        },
+                opts,
+            ),
         [openVirtualWorkspace],
     );
 
@@ -955,7 +1019,11 @@ export function useWorkspaceLifecycle({
             cwd: string,
             sid?: string,
             isCurrent: () => boolean = () => true,
-            opts?: { readonly onboard?: boolean; readonly uiLocale?: SupportedLocale },
+            opts?: {
+                readonly onboard?: boolean;
+                readonly uiLocale?: SupportedLocale;
+                readonly rollbackOnFailure?: boolean;
+            },
         ): Promise<boolean> =>
             openVirtualWorkspace(
                 cwd,
@@ -994,6 +1062,7 @@ export function useWorkspaceLifecycle({
                 },
                 "Failed to open bot: ",
                 "[taco] openBotWorkspace failed",
+                opts,
             ),
         [openVirtualWorkspace, client, refreshSessionList, pushNotification],
     );
@@ -1073,14 +1142,16 @@ export function useWorkspaceLifecycle({
     const forgetWorkspace = useCallback(
         async (cwd: string): Promise<void> => {
             const version = getNavigationVersion();
-            const next =
-                Object.keys(workspacesRef.current).find(
-                    (path) =>
-                        path !== cwd &&
-                        !path.startsWith(IM_CWD_PREFIX) &&
-                        !path.startsWith(BOT_CWD_PREFIX),
-                ) ?? "";
-            if (!cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX)) {
+            const isVirtual = cwd.startsWith(IM_CWD_PREFIX) || cwd.startsWith(BOT_CWD_PREFIX);
+            const next = isVirtual
+                ? ""
+                : (Object.keys(workspacesRef.current).find(
+                      (path) =>
+                          path !== cwd &&
+                          !path.startsWith(IM_CWD_PREFIX) &&
+                          !path.startsWith(BOT_CWD_PREFIX),
+                  ) ?? "");
+            if (!isVirtual) {
                 await persistWorkspaceRemoval(
                     cwd,
                     activeCwdRef.current === cwd ? next : activeCwdRef.current,
@@ -1088,6 +1159,7 @@ export function useWorkspaceLifecycle({
             }
             removedWorkspaces.current.add(cwd);
             beginList(cwd);
+            inFlightListLoads.current.delete(cwd);
             listedWorkspaces.current.delete(cwd);
             attachOwners.current.delete(cwd);
             dispatchWs({ type: "REMOVE_WORKSPACE", cwd });

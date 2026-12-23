@@ -136,6 +136,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
     // workspacesRef — for read-after-write paths (attachSession / switchWorkspace, etc.).
     const workspacesRef = useRef<Record<string, WorkspaceState>>(workspaces);
     const selectedTargetsRef = useRef(new Map<string, ConversationTarget>());
+    const workspaceDraftIdsRef = useRef(new Map<string, string>());
     const pendingCreatesRef = useRef(new Map<string, symbol>());
     const createdDraftsRef = useRef(new Map<string, string>());
     const draftCreatedListeners = useRef(
@@ -148,6 +149,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
     const childHistoryTokens = useRef(new Map<string, symbol>());
     const activeCwdRef = useRef(activeCwd);
     activeCwdRef.current = activeCwd;
+    // Sync during render so child useEffects (e.g. ConversationSidebar's lazy
+    // session loader) never observe a stale workspaces map on commit.
+    workspacesRef.current = workspaces;
     const getNavigationVersion = useCallback(() => navigationVersion.current, []);
     const selectWorkspace = useCallback((cwd: string) => {
         activeCwdRef.current = cwd;
@@ -177,10 +181,15 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         const sid = state[workspace]?.activeSession;
         if (selected && (selected.kind === "session" || !sid)) return selected;
         if (sid) return { kind: "session", workspace, sessionId: sid };
+        const draftId =
+            state[workspace]?.draftId ??
+            workspaceDraftIdsRef.current.get(workspace) ??
+            crypto.randomUUID();
+        workspaceDraftIdsRef.current.set(workspace, draftId);
         const target: ConversationTarget = {
             kind: "draft",
             workspace,
-            draftId: state[workspace]?.draftId ?? crypto.randomUUID(),
+            draftId,
         };
         selectedTargetsRef.current.set(workspace, target);
         return target;
@@ -214,7 +223,6 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                 listener({ workspace: action.cwd, sessionId: action.sid });
     }, []);
     useEffect(() => {
-        workspacesRef.current = workspaces;
         for (const [cwd, target] of selectedTargetsRef.current) {
             if (
                 workspaces[cwd]?.activeSession &&
@@ -490,9 +498,14 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
     );
 
     const beginPendingNewSession = useCallback(
-        (cwd: string): void => {
+        (cwd: string, opts?: { readonly reuseExisting?: boolean }): void => {
             navigationVersion.current++;
-            const draftId = crypto.randomUUID();
+            const draftId = opts?.reuseExisting
+                ? (workspaceDraftIdsRef.current.get(cwd) ??
+                  workspacesRef.current[cwd]?.draftId ??
+                  crypto.randomUUID())
+                : crypto.randomUUID();
+            workspaceDraftIdsRef.current.set(cwd, draftId);
             selectedTargetsRef.current.set(cwd, { kind: "draft", workspace: cwd, draftId });
             dispatchWs({ type: "BEGIN_PENDING_NEW_SESSION", cwd, draftId });
         },
@@ -525,7 +538,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             selectedTargetsRef.current.set(params.workspace, target);
             try {
                 const current = workspacesRef.current[params.workspace]
-                    ? await lifecycle.switchWorkspace(params.workspace)
+                    ? await lifecycle.switchWorkspace(params.workspace, {
+                          targetSessionId: params.sessionId,
+                      })
                     : await lifecycle.openWorkspace(params.workspace);
                 if (!current || version !== navigationVersion.current) return;
                 await lifecycle.attachSession(
@@ -608,6 +623,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     workspace: cwd,
                     sessionId: sid,
                 });
+            if (workspaceDraftIdsRef.current.get(cwd) === target.draftId) {
+                workspaceDraftIdsRef.current.delete(cwd);
+            }
             dispatchWs({
                 type: "ADD_SESSION",
                 cwd,
@@ -1081,16 +1099,17 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         forgetWorkspace: async (cwd) => {
             await lifecycle.forgetWorkspace(cwd);
             selectedTargetsRef.current.delete(cwd);
+            workspaceDraftIdsRef.current.delete(cwd);
         },
         browseAndOpen: lifecycle.browseAndOpen,
-        openImConversation: (cwd, sid, isCurrent) => {
+        openImConversation: (cwd, sid, isCurrent, opts) => {
             navigationVersion.current++;
             selectedTargetsRef.current.set(cwd, {
                 kind: "session",
                 workspace: cwd,
                 sessionId: sid,
             });
-            return lifecycle.openImConversation(cwd, sid, isCurrent);
+            return lifecycle.openImConversation(cwd, sid, isCurrent, opts);
         },
         openBotWorkspace: (cwd, sid, isCurrent, opts) => {
             navigationVersion.current++;
@@ -1104,8 +1123,44 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             return lifecycle.openBotWorkspace(cwd, sid, isCurrent, opts);
         },
         switchWorkspace: async (cwd) => {
-            navigationVersion.current++;
+            beginPendingNewSession(cwd, { reuseExisting: true });
             await lifecycle.switchWorkspace(cwd);
+        },
+        enterWorkspaceDraft: async (cwd, isCurrent = () => true) => {
+            if (workspacesRef.current[cwd]) {
+                beginPendingNewSession(cwd, { reuseExisting: true });
+                const version = navigationVersion.current;
+                const current = await lifecycle.switchWorkspace(cwd);
+                return current && version === navigationVersion.current && isCurrent();
+            }
+            const version = ++navigationVersion.current;
+            const current = await lifecycle.openWorkspace(cwd);
+            if (!current || version !== navigationVersion.current || !isCurrent()) return false;
+            beginPendingNewSession(cwd, { reuseExisting: true });
+            return true;
+        },
+        openWorkspaceSession: async (cwd, sid, isCurrent = () => true) => {
+            const version = ++navigationVersion.current;
+            const target: ConversationTarget = { kind: "session", workspace: cwd, sessionId: sid };
+            selectedTargetsRef.current.set(cwd, target);
+            try {
+                if (!workspacesRef.current[cwd]) {
+                    dispatchWs({ type: "UPSERT_WORKSPACE", cwd });
+                }
+                const current = await lifecycle.switchWorkspace(cwd, { targetSessionId: sid });
+                if (!current || version !== navigationVersion.current || !isCurrent()) return false;
+                return await lifecycle.attachSession(
+                    cwd,
+                    sid,
+                    () => version === navigationVersion.current && isCurrent(),
+                );
+            } finally {
+                if (
+                    version === navigationVersion.current &&
+                    selectedTargetsRef.current.get(cwd) === target
+                )
+                    selectedTargetsRef.current.delete(cwd);
+            }
         },
         openNewSession: async (cwd) => {
             const version = ++navigationVersion.current;
@@ -1123,7 +1178,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             const target: ConversationTarget = { kind: "session", workspace: cwd, sessionId: sid };
             selectedTargetsRef.current.set(cwd, target);
             try {
-                await lifecycle.attachSession(cwd, sid);
+                return await lifecycle.attachSession(cwd, sid);
             } finally {
                 if (
                     version === navigationVersion.current &&

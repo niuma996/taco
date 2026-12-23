@@ -799,6 +799,25 @@ header.topbar .topbar-drag-spacer {
     position: relative;
 }
 
+.mode-stage-placeholder {
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-6);
+}
+
+.mode-stage-placeholder__box {
+    max-width: 26rem;
+    width: 100%;
+    text-align: center;
+}
+
+.mode-stage-placeholder__loading {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+}
+
 /* ── Both side panels collapsed: wider 20% reading gutter ────────────────
    Widens the base 10% gutter. Deliberately NOT applied to .main-col or
    .session-info: the session bar keeps its full width, and the padding lands

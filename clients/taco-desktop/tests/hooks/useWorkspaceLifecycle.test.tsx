@@ -707,6 +707,53 @@ describe("workspace removal", () => {
         expect(h.setActiveCwd).toHaveBeenCalledWith("");
         expect(h.client.start).not.toHaveBeenCalled();
     });
+    it("clears activeCwd instead of jumping to a local workspace when forgetting an active virtual workspace", async () => {
+        const imCwd = "im://tg/peer/chat";
+        const workspacesRef: { current: Record<string, WorkspaceState> } = {
+            current: {
+                "/local": createEmptyWorkspace("/local"),
+                [imCwd]: createEmptyWorkspace(imCwd),
+            },
+        };
+        const setActiveCwd = vi.fn();
+        const client = {
+            start: vi.fn(async () => {}),
+            sessionList: vi.fn(async () => ({ sessions: [], total: 0 })),
+            sessionAttach: vi.fn(async () => ({})),
+            sessionHistory: vi.fn(async () => ({ entries: [] })),
+            sessionTasksGet: vi.fn(async () => ({ active: null, history: [] })),
+            sessionPlanStateGet: vi.fn(async () => ({ active: false, currentSlug: null })),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+            onConnectionReady: vi.fn(() => () => {}),
+        };
+        const { result } = renderHook(() =>
+            useWorkspaceLifecycle({
+                client: client as unknown as TacoClient,
+                workspacesRef,
+                dispatchWs: (a) => {
+                    workspacesRef.current = workspacesReducer(workspacesRef.current, a);
+                },
+                activeCwd: imCwd,
+                setActiveCwd,
+                pushNotification: vi.fn(),
+            }),
+        );
+        await act(async () => {
+            await result.current.forgetWorkspace(imCwd);
+        });
+        expect(workspacesRef.current[imCwd]).toBeUndefined();
+        expect(setActiveCwd).toHaveBeenCalledWith("");
+    });
+    it("returns false from attachSession when sessionAttach fails", async () => {
+        const h = setup({
+            sessionAttach: vi.fn().mockRejectedValue(new Error("boom")),
+        });
+        let ok = true;
+        await act(async () => {
+            ok = await h.result.current.attachSession("/w", "s1");
+        });
+        expect(ok).toBe(false);
+    });
 });
 
 describe("workspace removal races", () => {
@@ -841,4 +888,62 @@ it("does not activate a removed workspace when its earlier open finishes", async
     });
     expect(h.setActiveCwd).not.toHaveBeenCalledWith("/other");
     expect(h.workspacesRef.current["/other"]).toBeUndefined();
+});
+
+it("deduplicates concurrent ensureWorkspaceSessions calls without cancelling the first load", async () => {
+    const source = deferred<{ sessions: never[]; total: number }>();
+    const sessionList = vi.fn(() => source.promise);
+    const h = setup(
+        { sessionList },
+        {
+            "/w": createEmptyWorkspace("/w"),
+            "/second": createEmptyWorkspace("/second"),
+        },
+    );
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+        first = h.result.current.ensureWorkspaceSessions("/second");
+        second = h.result.current.ensureWorkspaceSessions("/second");
+    });
+    expect(sessionList).toHaveBeenCalledTimes(1);
+
+    source.resolve({ sessions: [], total: 0 });
+    await act(async () => {
+        await Promise.all([first, second]);
+    });
+    expect(h.workspacesRef.current["/second"]?.listTotal).toBe(0);
+});
+
+it("loads sessions for ensureWorkspaceSessions and switchWorkspace even before workspacesRef commits", async () => {
+    const sessionList = vi.fn(async () => ({ sessions: [], total: 0 }));
+    const h = setup({ sessionList }, {});
+
+    await act(async () => {
+        await h.result.current.ensureWorkspaceSessions("/pending-ensure");
+    });
+    expect(sessionList).toHaveBeenCalledWith({ workspace: "/pending-ensure" });
+
+    sessionList.mockClear();
+    await act(async () => {
+        await h.result.current.switchWorkspace("/pending-switch");
+    });
+    expect(sessionList).toHaveBeenCalledWith({ workspace: "/pending-switch" });
+});
+
+it("defaults listTotal to sessions length when server omits total", async () => {
+    const h = setup(
+        {
+            sessionList: vi.fn(async () => ({
+                sessions: [{ id: "s1", createdAt: "2026-01-01T00:00:00Z" }],
+            })),
+        },
+        { "/w": createEmptyWorkspace("/w") },
+    );
+
+    await act(async () => {
+        await h.result.current.ensureWorkspaceSessions("/w");
+    });
+    expect(h.workspacesRef.current["/w"]?.listTotal).toBe(1);
 });

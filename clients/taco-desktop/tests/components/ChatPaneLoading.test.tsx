@@ -608,6 +608,16 @@ describe("empty workspace composer", () => {
         renderPane(undefined);
         assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).disabled, true);
     });
+
+    it("does not flash EmptyChatState while opening a session with no activeSession yet", () => {
+        renderPane(
+            workspace({
+                activeSession: undefined,
+                loadingSessionId: "target-sid",
+            }),
+        );
+        assert.equal(document.querySelector(".empty-chat-state"), null);
+    });
 });
 
 describe("local workspace Git footer", () => {

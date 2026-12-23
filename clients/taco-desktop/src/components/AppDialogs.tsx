@@ -183,7 +183,12 @@ export function AppDialogs(props: AppDialogsProps) {
                 onClose={() => setEditingBotId(null)}
                 loadDetail={botCluster.getBotDetail}
                 onSave={botCluster.updateBot}
-                onDelete={botCluster.deleteBot}
+                onDelete={async (params) => {
+                    await botCluster.deleteBot(params);
+                    if (activeCwd === makeBotCwd(params.botId)) {
+                        await wsApi.forgetWorkspace(activeCwd);
+                    }
+                }}
                 onSaveTemplate={botCluster.saveTemplateFromBot}
                 onManageAssociations={(cwd) => setAssociationsTarget({ workspace: cwd })}
                 onOpenConfigView={(view) => {

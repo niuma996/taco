@@ -31,6 +31,7 @@ import { uuidv7 } from "../runtime/pi/values.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import type { WorkspaceRegistry } from "../server/workspaceRegistry.ts";
 import type { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
+import { resolveBotDmActivityById } from "./botDmActivity.ts";
 import { isBotGroupSessionId } from "./botGroupPaths.ts";
 import {
     assessBotReadiness,
@@ -45,7 +46,7 @@ import { isMasterBot } from "./masterAccessPolicy.ts";
 const log = createLogger("bots:coordinator");
 
 export interface BotControl {
-    list(params?: BotsListParams): BotsListResult;
+    list(params?: BotsListParams): Promise<BotsListResult>;
     get(botId: string): BotsGetResult;
     create(params: BotsCreateParams): Promise<BotsGetResult>;
     update(params: BotsUpdateParams): Promise<BotsGetResult>;
@@ -103,12 +104,18 @@ export class BotCoordinator {
         this.store = deps.store ?? new BotStore();
         this.templateStore = deps.templateStore ?? new BotTemplateStore();
         this.control = {
-            list: (params) => {
+            list: async (params) => {
                 this.store.ensureMasterSync();
+                const bots = this.store.list({ includeArchived: params?.includeArchived });
                 const liveStates = this.deps.getLiveStates?.();
+                const dmActivityByBotId = await resolveBotDmActivityById(bots, {
+                    home: this.store.rootHome(),
+                    workspaces: this.deps.workspaces,
+                });
                 return {
-                    bots: this.store.list({ includeArchived: params?.includeArchived }),
+                    bots,
                     ...(liveStates && Object.keys(liveStates).length > 0 ? { liveStates } : {}),
+                    dmActivityByBotId,
                 };
             },
             get: (botId) => {

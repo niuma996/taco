@@ -38,11 +38,19 @@ export interface BotGroupMemberLiveState {
     readonly activeTool?: BotGroupMemberStatusParams["activeTool"];
 }
 
+export interface BotDmActivitySnapshot {
+    readonly bots: readonly BotProfile[];
+    readonly dmActivityByBotId: Readonly<Record<string, number>> | undefined;
+}
+
 export interface UseBotClusterResult {
     readonly bots: readonly BotProfile[];
     readonly groups: readonly BotGroupProfile[];
     readonly templates: readonly BotTemplateSummary[];
     readonly loading: boolean;
+    /** True once the initial `refresh()` or `refreshBots()` settled against a live transport. */
+    readonly settled: boolean;
+    readonly dmActivityByBotId: Readonly<Record<string, number>> | undefined;
     readonly error: string | null;
     readonly activeGroupId: string | null;
     readonly setActiveGroupId: (groupId: string | null) => void;
@@ -58,6 +66,7 @@ export interface UseBotClusterResult {
     readonly peerDmUnreadByBotId: Readonly<Record<string, true>>;
     readonly clearPeerDmUnread: (botId: string) => void;
     readonly refresh: () => Promise<void>;
+    readonly refreshBots: () => Promise<BotDmActivitySnapshot>;
     readonly loadGroupHistory: (groupId: string, beforeMsgId?: string) => Promise<void>;
     readonly getBotDetail: (botId: string) => Promise<BotsGetResult>;
     readonly createBot: (params: BotsCreateParams) => Promise<BotsGetResult>;
@@ -122,6 +131,10 @@ export function useBotCluster(
     const [groups, setGroups] = useState<BotGroupProfile[]>([]);
     const [templates, setTemplates] = useState<BotTemplateSummary[]>([]);
     const [loading, setLoading] = useState(false);
+    const [settled, setSettled] = useState(false);
+    const [dmActivityByBotId, setDmActivityByBotId] = useState<
+        Readonly<Record<string, number>> | undefined
+    >(undefined);
     const [error, setError] = useState<string | null>(null);
     const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
     const [messagesByGroup, setMessagesByGroup] = useState<Record<string, BotGroupMessage[]>>({});
@@ -156,11 +169,13 @@ export function useBotCluster(
     const refresh = useCallback(async () => {
         const gen = generationRef.current;
         const seq = ++refreshSeqRef.current;
+        let attemptedTransport = false;
         setLoading(true);
         setError(null);
         try {
             if (!(await ensureTransport())) return;
             if (gen !== generationRef.current) return;
+            attemptedTransport = true;
             const [botsRes, groupsRes, tplRes] = await Promise.all([
                 client.botsList({}),
                 client.botGroupsList(),
@@ -168,6 +183,7 @@ export function useBotCluster(
             ]);
             if (gen !== generationRef.current || seq !== refreshSeqRef.current) return;
             setBots(botsRes.bots);
+            setDmActivityByBotId(botsRes.dmActivityByBotId);
             if (botsRes.liveStates) {
                 setBotStatusById({ ...botsRes.liveStates });
             }
@@ -179,8 +195,31 @@ export function useBotCluster(
         } finally {
             if (gen === generationRef.current && seq === refreshSeqRef.current) {
                 setLoading(false);
+                if (attemptedTransport) setSettled(true);
             }
         }
+    }, [client, ensureTransport]);
+
+    const refreshBots = useCallback(async (): Promise<BotDmActivitySnapshot> => {
+        const gen = generationRef.current;
+        const seq = ++botsPushSeqRef.current;
+        if (!(await ensureTransport())) {
+            throw new Error("Bot service transport is not ready");
+        }
+        const botsRes = await client.botsList({});
+        if (gen === generationRef.current && seq === botsPushSeqRef.current) {
+            setBots(botsRes.bots);
+            setDmActivityByBotId(botsRes.dmActivityByBotId);
+            if (botsRes.liveStates) {
+                setBotStatusById({ ...botsRes.liveStates });
+            }
+            setError(null);
+            setSettled(true);
+        }
+        return {
+            bots: botsRes.bots,
+            dmActivityByBotId: botsRes.dmActivityByBotId,
+        };
     }, [client, ensureTransport]);
 
     const loadGroupHistory = useCallback(
@@ -231,6 +270,8 @@ export function useBotCluster(
         setBots([]);
         setGroups([]);
         setTemplates([]);
+        setSettled(false);
+        setDmActivityByBotId(undefined);
         setActiveGroupId(null);
         setMessagesByGroup({});
         setHasMoreByGroup({});
@@ -300,6 +341,7 @@ export function useBotCluster(
                     .then((res) => {
                         if (gen !== generationRef.current || seq !== botsPushSeqRef.current) return;
                         setBots(res.bots);
+                        setDmActivityByBotId(res.dmActivityByBotId);
                     })
                     .catch(() => undefined);
                 return;
@@ -330,6 +372,7 @@ export function useBotCluster(
                                     return;
                                 }
                                 setBots(res.bots);
+                                setDmActivityByBotId(res.dmActivityByBotId);
                             })
                             .catch(() => undefined);
                     }
@@ -555,6 +598,8 @@ export function useBotCluster(
         groups,
         templates,
         loading,
+        settled,
+        dmActivityByBotId,
         error,
         activeGroupId,
         setActiveGroupId,
@@ -567,6 +612,7 @@ export function useBotCluster(
         peerDmUnreadByBotId,
         clearPeerDmUnread,
         refresh,
+        refreshBots,
         loadGroupHistory,
         getBotDetail,
         createBot,

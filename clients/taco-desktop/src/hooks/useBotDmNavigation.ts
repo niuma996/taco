@@ -15,7 +15,7 @@ import {
     type SupportedLocale,
 } from "@taco-ai/protocol";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type { BotDmTabKey } from "../components/bots/BotDmSessionTabs";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import type { WorkspaceMode } from "../lib/conversationMode";
@@ -84,27 +84,15 @@ export function useBotDmNavigation({
         [beginSessionOpenRequest, botCluster.setActiveGroupId, openBotWorkspace, uiLanguage],
     );
 
-    const autoSelectedBotModeRef = useRef(false);
-    useEffect(() => {
-        if (conversationMode !== "bot") {
-            autoSelectedBotModeRef.current = false;
-            return;
-        }
-        if (botCluster.activeGroupId || activeCwd.startsWith(BOT_CWD_PREFIX)) return;
-        if (autoSelectedBotModeRef.current) return;
-        const primary = botCluster.bots[0];
-        if (!primary) return;
-        autoSelectedBotModeRef.current = true;
-        openBotDm(primary);
-    }, [activeCwd, botCluster.activeGroupId, botCluster.bots, conversationMode, openBotDm]);
-
     const activeGroup =
         conversationMode === "bot" && botCluster.activeGroupId
             ? botCluster.groups.find((group) => group.id === botCluster.activeGroupId)
             : undefined;
 
     const activeDrawerBot =
-        !botCluster.activeGroupId && activeCwd?.startsWith(BOT_CWD_PREFIX)
+        conversationMode === "bot" &&
+        !botCluster.activeGroupId &&
+        activeCwd?.startsWith(BOT_CWD_PREFIX)
             ? botCluster.bots.find((b) => makeBotCwd(b.id) === activeCwd)
             : undefined;
 

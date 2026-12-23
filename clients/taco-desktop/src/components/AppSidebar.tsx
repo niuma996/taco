@@ -44,6 +44,9 @@ export interface AppSidebarProps {
     configModal: ConfigModalState;
     wsApi: UseWorkspacesApi;
     conversationsPane: UseConversationsPaneResult;
+    channelFilter?: string | null;
+    onChannelFilterChange?: (filter: string | null) => void;
+    onSelectBotGroup?: () => void;
     sessionSearches: UseSessionSearchesResult;
     channelAvailability: ChannelAvailability;
     conversationActivity: ReturnType<typeof useConversationActivity>;
@@ -73,6 +76,9 @@ export function AppSidebar(props: AppSidebarProps) {
         configModal,
         wsApi,
         conversationsPane,
+        channelFilter,
+        onChannelFilterChange,
+        onSelectBotGroup,
         sessionSearches,
         channelAvailability,
         conversationActivity,
@@ -118,6 +124,7 @@ export function AppSidebar(props: AppSidebarProps) {
                     peerDmUnreadByBotId={botCluster.peerDmUnreadByBotId}
                     onSelectBot={openBotDm}
                     onSelectGroup={(group) => {
+                        onSelectBotGroup?.();
                         botCluster.setActiveGroupId(group.id);
                     }}
                     onNewBot={onNewBot}
@@ -148,6 +155,8 @@ export function AppSidebar(props: AppSidebarProps) {
                     conversations={conversations}
                     conversationsLoading={loading}
                     conversationsError={error}
+                    channelFilter={channelFilter}
+                    onChannelFilterChange={onChannelFilterChange}
                     searches={sessionSearches}
                     onOpenSession={openSessionTarget}
                     onLoadWorkspace={wsApi.ensureWorkspaceSessions}

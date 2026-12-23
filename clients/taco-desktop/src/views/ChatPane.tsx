@@ -493,7 +493,7 @@ export function ChatPane(props: ChatPaneProps) {
                             turns={skeletonTurns(loadingMeta?.messageCount)}
                             label={t("message.loadingSession")}
                         />
-                    ) : isEmptyChat ? (
+                    ) : loadingSession && !ws?.activeSession ? null : isEmptyChat ? (
                         <EmptyChatState />
                     ) : (
                         <>

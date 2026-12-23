@@ -825,4 +825,64 @@ describe("workspace removal menus", () => {
         expect(input.onDelete).toHaveBeenCalledWith({ cwd: "/repo/one", sessionId: "same-id" });
         expect(input.onRemoveWorkspace).not.toHaveBeenCalled();
     });
+
+    it("resets scrollTop when switching mode or channel filter", () => {
+        const input = props({ mode: "workspace", channelFilter: null });
+        const { container, rerender } = render(<Sidebar {...input} />);
+        const scrollEl = container.querySelector(".conversation-sidebar-scroll") as HTMLElement;
+        expect(scrollEl).toBeTruthy();
+
+        scrollEl.scrollTop = 320;
+        rerender(<Sidebar {...input} mode="im" channelFilter={null} />);
+        expect(scrollEl.scrollTop).toBe(0);
+
+        scrollEl.scrollTop = 240;
+        rerender(<Sidebar {...input} mode="im" channelFilter="wecom" />);
+        expect(scrollEl.scrollTop).toBe(0);
+
+        scrollEl.scrollTop = 180;
+        rerender(<Sidebar {...input} mode="workspace" channelFilter="wecom" />);
+        expect(scrollEl.scrollTop).toBe(0);
+    });
+
+    it("reveals the active target once on mode/selection change and skips repeat refreshes", () => {
+        const scrollIntoView = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scrollIntoView;
+        try {
+            const input = props({ mode: "workspace", activeCwd: "/repo/one" });
+            const { rerender } = render(<Sidebar {...input} />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+
+            // Same target re-render (e.g. background refresh) must not re-scroll.
+            rerender(<Sidebar {...input} />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+            // Switching to IM mode reveals the active IM row once.
+            const imCwd = makeImCwd("wecom", "alice", "chat-1");
+            rerender(<Sidebar {...input} mode="im" activeCwd={imCwd} />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(2);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+
+            // Refreshing the IM list for the same target must not re-scroll.
+            rerender(
+                <Sidebar
+                    {...input}
+                    mode="im"
+                    activeCwd={imCwd}
+                    conversations={[...(input.conversations ?? [])]}
+                />,
+            );
+            expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+            // Round-tripping channelFilter re-reveals the active IM row after scrollTop resets to 0.
+            rerender(<Sidebar {...input} mode="im" activeCwd={imCwd} channelFilter="feishu" />);
+            rerender(<Sidebar {...input} mode="im" activeCwd={imCwd} channelFilter={null} />);
+            expect(scrollIntoView).toHaveBeenCalledTimes(3);
+            expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
 });

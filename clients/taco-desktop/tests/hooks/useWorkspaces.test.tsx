@@ -14,7 +14,7 @@ import {
     type SessionSnapshot,
     type WorktreeHandoffParams,
 } from "@taco-ai/protocol";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, it, type Mock, vi } from "vitest";
 import { ToastProvider } from "../../src/components/ToastProvider";
@@ -86,11 +86,13 @@ describe("new-chat navigation", () => {
         source.activeSession = "source";
         source.listTotal = 1;
         act(() => result.current.dispatchWs({ type: "INIT", workspaces: { "/repo": source } }));
-        await act(async () => result.current.switchWorkspace("/repo"));
+        await act(async () => {
+            await result.current.openWorkspaceSession("/repo", "source");
+        });
         await act(async () => result.current.acceptWorktreeHandoff(handoff));
         assert.equal(result.current.activeCwd, handoff.workspace);
         assert.equal(result.current.workspaces[handoff.workspace]?.activeSession, "target");
-        assert.equal(vi.mocked(client.sessionAttach).mock.calls[0]?.[0].sessionId, "target");
+        assert.equal(vi.mocked(client.sessionAttach).mock.calls.at(-1)?.[0].sessionId, "target");
     });
 
     it("ignores a handoff after the user leaves its source conversation", async () => {
@@ -221,7 +223,7 @@ describe("new-chat navigation", () => {
             await act(async () => {
                 await result.current.switchWorkspace("/repo/a");
             });
-            let opening!: Promise<void>;
+            let opening!: Promise<boolean>;
             act(() => {
                 opening = result.current.attachSession("/repo/a", "chosen");
             });
@@ -798,7 +800,7 @@ describe("useWorkspacesFirstTurn.test.tsx", () => {
                 sessionPlanStateGet: vi.fn(async () => ({ active: false })),
             });
             const { result } = await renderSeeded(client);
-            let attaching!: Promise<void>;
+            let attaching!: Promise<boolean>;
             act(() => {
                 attaching = result.current.attachSession(CWD, "existing");
             });
@@ -844,9 +846,9 @@ describe("useWorkspacesFirstTurn.test.tsx", () => {
             await act(async () => {
                 await result.current.switchWorkspace(CWD);
             });
-            assert.equal(result.current.composerTarget.kind, "session");
-            if (result.current.composerTarget.kind === "session")
-                assert.equal(result.current.composerTarget.sessionId, "a1");
+            // Switching back to a workspace lands on its draft instead of restoring old history.
+            assert.equal(result.current.composerTarget.kind, "draft");
+            assert.equal(result.current.workspaces[CWD]?.activeSession, undefined);
         });
 
         it("creates a fresh conversation after deleting the last session", async () => {
@@ -953,6 +955,8 @@ describe("useWorkspacesSteer.test.tsx", () => {
                 total: 1,
             })),
             onWorkspaceEpochChanged: vi.fn(() => () => {}),
+            sessionAttach: vi.fn(async () => ({ execution: "idle" })),
+            sessionHistory: vi.fn(async () => ({ entries: [] })),
             sessionPrompt: vi.fn(async () => ({ assistantMessage: null })),
             sessionSteer: vi.fn(async () => ({ mode: "queued" as const, entryId: "e1" })),
             sessionAbort: vi.fn(async () => ({ status: "aborted" as const })),
@@ -974,7 +978,7 @@ describe("useWorkspacesSteer.test.tsx", () => {
             });
         });
         await act(async () => {
-            await view.result.current.switchWorkspace(CWD);
+            await view.result.current.openWorkspaceSession(CWD, SID);
         });
         return view;
     }
@@ -1540,7 +1544,7 @@ describe("useWorkspacesAttach.test.tsx", () => {
             });
             const { result } = await renderSeeded(client);
             let current = true;
-            let opening: Promise<void> | undefined;
+            let opening: Promise<boolean> | undefined;
 
             await act(async () => {
                 opening = result.current.openImConversation(IM_CWD, SID, () => current);
@@ -1555,6 +1559,163 @@ describe("useWorkspacesAttach.test.tsx", () => {
 
             assert.equal(result.current.activeCwd, CWD);
             assert.equal(result.current.workspaces[IM_CWD], undefined);
+        });
+
+        it("reuses unsent workspace draft ids across workspace switches and rotates on openNewSession", async () => {
+            const client = makeClient();
+            const { result } = await renderSeeded(client);
+            const firstTarget = result.current.composerTarget;
+            assert.equal(firstTarget.kind, "draft");
+            if (firstTarget.kind !== "draft") return;
+
+            await act(async () => {
+                result.current.dispatchWs({ type: "UPSERT_WORKSPACE", cwd: "/other" });
+                await result.current.enterWorkspaceDraft("/other");
+                await result.current.enterWorkspaceDraft(CWD);
+            });
+            assert.equal(result.current.composerTarget.kind, "draft");
+            if (result.current.composerTarget.kind === "draft") {
+                assert.equal(result.current.composerTarget.draftId, firstTarget.draftId);
+            }
+
+            await act(async () => {
+                await result.current.openNewSession(CWD);
+            });
+            assert.equal(result.current.composerTarget.kind, "draft");
+            if (result.current.composerTarget.kind === "draft") {
+                assert.notEqual(result.current.composerTarget.draftId, firstTarget.draftId);
+            }
+        });
+
+        it("enters loadingSessionId synchronously without flashing the target workspace's old session", async () => {
+            let resolveAttach!: () => void;
+            const client = makeClient({
+                sessionAttach: vi.fn(
+                    () =>
+                        new Promise((resolve) => {
+                            resolveAttach = () => resolve({ execution: "idle" });
+                        }),
+                ),
+                sessionHistory: vi.fn(async () => ({ entries: [] })),
+            });
+            const { result } = await renderSeeded(client);
+            const other = createEmptyWorkspace("/other");
+            other.activeSession = "old-session";
+            other.listTotal = 1;
+            other.sessions = [
+                { id: "old-session", createdAt: "2026-01-01T00:00:00.000Z" },
+                { id: "target-session", createdAt: "2026-01-02T00:00:00.000Z" },
+            ];
+            const currentWs = result.current.workspaces[CWD];
+            assert.ok(currentWs);
+            act(() =>
+                result.current.dispatchWs({
+                    type: "INIT",
+                    workspaces: { [CWD]: currentWs, "/other": other },
+                }),
+            );
+
+            let opening!: Promise<boolean>;
+            await act(async () => {
+                opening = result.current.openWorkspaceSession("/other", "target-session");
+                await Promise.resolve();
+            });
+
+            assert.equal(result.current.activeCwd, "/other");
+            assert.equal(result.current.workspaces["/other"]?.activeSession, undefined);
+            assert.equal(result.current.workspaces["/other"]?.loadingSessionId, "target-session");
+
+            await act(async () => {
+                resolveAttach();
+                assert.equal(await opening, true);
+            });
+            assert.equal(result.current.workspaces["/other"]?.activeSession, "target-session");
+            assert.equal(result.current.workspaces["/other"]?.loadingSessionId, undefined);
+        });
+
+        it("does not roll back activeCwd when openImConversation fails with rollbackOnFailure:false", async () => {
+            const client = makeClient({
+                sessionAttach: vi.fn(async () => {
+                    throw new Error("attach failed");
+                }),
+            });
+            const { result } = await renderSeeded(client);
+            let ok = true;
+            await act(async () => {
+                ok = await result.current.openImConversation(IM_CWD, SID, () => true, {
+                    rollbackOnFailure: false,
+                });
+            });
+            assert.equal(ok, false);
+            assert.equal(result.current.workspaces[IM_CWD], undefined);
+            // Still CWD because IM never activated before attach failed; must not overwrite with a different mode fallback.
+            assert.equal(result.current.activeCwd, CWD);
+        });
+
+        it("clears activeCwd instead of rolling back to previous mode when openBotWorkspace attach fails with rollbackOnFailure:false", async () => {
+            const botCwd = "bot://alpha";
+            const client = makeClient({
+                sessionAttach: vi.fn(async () => {
+                    throw new Error("bot attach failed");
+                }),
+            });
+            const { result } = await renderSeeded(client);
+            let ok = true;
+            await act(async () => {
+                ok = await result.current.openBotWorkspace(botCwd, "dm-1", () => true, {
+                    rollbackOnFailure: false,
+                });
+            });
+            assert.equal(ok, false);
+            assert.equal(result.current.activeCwd, "");
+            assert.equal(result.current.workspaces[botCwd], undefined);
+        });
+
+        it("clears previous bot activeSession synchronously before attach finishes when switching to main DM", async () => {
+            const botCwd = "bot://alpha";
+            let resolveAttach!: () => void;
+            const client = makeClient({
+                sessionAttach: vi.fn(
+                    () =>
+                        new Promise((resolve) => {
+                            resolveAttach = () => resolve({ execution: "idle" });
+                        }),
+                ),
+                sessionHistory: vi.fn(async () => ({ entries: [] })),
+            });
+            const { result } = await renderSeeded(client);
+            const botWs = createEmptyWorkspace(botCwd);
+            botWs.activeSession = "sched-1";
+            botWs.listTotal = 2;
+            botWs.sessions = [
+                { id: "sched-1", createdAt: "2026-01-01T00:00:00.000Z" },
+                { id: "dm-1", createdAt: "2026-01-02T00:00:00.000Z" },
+            ];
+            const currentWs = result.current.workspaces[CWD];
+            assert.ok(currentWs);
+            act(() =>
+                result.current.dispatchWs({
+                    type: "INIT",
+                    workspaces: { [CWD]: currentWs, [botCwd]: botWs },
+                }),
+            );
+
+            let opening!: Promise<boolean>;
+            await act(async () => {
+                opening = result.current.openBotWorkspace(botCwd, "dm-1");
+                await Promise.resolve();
+            });
+
+            assert.equal(result.current.activeCwd, botCwd);
+            assert.equal(result.current.workspaces[botCwd]?.activeSession, undefined);
+            assert.equal(result.current.workspaces[botCwd]?.loadingSessionId, "dm-1");
+
+            await act(async () => {
+                resolveAttach();
+                assert.equal(await opening, true);
+            });
+            assert.equal(result.current.workspaces[botCwd]?.activeSession, "dm-1");
+            assert.equal(result.current.workspaces[botCwd]?.loadingSessionId, undefined);
         });
     });
 });
@@ -1958,4 +2119,54 @@ it("drops retired permission replay after replacement but accepts current reques
         Object.keys(result.current.workspaces["/w"]?.pendingCommandPermissions ?? {}),
         ["new"],
     );
+});
+
+it("loads a newly upserted workspace immediately when a child useEffect calls ensureWorkspaceSessions", async () => {
+    const sessionList = vi.fn(async () => ({ sessions: [], total: 0 }));
+    const client = {
+        start: vi.fn(async () => {}),
+        sessionList,
+        onConnectionReady: vi.fn(() => () => {}),
+        onWorkspaceEpochChanged: vi.fn(() => () => {}),
+    } as unknown as TacoClient;
+    const requested = new Set<string>();
+    let latestApi!: ReturnType<typeof useWorkspaces>;
+
+    function ChildLoader({
+        workspaces,
+        ensureWorkspaceSessions,
+    }: {
+        workspaces: ReturnType<typeof useWorkspaces>["workspaces"];
+        ensureWorkspaceSessions: ReturnType<typeof useWorkspaces>["ensureWorkspaceSessions"];
+    }) {
+        useEffect(() => {
+            if (workspaces["/restored"] && !requested.has("/restored")) {
+                requested.add("/restored");
+                void ensureWorkspaceSessions("/restored");
+            }
+        }, [ensureWorkspaceSessions, workspaces]);
+        return null;
+    }
+
+    function Parent() {
+        const wsApi = useWorkspaces(client);
+        latestApi = wsApi;
+        return (
+            <ChildLoader
+                workspaces={wsApi.workspaces}
+                ensureWorkspaceSessions={wsApi.ensureWorkspaceSessions}
+            />
+        );
+    }
+
+    render(<Parent />);
+
+    await act(async () => {
+        latestApi.dispatchWs({ type: "UPSERT_WORKSPACE", cwd: "/restored" });
+    });
+
+    await waitFor(() => {
+        assert.equal(sessionList.mock.calls.length, 1);
+        assert.equal(latestApi.workspaces["/restored"]?.listTotal, 0);
+    });
 });
