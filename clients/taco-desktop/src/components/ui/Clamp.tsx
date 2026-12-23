@@ -1,20 +1,7 @@
 /**
- * Clamp — long text collapsed to `lines` lines with an ellipsis, expanding in
- * place when clicked.
- *
- * The toggle only appears when the text actually overflows. A clamped box
- * reports its truncated height as both scrollHeight and clientHeight, so the
- * usual `scrollHeight > clientHeight` test never fires; the measurement here
- * lifts the clamp to read the full height, then restores it to read the
- * visible one.
- *
- * The cap is applied from the first layout, before anything is known about
- * overflow; the toggle only appears once the text turns out to overflow. The
- * two cannot be linked, or the measurement would compare an uncapped box
- * against itself.
- *
- * No labels: the button's own text is its label, so this stays free of i18n
- * coupling (`ui/` has no locale).
+ * Clamp — collapses long text to lines with ellipsis; click expands in place.
+ * Overflow toggle only shown when overflowing: a clamped box reports equal scrollHeight/clientHeight, so measure full height by lifting clamp then restoring (cap applied from first layout and kept independent of toggle state).
+ * Text itself is button label — no i18n strings in ui/.
  */
 
 import {

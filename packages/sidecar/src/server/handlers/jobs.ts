@@ -1,13 +1,5 @@
 /**
- * jobs.* handler — process-level scheduler API. Lives alongside the
- * other handlers/ entries but is registered last in methods.ts so its
- * `jobs` field on ServerRpcSurface is always populated by the time a
- * client can call it (initialize handshake gates non-init RPCs).
- *
- * The method names and wire shapes live in `@taco-ai/protocol`, so the
- * sidecar, the desktop and the contract table all read the same strings.
- * The schemas come from the contract table too, which is why no method
- * passes one here.
+ * jobs.* handlers — process-level scheduler API, registered last in methods.ts so ServerRpcSurface.jobs populated before clients can call (initialize gates non-init RPCs). Names/shapes/schemas all from @taco-ai/protocol contract table (none redeclared).
  */
 
 import type {

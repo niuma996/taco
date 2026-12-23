@@ -1,22 +1,6 @@
 /**
- * Branch-scoped session reads.
- *
- * pi 0.85 split entry queries into two shapes with different traversal:
- *
- *   - `Session.findEntries(EntryQuery, ctx)` scans the whole append log by
- *     sequence. It does NOT follow the parent chain, so a forked or
- *     navigated session returns entries that are not on the current branch.
- *   - `Branch.findEntries(BranchScan, ctx)` walks the parent chain from the
- *     branch tip. This is what pre-0.85 `session.getBranch()` did.
- *
- * Every sidecar caller wants the branch semantics: "the conversation as it
- * currently stands". Getting this wrong is silent — the wrong entries come
- * back rather than an error — so branch reads are funnelled through here
- * instead of being spelled out per call site.
- *
- * Lane names and branch names are the same namespace in pi 0.85: a lane
- * stores its tip under `branchTip(<lane name>)`, so the harness's default
- * "main" lane is branch "main".
+ * Branch-scoped session reads — funnel all sidecar branch reads here.
+ * pi 0.85 Session.findEntries scans whole append log ignoring parent chain (wrong on forked/navigated sessions, silent data error); Branch.findEntries walks parent chain from tip (correct semantics). Lane name = branch namespace via branchTip(<lane name>) (default 'main').
  */
 
 import { harnessContext } from "../../lib/harnessContext.ts";
@@ -29,14 +13,7 @@ import { createBranchSummaryMessage, createCompactionSummaryMessage } from "../p
 export const MAIN_BRANCH = "main";
 
 /**
- * All entries on the session's main branch, oldest-first.
- *
- * `Branch.findEntries` defaults to `newestFirst`; every caller (context
- * assembly, compaction cut-points, fork history) depends on oldest-first,
- * so ask for it explicitly rather than reversing afterwards.
- *
- * Returns `[]` when the branch does not exist yet — a session that has been
- * created but never written to has no tip.
+ * findBranchEntries — oldest-first entries on main branch (Branch.findEntries defaults newestFirst, so explicit oldestFirst avoids reversing). Returns [] when branch tip not yet created.
  */
 export async function findBranchEntries(
     session: Session,
@@ -75,18 +52,8 @@ function isContextMessage(message: AgentMessage): boolean {
 }
 
 /**
- * Project one entry to the messages it contributes to model context.
- *
- * Mirrors pi's internal `sessionEntryToContextMessages`. pi does not export
- * that function (still absent from the public barrel through 0.86.1 — `./harness/session` omits `context.ts`), so
- * the projection is reproduced here from the public message builders. Custom
- * entries contribute nothing — sidecar tags inject their own text via context
- * hooks rather than through entry projection, unlike pi's own
- * `buildSessionContext`, which would run a caller-supplied `entryProjector`
- * for a custom entry's `customType`. Delete this reimplementation (and the
- * compaction-cutoff loop in `buildBranchContext` below) once pi exports
- * `sessionEntryToContextMessages` / `buildContextEntries` — requested in
- * https://github.com/earendil-works/pi/issues/9309.
+ * Local reproduction of pi unexported sessionEntryToContextMessages (still absent through 0.86.1): custom entries project to [] because sidecar tags inject via context hooks (unlike pi entryProjector/buildSessionContext).
+ * Remove this and buildBranchContext cutoff loop once pi exports sessionEntryToContextMessages/buildContextEntries (pi issue #9309).
  */
 function entryToContextMessages(entry: Entry): AgentMessage[] {
     switch (entry.type) {

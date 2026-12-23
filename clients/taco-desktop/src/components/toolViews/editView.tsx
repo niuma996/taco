@@ -1,15 +1,6 @@
 /**
- * edit tool view — git-style diff blocks.
- *
- * Input: `tool.args` = `{ path, edits: [{ oldText, newText }] }`. The array
- * form is supported; other shapes fall back to a localized "applying edits…".
- * Output: `tool.resultText`, rebuilt through i18n on success — see below.
- *
- * Line numbers are read from `tool.details.patch` — the unified diff the server
- * already computed against the real file. `args.edits` only carries old→new
- * text pairs with no position, so it cannot say *where* a change landed; it
- * renders the fallback block (per-edit relative numbers) until the patch
- * arrives, which is the whole duration of a running call.
+ * edit tool view — git-style diff blocks from tool.args { path, edits: [{oldText,newText}] } (other shapes show localized applying-edits fallback); resultText rebuilt via i18n on success.
+ * Line numbers come from server-computed unified diff in tool.details.patch; args.edits has no positions so renders relative-number fallback until patch arrives (running duration).
  */
 
 import { useT } from "../../i18n/useI18n";

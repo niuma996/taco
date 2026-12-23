@@ -1,17 +1,6 @@
 /**
- * Dream plan — the consolidation actions one LLM call proposes for a
- * workspace, plus the mechanical checks every plan must pass before it can
- * touch a topic file.
- *
- * Three actions, nothing else:
- *   merge   — fold ≥2 topics into one topic with a fresh id; sources are archived
- *   rewrite — replace one topic's content (tighten, fix a contradiction)
- *   archive — retire one topic, with a reason
- * Topics no action names are kept as they are.
- *
- * The model never writes files. It submits a structured plan; `validateDreamPlan` rejects
- * the whole plan on any inconsistency, so a half-understood plan cannot be
- * partially applied.
+ * Dream plan — one LLM call's proposed actions: merge (≥2 topics → fresh id, sources archived), rewrite (replace content), archive (retire with reason); unnamed topics kept.
+ * Model never writes files; validateDreamPlan rejects whole plan on any inconsistency so half-understood plans never partially apply.
  */
 
 import type { MemoryEntry, MemoryEntryType } from "../types.ts";
@@ -394,17 +383,8 @@ export function validateDreamPlan(
 }
 
 /**
- * Bring a plan under the retirement cap by dropping later actions.
- *
- * Rejecting the whole plan for this one overreach throws away every valid
- * merge, rewrite and archive it also proposed — and a workspace large enough
- * to hit the cap would fail that way on every scheduled run. Archives go
- * first: a stale topic can wait for the next run, and merges carry their
- * sources' facts forward. Only if archives alone cannot make room are merges
- * dropped, from the end of the plan.
- *
- * Retirement counts are computed as `validateDreamPlan` counts them, so the
- * trimmed plan is guaranteed to pass that check.
+ * capRetirement — brings plan under retirement cap by dropping actions rather than rejecting whole plan (which would discard valid merges/writes every run on large workspaces).
+ * Drops archives first (stale can wait), then merges from end only if archives alone can't free room. Counts match validateDreamPlan.
  */
 export function capRetirement(
     actions: readonly DreamAction[],

@@ -1,16 +1,7 @@
 #!/usr/bin/env node
 /**
- * taco CLI — Node shim that locates the ESM dispatcher and spawns it.
- *
- * This file is CJS so npm `bin` entries can bootstrap the ESM runtime
- * without a `--loader` flag. Resolution order:
- *   1. TACO_CLI_ENTRY env var — an explicit path to a compiled bundle.
- *   2. ../lib/index.ts via a locally resolvable tsx loader — the repo-dev
- *      path. Preferred over dist/ so launcher edits apply without a rebuild,
- *      and so we never spawn tsx/dist/cli.mjs (it re-forks node).
- *   3. ../dist/taco.mjs — the esbuild bundle produced by `pnpm build`,
- *      which is what ships in the published package and runs under plain
- *      Node (no tsx).
+ * taco CLI CJS shim spawning ESM dispatcher (CJS lets npm bin bootstrap ESM without --loader).
+ * Resolution: TACO_CLI_ENTRY → ../lib/index.ts via local tsx loader (repo dev, no tsx/cli.mjs re-fork, edits need no rebuild) → ../dist/taco.mjs esbuild bundle (published package, plain Node).
  */
 
 const path = require("node:path");

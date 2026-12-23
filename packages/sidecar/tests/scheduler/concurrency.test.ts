@@ -1,20 +1,5 @@
 /**
- * concurrency.test.ts — concurrency and fault-recovery coverage for the
- * scheduler stack. Each test below targets a specific bug class:
- *
- *   - Concurrent `save` writes on the same job from independent
- *     callers must serialise — every committed value is the latest
- *     sent at write time, no torn writes, no missing entries.
- *   - `update` racing with an `invoke` that mutates `pinnedSessionId`
- *     must not lose the pin write — that's the ABA P2-1 closes.
- *   - `delete` while a fire is in flight must drop the lock file so
- *     the next run can acquire it (P2-4 contract).
- *   - A fire that exceeds `fireTimeoutMs` must still release the lock
- *     eventually so the next tick can re-enter — currently the runner
- *     keeps the lock until the slow invoke settles, and a subsequent
- *     fire gets rejected. We assert the next tick after settle succeeds.
- *   - A write from an actor outside the job's scope must throw, not
- *     silently no-op, and must leave the stored job untouched.
+ * Scheduler concurrency/fault tests: concurrent save serialized without torn/missing writes; update vs pinSessionId mutation no ABA loss; delete mid-fire drops lock; fireTimeoutMs still releases after invoke settles so next tick succeeds; out-of-scope actor write throws leaving job untouched.
  */
 
 import { ok, rejects, strictEqual } from "node:assert/strict";
@@ -234,17 +219,7 @@ test("a job deleted mid-fire does not resurrect on the next tick", async () => {
 });
 
 test("fire timeout surfaces as err and rejects overlapping fires", async () => {
-    // The runner treats a fire that exceeds fireTimeoutMs as a
-    // failure but KEEPS the lock until the in-flight invoke
-    // resolves, so a hung invoke can't be cancelled out from under
-    // itself. Pin the observable contract:
-    //   1. The first runNow rejects with a "fire timeout" error
-    //      and the corresponding err history entry is written.
-    //   2. A second overlapping runNow is rejected (returns false)
-    //      because the lock is still held.
-    // We use a quick invoke that resolves on its own so the
-    // runner's finally path settles and the test can exit cleanly
-    // without depending on an external release signal.
+    // Pins fireTimeoutMs contract: 1) slow fire rejects with fire timeout and writes err history entry; 2) overlapping runNow rejected (false) because runner keeps lock until invoke settles. Uses self-resolving invoke so finally settles cleanly.
     await withTmp(async (dir) => {
         const store = new JobStore(dir);
         await store.save(sampleJob("slow", { enabled: false }));

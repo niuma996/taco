@@ -1,15 +1,6 @@
 /**
- * LLM Dump — floating entry button + expanded panel.
- *
- * `LlmDumpFab` is the always-visible entry point: a translucent icon button
- * floating above the input area. `LlmDumpPanel` is the expanded state: one
- * `<details>` per turn, centered on screen. `LlmDumpDock` owns the open state
- * and the drag positions; App.tsx composes it and hands it to ChatPane as an
- * opaque slot.
- *
- * Drag positions are held per-surface (`fabPos`, `panelPos`) so dragging one
- * doesn't move the other; both start at a CSS anchor and switch to inline
- * `position: fixed + left/top` only after the user actually drags them.
+ * LLM Dump — floating FAB (LlmDumpFab), expanded panel (LlmDumpPanel, one <details> per turn), and dock (LlmDumpDock) owning open state and drag positions.
+ * fabPos and panelPos are independent: CSS-anchored until first drag, then inline position:fixed with left/top.
  */
 
 import { Bug } from "lucide-react";

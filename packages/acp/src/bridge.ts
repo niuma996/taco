@@ -1,12 +1,6 @@
 /**
- * TacoAcpBridge — the ACP Agent implementation backed by the Taco daemon.
- *
- * One ACP connection maps onto the already-running single-instance daemon:
- * `session/new` and `session/load` create/attach a Taco session (with the
- * client's `mcpServers` mounted as the session's ephemeral MCP servers), and
- * the daemon's session pushes are translated into ACP `session/update`
- * notifications. Permission prompts are the one reverse direction: a Taco
- * `command_permission.requested` push becomes an ACP `session/request_permission`.
+ * TacoAcpBridge — ACP Agent implementation over one connection to the running daemon.
+ * session/new and session/load create/attach Taco session with client mcpServers mounted ephemeral; daemon pushes translate to ACP session/update, and command_permission.requested pushes become ACP session/request_permission.
  */
 
 import { createRequire } from "node:module";

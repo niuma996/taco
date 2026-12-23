@@ -9,18 +9,9 @@ const WINDOW_STEP = 40;
 const ANCHOR_HOLD_MS = 2000;
 
 /**
- * Render only the tail of a long conversation, expanding toward older rows on
- * demand.
- *
- * Every assistant row runs the remark → shiki pipeline on mount, so opening a
- * long session used to block the main thread for seconds. The window starts
- * `WINDOW_STEP` rows from the end, snapped back to a turn start, and resets
- * when `sessionId` changes. The start index stays fixed while new rows append,
- * so streaming never unmounts rows above the viewport.
- *
- * Expanding keeps the viewport on the same content: markdown resolves after
- * mount and grows the new rows, so the distance from the bottom is re-pinned on
- * each DOM mutation until the user scrolls or `ANCHOR_HOLD_MS` passes.
+ * Render only tail WINDOW_STEP rows (snapped to turn start) of long chats; resets on sessionId change, start index fixed while appending so streaming never unmounts above-viewport rows.
+ * Avoids seconds of main-thread remark→shiki mount cost on session open.
+ * Expanding re-pins distance from bottom on DOM mutations until user scrolls or ANCHOR_HOLD_MS elapses (markdown grows after mount).
  */
 export function useMessageWindow(
     messages: readonly UiMessage[],

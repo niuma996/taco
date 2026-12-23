@@ -1,12 +1,6 @@
 /**
- * memory tool — read an authorized topic or add / replace / remove a current topic.
- * Single tool with action dispatch (hermes builtin style).
- *
- * Routes through the `memory.upsert` RPC rather than the store directly — the
- * handler is the single point of validation and boundary enforcement.
- *
- * The harness injects `workspace` + `call` via `toolContext` (see
- * `tools/context.ts`); the schema only carries business fields.
+ * memory tool — single action-dispatched tool for authorized topic read/add/replace/remove (hermes style).
+ * Routes via memory.upsert RPC (handler is single validation/boundary point, not direct store); workspace + call injected via toolContext so schema only carries business fields.
  */
 
 import {

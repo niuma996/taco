@@ -1,16 +1,6 @@
 /**
- * Forked-context rendering — the transcript block a `context: fork` subagent
- * receives so it can see the parent conversation it was spawned from. The
- * block is persisted at spawn time so `chatToAgent` resumes byte-identically.
- *
- * Parent text is reproduced verbatim — no redaction runs over it. Deliberate:
- * fidelity is the point of a fork. The exposure is duplication inside one
- * trust domain, not egress — the child shares the parent's workspace and
- * `sessionsRoot`, and `session.list` hides subagent sessions.
- *
- * TODO(redaction): a fork that crosses a trust boundary needs a redaction pass;
- * `hideWorkspacePath` only changes prompt path semantics and does not redact
- * free text.
+ * Forked-context block for `context: fork` subagents; persisted at spawn so chatToAgent resumes byte-identically.
+ * Parent text verbatim (no redaction — child shares parent workspace/trust domain, sessionsRoot, session.list hides subagents; cross-trust forks need redaction — TODO(redaction)). Path note: hideWorkspacePath only changes path semantics, not text redaction.
  */
 
 import type { Entry } from "../runtime/pi/types.ts";
@@ -34,18 +24,8 @@ export function resolveContextMode(
 }
 
 /**
- * Token budget for the forked-context block.
- *
- * Sized against compaction, not against the raw window: the controller fires
- * compact at contextWindow * threshold (0.7 by default), so on the smallest
- * common window (200k) the child may reach 140k before compacting. A 24k block
- * plus the child's own system prompt leaves >80k of working room, so a fork
- * never starts one turn away from a compact.
- *
- * Budgeted in estimated tokens rather than raw characters because transcripts
- * mix Chinese prose with English code: under a fixed char cap the same number
- * of chars would be ~4x as many tokens of Chinese as of code, truncating
- * Chinese-heavy forks far more aggressively for no reason.
+ * FORK_CONTEXT_MAX_TOKENS (24k) budgeted in estimated tokens vs compaction threshold (0.7 of 200k window = 140k → leaves >80k working room before compact).
+ * Token-based rather than char cap because Chinese prose tokenizes ~4x denser than English code (char cap would truncate Chinese-heavy forks disproportionately).
  */
 const FORK_CONTEXT_MAX_TOKENS = 24_000;
 

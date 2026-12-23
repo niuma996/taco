@@ -1,22 +1,7 @@
 /**
- * Workspace association types — the directories a workspace may reach beyond
- * its own root.
- *
- * A workspace's tool permissions are rooted at a set of directories:
- *
- *   roots[0]  the workspace's own root (its cwd) — relative paths resolve here
- *   roots[1..] associated directories — absolute-path access only
- *
- * The distinction matters because `executionCwd` is the cwd: shell runs
- * there, relative paths resolve against it, and the fs tools' containment
- * check anchors there. An associated directory is a peer of that root for
- * permission purposes, but never a cwd — a relative path still means
- * "relative to the workspace root".
- *
- * Storage is keyed by *scope* rather than by workspace alone, because the
- * admin picks the granularity: a whole IM channel, one peer directory inside
- * it, or one conversation. The effective precedence is workspace
- * (conversation), then peer, then channel.
+ * Workspace association types — directories a workspace may reach beyond its root.
+ * roots[0] = workspace cwd (shell cwd, relative paths resolve here, fs containment anchored here); roots[1..] = associated dirs (absolute-path access only, never cwd).
+ * Storage keyed by scope granularity: conversation, peer, or channel; precedence workspace(conversation) > peer > channel.
  */
 
 import type { ParamsOf } from "./rpcContract/types.js";
@@ -45,15 +30,8 @@ export {
 } from "./workspaceNames.js";
 
 /**
- * Which level an association set is stored at.
- *
- * - `workspace` — one workspace: a filesystem cwd, or one IM conversation
- *   (`im://<channelId>/<peerId>/<chatId>`).
- * - `peer` — every conversation under one channel/peer directory.
- * - `channel` — every conversation on one IM channel.
- *
- * The union is derived from `WORKSPACE_ASSOCIATION_SCOPES` so the wire enum
- * and this type cannot drift.
+ * Association scope: workspace (one cwd or one IM conversation im://channel/peer/chat), peer (conversations under one channel/peer dir), channel (all conversations on channel).
+ * Union derived from WORKSPACE_ASSOCIATION_SCOPES so wire enum and type cannot drift.
  */
 
 /** Stable storage id for a channel/peer directory. */

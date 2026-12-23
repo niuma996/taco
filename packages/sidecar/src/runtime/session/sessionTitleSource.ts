@@ -1,17 +1,6 @@
 /**
- * Session title provenance — "who last set this session's title."
- *
- * `pi.session.name` is a bare last-write-wins string with no origin tag, so
- * the auto-title logic (a 60-char truncation of the latest user message)
- * cannot tell its own writes apart from an explicit `session.rename`.
- *
- * Three sources: "placeholder" (that truncation, written on every prompt and
- * refused once a summary or rename holds the title), "summary" (the LLM title,
- * which replaces a placeholder or an earlier summary), and "user" (an explicit
- * `session.rename` — terminal, untouched by either auto-writer).
- * Keep this as a separate value record: `writeSessionFacts` replaces the whole
- * facts record, so folding provenance into it would erase it on an unrelated
- * facts write.
+ * Session titleSource provenance — separate value record distinguishing 'placeholder' (60-char truncation on prompt), 'summary' (LLM title), 'user' (explicit rename, terminal) since pi.session.name has no origin tag.
+ * Kept separate from facts record because writeSessionFacts replaces whole facts record (folding would erase provenance).
  */
 
 import { harnessContext } from "../../lib/harnessContext.ts";

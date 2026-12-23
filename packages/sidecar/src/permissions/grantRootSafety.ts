@@ -1,17 +1,6 @@
 /**
- * The roots a workspace may never be granted.
- *
- * Two features hand the agent a directory beyond its own root:
- *   - an associated directory (the "关联目录" grant), and
- *   - an IM workspace's execution directory (the policy's "指定目录").
- *
- * Both widen what the model can read and write, so both are held to the same
- * rules. While these rules lived only in the association store, the policy's
- * custom execution directory was a way around all of them: it BECOMES the
- * IM workspace's root, and that root is what the read/write fence measures
- * against. A grant to $TACO_HOME therefore let the model read the API keys
- * in taco.json and rewrite the shell permission rules — silently, because
- * the policy path had no equivalent of the association store's checks.
+ * Shared forbidden-grant rules for associated directories AND IM custom execution dirs (both become or widen roots measured by read/write fences).
+ * Prevents granting $TACO_HOME (API keys in taco.json + shell rules — could disable approvals) when policy path previously bypassed association-store checks.
  */
 
 import * as fs from "node:fs";
@@ -55,16 +44,8 @@ export function isSameOrInside(candidate: string, ancestor: string): boolean {
 }
 
 /**
- * Check a directory against the roots that are never a valid grant:
- *
- *   - $TACO_HOME, in either direction. It holds taco.json (the provider API
- *     keys and the shell permission rules) and the session store, so a grant
- *     that reaches it lets the model turn off every later approval.
- *   - the filesystem root and the home directory — the two places where
- *     "a directory" means "everything".
- *
- * The reason is phrased to follow a subject, so callers can prefix it with
- * what they were checking ("root must …" / "execution directory must …").
+ * checkGrantRootSafety — rejects non-absolute or unsafe grant roots: $TACO_HOME (taco.json keys/rules and sessions — grant lets model disable approvals) and filesystem root / home dir ('everything' dirs).
+ * Reason phrased to follow caller subject prefix.
  */
 export function checkGrantRootSafety(root: string): GrantRootVerdict {
     if (!path.isAbsolute(root)) {

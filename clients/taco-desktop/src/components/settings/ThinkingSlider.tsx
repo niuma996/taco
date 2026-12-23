@@ -1,12 +1,5 @@
 /**
- * ThinkingSlider — discrete horizontal slider over THINKING_LEVELS.
- *
- * Renders the shared ui/Slider with one mark per level and a center-aligned
- * current-level label. The slider value is the level index; aria-valuetext
- * carries the level name. Left end = off, right end = highest.
- *
- * `levels` narrows the offered set — the auxiliary model only exposes the
- * low levels, where a full seven-stop slider would be noise.
+ * ThinkingSlider — discrete ui/Slider over THINKING_LEVELS (value = index, aria-valuetext = level name, center label); left off, right highest. Optional levels narrows stops (aux model uses low levels).
  */
 
 import type { ThinkingLevel } from "@taco-ai/protocol";

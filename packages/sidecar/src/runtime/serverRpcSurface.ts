@@ -78,16 +78,7 @@ export interface ChannelControl {
 }
 
 /**
- * The workspace directory-association operations the `workspace.associations.*`
- * handlers need. Mirrors `ImPolicyControl`: handlers reach this through
- * `server.associations`, not through the store.
- *
- * The store itself is file-backed and read on every use, so the *enforcement*
- * of a change is immediate everywhere in the process — no invalidation
- * needed. What the control adds is the push fan-out: the server that owns
- * the affected workspaces is the one that can address them, and in daemon
- * mode the IM workspaces live on the resident host rather than on the
- * connection server that received the request.
+ * WorkspaceAssociationsControl — workspace.associations.* handler surface (server.associations). Store file-backed read-per-use so enforcement is immediate without cache invalidation; control adds push fan-out from server owning affected workspaces (IM workspaces live on resident daemon host, not connection server receiving request).
  */
 export interface WorkspaceAssociationsControl {
     get(key: WorkspaceAssociationKey): WorkspaceAssociationResolution;
@@ -123,15 +114,7 @@ export interface ImPolicyControl {
 }
 
 /**
- * Scheduler-facing operations exposed to the `jobs.*` RPC handlers. The
- * store + scheduler live behind this interface so handlers don't reach
- * into scheduler internals; SidecarServer implements the contract using
- * the JobStore + Scheduler that runDaemon constructed at startup.
- *
- * Every method takes an optional `actor` so the server can enforce
- * IM-scope (caller's channelId + peerId must match the job) vs IDE-scope
- * (caller's workspace must match the job's args.workspace). `undefined`
- * means legacy / admin caller — all jobs are visible and modifiable.
+ * JobsControl — jobs.* handler surface over store+scheduler (implemented by SidecarServer from runDaemon JobStore/Scheduler). Optional actor enforces IM scope (channelId+peerId match job) vs IDE scope (workspace match); undefined = legacy/admin sees all.
  */
 export interface JobsControl {
     list(actor?: Actor): Promise<Job[]>;

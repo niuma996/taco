@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 /**
- * prepareCiInstall.mjs — make packages/sidecar/package.json installable on CI.
- *
- * The sidecar lists its per-platform runtimes (@taco-ai/sidecar-<platform>) as
- * optionalDependencies, but those packages only exist on the npm registry once
- * a sidecar-v* release has published them, so pnpm cannot record them in
- * pnpm-lock.yaml and --frozen-lockfile aborts on the specifier mismatch.
- * Stripping them before install keeps the lockfile check honest for every
- * other dependency. The edit is confined to the runner's ephemeral checkout.
+ * prepareCiInstall.mjs — strips optionalDependencies @taco-ai/sidecar-<platform> from packages/sidecar/package.json on CI runner before install (packages unpublished until release so absent from lockfile, which breaks --frozen-lockfile; strips them to keep other deps lockfile-honest; runner ephemeral checkout only).
  */
 
 import { readFileSync, writeFileSync } from "node:fs";

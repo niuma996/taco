@@ -1,18 +1,6 @@
 /**
- * controlNode — minimal JSON-RPC client for the sidecar's control socket.
- *
- * A separate NDJSON stream from the data channel (one JSON-RPC 2.0 object
- * per line):
- *
- *   Request:  {"jsonrpc": "2.0", "method": "control.X", "params"?: ..., "id": <number>}
- *   Response: {"jsonrpc": "2.0", "result": ..., "id": <number>}
- *              | {"jsonrpc": "2.0", "error": {"code", "message", "data"?: ...}, "id": <number>}
- *
- * Separate because a stuck / half-closed data socket must not block the
- * liveness check (`control.ping`) or shutdown (`control.shutdown`).
- *
- * The timeout closes the socket, so a slow / unresponsive daemon does not
- * leak file descriptors.
+ * controlNode — minimal NDJSON JSON-RPC 2.0 client for sidecar control socket (control.X methods).
+ * Separate from data socket so stuck data stream cannot block liveness (control.ping) or shutdown (control.shutdown). Timeout closes socket to avoid fd leaks on unresponsive daemon.
  */
 
 import { connect, type Socket } from "node:net";

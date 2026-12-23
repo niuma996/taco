@@ -1,21 +1,7 @@
 /**
- * `instructions` tag — context hook.
- *
- * Resolves the workspace's CLAUDE.md / AGENTS.md / DESIGN.md against the
- * configured priority chain, wraps each found file as an independent
- * `<instructions source="…">…</instructions>` block, and appends them when
- * they are missing from the window (or the on-disk content has changed).
- *
- * Configuration is **lazy**: `getConfig()` is called on every hook invocation
- * so a `settings.write` patch to `taco.json: instructions` takes effect on the
- * next turn without restarting the sidecar. Compaction drops the tag, so the
- * next call after a compact re-injects. Unchanged content already in the
- * window is not re-appended — that used to be `throttleByContent`, whose skip
- * deleted `messages[0]` and busted the prompt-cache prefix.
- *
- * Subagent inheritance is handled separately at the system-prompt level by
- * `WorkspaceRuntime` / `AgentSpawner` — this hook only fires in the parent
- * session's context window.
+ * instructions context tag — wraps CLAUDE.md/AGENTS.md/DESIGN.md by priority chain as separate <instructions source="…"> blocks, appended when missing or changed on disk.
+ * Config lazy via getConfig() each call (settings.write applies next turn without restart); compaction drops tag so re-injected after compact; unchanged window content not re-appended (old throttleByContent skip deleted messages[0] and broke prefix cache).
+ * Subagent inheritance handled separately at system-prompt level by WorkspaceRuntime/AgentSpawner.
  */
 
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
@@ -43,16 +29,8 @@ export interface BuildInstructionsContextHookOptions {
 }
 
 /**
- * Build a `context` hook that appends the `<instructions>` blocks when they
- * are missing from the window or the on-disk content has changed. Compaction
- * drops the tag (`compression.kind === "drop"`), so the next call after a
- * compact re-injects. Returns `undefined` when there is nothing new to add.
- *
- * Synchronous on purpose — `resolveInstructions` is a pure disk-read helper
- * with no awaits. Keeping this hook sync lets the `contextHookStack`
- * regression test (which exercises the
- * emitHook last-writer-wins semantics with a synchronous `for` loop) see the
- * `event.messages` mutation immediately.
+ * buildInstructionsContextHook — appends <instructions> blocks when missing/changed, returns undefined when nothing to add (compression kind drop → re-injected after compact).
+ * Deliberately synchronous: resolveInstructions sync disk read; contextHookStack test relies on synchronous emitHook loop seeing immediate event.messages mutation.
  */
 export function buildInstructionsContextHook(
     opts: BuildInstructionsContextHookOptions,

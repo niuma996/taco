@@ -1,19 +1,6 @@
 /**
- * Replayed-response gate for `command: true` RPCs.
- *
- * Owns three concerns that share one TTL budget:
- *   1. outcome caching — a retry with the same commandId and the same
- *      params replays the original outcome instead of re-executing;
- *   2. conflict rejection — the same commandId with different params is
- *      a `command_id_conflict`, not a replay;
- *   3. the one-active-turn-per-session gate (`turnStart: true` methods).
- *
- * Split out of `SidecarServer` because this is a self-contained
- * cache/concurrency policy with zero knowledge of workspaces, channels,
- * or sessions — the caller supplies key/fingerprint strings and an
- * executor, and converts the returned markers into wire error frames
- * (their message strings are client-facing contract, asserted verbatim
- * by `commandIdempotency.test.ts`).
+ * CommandIdempotency — replay/conflict gate for command:true RPCs on one TTL budget: same commandId+same params replays cached outcome; same commandId+different params rejects command_id_conflict; also enforces one-active-turn-per-session (turnStart:true).
+ * Self-contained cache/concurrency policy (caller supplies key/fingerprint/executor and maps markers to wire error strings — client-facing contract asserted verbatim by commandIdempotency.test.ts).
  */
 
 import { performance } from "node:perf_hooks";

@@ -1,13 +1,6 @@
 /**
- * Shared harness for the ACP end-to-end flows.
- *
- * Each flow drives a real daemon, a real `taco acp` bridge or a real
- * external ACP agent process, and a real model. Nothing is mocked, so a flow
- * needs a model endpoint: point TACO_E2E_MODEL_BASE_URL at an
- * Anthropic-compatible endpoint and the flow runs against it.
- *
- * Without that variable the flows exit 0 having done nothing, matching the
- * convention of the other credential-gated checks in this repo.
+ * Shared harness for ACP e2e flows driving real daemon, bridge/agent processes, and model via TACO_E2E_MODEL_BASE_URL (Anthropic-compatible).
+ * Without the env var flows exit 0 without running (credential-gated convention).
  */
 import { spawn } from "node:child_process";
 import {

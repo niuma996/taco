@@ -1,12 +1,5 @@
 /**
- * Harness-event wiring for `AttachedSession` — republishes the event types the
- * desktop consumes onto the session's "event" stream, then runs the
- * turn-boundary bookkeeping (close the checkpoint window, coordinate
- * incremental memory extraction, fire the once-per-attach title summary).
- *
- * Split out of `AttachedSession.create()` alongside `./hookWiring.ts`, which
- * does the same job for hooks: it is a self-contained subscriber set that reads
- * only the harness event bus, the session, and a handful of getters.
+ * turnBookkeeping — AttachedSession harness-event subscriber set: republishes desktop-consumed events onto session 'event' stream and runs turn-boundary bookkeeping (close checkpoint window, coordinate incremental memory extraction, fire once-per-attach title summary). Split out of create(); reads bus, session, getters only.
  */
 
 import type { SessionEventPayload } from "@taco-ai/protocol";
@@ -26,18 +19,8 @@ import type { TitleSummarizer } from "../session/titleSummarizer.ts";
 const log = createLogger("turnBookkeeping");
 
 /**
- * Harness event types republished onto the session's "event" stream.
- *
- * pi 0.85 replaced the catch-all `harness.subscribe(cb)` with a typed
- * per-event bus, so the set of forwarded events is now explicit. These are the
- * types the desktop renders: streaming assistant output, tool-call lifecycle,
- * turn/run boundaries, queue depth, retry status and usage.
- *
- * Deliberately omitted: `handler_error` and `fault` (internal diagnostics that
- * are logged, not surfaced), `entry_added` (redundant with `message_*`),
- * `lane_created` / `value_update` / `config_update` (no UI), and the
- * `compaction_*` pair, which CompactionController republishes with its own
- * paired lifecycle signal so the push adapter's interlock stays intact.
+ * REPUBLISHED_EVENTS — explicit harness event types forwarded to desktop UI (typed bus replaced catch-all harness.subscribe in pi 0.85): streaming, tool lifecycle, run/turn boundaries, queue, retry, usage.
+ * Omits internal handler_error/fault, redundant entry_added, UI-irrelevant lane_created/value_update/config_update, and compaction_* (CompactionController republishes with paired lifecycle so push interlock holds).
  */
 const REPUBLISHED_EVENTS = [
     "run_start",
@@ -252,16 +235,8 @@ export function wireTurnBookkeeping(args: TurnBookkeepingArgs): Array<() => void
         }),
     );
 
-    // Title summarization — re-runs on every completed run_end so the title
-    // tracks where the conversation actually went, not just its opening
-    // message. A user rename still wins permanently (setSummaryTitle refuses
-    // to overwrite titleSource "user").
-    //
-    // The guard is concurrency, not frequency: a summary's LLM call can still
-    // be in flight when the next turn ends, and two overlapping writes would
-    // race to set the name. Skipping while one is running drops the redundant
-    // attempt — the next run_end re-summarizes over a context that already
-    // includes the skipped turn.
+    // Title summarization — re-runs on every completed run_end so title tracks current topic; user rename wins permanently (titleSource 'user' never overwritten).
+    // Guarded by single-flight concurrency (in-flight LLM summary + next run_end would race name writes): skip overlapping attempt since next run_end summarizes context including skipped turn.
     let summarizing = false;
     disposers.push(
         harness.events.on("run_end", (event) => {

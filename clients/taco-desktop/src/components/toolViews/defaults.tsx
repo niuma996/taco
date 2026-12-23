@@ -10,21 +10,9 @@ import { summarizeKnownArgFields, type UiToolCall } from "../../lib/chat/chatUti
 import type { ToolViewProps } from "./registry";
 
 /**
- * Default summary — a one-line digest read from well-known argument names
- * (path / command / …), or nothing at all.
- *
- * Reading known names is the right default because it is tool-agnostic: a tool
- * this UI has never heard of, including one from an extension or MCP server,
- * gets a readable head for free when its arguments happen to be conventional.
- *
- * When they are not, the head shows only the tool name. It deliberately does
- * NOT fall back to dumping JSON: a truncated `{"listName":"x","tasks":[{"con…`
- * costs the full width of the head and is unreadable at exactly the moment it
- * matters, and the exact arguments now have a proper home — the raw-args
- * disclosure in ToolCardShell, one click away on every card.
- *
- * A tool whose useful input is not a conventional field name should declare a
- * `summary` in its registry entry rather than widen the list read here.
+ * Default one-line summary from conventional arg names (summarizeKnownArgFields: path/command/…), tool-agnostic so extension/MCP tools with standard args work out of the box.
+ * Never dumps truncated JSON when args lack conventional names (unreadable at head width); exact args live in ToolCardShell's raw-args disclosure.
+ * Non-standard tools should declare summary in their registry entry.
  */
 export function defaultSummary(tool: UiToolCall): string {
     return summarizeKnownArgFields(tool.args);

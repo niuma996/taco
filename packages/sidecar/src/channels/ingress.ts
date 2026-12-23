@@ -77,16 +77,8 @@ interface StagedMedia {
 }
 
 /**
- * Stage the message's media so the prompt can name it.
- *
- * A channel cannot hand the sidecar a path: it holds the bytes, not a place
- * on this filesystem. Staging turns them into the ids a prompt names, and the
- * file lands in the session's attachment directory the same way a desktop
- * attachment does — one pipeline, one cleanup path.
- *
- * The workspace id namespaces staging, so it must be the one the prompt will
- * be composed under. A media file that cannot be staged is counted, not
- * thrown: the sender's text still arrives, and the caller reports the loss.
+ * stageMedia stages channel-held media bytes into prompt attachment ids (same pipeline/cleanup as desktop attachments, in session dir).
+ * Staging namespaced by target workspaceId. Unstaggable media is counted not thrown so sender text still arrives and caller reports loss.
  */
 export async function stageMedia(
     media: readonly ChannelMediaRef[] | undefined,

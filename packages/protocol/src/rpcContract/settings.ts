@@ -1,14 +1,6 @@
 /**
- * RPC contract rows — settings.* / config.* / mcp.* / providers.* /
- * extensions.* / commandPermission.* — the global configuration surface.
- *
- * The rows, their schemas and their request/result types all live here, so
- * a method's whole contract is one file. `config.ts` keeps only the on-disk
- * config shape; `configPatch.ts` keeps the open-body patch types.
- *
- * Each method is declared once as a row (wire name, scope, params/result
- * types, schema); `rpcContract/index.ts` derives the `RPC` / `rpcContract` /
- * `rpcSchemas` tables from those rows.
+ * RPC rows for settings/config/mcp/providers/extensions/commandPermission (global config surface): row, schema, and request/result types colocated; config.ts holds on-disk shape, configPatch.ts open-body patch types.
+ * Declared once per row; rpcContract/index.ts derives RPC/rpcContract/rpcSchemas tables.
  */
 
 import type {
@@ -194,14 +186,7 @@ export interface ExtensionDisabledEntry {
 }
 
 /**
- * Why a saved change takes effect only after a restart.
- *
- * - `disable` — running now, saved as disabled.
- * - `enable` — not running now, saved as enabled.
- * - `configuration` — the plugin's saved configuration differs from startup.
- * - `npmAdded` — added to the npm allowlist since startup.
- * - `npmRemoved` — removed from the npm allowlist since startup.
- * - `loadFailure` — the plugin failed to load and its saved configuration changed.
+ * ExtensionPendingRestartReason — saved plugin change needing restart: disable (running, saved disabled), enable (stopped, saved enabled), configuration (config differs from startup), npmAdded/npmRemoved (allowlist change since startup), loadFailure (failed load with changed saved config).
  */
 export type ExtensionPendingRestartReason =
     | "disable"
@@ -360,14 +345,7 @@ export interface ProvidersRevealKeyResult {
 }
 
 /**
- * `providers.listModels` RPC params.
- *
- * Two shapes:
- * - `endpoint`: fetch `{baseUrl}/models` with the literal key the user typed
- *   (custom-provider form — the store has not been written yet).
- * - `saved`: resolve baseUrl/api from the registered provider (built-in table
- *   or customProviders) and the key from the sidecar's ProviderKeyStore, so
- *   plaintext keys never cross the wire for already-saved providers.
+ * providers.listModels params: endpoint (fetch {baseUrl}/models with typed literal key for unsaved custom form) vs saved (resolve baseUrl/api from registered provider and key from ProviderKeyStore so saved keys never cross wire).
  */
 export type ProviderListModelsParams = ParamsOf<typeof providerListModelsSchema>;
 
@@ -384,16 +362,8 @@ export type ProviderListModelsResult =
       };
 
 /**
- * `providers.testConnection` RPC params — sends one minimal chat turn through
- * the same pi streaming path a session uses, so a pass means key, endpoint,
- * protocol and model id all work together.
- *
- * Two shapes, mirroring `providers.listModels`:
- * - `{ providerId, modelId, apiKey? }` — a saved provider. The key comes from
- *   the sidecar's store unless `apiKey` is given (a key typed but not yet
- *   saved), so stored keys never cross the wire.
- * - `{ baseUrl, api, apiKey, modelId }` — the create-custom form, before any
- *   provider is registered.
+ * providers.testConnection params — one minimal chat turn through real pi streaming path verifying key + endpoint + protocol + model together.
+ * Saved provider {providerId, modelId, apiKey?} uses stored key unless apiKey given (unsaved typed key), never sending stored key over wire; create-custom {baseUrl, api, apiKey, modelId} before registration.
  */
 export type ProviderTestConnectionParams = ParamsOf<typeof providerTestConnectionSchema>;
 

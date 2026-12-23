@@ -5,15 +5,8 @@ import type { MemoryContextSource } from "../../memory/types.ts";
 import { createChatToAgentTool } from "../../tools/chatToAgent.ts";
 import { createListAgentSessionsTool } from "../../tools/listAgentSessions.ts";
 /**
- * SessionRegistry — owns session lifecycle and state within a workspace.
- *
- * Responsibilities: holds repo / attached map / session facts cache;
- * session CRUD: list / open / rename / getHistory / delete;
- * attach / detach / attachChild (used by AgentSpawner);
- * forwards AttachedSession events as workspace-level `session.*` events.
- *
- * Not in this class: subagent spawn (AgentSpawner), model switching (ModelRegistry),
- * JSONL title/facts scanning (sessionMetadataReader), id-prefix resolution (sessionLookup).
+ * SessionRegistry — session lifecycle/state per workspace: repo, attached map, facts cache; list/open/rename/getHistory/delete; attach/detach/attachChild (AgentSpawner); forwards session.* workspace events.
+ * Not here: subagent spawn (AgentSpawner), model switching (ModelRegistry), JSONL scan (sessionMetadataReader), id-prefix lookup (sessionLookup).
  */
 
 import { EventEmitter } from "node:events";
@@ -220,14 +213,8 @@ export interface SessionRegistryOptions {
      */
     readonly abortSubagentRun?: (subSessionId: string, forParentSessionId?: SessionId) => boolean;
     /**
-     * Subagent access gate consulted at every `attach()`: when it returns
-     * false, the session-level subagent tools (`agent`, `chatToAgent`,
-     * `listAgentSessions`, `agentAbort`) are not mounted and the `skill` tool
-     * refuses `runAs: subagent` skills. The workspace resolves this from the
-     * active tool policy (`toolsPolicy.subagents`) plus any delegated-run
-     * override carried in the bot governance context, so
-     * `subagents: "deny"` is enforced at the same single boundary as the
-     * workspace-level `filterToolsForPolicy`. Defaults to allowed.
+     * resolveSubagentAccess gate at attach(): false hides agent/chatToAgent/listAgentSessions/agentAbort tools and skill refuses runAs:subagent.
+     * Resolved from toolsPolicy.subagents + bot delegated governance override so subagents:'deny' enforced at one boundary; defaults allowed.
      */
     readonly resolveSubagentAccess?: () => boolean;
     /**
@@ -331,14 +318,7 @@ export interface SessionRegistryOptions {
     /** Resolve effective unattended governance mode for the current turn. */
     readonly resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /**
-     * Per-turn tool context provider. Threaded straight through to every
-     * AttachedSession's harness — the harness calls it once per turn to
-     * resolve the `TacoToolContext` snapshot for that turn's tool calls.
-     * WorkspaceRuntime wires this from `sessionCwd` + `dispatchRpc` +
-     * `imRouting`; tests can pass an inline closure.
-     *
-     * Returns the workspace-level part only. The session identity is added
-     * by the AttachedSession, which is the layer that knows it.
+     * getToolContext thunk — workspace-level TacoToolContext snapshot threaded to AttachedSession harness (called once per turn to resolve tool context); session identity added by AttachedSession.
      */
     readonly getToolContext: () => TacoToolContextBase;
 }
@@ -468,17 +448,8 @@ export class SessionRegistry extends EventEmitter {
     private readonly attachRefs = new Map<SessionId, Set<string>>();
 
     /**
-     * Tail of the serialized pi-handle queue for each session id.
-     *
-     * pi's repo allows one open handle per id, so every path that would open
-     * one — a detached read or an attach — queues here rather than only the
-     * reads. The attach path is the one that made this necessary: a spawn
-     * publishes `subagent.spawned` before it attaches, and the desktop asks for
-     * that child's history as soon as it has the id, which used to open the
-     * file under the attach and throw "Session is already open".
-     *
-     * Holds a rejection-swallowing promise, so it is a barrier only — never the
-     * value a caller awaits. Entries are removed as each queue drains.
+     * sessionSlots — tail promise of per-session serialized pi-handle queue (pi repo allows one open handle per id; both detached reads and attach queue here).
+     * Prevents spawn publishing subagent.spawned before attach completing → desktop history pull opening file under attach ('Session is already open'). Holds rejection-swallowing barrier promise (never caller result); entries removed when drained.
      */
     private readonly sessionSlots = new Map<SessionId, Promise<void>>();
 
@@ -728,21 +699,8 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Run a read against a session without leaking pi's open-session slot.
-     *
-     * `JsonlSessionRepo.open()` registers the session in an internal
-     * `openSessions` map and throws "Session is already open" on a second open
-     * of the same id. An attached session already holds that slot for its whole
-     * lifetime, so a one-shot reader must reuse the attached handle when there
-     * is one and close its own handle when there isn't — otherwise the first
-     * read permanently locks the id and the next `attach()` fails.
-     *
-     * A detached read queues behind any in-flight attach of the same id (and
-     * vice versa): an attach opens the handle before it becomes visible in
-     * `attached`, and a spawn announces its child before that, so the desktop's
-     * history pull routinely lands inside that window. The attached path is
-     * deliberately left unserialized: it opens nothing, and it is on the hot
-     * path of every spawn.
+     * withSession — runs read without leaking pi open-session slot (open() registers internal map and throws 'Session is already open'). Reuses attached handle or opens+closes own handle (else one-shot read permanently locks id).
+     * Detached read queues behind in-flight attach (and vice versa) closing window between handle open and visibility in attached map; attached path left unserialized on hot path.
      */
     async withSession<T>(sessionId: SessionId, read: (session: Session) => Promise<T>): Promise<T> {
         const attached = this.attached.get(sessionId);
@@ -836,36 +794,15 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Append a new title to a session (pi-agent-core name value,
-     * append-only). Semantically a "rename": readers take the last
-     * name value. Does not require attach. Updates _nameCache in place
-     * after write, so callers don't need invalidateListCache (metadata unchanged).
-     *
-     * Always records provenance as "user" — this is the RPC an explicit
-     * rename goes through (desktop rename modal, `session.rename`). Callers
-     * that write an auto-generated title (truncation placeholder, LLM
-     * summary) must not go through this method; see `setPlaceholderTitle` /
-     * `setSummaryTitle`.
+     * renameSession — appends new title (append-only log, readers take last name value) without attach, updates _nameCache in place. Always records provenance 'user' (explicit session.rename only); auto titles use setPlaceholderTitle / setSummaryTitle.
      */
     async renameSession(sessionId: SessionId, name: string): Promise<void> {
         await this.writeTitle(sessionId, name, "user");
     }
 
     /**
-     * Write the truncation-placeholder title (first ~60 chars of the latest
-     * message), but only while nothing better exists yet.
-     *
-     * A session with no name yet has no titleSource either — that
-     * combination is "never titled," not "owned by someone else," and must
-     * accept the placeholder. What must block the write is an *existing
-     * name* with a source other than "placeholder": a user rename, an LLM
-     * summary (TitleSummarizer, strictly better than a raw truncation of
-     * whatever the user typed most recently), or a name written before this
-     * feature shipped (no titleSource recorded at all) — none of those may
-     * be silently overwritten by a later message's truncation.
-     *
-     * Returns whether the write happened, so callers can skip the
-     * `_nameCache` update / list invalidation on a no-op.
+     * setPlaceholderTitle — writes first ~60-char truncation title only while nothing better holds.
+     * Unnamed session (no name, no titleSource) accepts it; blocked by existing name whose source is not placeholder (user rename, LLM summary, or pre-feature name with no titleSource). Returns whether written so caller skips cache/invalidate on no-op.
      */
     async setPlaceholderTitle(sessionId: SessionId, name: string): Promise<boolean> {
         const [existingName, source] = await Promise.all([
@@ -877,19 +814,8 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Write the LLM-generated summary title (TitleSummarizer, triggered on
-     * every completed `run_end`).
-     *
-     * Re-summarizing is the point: a title derived from the opening message
-     * stops describing a conversation that has moved on. So "summary" is an
-     * accepted prior source, unlike in `setPlaceholderTitle`. Only "user"
-     * refuses — an explicit rename is permanent, and re-deriving over it
-     * would discard a deliberate choice.
-     *
-     * An unchanged name short-circuits in `writeTitle`, so a stable topic
-     * costs no append and fires no push.
-     *
-     * Returns whether the write happened.
+     * setSummaryTitle — writes LLM summary title (re-derived each completed run_end as conversation moves on, so 'summary' is accepted prior source unlike placeholder).
+     * Only 'user' source refused (explicit rename permanent). Unchanged name short-circuits in writeTitle (no append/push). Returns whether written.
      */
     async setSummaryTitle(sessionId: SessionId, name: string): Promise<boolean> {
         const source = await this.getTitleSource(sessionId);
@@ -898,17 +824,7 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Shared write path for every title source.
-     *
-     * Skips the append when name and source both already hold — the session
-     * log is append-only, so re-running summarization on a conversation whose
-     * topic has not moved would otherwise add one record per turn and push a
-     * `session.renamed` frame that changes nothing. Reads go through
-     * `getSessionName` / `getTitleSource` rather than the caches directly, so
-     * a cold cache hydrates from disk instead of comparing against
-     * `undefined` and always writing.
-     *
-     * Returns whether the write happened.
+     * writeTitle — shared title write path: skips append when name AND source unchanged (avoids per-turn log record + no-op session.renamed push on stable topic). Reads via getSessionName/getTitleSource so cold cache hydrates from disk rather than comparing undefined. Returns whether written.
      */
     private async writeTitle(
         sessionId: SessionId,
@@ -1717,16 +1633,8 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /**
-     * Swap in a freshly-loaded skill list. Called by WorkspaceRuntime on
-     * skill hot reload. Already-built `skill` tools pick this up on their
-     * next `execute()` — `createSkillTool` closes over `() => this.skills`,
-     * not a snapshot array, so no already-attached session needs its tools
-     * rebuilt for skill *invocation* to see the new list. New attaches also
-     * receive an updated `resources` object, so their AgentHarness uses the
-     * same fresh skill list as `workspace.resources`. (Skill *discovery*
-     * — the `<available_skills>` system-prompt section — is a separate,
-     * baked-at-attach string this method does not touch; see
-     * WorkspaceRuntime.reloadSkillsNow.)
+     * updateSkills — swaps loaded skill list on reload: built skill tools close over () => this.skills so invocation sees new list without rebuilding tools, and updates resources for new attaches.
+     * Does NOT update baked-at-attach <available_skills> prompt section (handled by WorkspaceRuntime.reloadSkillsNow).
      */
     updateSkills(skills: readonly TacoSkill[]): void {
         this.skills = skills;

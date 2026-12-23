@@ -1,20 +1,8 @@
 /**
- * UserMessageGuide — the left rail that indexes every user message of the
- * session.
- *
- * The rail is a controlled component: `entries` is derived by the caller from
- * the loaded render window (so the rail only lists the user messages the chat
- * has revealed), `activeId` names the message the chat is currently showing,
- * and `onNavigate` is the only way to ask for a jump. Scrolling the chat is
- * not this component's business — it only moves its own rail.
- *
- * Radix HoverCard owns the preview's portal, collision avoidance and focus
- * handling. What lives here is the roving tabindex over the markers and the
- * small correction that keeps the active marker inside the rail's band.
- *
- * Memoized: the chat re-renders on every streaming token, and the rail must
- * not follow it. Its props have to be stable for that to hold — the entries
- * come from `useStableUserMessageGuide`, the navigation callback is stable.
+ * UserMessageGuide — left rail indexing the session's user messages.
+ * Controlled: entries derived by caller from loaded render window, activeId marks current message, onNavigate requests jumps; scrolling chat itself is caller's business.
+ * Radix HoverCard handles preview portal/collision/focus; here lives roving tabindex and active-marker band correction.
+ * Memoized to skip chat token re-renders (requires stable entries from useStableUserMessageGuide and stable navigation callback).
  */
 
 import * as HoverCard from "@radix-ui/react-hover-card";

@@ -1,14 +1,6 @@
 /**
- * Undelivered background subagent results, persisted on the parent session.
- *
- * `deliverSubagentResult` is best-effort — it needs the parent's live
- * `AttachedSession` — and a lost notice leaves the parent believing the child
- * is still running. So the notice is recorded *before* delivery and cleared
- * only once it lands; leftovers are flushed on the next attach.
- *
- * One record per `parentToolCallId`, not a `list`: pi's list address only
- * supports append and whole-list delete. Only metadata lives here — the text
- * is already a file (see `subagentResultsDir.ts`).
+ * subagentPending — undelivered background subagent results persisted on parent session (recorded BEFORE best-effort delivery and cleared only on landing; leftovers flushed on next attach).
+ * Keyed one record per parentToolCallId (pi list values only support append/whole-list delete); metadata only, text in file (subagentResultsDir.ts).
  */
 
 import type { SessionId } from "@taco-ai/protocol";

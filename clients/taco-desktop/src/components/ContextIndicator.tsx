@@ -1,13 +1,6 @@
 /**
- * ContextIndicator — topbar context-usage pill.
- *
- * Shows the current session's context usage, ratio, and color band. Click to
- * open a popover with modelId, last-compaction time, cache-hit stats, and a
- * manual compact action. The ring itself only toggles the popover — compacting
- * from the ring click would hide the details the popover exists to show.
- *
- * Color band follows the compaction threshold:
- *   ratio < threshold → neutral; r ≥ threshold → warn; r > threshold + 0.15 → danger; r > 1 → overflow.
+ * ContextIndicator — topbar context-usage pill: ratio, color band, and popover with modelId, last compaction, cache stats and manual compact.
+ * Clicking toggles the popover (never compacts directly). Color band vs threshold t: ratio < t neutral; >= t warn; > t+0.15 danger; > 1 overflow.
  */
 
 import * as Popover from "@radix-ui/react-popover";

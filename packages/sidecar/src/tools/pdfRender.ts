@@ -1,14 +1,6 @@
 /**
- * Render a PDF page as an image, for a model that can see images.
- *
- * A scanned document has no text layer: its pages are pictures of text. The
- * only way to get them into a conversation is to rasterise them and hand the
- * result over as image content.
- *
- * Rasterising needs `@napi-rs/canvas`, a native binary of 30-40MB per
- * platform, so it stays optional and is not bundled. A release has no
- * node_modules beside the bundle; the package is loaded from
- * `$TACO_HOME/vendor` when it is not otherwise resolvable.
+ * pdfRender — rasterizes PDF page to image for vision models on scanned pages lacking text layer.
+ * Uses optional @napi-rs/canvas (30–40MB native binary/platform — unbundled; loaded from $TACO_HOME/vendor when unresolvable beside release bundle).
  */
 
 import { existsSync } from "node:fs";

@@ -1,12 +1,5 @@
 /**
- * formatSkillsForSystemPrompt — TACO skill listing for the system prompt.
- *
- * Overrides pi-agent-core's version so we can:
- *  - Replace the "Use the read tool" guidance with Skill tool guidance
- *  - List tool names alongside descriptions to help the LLM discover the skill tool
- *
- * Output shape matches the agentskills.io <available_skills> XML format so it
- * remains compatible with any tooling that expects that structure.
+ * formatSkillsForSystemPrompt — TACO override of pi skill listing: replaces 'Use the read tool' guidance with Skill tool guidance and lists tool names alongside descriptions; keeps agentskills.io <available_skills> XML shape.
  */
 
 import type { TacoSkill } from "../skills/tacoSkill.ts";

@@ -1,20 +1,6 @@
 /**
- * mcp.* handlers — server discovery and health status.
- *
- * `mcp.listServers` connects to every configured server (or the subset selected
- * by the optional `ids` param), calls listTools, and returns a per-server
- * snapshot of connectivity and the tool list.  This is a read-only diagnostic
- * endpoint — actual MCP tool calls go through the dynamic-tool machinery in the
- * session harness (addTools, etc.).
- *
- * Disabled servers (enabled === false) are skipped without spawning: returning
- * `status: "skipped"` avoids spawning stdio child processes that the user has
- * explicitly turned off, which is wasted work and noisy in logs. The runtime
- * candidate construction in `discoverMcpTools` already filters disabled
- * servers, so this just keeps the diagnostic consistent.
- *
- * Pass `forceProbe: true` to override the skip — useful for the UI's "refresh
- * status" button when a user toggles a server back on and wants to verify it.
+ * mcp.* handlers — listServers connects to configured servers (or ids subset), calls listTools and returns per-server connectivity+tools (read-only diagnostic; real calls use session dynamic tools).
+ * Skips enabled:false servers without spawning (status 'skipped' avoids spawning stdio processes user turned off; matches discoverMcpTools filter). forceProbe:true overrides skip for UI refresh.
  */
 
 import type {
@@ -38,14 +24,7 @@ import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegist
 import { mcpServerToView } from "./mcpView.ts";
 
 /**
- * Probe every configured MCP server in parallel and return a per-server
- * snapshot of connectivity + tool list.
- *
- * `clientFactory` is injectable for tests; the handler passes `createMcpClient`
- * in production. Each entry is tried independently — a single failing server
- * contributes an `error` view but never aborts the rest. When `skipDisabled`
- * is true, servers with `enabled === false` short-circuit to a `skipped` view
- * without invoking `clientFactory`.
+ * probeMcpServers — probes MCP servers in parallel via injectable clientFactory (production createMcpClient), returning connectivity+tool list per server. Failures isolated to per-server error view; skipDisabled short-circuits enabled:false to skipped without calling clientFactory.
  */
 export async function probeMcpServers(
     allServers: readonly McpServerConfig[],

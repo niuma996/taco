@@ -1,15 +1,7 @@
 /**
- * Modal — shared Radix Dialog shell: portal, scrim, centered content, title,
- * and a right-aligned actions row. Every dismiss path routes through
- * `onClose`; `dismissible={false}` ignores Escape/scrim while busy.
- * `description` is only for a real summary line — Radix links it via
- * aria-describedby.
- *
- * Layout contract: title, description and the `actions` row are pinned;
- * `children` sit in a scrolling `.ui-modal-body`. A dialog that renders its
- * own `.ui-modal-actions` inside children opts out of the pinned footer.
- * `bare` is for a surface that draws its own header — the title stays
- * (`.sr-only`) so the dialog keeps an accessible name.
+ * Modal — shared Radix Dialog shell (portal, scrim, centered content, title, right-aligned actions); all dismiss paths via onClose (dismissible={false} blocks Escape/scrim while busy).
+ * Layout: title, optional description (Radix aria-describedby) and actions pinned; children in scrolling .ui-modal-body (rendering own .ui-modal-actions inside children opts out).
+ * bare draws own header; title stays .sr-only for accessible name.
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";

@@ -1,21 +1,9 @@
 /**
- * AgentForm — create or edit a user agent definition, stored globally
- * ($TACO_HOME/agents) or in the current workspace (<workspace>/.taco/agents).
- *
- * One dialog per runtime, picked when the agent is created and fixed after:
- * a taco agent and a Claude Code agent share almost no settings beyond the
- * name and prompt, so switching between them mid-edit would only hide fields.
- *
- * - standard: taco's own harness; inherits the parent's toolset (no tools
- *   picker yet, same as a hand-written md file without a `tools:` line).
- * - claude-code: Claude Code's tools and permission system. Empty tools =
- *   its full preset; permission mode defaults to `auto`.
- *
- * The model never sees the runtime — it delegates by agent name only.
- *
- * This file keeps the form shell, the runtime notices, and the submit path.
- * The shared fields live in AgentSharedFields, the runtime-specific fields in
- * ClaudeCodeAgentFields / CodexAgentFields / AcpAgentFields.
+ * AgentForm — create or edit a user agent stored globally ($TACO_HOME/agents) or in workspace (.taco/agents).
+ * One dialog per runtime chosen at creation and fixed after (taco vs claude-code share little beyond name/prompt; model delegates by agent name only, never sees runtime).
+ * standard: taco harness, inherits parent toolset (no tools picker).
+ * claude-code: Claude Code tools/permissions; empty tools = full preset, permission mode defaults to auto.
+ * Form shell, notices and submit path here; shared/runtime fields in AgentSharedFields, ClaudeCodeAgentFields, CodexAgentFields, AcpAgentFields.
  */
 import type { AgentRuntime, AgentScope, AgentsRuntimeStatusResult } from "@taco-ai/protocol";
 import { useRef } from "react";

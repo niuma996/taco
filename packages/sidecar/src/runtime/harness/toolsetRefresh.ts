@@ -33,16 +33,8 @@ export interface ToolsetRefreshArgs {
 }
 
 /**
- * Build the per-turn refresher. Prompt and tools move together here — the
- * harness reads the prompt through a thunk, so a rebuild has to reach both or
- * the turn offers a tool the prompt denies.
- *
- * The baseline is this session's own: the workspace-level set is shared by
- * every session, so whichever refreshed first would leave the rest seeing no
- * change. Assembly, comparison, retirement and the baseline advance all run in
- * one queue slot: computed outside it, two overlapping refreshes would retire
- * against the same stale baseline and leave the first one's additions behind.
- * The baseline advances only once a commit lands, so a failed one is retried.
+ * createToolsetRefresher — per-turn refresher keeping system prompt and tools in sync (harness reads prompt via thunk; rebuilding one without other offers denied tool).
+ * Baseline is session's own (workspace set shared across sessions would mask changes). Assembly, diff, retirement, baseline advance run in ONE queue slot (two overlapping refreshes retiring against same stale baseline drops first's additions); baseline advances only on commit so failures retry.
  */
 export function createToolsetRefresher(args: ToolsetRefreshArgs): () => Promise<void> {
     const { toolState, refresh, setSystemPrompt } = args;
@@ -94,19 +86,8 @@ export function createToolsetRefresher(args: ToolsetRefreshArgs): () => Promise<
 }
 
 /**
- * Add the workspace tools a persisted allowlist is missing.
- *
- * The allowlist is written when the session first runs and survives restarts,
- * while the workspace set is rebuilt from current config on every start. Once
- * the two drift (an IM policy flipped from deny to allow), the per-turn
- * refresher cannot see it: its baseline is the attach-time set, which already
- * matches — the prompt then offers `read` while pi rejects the call as
- * unavailable.
- *
- * Add-only on purpose: removing names with no definition is the separate
- * prune's job, so this alignment cannot hide a session-owned dynamic tool.
- * Returns whether the allowlist changed; an equal list is left untouched so
- * the steady state stays byte-identical.
+ * alignActiveTools — adds workspace tools missing from persisted session allowlist (allowlist written on first run while workspace set rebuilt each start → policy flip drift not seen by attach-baseline refresher).
+ * Add-only (removing definitionless names belongs to prune so session dynamic tools never hidden). Returns whether changed; equal list untouched.
  */
 export function alignActiveTools(
     toolState: SessionToolState,
@@ -122,15 +103,8 @@ export function alignActiveTools(
 }
 
 /**
- * Remove load-refused tool names from the persisted allowlist at attach.
- *
- * Same reasoning as `pruneDeniedFsTools`: `restoreTools` refuses to load a
- * name the session's load policy rejects, so without this prune the
- * allowlist would name a tool with no definition behind it and pi would
- * reject every turn with `configured_tools_unavailable`.
- *
- * Only names with no definition behind them are removed — a name that is
- * defined but refused keeps its entry, and the load-time refusal owns it.
+ * pruneLoadRefusedTools — removes load-refused (undefined-behind-name) tool names from persisted allowlist at attach so pi never fails with configured_tools_unavailable.
+ * Only names with no definition removed; defined-but-refused names keep entry (owned by load-time refusal).
  */
 export async function pruneLoadRefusedTools(
     toolState: SessionToolState,
@@ -167,15 +141,8 @@ export async function pruneUndefinedTools(toolState: SessionToolState): Promise<
 }
 
 /**
- * Remove policy-denied file-tool names from the active allowlist.
- *
- * This covers both a deferred tool that restore refused (no definition, which
- * pi would reject as `configured_tools_unavailable`) and an always or already
- * loaded tool whose definition is still present. The latter must be hidden too:
- * extension tools declare file access centrally and need not implement their
- * own IM refusal. Definitions stay installed so a later allow can reactivate
- * deferred tools through `addTools`, and static/always tools through alignment,
- * without loading the candidate again.
+ * pruneDeniedFsTools — removes policy-denied fs tool names from active allowlist (both definitionless restore-refused names that would fail pi and still-defined loaded tools that extension must hide since extension file-access tools don't implement own IM refusal).
+ * Definitions stay installed so later allow reactivates via addTools (deferred) or alignment (static/always) without reloading candidate.
  */
 export async function pruneDeniedFsTools(
     toolState: SessionToolState,

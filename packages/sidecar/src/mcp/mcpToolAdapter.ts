@@ -1,15 +1,6 @@
 /**
- * MCP tool adapter — map an MCP tool definition to a sidecar TacoTool.
- *
- * The MCP inputSchema is a raw JSON Schema and is passed through directly as
- * `parameters`: Anthropic's provider reads only `schema.properties` /
- * `schema.required`, and typebox Value.Check works on plain JSON Schema, so no
- * conversion library is needed. The type-level cast keeps the TSchema contract.
- *
- * Error convention (mirrors shell.ts): an MCP `isError` result or a thrown
- * callTool becomes a text result the model can read — never a throw — so one
- * broken MCP server cannot interrupt the turn. The exception is caller
- * abort (signal aborted), which re-throws so the harness can stop the batch.
+ * MCP tool adapter — map MCP tool definition to TacoTool: raw JSON inputSchema passed directly as parameters (Anthropic reads properties/required; typebox Value.Check works on plain JSON Schema; TSchema cast keeps type contract).
+ * Errors (isError result or thrown callTool) become model-readable text result rather than throw (mirrors shell.ts) so broken MCP server can't break turn — except caller abort (signal aborted) which re-throws.
  */
 
 import { IMAGE_INPUT_MAX_BASE64_LENGTH } from "@taco-ai/protocol";

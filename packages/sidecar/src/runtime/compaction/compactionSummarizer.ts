@@ -1,21 +1,9 @@
 /**
- * Compaction summarizer — taco's enhanced summarization pipeline invoked by
- * `buildPinAwareCompactHook`.
- *
- * Improves on pi's default `compact()` in four concrete ways:
- *   1. Head+tail truncates oversized `toolResult` text blocks within pi's
- *      2,000-char serialization limit so trailing errors survive AND chunk
- *      budgeting matches what `serializeConversation` actually emits.
- *   2. Converts messages via `convertToLlm` before CJK-aware chunk budgeting
- *      so non-`content` messages (`branchSummary`, `bashExecution`, etc.) are
- *      counted accurately and oversized histories split into rolling chunks.
- *   3. Runs split-turn history + turn-prefix summaries in parallel via
- *      `Promise.all`, preserving full telemetry spans and usage breakdowns
- *      (`cacheWrite1h`, `reasoning`).
- *   4. Upgrades prompts (language matching, state-machine pruning of resolved
- *      errors/superseded approaches, explicit protection of negative constraints
- *      and exact identifiers, omit empty sections) and caps reasoning effort on
- *      adaptive-only models so thinking does not burn the output budget.
+ * Taco compaction summarizer (used by buildPinAwareCompactHook) improvements over pi default compact():
+ * 1. Head+tail truncates oversized toolResult text within pi's 2000-char limit (trailing errors survive, chunk budget matches serializeConversation).
+ * 2. convertToLlm before CJK-aware chunk budgeting counts branchSummary/bashExecution accurately and splits oversized histories into rolling chunks.
+ * 3. Split-turn history + turn-prefix summaries run via Promise.all with telemetry spans and usage (cacheWrite1h, reasoning).
+ * 4. Upgraded prompts (language match, resolved-error/superseded pruning, negative constraints & identifiers protected, omit empty sections) + capped reasoning effort on adaptive-only models.
  */
 
 import type {

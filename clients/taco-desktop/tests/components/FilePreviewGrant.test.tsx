@@ -1,14 +1,7 @@
 import { strict as assert } from "node:assert";
 /**
- * Temporary FS-scope grant flow, end to end through the popup.
- *
- * A path outside the FS scope makes tauri-plugin-fs reject with the bare
- * string "forbidden path: …". The popup must offer a grant button rather than
- * an empty body, and clicking it must invoke `allow_fs_file` for that one file
- * and then re-read it.
- *
- * `scopeAllows` stands in for the Rust-side scope: flipped by the mocked
- * `allow_fs_file`, so the retry read only succeeds because the grant landed.
+ * Temporary FS-scope grant flow end-to-end through preview popup.
+ * Bare 'forbidden path: …' rejection offers grant button → invokes allow_fs_file for that file → re-reads. scopeAllows mock tracks grant so retry succeeds only after grant.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

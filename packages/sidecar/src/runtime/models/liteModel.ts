@@ -1,15 +1,6 @@
 /**
- * Optional lightweight model for bounded auxiliary calls.
- *
- * Only session titles and memory extraction use this. Callers truncate the
- * conversation; the full request, including existing memories, is checked
- * against the lite window before sending. Compaction and memory.dream keep
- * the main model because their input grows with its window.
- *
- * Two failure modes are both non-fatal by design: an unset/unresolvable
- * `liteModel` means "use the main model", and a failed lite call retries once
- * on the main model. Auxiliary work is fire-and-forget, so neither may ever
- * surface as a run failure.
+ * Optional lite model for bounded auxiliary calls (session titles, memory extraction — callers truncate input to lite window). Compaction and dream stay on main model (input scales with its window).
+ * Both failures non-fatal: unset/unresolvable liteModel falls back to main model, failed lite call retries once on main; never surface auxiliary failure as run failure.
  */
 
 import { LITE_THINKING_LEVELS, type LiteThinkingLevel } from "@taco-ai/protocol";
@@ -125,16 +116,8 @@ export function resolveLiteModel(
 }
 
 /**
- * Resolve the configured thinking level for lite-model calls.
- *
- * Read on every call, like {@link resolveLiteModel}: a `settings.write`
- * change must reach an already-attached session without a re-attach.
- * `undefined` means "keep the default" — the caller then derives the level
- * from the model itself (`minimal` for reasoning models, none otherwise).
- *
- * An out-of-domain value is ignored rather than thrown: the level is a
- * preference, and a stale hand-edited taco.json must not break auxiliary
- * calls that are already best-effort.
+ * resolveLiteThinkingLevel — reads configured lite thinking level each call (settings.write reaches attached session without re-attach). undefined = caller derives default (minimal for reasoning models, none otherwise).
+ * Out-of-domain value ignored rather than thrown (stale hand-edited config must not break best-effort auxiliary calls).
  */
 export function resolveLiteThinkingLevel(): LiteThinkingLevel | undefined {
     const configured = readGlobalConfig().liteThinkingLevel;
@@ -175,19 +158,8 @@ type SimpleArgs = Parameters<Models["completeSimple"]>;
 type SimpleOptions = NonNullable<SimpleArgs[2]>;
 
 /**
- * Run one auxiliary completion on the lite model, falling back to the main
- * model when the lite call fails or its response is not accepted. `getLite` is a thunk so
- * the config read happens at call time; `optionsFor` re-derives per-model
- * options (thinking level differs between a reasoning and a non-reasoning
- * model) for whichever model is actually being called.
- *
- * `optionsFor` takes an optional thinking override, passed only on the lite
- * branch: the configured lite level must not leak into the main-model
- * fallback, which keeps its auxiliary default. The override's presence
- * marks "the user chose a level"; its absence means "keep the default".
- *
- * Returns `undefined` on total failure — the callers already treat a missing
- * response as "no title / no facts this run" and never propagate it.
+ * completeSimpleWithLiteFallback — runs auxiliary completion on lite model, falls back to main model on lite failure/unaccepted response. getLite thunk reads config at call time; optionsFor re-derives per-model options (thinking level differs reasoning vs non).
+ * Thinking override passed ONLY on lite branch (never leaks to main fallback's auxiliary default); returns undefined on total failure (callers treat missing response as no title/facts).
  */
 export async function completeSimpleWithLiteFallback(
     models: Models,

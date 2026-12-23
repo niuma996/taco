@@ -1,17 +1,7 @@
 /**
- * CheckpointStore — pre-write file snapshots, so a turn's edits can be undone.
- *
- * Layout under `$TACO_HOME/checkpoints/<workspaceHash>/`:
- *   blobs/<sha256>          file contents, content-addressed
- *   index.json              checkpoint metadata, newest last
- *
- * Content addressing means a file rewritten N times in a session stores one
- * blob per distinct content, not per snapshot. Blobs are immutable, so a
- * concurrent writer producing the same bytes is a no-op rather than a race.
- *
- * `index.json` is the one mutable file, so every read-modify-write on it is
- * serialised through a single promise chain and committed atomically
- * (temp + rename). Losing an entry here would silently drop a restore point.
+ * CheckpointStore — pre-write snapshots under $TACO_HOME/checkpoints/<workspaceHash>/: blobs/<sha256> (immutable content-addressed) and mutable index.json (newest last).
+ * Content addressing dedupes repeated rewrites; same-bytes concurrent writer is no-op.
+ * index.json read-modify-write serialized through one promise chain and committed atomically (temp+rename) so restore entries aren't lost.
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -100,16 +90,7 @@ async function pathExists(path: string): Promise<boolean> {
 }
 
 /**
- * Write `content` to `path` via tmp + rename.
- *
- * `syncParent` controls the durability tier:
- *   - `true` for `index.json`, the single mutable file. Losing its directory
- *     entry on power failure would drop restore points silently, so we pay the
- *     second fsync to force the rename itself to disk.
- *   - `false` for content-addressed blobs. They sit on the editor hot path
- *     (one call per touched file per turn), and a lost blob degrades visibly:
- *     `index.json` still references it, so restore reports that path under
- *     `failed` rather than corrupting anything.
+ * atomicWrite via tmp + rename; syncParent fsyncs parent dir for index.json (power-loss durability of directory entry), false for blobs (hot path; lost blob fails visibly in restore's failed list rather than corrupting).
  */
 async function atomicWrite(
     path: string,

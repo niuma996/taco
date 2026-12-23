@@ -1,14 +1,6 @@
 /**
- * Daemon-side upgrade orchestrator.
- *
- * Contract: `taco upgrade` stages a bundle and writes an upgrade marker; the
- * daemon sees the marker on boot and every 6h and asks its host to shut down.
- * The UI's reconnect loop then runs `taco upgrade --apply`, which swaps the
- * staged bundle into the live dir and relaunches.
- *
- * We don't restart ourselves — before the swap lands, a respawn would just
- * come back on the old version — and don't push a server event (ServerPush
- * frames are workspace-scoped).
+ * Upgrade orchestrator — daemon sees staged upgrade marker on boot and every 6h and asks host to shut down; UI reconnect runs taco upgrade --apply to swap bundle and relaunch.
+ * Does NOT self-restart (pre-swap respawn returns old version) or push server event (ServerPush is workspace-scoped).
  */
 
 import { stat } from "node:fs/promises";

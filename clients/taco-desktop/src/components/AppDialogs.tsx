@@ -1,15 +1,7 @@
 /**
- * AppDialogs — every entity / confirmation dialog the App shell owns.
- *
- * All of these render through `ui/Modal` (Radix portal), so where they sit in
- * the tree does not matter; keeping them in one component keeps `App.tsx` about
- * layout and state, and gives the dialog cluster a single place to review the
- * shared surface, radius and focus-ring contract.
- *
- * The handlers stay here with their state: each one is a small transaction over
- * the props App passes down (workspace/session api, bot cluster, search lists,
- * right panel), and moving them next to the dialog they belong to is what makes
- * the cluster readable.
+ * AppDialogs — all entity and confirmation dialogs owned by the App shell.
+ * All render through ui/Modal (Radix portal); colocating them keeps App.tsx on layout/state and gives the cluster one shared surface/radius/focus-ring review point.
+ * Handlers stay with their state as small transactions over App's props (workspace/session api, bot cluster, search, right panel).
  */
 import {
     asWorkspaceId,

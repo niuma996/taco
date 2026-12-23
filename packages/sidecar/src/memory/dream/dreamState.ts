@@ -1,21 +1,5 @@
 /**
- * Per-workspace dream state, kept in `<topicDir>/.dream/` beside the topics.
- *
- *   .dream/lock          — holder pid while a run is in progress; absent otherwise
- *   .dream/last-run      — its mtime IS the last consolidation time
- *   .dream/state.json    — first-plan confirmation and failure backoff
- *   .dream/pending.json  — a preview plan awaiting apply / discard
- *   .dream/reports/*.json — before/after record of each applied plan (undo)
- *   .dream/usage.json    — last time each topic file was opened by `read`
- *
- * Every file sits under the topic dir, so `readProjectTopics` (top-level
- * `*.md` only) never mistakes any of it for a topic. All writes are atomic.
- *
- * The lock is created exclusively (`wx`), so two processes cannot both hold
- * it; a holder that died or has held it past HOLDER_STALE_MS is reclaimed.
- * The run time is stamped when a successful run releases the lock, not when
- * it starts, so the topics the run itself wrote do not count as churn for
- * the next gate. A failed run leaves the stamp alone and records a backoff.
+ * Per-workspace dream state under <topicDir>/.dream/ (top-level *.md reader never mistakes these): lock (pid; created wx so exclusive; stale past HOLDER_STALE_MS/dead holder reclaimed), last-run mtime (= last consolidation time, stamped only on successful release so run's own writes aren't next-gate churn; failed run keeps stamp + records backoff in state.json), state.json (first-plan confirm + backoff), pending.json (preview), reports/*.json (undo records), usage.json (last read). Writes atomic.
  */
 
 import {

@@ -1,19 +1,7 @@
 /**
- * Saves either sidecar global config or local client preferences.
- * The discriminated union prevents mixing the two patch domains. Global writes
- * use settingsWrite and refresh the local cache from the RPC result; client
- * writes use local storage. Exposes saving/error state and clears errors after
- * four seconds.
- *
- * Failure semantics: `save()` re-throws so callers can gate their next steps
- * (UI state updates, sidecar restart) on actual success. The previous
- * implementation swallowed rejections into `error` and resolved normally,
- * which let `McpSection` close the form and restart the sidecar even when
- * disk write had failed.
- *
- * Concurrency: saves are serialised through a pending-promise chain. Two
- * concurrent `save()` calls do not fire two parallel RPCs — the second one
- * waits for the first to settle before issuing its own.
+ * Saves sidecar global config (settingsWrite + local cache refresh from RPC result) or local client prefs by discriminated union; exposes saving/error state (clears after 4s).
+ * Failure: save() re-throws so callers only run follow-ups (UI update/restart) on success (old swallow caused false restart on failed disk write).
+ * Concurrency: saves serialized on a pending-promise chain so concurrent save() calls never run parallel RPCs.
  */
 
 import type { GlobalConfigPatch } from "@taco-ai/protocol";

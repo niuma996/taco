@@ -209,20 +209,8 @@ export async function readSessionMetadataFromDisk(path: string): Promise<{
             titleSource = entry.value;
         }
     }
-    // Only a *current-format* file with content but no namespaced value
-    // records at all is suspicious — pi writes pi.op.* / pi.lane.* during
-    // normal activity, so the encoding clearly still resolves whenever any
-    // are present. What remains is the case worth a log: the file claims the
-    // encoding this scanner targets, has content, yet no value record of any
-    // kind resolved — i.e. a pi upgrade replaced the encoding under us and
-    // `session.list` would silently show untitled, un-fact'd sessions.
-    // Legacy (v3) files and fresh never-named sessions must stay quiet; the
-    // measured store has many of both, and a warning that fires on almost
-    // every session stops meaning anything.
-    //
-    // Deliberately info, not warn: the desktop client turns every sidecar
-    // warn-level line into a UI warning, and this diagnostic is for the log
-    // only — nothing the user can act on in the app.
+    // Log when current-format JSONL has content (lineCount>1) yet zero namespaced value records (encoding may have changed under upgrade, leaving sessions untitled/unfact'd). Legacy v3 and fresh never-named files stay quiet to avoid noisy alerts.
+    // Use info not warn: desktop promotes sidecar warn logs to UI warnings, and this is log-only.
     if (currentFormat && lineCount > 1 && !sawNamespacedValue) {
         log.info(
             "scanned jsonl found no namespaced value records; storage format may have changed",

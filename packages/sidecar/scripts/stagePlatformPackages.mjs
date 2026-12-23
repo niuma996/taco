@@ -1,13 +1,7 @@
 #!/usr/bin/env node
 /**
- * stagePlatformPackages.mjs — 把 dist/runtime/<triple>/ 拆分为独立的 npm package。
- *
- * 产物写到 `.release-staging/<name>/`（仓库外的临时目录，不进 git，
- * 不在 pnpm-workspace.yaml glob 范围内）。
- *
- * 用法:
- *   node scripts/stagePlatformPackages.mjs --version 0.1.0 [--dry-run]
- *   --target stages one runtime; --out-dir overrides the staging root.
+ * stagePlatformPackages.mjs — splits dist/runtime/<triple>/ into npm packages under .release-staging/<name>/ (temp dir outside repo and pnpm-workspace globs).
+ * Usage: node scripts/stagePlatformPackages.mjs --version X [--dry-run] [--target triple] [--out-dir dir]
  */
 
 import {

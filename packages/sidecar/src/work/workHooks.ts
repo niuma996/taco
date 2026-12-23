@@ -1,12 +1,6 @@
 /**
- * The seams between the Work layer and the code that produces Work: the
- * subagent spawner and the job dispatcher.
- *
- * Producers know about subagents or jobs; Work knows about stores, channels
- * and delivery. Neither should import the other's internals, so each producer
- * is handed a narrow interface. Every method must be safe to call and must not
- * throw into the producer — a Work failure cannot be allowed to stop a parent
- * from learning its child finished, or fail the fire it describes.
+ * Work layer producer seams — narrow interfaces handed to subagent spawner and job dispatcher so producers and Work internals don't cross-import.
+ * Methods must never throw into producer: Work failure must not block parent learning child finished or fail the fire it describes.
  */
 
 import type { SessionId, SessionTarget } from "@taco-ai/protocol";

@@ -1,14 +1,5 @@
 /**
- * `env` tag — context hook.
- *
- * Injects an `<env as_of="…">` tag carrying the current local time into every
- * LLM context. Time lives only on the attribute so the model can index
- * freshness from the open tag; duplicating it in the body just spent tokens
- * on a tag that already sits outside the cacheable prefix. `cwd` is not
- * repeated here: the system prompt's `<project_context>` already states the
- * working directory, and `<platform>` already names the shell.
- *
- * Integration: `harness.on("context", buildEnvContextHook())`
+ * env context tag — injects <env as_of="…"> local time attribute only into every LLM context (no duplicated body time, no cwd/shell repeated — system prompt <project_context> and <platform> already carry those; tag sits outside cacheable prefix). Mounted via harness.on('context', buildEnvContextHook()).
  */
 
 import type { AgentMessage } from "../runtime/pi/types.ts";

@@ -1,12 +1,6 @@
 /**
- * Invokes a registered RPC handler with a minimal MethodCtx. Callers supply
- * a workspace when the handler needs one; cwd stays undefined.
- * Omitted servers use a real host, including its production config refresh.
- *
- * The registered schema validates the params first, exactly as the server
- * does before dispatch. Without that step a handler test could hand a
- * handler a payload the wire would have rejected, and the handler's own
- * shape checks would look load-bearing when production never reaches them.
+ * invokeHandler — calls registered RPC handler with minimal MethodCtx (caller supplies workspace when needed, cwd undefined, default server is real host).
+ * Validates params through registered schema first exactly as server dispatch does — without it tests could pass payloads wire would reject, making handler shape checks look load-bearing.
  */
 
 import { Value } from "typebox/value";

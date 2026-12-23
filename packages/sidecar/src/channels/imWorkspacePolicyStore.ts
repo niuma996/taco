@@ -1,15 +1,6 @@
 /**
- * Persistent store for IM workspace policies.
- *
- * Lives at `$TACO_HOME/im-workspace-policies/<channelId>.json` — deliberately
- * NOT inside ChannelConfigStore, because WeChat logout() calls
- * ctx.config.clear() which wipes that file's entire contents. Admin-granted
- * policy must survive unbind / rebind cycles.
- *
- * WARNING for callers of the mutating methods: `SidecarServer.ensureWorkspace`
- * caches WorkspaceRuntimes, so a policy write has no effect on an already
- * constructed workspace. The server must invalidate the affected im://
- * workspaces after a successful write (see policyInvalidation in server.ts).
+ * Persistent IM workspace policy store at $TACO_HOME/im-workspace-policies/<channelId>.json — outside ChannelConfigStore so WeChat logout's ctx.config.clear() (wipes config file) cannot wipe admin policies across unbind/rebind.
+ * Mutations do NOT affect already-cached WorkspaceRuntimes; caller (server policyInvalidation) must invalidate affected im:// workspaces after write.
  */
 
 import * as fs from "node:fs";
@@ -47,16 +38,8 @@ function notifiedPath(home: string): string {
 }
 
 /**
- * A custom execution directory is a grant of the same kind as an associated
- * directory: it BECOMES the IM workspace's root, and that root is what the
- * read/write fence measures against. So it is held to the same rules — no
- * $TACO_HOME (it holds the API keys and the shell permission rules), no
- * filesystem root, no home directory.
- *
- * Checked on the patch, not on the merged document: a directory that was
- * granted before this rule existed (or hand-edited into the file) must not
- * block every later policy write. The runtime refuses it instead — see
- * `resolveImExecutionCwd`.
+ * Custom executionDir becomes IM workspace root (fs fence anchored there), so holds same rules as associated dirs: never $TACO_HOME (holds API keys/rules), fs root, or home dir.
+ * Validated on patch (not merged doc) so previously granted/hand-edited dir doesn't block unrelated policy writes; runtime refuses unsafe dir instead (resolveImExecutionCwd).
  */
 function assertSafeExecutionDir(patch: ImWorkspacePolicyPatch, source: string): void {
     const dir = patch.executionDir;
@@ -183,15 +166,8 @@ export class ImWorkspacePolicyStore {
     }
 
     /**
-     * Read the channel's policy document from disk on every call — deliberately
-     * uncached.
-     *
-     * `resolve()` is only reached from `ensureWorkspace`'s cache-miss branch, so
-     * this runs once per workspace lifetime: a cold path where one small file
-     * read costs nothing. An in-memory cache here would instead be actively
-     * harmful, because editing the JSON by hand is currently the only way to
-     * configure a policy, and a cached document would ignore that edit until
-     * the sidecar restarted.
+     * loadDocument reads policy JSON from disk on every call (uncached): resolve() only reached on ensureWorkspace cache miss (once per workspace lifetime).
+     * Hand-editing JSON is currently the only way to configure policy; a cache would ignore edits until sidecar restart.
      */
     private loadDocument(channelId: string): ImWorkspacePolicyDocument | undefined {
         try {

@@ -1,12 +1,5 @@
 /**
- * Append a synthetic user-tag message to the tail of a context window.
- *
- * Live context (instructions, git, env, plan, tasks, …) used to `unshift` onto
- * `messages[0]`. Provider prompt cache keys the prefix from the first user
- * message, so a tag that is sometimes present and sometimes skipped produced
- * a full-prefix miss (`cacheRead ≈ 128`) on the next turn. Append keeps the
- * stable conversation prefix byte-identical across turns; the tag sits
- * outside the cacheable region, same as `<env>`.
+ * appendUserTag — appends synthetic user-tag message to context tail rather than unshifting onto messages[0]: provider cache keys prefix from first user message, so skipped/present prefix tags caused full-prefix cache misses. Appending keeps prefix byte-identical (same as <env>).
  */
 
 import { createLogger } from "../lib/logger.ts";
@@ -59,15 +52,7 @@ export function appendUserTag(
 }
 
 /**
- * Coalesce trailing synthetic user-tag messages appended during a context build.
- *
- * Stable tags (`volatile: false`) sharing the same `TagSource` are merged into
- * a single `role: "user"` message with a single source-framing header, avoiding
- * repeated framing boilerplate and chains of 6-10 synthetic user messages.
- * Volatile tags (`volatile: true`) remain at the very tail in order.
- *
- * Non-synthetic messages (anything before the trailing synthetic run) are never
- * touched, keeping `messages[0]` and the conversation prefix byte-identical.
+ * coalesceSyntheticTailTags — merges trailing stable synthetic user tags sharing TagSource into one role:user message with single source header (avoids repeated framing boilerplate and 6–10 message chains); volatile tags stay last in order. Messages before synthetic tail untouched (prefix byte-identical).
  */
 function coalesceSyntheticTailTags(messages: AgentMessage[]): AgentMessage[] {
     let tailStart = messages.length;

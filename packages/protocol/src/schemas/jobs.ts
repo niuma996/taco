@@ -1,16 +1,6 @@
 /**
- * jobs.* RPC param schemas — typebox validators consumed by the contract
- * table in `rpcContract/jobs.ts`, which hands each schema to the method it
- * belongs to.
- *
- * This module is also the source of the wire shapes: the request types in
- * `packages/protocol/src/jobs.ts` are derived from these schemas, so a field
- * is declared exactly once.
- *
- * The field schemas below are exported individually because the sidecar's
- * model-facing tools reuse them verbatim. Guidance for the model therefore
- * lives here, as the schema's `description` — a second copy in the tool
- * layer is a copy that drifts.
+ * jobs.* TypeBox param schemas — validators for rpcContract/jobs.ts AND source of request types in protocol/jobs.ts (each field declared once).
+ * Individual field schemas exported for reuse by sidecar LLM tools; model guidance lives in schema `description` (no second drifting copy in tool layer).
  */
 
 import { Type } from "typebox";

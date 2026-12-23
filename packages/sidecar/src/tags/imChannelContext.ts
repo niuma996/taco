@@ -1,14 +1,6 @@
 /**
- * `im_channel` tag — context hook.
- *
- * Injects a hidden `<im_channel>` tag with the current IM channel's platform
- * type, instance id, chat type (single/group), platform chat id, and Taco
- * session id into every LLM context. Non-IM workspaces supply no context — the
- * hook is a no-op.
- *
- * The getter is invoked on every LLM call, so a channel reconfiguration
- * (settings.write) or a hot-reloaded channel list is reflected on the next
- * turn without re-attaching the session.
+ * im_channel context tag — injects hidden tag with channel platform type, instance id, chat type, platform chat id, and Taco session id (non-IM workspace no-op).
+ * Getter called on every LLM call so channel config/list changes (settings.write/hot reload) apply next turn without re-attach.
  */
 
 import type { AgentMessage } from "../runtime/pi/types.ts";

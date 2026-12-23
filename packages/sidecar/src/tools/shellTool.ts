@@ -65,18 +65,8 @@ type ShellToolResult = {
 };
 
 /**
- * Build the denial result for a `CommandPermissionDecision`.
- *
- * The text is shared with every other tool that goes through the permission
- * broker (see `permissions/denialGuidance.ts`) — a model that learns "a
- * denial is final" from one tool should not have to relearn it from
- * another.
- *
- * A `user_denied` routes the model to `askUser`, with a fallback for
- * subagents (which have no `askUser` — this tool cannot tell which kind of
- * session it runs in); an `undefined` reason means the command was blocked
- * by policy before any UI (deny rule, read-only broker, IM channel), where
- * there is no user to ask — so that path explains and stops instead.
+ * deniedResult — builds shell denial result via shared denialGuidance (consistent model lesson across tools).
+ * user_denied routes to askUser (with subagent fallback text since subagents lack askUser and tool can't distinguish session kind); undefined reason = pre-UI policy block (deny rule/read-only broker/IM) with nobody to ask → explain and stop.
  */
 function deniedResult(reason: CommandPermissionDenialReason | undefined): ShellToolResult {
     const text = denialGuidance(reason, {
@@ -106,20 +96,8 @@ function denialReasonCode(
 type ShellToolInput = Static<typeof shellSchema>;
 
 /**
- * Prefix a PowerShell command with statements that force UTF-8 output.
- *
- * Windows consoles default to the OEM code page (cp936/GBK on zh-CN, cp437 on
- * en-US). Without this, PowerShell writes non-UTF-8 bytes — including
- * localised error text like "无法将 'x' 项识别为..." — which the sidecar then
- * decodes as UTF-8, producing mojibake. Setting `[Console]::OutputEncoding`
- * makes PowerShell and the native commands it launches emit UTF-8, so the
- * sidecar's UTF-8 decode (see shell.ts) is correct.
- *
- * `chcp` is intentionally omitted: it changes the console code page, which has
- * no effect when stdout is a pipe (as it is here). Setting the .NET encoding
- * objects is the mechanism that actually works for piped output.
- *
- * Windows-only. Unix commands run unchanged through the other runShell branch.
+ * withUtf8Output — prepends PowerShell statements forcing [Console]::OutputEncoding UTF-8 so piped non-UTF8 OEM output (cp936/cp437 localized errors) doesn't decode as mojibake.
+ * Omits chcp (changes console code page, ineffective when stdout is pipe); .NET encoding is what works for pipes. Windows-only (Unix unchanged).
  */
 function withUtf8Output(command: string): string {
     const preamble =

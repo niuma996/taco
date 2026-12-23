@@ -40,16 +40,8 @@ export function OnboardingModal(props: OnboardingModalProps) {
     // Disables footer Next + workspace step's "Use default" while openWorkspace is in flight.
     const [goingNext, setGoingNext] = useState(false);
     const [modelSaving, setModelSaving] = useState(false);
-    // The newest workspace-open failure from `useWorkspaces.notifications`, so
-    // it renders inside the modal. The failure also toasts (it replies to the
-    // user's click), but the toast sits at z-index 2000 and the onboarding scrim
-    // visually competes with it — and the bell it lands in is behind the scrim
-    // too. The only feedback the user can rely on while this overlay is up is an
-    // in-modal banner.
-    //
-    // Filtered by kind rather than reading the head of the list: the store is
-    // global, so an unrelated RPC failure in another workspace would otherwise
-    // be presented to the user as "this directory would not open".
+    // Newest workspace-open failure from useWorkspaces.notifications, filtered by kind so unrelated RPC errors never show as directory-open failures.
+    // Rendered in-modal because toasts (z-index 2000) and the notification bell sit behind the onboarding scrim.
     const openFailure = props.wsApi.notifications.find((n) => n.kind === "workspace-open");
     const openError = openFailure?.text;
     // `asWorkspaceId` throws on an empty string, so brand once here rather than
@@ -90,22 +82,9 @@ export function OnboardingModal(props: OnboardingModalProps) {
 
     const finish = () => markStatus({ status: "completed", completedAt: new Date().toISOString() });
 
-    // Opens the given cwd and only advances to the provider step on success. The cwd is
-    // passed explicitly so the workspace step's onConfirm (which calls setWorkspaceCwd in
-    // the same handler) doesn't suffer from a stale closure of `workspaceCwd`.
-    // `openWorkspace` already calls `pushNotification(msg, { kind: "workspace-open" })`
-    // on its catch path with the real failure reason ("Failed to open C:\…: <rpc
-    // error>"). That update bubbles back through `useWorkspaces` → App.tsx → this
-    // modal as a new `wsApi` prop, so the modal's `openError` (read from the
-    // newest `workspace-open` entry) renders the real message on the next render.
-    // We intentionally do NOT add a fallback here — the previous "无法打开工作目录:
-    // …" string was computed from a stale-closure read and overwrote the real
-    // error, leaving the wizard with a misleading empty banner.
-    //
-    // `openWorkspace` never rejects — every path resolves to a boolean (false on
-    // invalid/failed, true on success) — so a `.catch` here would be dead code.
-    // The `.then` handles both outcomes: `false` leaves us on the step with the
-    // banner openWorkspace set; `true` advances.
+    // Opens cwd and advances to provider step only on success; cwd passed explicitly to avoid stale workspaceCwd closure after setWorkspaceCwd.
+    // openWorkspace resolves boolean (never rejects, so no .catch): false stays on step with modal banner (fed by its pushNotification({kind:'workspace-open'}) via wsApi), true advances.
+    // No fallback error string here: a computed fallback previously overwrote the real RPC message with a misleading banner.
     const openWorkspaceAndAdvance = useCallback(
         (cwd: string) => {
             if (goingNext) return;

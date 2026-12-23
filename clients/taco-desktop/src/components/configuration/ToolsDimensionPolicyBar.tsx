@@ -1,14 +1,7 @@
 /**
- * ToolsDimensionPolicyBar — inline runtime tool policy strip rendered above
- * ToolsPane for IM and Bot dimensions inside ConfigModal.
- *
- * - IM dimension: edits chat-level `fsTools` & `shell` via `useImPolicy`,
- *   with a quick link to Channel defaults.
- * - Bot dimension: edits `fsTools`, `shell`, and `subagents` via `bots.update`,
- *   surfacing an accent Callout when `subagents` is disabled.
- *
- * Every mutation triggers `onPolicyChanged` so the Tools list below refreshes
- * immediately to reflect the new effective tool registry.
+ * ToolsDimensionPolicyBar — runtime tool policy strip above ToolsPane for IM and Bot dimensions in ConfigModal.
+ * IM edits chat fsTools/shell via useImPolicy (plus link to channel defaults); Bot edits fsTools/shell/subagents via bots.update and warns when subagents disabled.
+ * Every mutation calls onPolicyChanged so the Tools list refreshes.
  */
 
 import {

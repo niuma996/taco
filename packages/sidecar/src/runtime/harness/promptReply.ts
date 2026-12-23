@@ -42,24 +42,8 @@ export async function resolveOperationTipEntry(
 }
 
 /**
- * Whether `prompt()` should accept a branch-tip entry as a valid reply, or
- * surface the "expected an assistant reply" anomaly.
- *
- * The expected shape is an assistant message. The exception is a toolResult
- * entry whose `MessageEntry.terminate` is `true` — pi 0.85 lets a turn finish
- * on such an entry (askUser / planExit-style close) and reports
- * `status: "completed"` with the toolResult as the branch tip. Returning it
- * directly keeps the desktop from seeing a misleading error and from
- * `sessionDelete`-ing the freshly created session in its `sessionPrompt` catch.
- *
- * Any other non-assistant tip (a toolResult without `terminate`, a
- * compaction / branch_summary entry, an aborted-and-resumed anomaly) is a real
- * shape problem and is rejected — silent acceptance would mask upstream
- * invariant changes.
- *
- * `entry` is typed as pi's own `Entry` union rather than `unknown` so that a
- * rename of `MessageEntry.terminate` upstream breaks the build here instead of
- * silently degrading to "always reject" (which would reinstate the bug).
+ * resolvePromptReply — accepts assistant message tip, or toolResult entry ONLY when MessageEntry.terminate===true (pi 0.85 turn close via askUser/planExit returns completed with toolResult tip; returning it avoids misleading desktop error and sessionDelete in catch).
+ * Rejects non-terminate toolResult, compaction/branch_summary, user or missing reply so upstream invariant breaks aren't masked. entry typed as pi Entry union so upstream terminate rename breaks build instead of silently degrading.
  */
 export function resolvePromptReply(
     reply: AgentMessage | undefined,

@@ -1,18 +1,7 @@
 /**
- * `jobs.*` wire contract — the scheduler's RPC surface.
- *
- * These types live in the protocol package because they cross the wire: the
- * sidecar serves them, the desktop renders them, and the LLM tools call
- * them. Keeping one definition here is what stops the two copies the
- * sidecar and the desktop used to carry from drifting apart.
- *
- * The request shapes are derived from the typebox schemas in
- * `schemas/jobs.ts` — the schema is the single definition of a job's wire
- * shape, and the types below are read off it. Result types have no schema
- * (there is nothing to validate on the way out), so they stay written out.
- *
- * The scheduler's internal types (`HISTORY_LIMIT`, the on-disk file shape)
- * stay in the sidecar — only the wire shapes belong here.
+ * jobs.* wire RPC contract shared by sidecar, desktop, and LLM tools (one definition avoids sidecar/desktop copies drifting).
+ * Request types derived from typebox schemas in schemas/jobs.ts (single source); result types have no wire-in schema so stay explicit.
+ * Scheduler internals (HISTORY_LIMIT, on-disk file shape) stay in sidecar.
  */
 
 import type { ParamsOf } from "./rpcContract/types.js";

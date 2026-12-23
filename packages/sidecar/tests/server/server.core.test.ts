@@ -468,14 +468,7 @@ describe("schemaValidation", () => {
     });
 
     /**
-     * Every RPC validates its envelope before the handler runs.
-     *
-     * Each entry lists an envelope the schema must reject and one it must
-     * accept — a schema that accepts both is too loose to catch a malformed
-     * call, and one that rejects both is too strict for the real caller.
-     *
-     * The no-argument methods are called without a `params` field, so their
-     * schema has to accept `undefined` as well as `{}`.
+     * RPC envelope validation cases — each lists one reject and one accept envelope so neither too-loose nor too-strict schema passes. No-arg methods called without params so schemas must accept undefined and {}.
      */
     describe("RPC envelope validation", () => {
         const cases = [
@@ -1069,14 +1062,7 @@ describe("workspaceRouting", () => {
 
 describe("invalidateCompactionCaches.chain", () => {
     /**
-     * Compaction cache invalidation integration test — verifies
-     * SidecarServer.invalidateCompactionCaches() actually traverses the full
-     * workspace registry → WorkspaceRuntime → SessionRegistry → AttachedSession →
-     * CompactionController.invalidate() chain, rather than calling the wrong
-     * method or no-oping.
-     *
-     * Strategy: inject fake workspaces with spy'd registries/sessions/controllers,
-     * call invalidateCompactionCaches(), then assert every facade was called.
+     * invalidateCompactionCaches integration — verifies full chain workspace registry → runtime → sessionRegistry → AttachedSession → CompactionController.invalidate() via fake workspaces/spy controllers.
      */
 
     useTempTacoHome("facade-chain");

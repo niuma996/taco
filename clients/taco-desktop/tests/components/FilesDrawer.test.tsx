@@ -227,7 +227,7 @@ it("expands a fully deleted directory without attempting a filesystem read", asy
     render(<FilesDrawer client={client} open activeCwd="/proj" onClose={() => {}} />, {
         wrapper: queryWrapper().wrapper,
     });
-    await userEvent.setup().click(await screen.findByText("gone"));
+    await userEvent.setup({ delay: null }).click(await screen.findByText("gone"));
     expect(await screen.findByText("deleted.ts")).toBeTruthy();
     expect(readDir).not.toHaveBeenCalledWith("/proj/gone");
 });
@@ -237,7 +237,9 @@ it("refreshes the filesystem snapshot on demand", async () => {
     render(<FilesDrawer open activeCwd="/proj" onClose={() => {}} />);
     await screen.findByText("README.md");
     const before = vi.mocked(readDir).mock.calls.length;
-    await userEvent.setup().click(screen.getByRole("button", { name: "git.refreshFiles" }));
+    await userEvent
+        .setup({ delay: null })
+        .click(screen.getByRole("button", { name: "git.refreshFiles" }));
     await waitFor(() => expect(vi.mocked(readDir).mock.calls.length).toBeGreaterThan(before));
 });
 
@@ -265,7 +267,7 @@ it("reads an existing directory even when its only changed file was deleted", as
     });
     await screen.findByText("README.md");
     await waitFor(() => expect(client.gitInspect).toHaveBeenCalled());
-    await userEvent.setup().click(screen.getByText("src"));
+    await userEvent.setup({ delay: null }).click(screen.getByText("src"));
     expect(await screen.findByText("index.ts")).toBeTruthy();
     expect(await screen.findByText("deleted.ts")).toBeTruthy();
 });

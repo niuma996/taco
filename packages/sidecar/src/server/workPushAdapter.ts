@@ -1,14 +1,6 @@
 /**
- * Turns Work changes into `work.changed` push frames.
- *
- * Invalidate-not-delta, like the other refresh pushes: the frame says only that
- * the overview moved, and the desktop re-pulls `work.list`. One Work settling,
- * delivering and retrying can change a dozen times in a second, so a burst is
- * folded into a single frame.
- *
- * Process-level on purpose. A Work outlives the session that started it, so the
- * frame carries no workspace and no session, is not appended to any session's
- * replay log, and is never forwarded to IM channels.
+ * WorkPushAdapter — emits work.changed invalidation push (not delta: desktop re-pulls work.list); bursts folded into one frame since Work settles/delivers/retries many times per second.
+ * Process-level frame (Work outlives session): no workspace/session, not appended to session replay log, never sent to IM.
  */
 
 import { PushMethods, type ServerPush, WORKSPACE_ANY } from "@taco-ai/protocol";

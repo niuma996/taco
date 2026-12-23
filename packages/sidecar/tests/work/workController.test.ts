@@ -25,6 +25,40 @@ import {
 } from "../../src/work/workDelivery.ts";
 import { WorkStore } from "../../src/work/workStore.ts";
 
+// Retention tests create 500+ records; cache list() and invalidate on writes
+// to avoid O(n^2) snapshot file reads while exercising real WorkStore writes.
+class ListCachingWorkStore extends WorkStore {
+    private listCache?: ReturnType<WorkStore["list"]>;
+    override list(): ReturnType<WorkStore["list"]> {
+        this.listCache ??= super.list();
+        return this.listCache;
+    }
+    override async createIfAbsent(...args: Parameters<WorkStore["createIfAbsent"]>) {
+        this.listCache = undefined;
+        return super.createIfAbsent(...args);
+    }
+    override async mutate(...args: Parameters<WorkStore["mutate"]>) {
+        this.listCache = undefined;
+        return super.mutate(...args);
+    }
+    override async delete(...args: Parameters<WorkStore["delete"]>) {
+        this.listCache = undefined;
+        return super.delete(...args);
+    }
+    override async deleteIfUnchanged(...args: Parameters<WorkStore["deleteIfUnchanged"]>) {
+        this.listCache = undefined;
+        return super.deleteIfUnchanged(...args);
+    }
+    override async markDeleted(...args: Parameters<WorkStore["markDeleted"]>) {
+        this.listCache = undefined;
+        return super.markDeleted(...args);
+    }
+    override async writeResult(...args: Parameters<WorkStore["writeResult"]>) {
+        this.listCache = undefined;
+        return super.writeResult(...args);
+    }
+}
+
 class RecordingSender implements DeliverySender {
     readonly texts: string[] = [];
     result: SendOutboundResult = { kind: "confirmed" };
@@ -59,7 +93,7 @@ describe("work.controller", () => {
 
     function rig(instanceId = "inst-1") {
         time = 1_000_000;
-        const store = new WorkStore(join(root, `c${seq++}`));
+        const store = new ListCachingWorkStore(join(root, `c${seq++}`));
         const sender = new RecordingSender();
         const deliverer = new WorkDeliverer(store, sender, testClock);
         const controller = new WorkController({

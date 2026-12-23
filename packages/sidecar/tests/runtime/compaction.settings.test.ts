@@ -55,15 +55,7 @@ const fakeGetEntry = async () => undefined;
 const tacoJsonPath = join(useTempTacoHome("compaction-ttl"), "taco.json");
 
 /**
- * Builds a CompactionController with a counter-wrapped readGlobalConfig.
- * Each call to the spy reads directly from disk and parses. This bypasses the
- * fact that ESM namespace imports (Node 22 `import * as fs`) are frozen, so
- * readFileSync cannot be patched; instead, inject a counting closure into
- * the controller.
- *
- * Also injects a fake clock so "TTL expired" tests don't need real wall-clock
- * waits — just call clock.advance(t). Combined with effectiveTtlMs, edge cases
- * are fully deterministic.
+ * makeController test helper — injects counting readGlobalConfig closure (ESM namespace frozen so fs.readFileSync can't be patched; each read hits disk) and fake clock (clock.advance(t) avoids real TTL sleeps for deterministic edge cases).
  */
 function makeController(opts?: { compaction?: ResolvedCompaction; effectiveTtlMs?: number }): {
     controller: CompactionController;

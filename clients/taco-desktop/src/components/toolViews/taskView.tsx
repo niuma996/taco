@@ -1,13 +1,6 @@
 /**
- * todoWrite / taskCreate / taskUpdate summaries.
- *
- * All three take arrays or nested objects, which the default summary can only
- * render as a truncated JSON fragment — long enough to fill the head, too
- * mangled to read. These replace it with progress counts.
- *
- * Deliberately data-only (counts, ids, the model's own task text): a summary is
- * a plain function, not a component, so it has no `useT`, and anything with
- * prose in it would be stuck in one language.
+ * todoWrite / taskCreate / taskUpdate summaries — progress counts replacing unreadable truncated JSON of nested args.
+ * Data-only strings (counts, ids, task text), no prose: summary is a plain function without useT/i18n context.
  */
 
 import type { UiToolCall } from "../../lib/chat/chatUtils";

@@ -81,24 +81,9 @@ function escalateToSigkill(child: ChildProcess): void {
 }
 
 /**
- * Signal a spawned command and everything it started.
- *
- * `spawn(..., { shell: true })` puts `/bin/sh` between us and the real command.
- * For a single simple command sh `exec`s itself away, so `child.kill()` would
- * land on the right process — but for anything compound (`a && b`, `a; b`,
- * `a | b`, `a & wait`) sh stays alive as the group leader and the command runs
- * as its child. Signalling only the leader leaves that grandchild running: it
- * holds the inherited stdout/stderr pipes open, so the `close` event this
- * module awaits never fires and the tool call hangs. A timed-out or aborted
- * `pnpm build && pnpm test` is the common case, not an edge one.
- *
- * `detached: true` (set at spawn) makes the child a process-group leader, so
- * the negative pid addresses the whole group, reaching grandchildren too.
- *
- * POSIX-only, and deliberately so: on Windows `detached` gives the child its
- * own console window — what `HIDDEN_WINDOWS_SPAWN` exists to prevent — and
- * negative pids are not a thing there. Windows reaches descendants through
- * `taskkill /T` instead.
+ * killProcessTree — signals spawned command and its process group.
+ * With spawn shell:true, compound commands keep /bin/sh as group leader with real command as child; killing only leader leaves grandchildren holding inherited stdout/stderr pipes so awaited close event never fires (hangs tool).
+ * spawn detached:true makes child group leader so negative pid kills group. POSIX-only (Windows detached spawns visible console and lacks negative pids → uses taskkill /T).
  */
 function killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
     if (child.pid === undefined) {

@@ -1,16 +1,8 @@
 #!/usr/bin/env node
 /**
- * stripDmgVolumeIcon.mjs — drop the custom volume icon from a built .dmg.
- *
- * Tauri's bundle_dmg.sh copies icons/icon.icns to .VolumeIcon.icns at the
- * volume root and exposes no switch to skip it. That file is the full-bleed
- * app artwork (opaque corners, so macOS 26 does not shrink the Dock icon into
- * a tray); Finder draws volume icons unmasked, so the mounted image shows a
- * hard white square and the file itself sits in the install window.
- *
- * The image is rewritten here: read-write, drop the file and the volume's
- * custom-icon attribute, then back to compressed read-only. Run it before the
- * .dmg is signed.
+ * stripDmgVolumeIcon.mjs — remove custom volume icon from a built .dmg before signing.
+ * Tauri's bundle_dmg.sh writes icons/icon.icns to .VolumeIcon.icns; Finder draws that full-bleed opaque art unmasked (white square on volume and window).
+ * Re-encodes read-write, deletes the file and volume custom-icon attribute, then restores compressed read-only.
  */
 
 import { spawnSync } from "node:child_process";

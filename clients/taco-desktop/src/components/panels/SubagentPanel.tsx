@@ -1,12 +1,6 @@
 /**
- * SubagentPanel — right-side panel listing this session's subagents with the
- * selected one's message stream below.
- *
- * The list is passed in from the caller (derived once in `App`) rather than
- * re-derived from `messages` here, so streaming updates avoid scanning the
- * transcript twice. The detail area reuses
- * SubagentContext's live / history readers: live wins, and history is pulled
- * on open and whenever the selected conversation starts or settles another run.
+ * SubagentPanel — right panel listing session subagents (list derived once in App, passed as prop to avoid scanning transcript twice during streaming).
+ * Detail reuses SubagentContext live/history readers: live wins, history fetched on open and when selected run starts or settles.
  */
 
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";

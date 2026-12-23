@@ -1,15 +1,7 @@
 /**
- * MemoryPane — memory panel view (shown when mainView = 'memory').
- *
- * Pure view: data is held by ConfigurationMemoryController and passed via props.
- * Page header: the source tabs, with the consolidation trigger pinned to their
- * right. Left column: a type filter, the global MEMORY.md, live topics grouped by
- * recency, and a collapsed archive. Right column: the selected entry.
- *
- * The consolidation controls used to sit above every entry, which made a
- * workspace-level setting read as part of the document below it. They now open
- * in a dialog of their own, and a pending preview keeps a dot on the trigger so
- * the state is still visible from the reading view.
+ * MemoryPane — memory panel view (mainView==='memory', data from ConfigurationMemoryController props).
+ * Header source tabs + consolidation trigger (dot when preview pending). Left: type filter, global MEMORY.md, recency topics, collapsed archive. Right: selected entry.
+ * Consolidation settings open in own dialog rather than above every document.
  */
 
 import {

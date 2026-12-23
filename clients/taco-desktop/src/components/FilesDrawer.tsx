@@ -1,15 +1,7 @@
 /**
- * FilesDrawer — inline right-side panel holding useFileTree. A flex sibling
- * inside .layout (same layer as TaskPanel), not a modal overlay: the chat
- * area stays interactive while the panel is open.
- *
- * File preview is a floating popup (Radix Dialog) rather than an inline
- * pane: the tree panel keeps its 280px width, and the preview gets a wide
- * centered window without squeezing the chat column.
- *
- * This file only orchestrates:
- *  - activeCwd change → refresh tree + clear preview
- *  - open change → loadRoot once
+ * FilesDrawer — inline right-side panel for useFileTree (flex sibling in .layout, not a modal overlay), keeping chat interactive.
+ * Preview opens as a floating Radix Dialog so the 280px tree and wide preview never squeeze the chat column.
+ * Orchestrates only: activeCwd change → refresh tree + clear preview; open change → loadRoot once.
  */
 
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";

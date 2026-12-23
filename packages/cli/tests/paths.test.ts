@@ -46,7 +46,7 @@ test("blank runtime override defaults to the shared home run directory", () => {
 
 // ─── installId ──────────────────────────────────────────────────────────────
 // windowsPipeSlug and the computeInstallId golden vector are pinned in
-// `packages/shared/tests/daemonPaths.test.ts`, which owns the implementation;
+// `packages/shared/tests/nodeSupport.test.ts`, which owns the implementation;
 // the tests below keep only the CLI-specific contracts.
 
 test("computeInstallId differs across install roots", () => {

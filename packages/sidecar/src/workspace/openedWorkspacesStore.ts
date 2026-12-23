@@ -1,12 +1,6 @@
 /**
- * Sidecar-owned inventory of client-reported opened local workspace roots
- * (`$TACO_HOME/known-workspaces.json`).
- *
- * Replaces reading client-private `desktop.json`: clients report their opened
- * local workspace directories via `workspace.reportOpened`, and the sidecar
- * validates, normalizes, and persists them under its own contract. Reads go
- * straight to disk (matching `WorkspaceAssociationStore`) so multiple sidecar
- * processes sharing `$TACO_HOME` never serve stale roots.
+ * openedWorkspacesStore — sidecar inventory at $TACO_HOME/known-workspaces.json of client-reported opened local roots via workspace.reportOpened (replaces reading client-private desktop.json).
+ * Validated/normalized server-side; uncached disk reads (like AssociationStore) so multiple sidecars sharing TACO_HOME never serve stale roots.
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";

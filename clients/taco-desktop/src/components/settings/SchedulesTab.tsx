@@ -1,14 +1,6 @@
 /**
- * SchedulesTab — CRUD UI over the daemon's scheduler; each row is one `Job`.
- *
- * Jobs live as JSON files under $TACO_HOME/jobs/. The UI is stateless:
- * Query re-fetches on entry and invalidates shared job data after mutations;
- * the daemon is the source of truth.
- *
- * A row's History button opens `ScheduleHistoryDialog` with the job's recent
- * runs and, for agent jobs, what each run answered. The delete button stays
- * on every row — a built-in job gets a disabled one, so the action column
- * keeps the same shape and the reason it cannot be deleted stays reachable.
+ * SchedulesTab — CRUD UI over daemon scheduler ($TACO_HOME/jobs/*.json, one Job per row); stateless TanStack Query refetches on entry and invalidates after mutations.
+ * History opens ScheduleHistoryDialog. Delete stays on every row (disabled for built-ins with reason tooltip) so column shape is stable.
  */
 
 import type { Job } from "@taco-ai/protocol";
@@ -259,16 +251,8 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
                                         );
                                 }}
                                 onRunNow={async () => {
-                                    // Reflect the click instantly in the UI —
-                                    // runNow returns immediately even when the
-                                    // underlying fire will take minutes, so
-                                    // without flipping the button text the
-                                    // click looks like nothing happened. Set
-                                    // runningId first so the disabled / label
-                                    // change commits before the awaited RPC,
-                                    // and clear it in the same finally so we
-                                    // never get stuck showing "运行中…" if the
-                                    // call rejects.
+                                    // Reflect click immediately: runNow returns at once even though the fire takes minutes.
+                                    // Set runningId before awaiting RPC and clear in finally so disabled/label never sticks after rejection.
                                     setRunningId(job.id);
                                     try {
                                         const result = await jobs.runNow(job.id);
@@ -356,16 +340,10 @@ interface RowActionProps {
     onClick: () => void;
 }
 
-/** One row action: an icon button with a hover label.
- *
- *  The label lives in the app's Tooltip so every hover hint in the desktop
- *  draws the same bubble. The trigger is a wrapper span rather than the
- *  button itself: a disabled button swallows its own pointer events, so
- *  the tooltip would never open on it — and the one action that needs to
- *  explain itself ("built-in schedules can't be deleted") is exactly the
- *  disabled one. The span stands in for the pointer events the button
- *  gives up; the keyboard focus stays on the button, and the tooltip
- *  opens on that focus too. */
+/**
+ * Row action icon button with app Tooltip label.
+ * Trigger wrapped in span so tooltip still fires when button disabled (disabled buttons swallow pointer events); keyboard focus stays on button.
+ */
 function RowAction({ label, icon, disabled = false, tone = "default", onClick }: RowActionProps) {
     return (
         <Tooltip label={label} side="left">

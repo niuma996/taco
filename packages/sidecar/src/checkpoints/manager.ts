@@ -1,14 +1,6 @@
 /**
- * CheckpointManager — turn-scoped snapshot policy on top of CheckpointStore.
- *
- * A snapshot is taken before the first mutating tool call of a turn and covers
- * only files that turn is about to touch. Later writes in the same turn reuse
- * that checkpoint, so "undo" means "undo the whole turn" — the unit a user
- * actually thinks in, and far fewer snapshots than one per tool call.
- *
- * Because a path can be written later in the turn than it is first seen, each
- * newly-touched path is captured on first sight and merged into the turn's
- * existing checkpoint, preserving its pre-turn content.
+ * CheckpointManager — turn-scoped snapshot policy over CheckpointStore: snapshot before first mutating tool of turn, later writes in same turn reuse it ('undo' = undo whole turn).
+ * Paths first touched later in turn are captured on first sight and merged into turn's checkpoint, preserving pre-turn content.
  */
 
 import type { CheckpointMeta, CheckpointStore } from "./store.ts";

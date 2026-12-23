@@ -1,12 +1,6 @@
 /**
- * Wire shape for an MCP server a client supplies with a single session
- * (`ephemeralMcpServers` on session.create / session.attach, used by the ACP
- * bridge for the IDE's `mcpServers`).
- *
- * The type is pinned to `McpServerConfig` so the runtime check and the static
- * type cannot drift; semantic validation (id charset, duplicate ids, the
- * per-transport command/url requirement) stays in the sidecar's
- * `validateMcpServers`, which this shape only gates up front.
+ * ephemeralMcpServers wire shape (session.create/attach single-session MCP servers, e.g. ACP IDE mcpServers).
+ * Pinned via Type.Unsafe to McpServerConfig so type/runtime can't drift; semantic checks (id charset, duplicates, transport command/url) stay in sidecar validateMcpServers.
  */
 import { Type } from "typebox";
 import {

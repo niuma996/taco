@@ -1,13 +1,6 @@
 /**
- * @taco-ai/protocol — Taco sidecar protocol contract.
- *
- * Types, constants and TypeBox schemas shared by server and client.
- * Session message shapes (`AgentMessage` / `ThinkingLevel`) are protocol-native DTOs
- * with zero external dependencies.
- *
- * Split by domain into frames / session / config / push / memory / tools / messages;
- * this file re-exports them — consumers still write `from "@taco-ai/protocol"`, and
- * the internal dependency graph converges at file granularity.
+ * @taco-ai/protocol — shared sidecar protocol types, constants, and TypeBox schemas (message shapes are dependency-free DTOs).
+ * Split by domain (frames/session/config/push/memory/tools/messages); this barrel re-exports them for `from "@taco-ai/protocol"` consumers.
  */
 
 // Artifact publishing and preview.

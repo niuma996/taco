@@ -1,18 +1,7 @@
 #!/usr/bin/env node
 /**
- * Dev-boot timing baseline for the sidecar daemon.
- *
- * Spawns a tsx (dev-mode) daemon in an isolated $TACO_HOME and records when
- * it becomes (a) control-connectable, (b) ndjson-connectable, (c) hello-
- * emitting. Probe/timeout tuning (workspace_ensure hello wait, control ping
- * retries, probeDaemonHello) needs real distributions, not guesses — release
- * boots are ~40ms (see daemon.err.log "started" → "listening"), so this
- * fixture exists to capture the dev-mode tsx-compile cost that dominates
- * `pnpm tauri:dev` cold starts.
- *
- * Empty taco.json => no channels start; the measured floor is tsx compile +
- * resolveDeps + socket bind. Real boots with wechat add on top of that.
- *
+ * Dev-boot timing baseline — spawns tsx dev daemon in isolated TACO_HOME and records control-connectable, ndjson-connectable, hello-emitting times (empty taco.json, so floor = tsx compile + resolveDeps + socket bind).
+ * Captures dev tsx cost dominating `pnpm tauri:dev` cold start (release boots ~40ms).
  * Usage: node packages/sidecar/scripts/bootTiming.mjs
  */
 import { spawn } from "node:child_process";

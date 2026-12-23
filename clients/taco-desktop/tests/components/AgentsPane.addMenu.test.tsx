@@ -38,7 +38,7 @@ const baseProps = {
 
 describe("AgentsPane — add subagent menu", () => {
     it("opens the runtime menu when clicking + in global scope", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         render(<AgentsPane {...baseProps} />);
         const trigger = screen.getByRole("button", { name: "agents.new" });
         await user.click(trigger);
@@ -53,7 +53,7 @@ describe("AgentsPane — add subagent menu", () => {
     });
 
     it("opens the ACP form when selecting ACP", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         render(<AgentsPane {...baseProps} />);
         await user.click(screen.getByRole("button", { name: "agents.new" }));
         await user.click(await screen.findByText("agents.addAcp"));
@@ -61,7 +61,7 @@ describe("AgentsPane — add subagent menu", () => {
     });
 
     it("keeps ACP visible but disabled outside global scope", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         render(<AgentsPane {...baseProps} editorScope="workspace" />);
         await user.click(screen.getByRole("button", { name: "agents.new" }));
         await waitFor(() => {
@@ -77,7 +77,7 @@ describe("AgentsPane — add subagent menu", () => {
     });
 
     it("offers a jump to global config when ACP is unavailable", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const onGoToGlobalConfig = vi.fn();
         render(
             <AgentsPane

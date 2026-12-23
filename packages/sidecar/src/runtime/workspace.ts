@@ -259,23 +259,8 @@ interface WorkspaceRuntimeConfig {
     /** Directory-scoped bot cluster communication bridge for `bot://` workspaces. */
     botClusterBridge?: BotClusterToolBridge;
     /**
-     * The directories associated with this workspace — the ones it may write
-     * to and `cd` into, beyond the workspace's own root.
-     *
-     * A thunk, not a value: the set is user configuration that can change
-     * while a session is live, and a captured list would keep refusing a
-     * directory the user has since associated.
-     *
-     * This widens the COMMAND SCOPE only. The command itself is still
-     * evaluated against the allow/deny rules, so associating a directory
-     * does not make a mutating command auto-allowed. Tool configuration,
-     * MCP servers and subagent toolsets stay anchored to the workspace's
-     * own root — an association is not a merge of another workspace's
-     * configuration.
-     *
-     * The per-directory grants are part of the same resolution: the user can
-     * hand a directory the `agents` or `skills` layer, which is a different
-     * kind of grant than the command scope and is resolved separately.
+     * resolveAssociations thunk — live associated dirs workspace may write and cd into (user config changes mid-session; captured list stale).
+     * Widens COMMAND SCOPE only: command still checked against allow/deny rules (not auto-allowed); MCP/toolsets stay on workspace root. Per-dir agents/skills layer grants resolved separately.
      */
     resolveAssociations?: () => WorkspaceAssociationResolution;
     /** Live filesystem identities from the server registry; never IM scratch paths. */
@@ -403,16 +388,7 @@ export class WorkspaceRuntime extends EventEmitter {
     resources: AgentHarnessResources<TacoSkill, PromptTemplate>;
     readonly streamOptions: AgentHarnessStreamOptions;
     /**
-     * Rendered parent instructions block (CLAUDE.md / AGENTS.md / DESIGN.md)
-     * inherited by subagents at spawn time via the rebuilt system prompt so
-     * the parent's project rules apply in the child session too. Empty when
-     * no instructions are enabled or no files match the priority chain.
-     *
-     * NOT readonly: `updateInstructionsConfig()` recomputes this so a
-     * settings.write that toggles `inheritToSubagents` or flips a file
-     * enable takes effect on the next subagent spawn, not only on next
-     * workspace attach. AgentSpawner reaches it through a thunk for that
-     * reason — handing it the string would re-pin children to startup state.
+     * parentInstructionsBlock — mutable (not readonly) rendered parent instructions block inherited by subagents at spawn; recomputed by updateInstructionsConfig() on settings.write (inheritToSubagents/file toggles) so next spawn gets fresh value (AgentSpawner reads via thunk, never pinned string).
      */
     parentInstructionsBlock: string;
     /**
@@ -1103,18 +1079,8 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     /**
-     * Resolve the workspace default model, with one policy shared by the
-     * constructor and `setDefaultModel`.
-     *
-     * A configured default that no longer resolves is expected: its provider
-     * may be deleted, or the model removed or hidden. Falling back to the
-     * catalog keeps session creation and attach working. A cleared API key is
-     * different: the catalog remains resident, so the request surfaces
-     * "Provider is not configured" and fallback would hide the actual problem.
-     *
-     * The fallback is the same `all[0]` used without a default, not the first
-     * provider with a key: `ProviderKeyStore` only knows `apiKeys`, so a
-     * provider keyed through the environment would be skipped incorrectly.
+     * lookupDefaultModel — default model policy shared by constructor and setDefaultModel: unresolvable configured default (deleted provider, removed/hidden model) falls back to catalog all[0] so create/attach keep working; cleared API key does NOT fall back (catalog resident so request surfaces real 'Provider is not configured').
+     * Fallback uses all[0] (not first provider with key in ProviderKeyStore, which misses env-keyed providers).
      */
     private lookupDefaultModel(
         defaultModel: string | Model<Api> | undefined,
@@ -1141,17 +1107,8 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     /**
-     * Re-scan skill directories and apply the result: `resources.skills`, the
-     * workspace's baked `systemPrompt`, every attached session's live `skill`-tool
-     * lookup (`SessionRegistry.updateSkills`) and `skillDiagnostics` all pick up
-     * the new scan. Diagnostics are replaced, not merged — they describe the
-     * current on-disk state.
-     *
-     * Caveat: does NOT retroactively edit an already-attached session's own baked
-     * system prompt — same limitation `updateInstructionsConfig` accepts today. A
-     * session open before this call won't learn a brand-new skill exists until
-     * it's re-attached, but it CAN still invoke one by name and sees frontmatter
-     * changes immediately.
+     * reloadSkillsNow — rescans skill dirs and applies to resources.skills, baked workspace systemPrompt, attached skill-tool lookup (SessionRegistry.updateSkills), and replaced diagnostics.
+     * Already-attached session's own baked system prompt not retroactively edited (must re-attach to see brand-new skill in prompt, but can invoke by name immediately and sees frontmatter edits).
      */
     async reloadSkillsNow(): Promise<void> {
         await this.skillHotReload.reloadNow();
@@ -1172,19 +1129,8 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     /**
-     * Re-assemble the workspace toolset for a session and return it. Whether a
-     * session has to apply it is the session's call — it compares against what
-     * it last installed — since `this.tools` is shared: diffing against it
-     * would let the first session to refresh hide the change from the rest.
-     *
-     * Called at the start of every turn. Assembly is cheap (~0.075 ms
-     * combined) against a model call 3-5 orders of magnitude larger, so
-     * paying it per turn buys convergence for free: any config that feeds
-     * tool assembly reaches a live conversation on its next message, with
-     * no per-source invalidation plumbing.
-     *
-     * The workspace-level set and the prompt baked from it are rebuilt only
-     * when the names changed, so the steady state stays byte-identical.
+     * refreshToolset — assembles workspace toolset per session (session decides whether to apply by comparing to its own last installed set — workspace this.tools shared so diffing it would hide change from later sessions).
+     * Cheap (~0.075ms/turn vs model call) so per-turn assembly converges live config changes without invalidation plumbing. Workspace shared set/prompt rebuilt only when tool names changed.
      */
     refreshToolset(sessionId: SessionId, taskState: SessionTaskState): TacoTool[] {
         const assembled = this.toolsBuilder(sessionId, taskState);
@@ -1510,17 +1456,8 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     /**
-     * Hot-reload the workspace default model after settings.write changes
-     * `defaultModel` / `defaultProvider`. Resolves against the live catalog
-     * under the same policy as construction (see `lookupDefaultModel`), and
-     * updates both this runtime and its SessionRegistry so the NEXT
-     * session.create / attach uses it. Already
-     * attached sessions keep their current model until switched explicitly.
-     *
-     * Without this, the workspace built before the user configured a provider
-     * keeps its construction-time fallback (first catalog model, typically
-     * anthropic/claude-*), and every fresh session fails with "Provider is
-     * not configured" even though the user set a valid default in Settings.
+     * setDefaultModel — hot-reloads default model/provider after settings.write via lookupDefaultModel, updating runtime and SessionRegistry for NEXT create/attach (already-attached sessions keep current model).
+     * Avoids workspace keeping construction-time fallback (first catalog anthropic/claude-*) causing new sessions to fail 'Provider is not configured' despite valid user default.
      */
     setDefaultModel(defaultModel?: string, defaultProvider?: string): void {
         const resolved = this.lookupDefaultModel(defaultModel, defaultProvider);

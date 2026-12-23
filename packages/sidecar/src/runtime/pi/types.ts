@@ -1,15 +1,5 @@
 /**
- * Single re-export point for upstream pi type aliases consumed by the sidecar.
- *
- * Upstream renames should land here, so the churn is one edit in this file
- * plus a tsc sweep — but the barrel is not complete yet: a handful of
- * importers still reach `@earendil-works/pi-ai` directly.
- *
- * Scope: type aliases only. Runtime values (factories, provider handles,
- * tagged error classes, lazy API loaders) keep their direct imports so the
- * tree-shaking and lazy-loading contracts of those subpaths are preserved.
- * See `runtime/pi/values.ts` for cross-domain value re-exports and
- * `runtime/pi/node.ts` for types that live under `pi-agent-core/node`.
+ * Single barrel for upstream pi type aliases used by sidecar (renames land in one file + tsc sweep; some direct imports remain). Type-only scope: runtime values/lazy loaders keep direct subpath imports to preserve tree-shaking/lazy contracts (see values.ts and node.ts).
  */
 
 export type {

@@ -1,12 +1,5 @@
 /**
- * The single write path for a session's tool state.
- *
- * Three callers change it — dynamic loading (`SessionToolController`), the
- * per-turn workspace refresh and the attach-time allowlist realignment — each
- * with its own add/remove rule. They share this queue so a plan is always
- * computed from the state the previous one committed: reading outside the
- * queue and only serialising the writes would still let a refresh overwrite a
- * tool `addTools` installed a moment earlier.
+ * SessionToolState — single serial write queue for session tool state across dynamic load, per-turn refresh, and attach allowlist realignment (reading outside queue then serializing only writes lets refresh overwrite a just-added tool).
  */
 
 import { SerialChain } from "../../store/serial.ts";

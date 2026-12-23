@@ -1,22 +1,7 @@
 /**
- * Scheduler — picks up jobs from the store on startup, schedules each
- * enabled one via croner / setInterval, and routes the fire callback
- * through `runJob` which writes history + invokes the user-supplied
- * command handler.
- *
- * Concurrency: each job gets a `<id>.lock` file acquired via `wx` (write-
- * exclusive). If a previous run hasn't finished when the schedule fires
- * again, the new fire is dropped — better than letting model turns
- * stack up. The lock is released in `finally` even on error.
- *
- * A job the current dispatcher cannot route is never fired — see
- * `unsupportedJobReason`. Its file stays on disk so the user can edit or
- * delete it.
- *
- * The `invoke` callback is supplied by the daemon (not owned by this
- * module) so the scheduler doesn't have to know how `agent.invoke`
- * dispatches into the workspace runtime. Returning a rejected promise
- * counts as a run with status=err; the error message lands in history.
+ * Scheduler — loads jobs on startup, schedules enabled ones via croner/setInterval, fires through runJob writing history and invoking command handler.
+ * Per-job <id>.lock (wx) drops overlapping fires rather than stacking model turns (released in finally). Unroutable jobs never fired (unsupportedJobReason) but file kept for editing.
+ * `invoke` callback supplied by daemon (rejection = status=err run with message in history).
  */
 
 import { randomUUID } from "node:crypto";
@@ -50,19 +35,8 @@ export interface RunOutcomeUpdate {
 }
 
 /**
- * Fold one fire's result into the job's counters and decide whether the job
- * retires itself.
- *
- * Counters are derived from `latest` — the freshly re-read stored copy —
- * never from the snapshot the fire captured, because a concurrent write
- * (the pin strategy's `onPinnedSessionCreated`, a UI edit) may have landed
- * mid-fire. Incrementing a stale counter would silently under-count and let
- * a `max_runs: 1` job fire twice.
- *
- * "ok" here means the dispatcher accepted the fire, not that the model turn
- * completed — on a busy session the dispatcher degrades to a `followUp`
- * enqueue (see dispatcher.ts) and reports success the moment the enqueue
- * lands. `run_count` therefore counts accepted fires, not completed turns.
+ * applyRunOutcome — folds fire result into counters on freshly re-read `latest` record (never pre-fire snapshot — concurrent pinSession/UI writes mid-fire would be lost or under-counted causing max_runs:1 double fire).
+ * 'ok' = dispatcher ACCEPTED fire (busy session followUp enqueue counts ok immediately), so run_count counts accepted fires not completed turns; any success clears consecutive-failure breaker.
  */
 export function applyRunOutcome(latest: Job, ok: boolean): RunOutcomeUpdate {
     const run_count = (latest.run_count ?? 0) + (ok ? 1 : 0);
@@ -387,26 +361,8 @@ export class Scheduler {
         } finally {
             entry.ended_at = this.nowString();
             job.last_run_at = entry.ended_at;
-            // Re-read before writing. `job` was captured before invoke ran,
-            // and invoke legitimately mutates the stored copy mid-fire — the
-            // pin strategy's onPinnedSessionCreated writes `pinnedSessionId`
-            // while we're awaiting. Saving our stale snapshot would drop that
-            // field, so every subsequent fire would re-enter the "no pinned
-            // session yet" branch and create another session (we found 9
-            // duplicate jsonl files for one pin job this way). Only the two
-            // fields this fire owns are layered onto the latest copy.
-            // Counters ride the same mutate: one atomic read-modify-write per
-            // fire, so the increment can't race the history append.
-            //
-            // NOTE on "ok" semantics: when the dispatcher degraded a busy
-            // `session.prompt` to a `session.followUp` enqueue (see
-            // dispatcher.ts promptWithBusyFallback), `entry.status = "ok"`
-            // here means the fire was ACCEPTED, not that the model turn
-            // completed. `run_count` therefore increments on enqueue, not on
-            // completion — a self-fired `max_runs: 1` job retires itself
-            // before its own work finishes, and the actual agent loop runs
-            // asynchronously at the next `may_finish` boundary. Documented
-            // in the jobsRunNow tool summary (tools/jobs.ts).
+            // Store read-modify-write: layer only fire-owned fields + counters onto freshly read `latest` (job snapshot captured pre-invoke is stale — onPinnedSessionCreated wrote pinnedSessionId mid-invoke and saving stale dropped pin, creating duplicate jsonl sessions).
+            // 'ok' in history/run_count means accepted (possibly followUp enqueue on busy session), not completed turn — max_runs:1 self-fired job retires before async work finishes (documented in jobsRunNow summary).
             let retired: string | undefined;
             await this.opts.store
                 .mutate(job.id, (latest) => {

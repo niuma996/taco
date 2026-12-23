@@ -1,22 +1,6 @@
 /**
- * Write and delete SKILL.md files.
- *
- * A skill is a directory: `<skillsDir>/<name>/SKILL.md`. The directory name
- * is the skill's name — pi's loader rejects a frontmatter `name` that differs
- * from its parent directory — so the writer derives the directory from the
- * name and the client never supplies a path.
- *
- * The writable boundary is the target *directory*, checked against the
- * layers the editor owns:
- *
- *  - `$TACO_HOME/skills` — the global layer
- *  - `<workspace>/.taco/skills` — the workspace's own layer
- *  - `<associatedRoot>/.taco/skills` — for every associated directory the
- *    user granted the `skills` layer to
- *
- * This is a different whitelist from `skills.content`, which resolves a
- * client-supplied path against the already-loaded skill list. A write never
- * accepts a path at all.
+ * skillsWrite — write/delete <skillsDir>/<name>/SKILL.md (directory name = skill name enforced by pi loader, writer derives dir from name; client never supplies path).
+ * Target dir checked against editor-owned layers: global $TACO_HOME/skills, workspace .taco/skills, associated dirs granted skills layer. Separate whitelist from skills.content (no path input on write).
  */
 
 import { mkdir, readFile, rm } from "node:fs/promises";

@@ -1,13 +1,6 @@
 /**
- * agentAbort tool — stop one running subagent by `subSessionId` without
- * aborting the parent turn. Thin shell over SubagentSpawnContext.abortSubagent
- * (injected per-session by WorkspaceRuntime, restricted to the calling
- * session's own children).
- *
- * The stop is asynchronous: this tool only fires the child's abort
- * controller. A synchronous subagent's `agent`/`chatToAgent` call returns
- * an interruption result explaining the stop; a background one settles with
- * outcome "aborted" and its notice says so.
+ * agentAbort — stops one running subagent by subSessionId via SubagentSpawnContext.abortSubagent (scoped to caller's own children) without aborting parent turn.
+ * Async stop (only fires child abort controller): sync child returns interruption result; background settles outcome 'aborted' with notice.
  */
 
 import { asSessionId } from "@taco-ai/protocol";

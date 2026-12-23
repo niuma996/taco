@@ -98,18 +98,7 @@ describe("push.commandPermission", () => {
 
 describe("push.messageUpdate", () => {
     /**
-     * normalizeMessageUpdate — the streamed sub-event must reach clients under the
-     * name they read.
-     *
-     * pi 0.85 declares the field as `assistantMessageEvent` but emits it as
-     * `event`. Clients read the declared name, so an un-normalized frame drops
-     * every streaming delta and the reply appears all at once. Type-checking
-     * cannot catch the mismatch (the shipped .d.ts disagrees with the shipped JS),
-     * so the guard has to be a runtime assertion on the real event shape.
-     *
-     * The end-to-end shape is pinned by streaming a faux provider through a real
-     * harness in `attachedSession.core.test.ts`; this file covers the pure
-     * transform, including the pass-through cases.
+     * normalizeMessageUpdate — copies runtime `event` field to `assistantMessageEvent` read by clients (pi 0.85 .d.ts says assistantMessageEvent but JS emits event — TS can't catch mismatch; un-normalized frame drops deltas). E2E pinned in attachedSession.core.test.ts; here pure transform incl pass-through.
      */
 
     describe("normalizeMessageUpdate", () => {
@@ -227,15 +216,7 @@ describe("clientSinkRegistry", () => {
 
 describe("associationsFanout", () => {
     /**
-     * `workspace.associations_changed` fan-out — which workspaces a change
-     * reaches, and in what shape the key travels.
-     *
-     * Registry keys carry the client's spelling of a directory, association
-     * keys the writer's; the same directory spelled differently must still fan
-     * out (matching normalizes both sides). The pushed key keeps the caller's
-     * raw spelling — the wire contract is raw strings, and the client matches
-     * what it sent.
-     *
+     * workspace.associations_changed fan-out: client spelling vs writer spelling of directory matched by normalizing both, pushed key keeps caller raw spelling (wire contract raw strings matched client-side).
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/associationsFanout.test.ts
      */
 
@@ -1129,16 +1110,7 @@ describe("durablePushLog", () => {
 
 describe("compactionPushAdapter", () => {
     /**
-     * CompactionPushAdapter unit tests — key behaviour during compaction.
-     *
-     * Contract:
-     *   - inflight key absent → immediately returns true (handler doesn't wait)
-     *   - inflight key present, committed → emits `compaction:done:${key}` → resolves true
-     *   - inflight key present, timeout → resolves false (handler doesn't block)
-     *
-     * The frames below use the production event names (`taco_compaction_start` /
-     * `taco_compaction_end`), which is what the controller's lifecycle sink emits.
-     * pi 0.85 emits no `session_before_compact` / `session_compact` onto that bus.
+     * CompactionPushAdapter unit tests — absent in-flight key → true immediately; present + committed → compaction:done push then true; timeout → false. Uses production event names (taco_compaction_start/_end from lifecycle sink; pi 0.85 emits no session_before_compact/session_compact).
      */
 
     /** No-op frame sink — the interlock tests only care about inflight/await state. */

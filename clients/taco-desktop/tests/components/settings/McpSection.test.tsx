@@ -1,15 +1,6 @@
 /**
- * McpSection — per-entry MCP config RPCs.
- *
- * Pins the current behaviour: list is a masked McpServerConfigView[];
- * toggle/delete/add/edit go through mcp.updateConfig / mcp.deleteConfig /
- * mcp.createConfig / (mcp.getConfig + mcp.updateConfig) respectively, and
- * settings.write is never used for mcpServers. Keeps two earlier behaviors:
- *   1. (Fake success) A failed config save must leave the form open and NOT
- *      trigger onRestart.
- *   2. (Disabled flag) Editing a server that is `enabled: false` must keep the
- *      flag — the server merges the patch field-wise, and the mock echoes the
- *      merged server back into the list.
+ * McpSection — per-entry MCP config RPCs: masked McpServerConfigView list, toggle/delete/add/edit via mcp.updateConfig/deleteConfig/createConfig/getConfig; settings.write never used for mcpServers.
+ * Keeps: failed save leaves form open and skips onRestart; editing enabled:false server preserves flag in server merge echoed into list.
  */
 
 import type { McpServerConfig, McpServerConfigView, McpServerView } from "@taco-ai/protocol";

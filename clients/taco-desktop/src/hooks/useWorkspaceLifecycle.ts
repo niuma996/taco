@@ -1,13 +1,6 @@
 /**
- * useWorkspaceLifecycle — opening, switching, attaching, and listing workspaces.
- *
- * Everything here is "get a workspace or session into the right state on the
- * sidecar, then mirror that into the reducer". The prompt/turn path
- * (sendPrompt / abortPrompt) stays in useWorkspaces: it owns the composer's
- * pending semantics and the lazy-create race guard, which have nothing to
- * do with lifecycle. State this hook does not own — the workspaces
- * reducer, activeCwd, the notification list — is passed in, so useWorkspaces
- * remains the single place those are declared.
+ * useWorkspaceLifecycle — open, switch, attach, list workspaces (sidecar state then reducer mirror).
+ * Prompt/turn path (sendPrompt/abortPrompt, composer pending semantics, lazy-create guard) stays in useWorkspaces; shared state (reducer, activeCwd, notifications) passed in so useWorkspaces owns declarations.
  */
 
 import type { SessionListResult, SupportedLocale } from "@taco-ai/protocol";
@@ -527,23 +520,9 @@ export function useWorkspaceLifecycle({
         // `await listen(...)` returning are lost. Tauri's event bus is
         // fire-and-forget; there is no replay for late subscribers.
         await bootPhase("ui.sidecarLogListenerReady", () => sidecarLogListenerReady);
-        // Read opened + active from desktop.json (via the Rust host) in one
-        // loadWorkspaces call — the previous loadOpenedCwds + loadActiveCwd pair
-        // paid two IPC round trips for the same block. The read also runs the
-        // one-shot migration from the legacy localStorage keys, so an
-        // upgrade-in-place user lands in the same workspaces as before.
-        // It is fired before initDefaultCwd resolves: the read itself never
-        // touches the default cwd, so the two IPC chains overlap. Only the
-        // consumers below care about the real default cwd ($TACO_HOME/workspace,
-        // created on demand) — pruneMissingCwds reseeds an empty list with it
-        // and resolveActiveCwd falls back to it — and both run after the await,
-        // when the sync placeholder value has been replaced.
-        //
-        // `initDefaultCwd` swallows its own errors (keeping the empty fallback),
-        // so returning from this await means "settled", not "succeeded" — which
-        // is exactly the signal `defaultCwdSettled` promises. try/finally guards
-        // the case where bootPhase itself throws: a stuck flag would hide
-        // onboarding forever.
+        // Read opened + active cwd from desktop.json in one loadWorkspaces IPC (also runs legacy localStorage migration); overlaps with initDefaultCwd since read never touches default cwd.
+        // Consumers needing real default cwd (pruneMissingCwds reseed, resolveActiveCwd fallback) run after await when placeholder replaced.
+        // initDefaultCwd settles (never throws, empty fallback on error) so await only promises settled; try/finally protects defaultCwdSettled flag if bootPhase throws (stuck flag would hide onboarding).
         const workspacesPromise = bootPhase("ui.loadWorkspaces", () => loadWorkspaces());
         try {
             await bootPhase("ui.initDefaultCwd", () => initDefaultCwd());
@@ -581,21 +560,8 @@ export function useWorkspaceLifecycle({
         // sleep through their delays on a guaranteed TypeError. Onboarding picks a
         // directory and loads it from there.
         if (activeTarget !== "") {
-            // Sidecar spawn-time env (debugMode → TACO_DEBUG_LLM_PAYLOAD) is now read
-            // from ~/.taco/desktop.json by the Rust host at spawn time, so
-            // client.start no longer takes options. Local pre-spawn LS reads are
-            // still useful for the other client fields (theme, uiLanguage) that
-            // drive synchronous UI before the sidecar answers.
-            // Cold-start barrier: a single `client.start(activeCwd)` first to give prewarm's spawn
-            // a beat to finish before any sessionList fires. Without it the per-cwd `Promise.all`
-            // races prewarm — prewarm's reap+respawn of a stale daemon takes seconds (Alive → dies
-            // mid-reap → Stale → fresh daemon binds), every per-cwd start burns its retry budget
-            // on the same daemon, sidebar sits empty for 30+s. After the leader succeeds the daemon
-            // is hot and per-cwd ensureWorkspace hits a populated slot in ms.
-            //
-            // Budget is deliberately SHORT (3 attempts ≈ 4s) — common cold start resolves in 1-3s.
-            // If the leader can't get the daemon ready, fall back to a single deferred background
-            // retry so the sidebar renders immediately (empty) and self-fills ~5s later.
+            // Spawn-time env now read from ~/.taco/desktop.json by Rust (client.start takes no options); local pre-spawn LS reads still serve synchronous UI (theme, language).
+            // Cold-start leader barrier: single client.start(activeCwd) before per-cwd Promise.all so retries don't race prewarm's slow daemon reap/respawn (which stranded sidebar 30+s). Budget short: 3 attempts (~4s); on leader failure fall back to deferred background retry so empty sidebar renders immediately.
             const leaderDelays = [0, 1000, 3000];
             let leaderOk = false;
             let leaderLastErr: unknown;
@@ -699,16 +665,8 @@ export function useWorkspaceLifecycle({
                     anyExhausted = true;
                 }
             }
-            // Exhausting the per-cwd retries is otherwise terminal: nothing else refetches, so
-            // the sidebar stays empty. `leaderOk` fallback above does not cover this — a daemon
-            // that was serving when the leader barrier passed and died moments later leaves
-            // `leaderOk === true` with every list still unfetched.
-            //
-            // Arming a timer does not work: retries burn ~45s of FAST_RPC_TIMEOUT_MS and the
-            // replacement daemon binds on its own schedule (measured: exhaustion +49.4s,
-            // replacement serving +54.1s — a 3s timer fired into the gap and failed twice).
-            // Latch the failure instead and let the epoch handler fire the reload when the
-            // new daemon has actually answered `initialize`.
+            // Per-cwd retry exhaustion latches pendingSessionReloadRef instead of terminal empty sidebar (covers daemon dying right after leader barrier with leaderOk===true).
+            // No timer retry: retries and daemon respawn timing drift (gap can exceed fixed delays); epoch handler reloads once new daemon answers initialize.
             if (anyExhausted) {
                 pendingSessionReloadRef.current = true;
             }

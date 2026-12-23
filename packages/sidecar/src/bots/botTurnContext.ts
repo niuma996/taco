@@ -66,18 +66,7 @@ const POLICY_RANK: Record<BotUnattendedPolicy, number> = {
 };
 
 /**
- * Hard policy ceiling per trigger origin — the trust tier of the surface that
- * started the turn. A bot's configured `unattendedPolicy` may never exceed its
- * origin's ceiling, no matter how permissive the profile is:
- *
- * - `desktop-dm` is the owner's interactive session: the configured policy is
- *   irrelevant (`interactive`).
- * - `im-bridge` carries untrusted external text (prompt-injection source), so
- *   it is capped at `read-only`.
- * - `bot-group` / `bot-dm` carry peer-bot output (indirectly injectable), so
- *   they are capped at `queue-approval`.
- * - `scheduled-job` / `delegation` are host-initiated internal triggers; the
- *   configured policy governs unchanged.
+ * originPolicyCeiling — hard policy ceiling by turn origin trust tier (configured unattendedPolicy never exceeds it): desktop-dm → interactive (owner session); im-bridge → read-only (untrusted external prompt-injection text); bot-group/bot-dm → queue-approval (indirectly injectable peer-bot output); scheduled-job/delegation → unchanged (host-initiated).
  */
 export function originPolicyCeiling(origin: BotTurnOrigin): BotUnattendedPolicy | "interactive" {
     switch (origin) {
@@ -127,14 +116,8 @@ export function resolveGovernanceForOrigin(
 }
 
 /**
- * Resolve the effective governance mode for the current turn.
- *
- * Works identically on `bot://` runtimes (using `botProfile`) and on local
- * `WorkspaceRuntime`s executing a delegated bot task (using the context's
- * carried `unattendedPolicy`). The configured policy is clamped to the
- * origin's trust ceiling, so a permissive profile (e.g. Master's
- * `allow-scoped`) cannot unlock write/approval powers on an untrusted or
- * unattended surface.
+ * resolveEffectiveBotGovernance — effective governance for turn, works on bot:// runtimes (botProfile) and local runtimes executing delegated bot tasks (context unattendedPolicy).
+ * Clamps configured policy to origin trust ceiling so permissive profile cannot unlock writes/approvals on untrusted/unattended surface.
  */
 export function resolveEffectiveBotGovernance(
     botProfile?: Pick<BotProfile, "toolsPolicy">,

@@ -1,19 +1,7 @@
 /**
- * SessionInfo — top-of-ChatPane session info bar. Left to right: workspace
- * context, status and title (truncating), with the session details icon
- * (full id + copy / created-at / open log) and the task panel and file-tree
- * toggles pinned right.
- *
- * The new-chat button is a plain icon button styled like the right-side
- * cluster (tasks / subagents / files); copy, log and created-at are
- * consolidated behind one details icon so the bar never carries more than one
- * metadata line.
- *
- * "Open folder…" (the workspace picker entry that switches the active
- * workspace to a directory the user chooses) deliberately stays inside the
- * WorkspacePicker dropdown menu rather than on this row — it is a
- * workspace-level action, not a session-level one, and the dropdown is its
- * natural home.
+ * SessionInfo — top ChatPane session bar: workspace context, status/title (truncating), details icon (full id/copy/created/log), task and file-tree toggles pinned right.
+ * New-chat button matches the right-side icon cluster; metadata lives behind one details icon so bar keeps one line.
+ * Open folder… workspace switcher stays in WorkspacePicker dropdown (workspace-level action, not session-level).
  */
 
 import * as Popover from "@radix-ui/react-popover";

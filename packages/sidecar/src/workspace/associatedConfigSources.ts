@@ -1,14 +1,6 @@
 /**
- * The configuration layers an associated directory contributes.
- *
- * An association is a permission grant by default: it widens the command
- * scope and the write fence. The user can additionally grant a directory the
- * `agents` or `skills` layer, which makes that directory's `.taco/agents` /
- * `.taco/skills` part of this workspace's configuration — readable, usable,
- * and editable.
- *
- * The grants are per directory and per workspace: a directory shared with two
- * workspaces grants each of them separately.
+ * associatedConfigSources — config layers contributed by associated directories: default association only widens command scope/write fence; optional per-directory agents or skills grant includes its .taco/agents or .taco/skills in workspace config.
+ * Grants are per directory per workspace (dir shared with two workspaces grants each separately).
  */
 
 import { resolve as resolvePath } from "node:path";

@@ -222,16 +222,8 @@ export async function prepareChildAttach(
 }
 
 /**
- * Render a child agent's write capability into a prompt block.
- *
- * The statement is derived from the toolset the child actually got — plus the
- * deferred tools its profile may still load — not from what its profile body
- * claims, so a read-only reviewer asked to write a file is told it cannot.
- *
- * Only a child with no writable route (no working shell, no file-producing
- * tool) is told it cannot write a file; one that merely lacks `write`/`edit`
- * is told exactly that, because a working shell or a loadable file writer can
- * still produce the file. Returns "" when the child has direct write tools.
+ * formatCapabilities — renders child write capability from actual toolset + profile-loadable deferred tools (not profile prose claims).
+ * Only child with no writable route told cannot write; one merely lacking write/edit told exactly that (shell/loadable writer can still write). Returns '' when direct write tools present.
  */
 function formatCapabilities(
     tools: readonly TacoTool[],
@@ -269,14 +261,7 @@ function formatCapabilities(
 }
 
 /**
- * Render an agent's optional few-shot examples into a prompt block.
- *
- * Returns "" when no examples are configured; the caller treats an empty
- * string as "no contributor needed" and skips the system-prompt splice.
- *
- * Format is a small XML-ish block so the model can distinguish example
- * turns from real instructions — a literal `<example>` wrapper signals
- * "these are illustrative, not commands".
+ * formatFewShots — renders agent few-shot examples into <example>-wrapped prompt block ('' when none so caller skips splice); XML-ish wrapper distinguishes illustrative turns from real commands.
  */
 function formatFewShots(fewShots: ReadonlyArray<AgentFewShot> | undefined): string {
     if (!fewShots || fewShots.length === 0) return "";

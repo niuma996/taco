@@ -1,23 +1,7 @@
 /**
- * WeCom (企业微信) aibot channel over the official Node SDK.
- *
- * The SDK connects via WebSocket long-poll to `wss://openws.work.weixin.qq.com`,
- * auto-authenticates with botId + secret, and emits typed events (`message.text`,
- * `authenticated`, `disconnected`, …). The channel does NOT use the QR / verify
- * code flow — admin-issued static credentials come in via channels.bind and are
- * persisted to the channel's `ChannelConfigStore` under the shared
- * CREDENTIALS_KEY so `hasStoredCredentials` (and therefore the Bind-vs-Rebind
- * card on the desktop) reads them consistently with wechat.
- *
- * start() returns synchronously (ChannelRegistry.loadAndStart awaits it before
- * sending the hello frame; an async auth wait here would block startup). When
- * stored credentials exist we kick connect in the background and let the SDK
- * events drive the bind broker through connecting → connected; without
- * credentials the broker sits in `unbound` until a bind carries botId+secret.
- *
- * Every (re)connect builds a fresh client: `WSClient` copies botId/secret into
- * its connection manager once, in the constructor, so calling connect() again
- * on an existing instance re-sends the credentials it was born with.
+ * WeCom aibot channel over official SDK WebSocket long-poll (auto-auth with botId+secret, typed events). No QR flow: static creds via channels.bind persisted under CREDENTIALS_KEY in ChannelConfigStore (consistent Bind/Rebind card with wechat).
+ * start() returns synchronously: kicks background connect when stored creds exist and lets SDK events drive broker to connected; without creds broker stays unbound until bind.
+ * Every (re)connect builds fresh WSClient (constructor copies botId/secret once; reconnect on same instance re-sends old creds).
  */
 
 import type { ChannelsBindCreds, ImRoute, ServerPush } from "@taco-ai/protocol";
@@ -653,23 +637,10 @@ async function loadDefaultCreateClient(
     };
 }
 
-/** Bridges the sidecar's single-arg Logger to the SDK's variadic Logger.
- *  Mirrors wechatChannel's createLoggerAdapter: keep `debug` at `debug` so
- *  SDK lines that embed peer identifiers never get promoted to `info` (which
- *  is the threshold that lands in taco-desktop.log).
- *
- *  Trailing args carry the diagnostic payload — the SDK logs the offending
- *  frame and the underlying error message that way ("Received unknown frame
- *  (ignored):", "Failed to send auth frame:"), so dropping them leaves a
- *  message that ends in a bare colon. They are folded into the single-arg
- *  message at warn/error only; a raw frame may embed peer identifiers, and
- *  `debug` is below the threshold that reaches disk.
- *
- *  debug/info deliberately do NOT fold. debug never reaches disk, so its
- *  payload is moot, and info's would reach the threshold — if the SDK ever
- *  starts passing peer data to info, folding it here would leak PII to
- *  taco-desktop.log. warn/error are the diagnostic surfaces, so they get the
- *  full message. */
+/**
+ * Adapts sidecar single-arg Logger to SDK variadic Logger (mirrors wechat adapter): keeps debug at debug (frames may embed peer ids) and folds trailing diagnostic args ONLY into warn/error (which reach disk).
+ * info/debug args deliberately unfolded: debug doesn't reach disk, info reaches disk and could leak peer data.
+ */
 function createLoggerAdapter(log: Logger): SdkLogger {
     const fold = (m: string, rest: unknown[]): string =>
         rest.length === 0 ? m : `${m} ${rest.map(formatSdkArg).join(" ")}`;

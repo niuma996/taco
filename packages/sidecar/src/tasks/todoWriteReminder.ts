@@ -1,12 +1,5 @@
 /**
- * todoWriteReminder — nag the model when it hasn't used TodoWrite in a while.
- *
- * Scans recent messages for TodoWrite tool calls. If the model has not updated
- * its task list for `TURNS_BETWEEN_REMINDERS` assistant turns AND there are
- * unfinished tasks on the active list, injects a `<todo_reminder>` tag.
- *
- * Throttling counter is the number of assistant messages in context (not
- * calendar time), since that's what both the model and the tag system see.
+ * todoWriteReminder — injects <todo_reminder> when model hasn't called TodoWrite for TURNS_BETWEEN_REMINDERS assistant turns AND unfinished tasks exist on active list. Throttles by assistant message count in context (not wall time), matching what model/tag system sees.
  */
 
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";

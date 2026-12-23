@@ -1,18 +1,7 @@
 /**
- * McpSection — MCP server list, health probing, and CRUD operations.
- *
- * Reads the masked mcpServers summary from globalConfig and probes live
- * connectivity via mcp.listServers. Mutations go through the per-entry MCP
- * config RPCs (mcp.createConfig / mcp.updateConfig / mcp.deleteConfig) — never a
- * settings.write of the full array, which would clobber the sensitive fields
- * (command/args/env/headers/url) that settings.get masks. The full single config
- * is fetched via mcp.getConfig only when a user opens the edit form.
- *
- * Caveat — MCP config changes take effect only after a sidecar restart. The
- * runtime candidate set (discoverMcpTools) is built once per workspace at attach
- * time; toggling enabled / editing alwaysLoaded / adding a new server only
- * changes what is on disk. The UI exposes an "Apply & restart" button to make
- * this visible.
+ * McpSection — MCP server list, health probing (mcp.listServers), and CRUD over masked globalConfig summary.
+ * Edits use per-entry RPCs (mcp.createConfig/updateConfig/deleteConfig, mcp.getConfig on edit) instead of settings.write so masked secrets (command/args/env/headers/url) are never clobbered.
+ * Config changes apply only after sidecar restart (discoverMcpTools candidate set built once at workspace attach); UI shows Apply & restart.
  */
 
 import type { McpServerConfig, McpServerConfigView, McpServerView } from "@taco-ai/protocol";

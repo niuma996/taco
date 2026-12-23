@@ -1,21 +1,7 @@
 /**
- * AssistantMarkdown — code-block header integration test.
- *
- * Locks the full react-markdown → `@shikijs/rehype` → `CodeBlockWithCopy`
- * pipeline: a fenced block's language must survive shiki's replacement of
- * the original `<pre>` and reach the header. A previous implementation set
- * the language from a rehype plugin running *before* shiki — the node it
- * tagged was discarded, the label silently stayed "code", and unit tests
- * of that plugin alone could not see the break. Only an end-to-end render
- * covers it.
- *
- * Markdown renders synchronously, but the shared highlighter loads in the
- * background and blocks re-render once it is ready, so assertions on
- * highlighted output use waitFor.
- * Loading real grammars takes seconds under parallel load, which is more than
- * vitest's 5s default — without the explicit test timeout below the per-assertion
- * waitFor budgets could never actually be spent, and these tests failed
- * intermittently depending on what else was running.
+ * AssistantMarkdown code-block header integration test — end-to-end react-markdown → @shikijs/rehype → CodeBlockWithCopy pipeline.
+ * Language tag must survive shiki's <pre> replacement (pre-shiki plugin tagging failed silently; unit tests of plugin alone missed it).
+ * Highlighter loads in background and triggers re-render, so assertions use waitFor with generous explicit test timeout (real grammars load in seconds under load).
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

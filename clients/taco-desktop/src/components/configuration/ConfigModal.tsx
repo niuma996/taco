@@ -1,16 +1,7 @@
 /**
- * ConfigModal — unified Configuration Center modal shell (DESIGN.md).
- *
- * Dual-pane layout:
- *  - Left nav (242px, `--bg-modal-nav`): 3 honest groups (Scoped Capabilities,
- *    Extensions & Entities, Global Preferences) + bottom pinned "Outer chat
- *    stays on …" status card.
- *  - Right body (`--bg-surface`): Header bar + conditional ModalScopeBar
- *    (Group 1) or ScopeNatureBanner (Group 2/3) + section content area.
- *
- * Pure shell: delegates concrete pane rendering via `renderSection` so the
- * modal layout and decoupled state machine stay cleanly testable and loosely
- * coupled from individual feature controllers.
+ * ConfigModal — unified Configuration Center shell (DESIGN.md) with dual panes.
+ * Left nav (242px, --bg-modal-nav): 3 groups (Scoped Capabilities, Extensions & Entities, Global Preferences) + pinned Outer chat status card.
+ * Right body (--bg-surface): header + ModalScopeBar (Group 1) or ScopeNatureBanner (Group 2/3) + section content; concrete panes delegated to renderSection.
  */
 
 import {

@@ -54,15 +54,8 @@ export function stripDropTagsInText(
 }
 
 /**
- * Strip all `drop` tags from every message. Messages without a string-or-block
- * `content` field pass through unchanged. Messages that become completely empty
- * solely because a `drop` tag was stripped from them are removed so empty
- * synthetic shells do not linger in the context window.
- *
- * The signature is intentionally `ReadonlyArray<M>` so callers can hand us
- * an `AgentMessage[]` (whose union may include custom variants without a
- * `content` field, e.g. `BashExecutionMessage`) without an unsafe cast.
- * Output preserves input order.
+ * stripDropTagsFromMessages — strips all drop tags from messages (non-string/block content untouched) and drops messages left empty solely by stripping.
+ * ReadonlyArray<M> generic input so union message types (incl custom variants lacking content like BashExecutionMessage) accepted without unsafe cast; preserves order.
  */
 export function stripDropTagsFromMessages<M>(
     messages: ReadonlyArray<M>,

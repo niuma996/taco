@@ -1,13 +1,5 @@
 /**
- * What a client is shown for a stored user message.
- *
- * The stored message carries the hidden `attachments` tag so the model knows
- * the files exist. A client must not receive that tag: it would put paths in
- * the user's own bubble, and the client matches its optimistic bubble to the
- * server echo by text, so the echo's text has to be the text the user typed.
- *
- * `viewUserContent` is the one place that rule lives. Live push, history
- * replay and snapshots all call it, so they cannot disagree.
+ * viewUserContent — sole rule for client view of stored user message: strips hidden attachments tag so bubble shows user-typed text (matching optimistic bubble on echo) without absolute file paths. Used by live push, history replay and snapshots.
  */
 
 import type {
@@ -92,15 +84,7 @@ function trimTrailing(content: Content): Content {
 }
 
 /**
- * For a vision model, an image attachment is also inlined as an image block
- * (see composePrompt), appended after any images the client sent itself. The
- * chip already shows that file, so the inlined copy is dropped from the view;
- * left in, it would render twice and the echo would no longer match the
- * optimistic bubble, which has no inline images.
- *
- * The tag says how many were inlined (`inlined="1"`), so exactly that many
- * trailing image blocks are dropped. A client-sent image is never mistaken
- * for one, whatever the model could see.
+ * dropInlinedAttachmentImages — vision model gets inlined image blocks after client images (per tag inlined="1" count); strip exactly that many trailing inlined images from view so chips don't render twice and echo matches bubble without inline images (never drops client-sent images).
  */
 function dropInlinedAttachmentImages(
     content: Content,

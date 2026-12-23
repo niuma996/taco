@@ -1,12 +1,6 @@
 /**
- * IconSwap — cross-fades between icons instead of swapping one for the other.
- *
- * Rendering a different icon in place unmounts one SVG and mounts another,
- * which reads as a flicker. Every icon stays in the DOM, stacked in the same
- * grid cell, and the outgoing one fades out as the incoming one fades in.
- *
- * The icons must have the same size — the box takes the larger of them, and
- * a mismatch would leave the outgoing icon clipped.
+ * IconSwap — cross-fades icons by stacking all icons in one grid cell (no unmount/remount flicker).
+ * Icons must share size: box takes larger, mismatch would clip outgoing icon.
  */
 import type { ReactNode } from "react";
 

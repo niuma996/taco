@@ -1,19 +1,6 @@
 /**
- * Memory consolidation ("dream") for one workspace.
- *
- * Modelled on Claude Code's auto-dream, adapted to taco's scale: a workspace
- * holds at most a few hundred short topics. The model reads the prompt budget
- * of topics it is shown and returns a plan; it never touches the filesystem.
- * The plan is validated mechanically, then either stored as a preview or
- * applied through the store's compare-and-swap writes.
- *
- * Lifecycle per workspace:
- *   gate      — scheduled runs only: hours since last run + failure backoff
- *   lock      — `.dream/lock`; its mtime is the last run time
- *   plan      — one LLM call → validated actions
- *   preview   — until the user confirms once, plans are stored, not applied
- *   apply     — CAS per action; topics edited meanwhile are skipped
- *   report    — before/after record, so one run can be undone
+ * Memory consolidation (dream) for one workspace — model reads budgeted topics and proposes plan (never touches FS); plan mechanically validated, stored as preview until confirmed, then applied via CAS.
+ * Lifecycle: gate (hours since run + failure backoff, scheduled only) → lock (.dream/lock, mtime = last run time) → plan (one LLM call) → preview until first confirm → apply (CAS, edited topics skipped) → report (undo).
  */
 
 import { MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
@@ -337,12 +324,21 @@ export async function runDream(deps: DreamDeps, run: DreamRunOptions = {}): Prom
 /** Reserve a third of an oversubscribed prompt for a rotation through every
  * topic, coldest first. Fill the rest with recent activity so middle-ranked
  * topics cannot starve between a fixed cold pool and the hot fill. */
+const viewSizeCache = new WeakMap<DreamTopicView, number>();
+
 export function selectTopicsForPrompt(
     views: readonly DreamTopicView[],
     budgetChars: number = DREAM_PROMPT_BUDGET_CHARS,
     round = 0,
 ): { readonly views: readonly DreamTopicView[]; readonly omitted: number } {
-    const size = (view: DreamTopicView) => JSON.stringify(view).length + 1;
+    const size = (view: DreamTopicView) => {
+        let cached = viewSizeCache.get(view);
+        if (cached === undefined) {
+            cached = JSON.stringify(view).length + 1;
+            viewSizeCache.set(view, cached);
+        }
+        return cached;
+    };
     if (views.reduce((sum, view) => sum + size(view), 0) <= budgetChars)
         return { views, omitted: 0 };
     const recent = [...views].sort((a, b) => a.idleDays - b.idleDays || a.id.localeCompare(b.id));
@@ -512,16 +508,9 @@ function metadataOptions(
 }
 
 /**
- * Apply a validated plan. Every write is compare-and-swap against the content
- * the plan was made from; an action whose topic changed meanwhile (a UI edit,
- * the extractor, the memory tool) is skipped rather than allowed to win.
- *
- * Merges run first, so an archive that names a merge target in supersededBy
- * can check that the target really landed: retiring a live topic in favour of
- * a merge that was skipped would drop its fact from injection.
- *
- * The report is written before the first change and after each one, so a
- * crash mid-apply still leaves an undo record for everything that landed.
+ * applyPlan — applies validated plan with CAS per action against planned-from content (concurrently edited topics skipped, never overwritten).
+ * Merges run first so archives naming merge target in supersededBy only retire after target lands (skipped merge can't drop facts from injection).
+ * Report written before first change and after each so crash mid-apply still leaves undo record.
  */
 async function applyPlan(
     store: LocalMemoryStore,

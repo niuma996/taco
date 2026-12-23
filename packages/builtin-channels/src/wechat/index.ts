@@ -364,15 +364,8 @@ export interface DownloadedMediaLike {
 }
 
 /**
- * Every iLink message delivery on the wire carries `message_id` and
- * `create_time_ms` — server-assigned id + server epoch milliseconds. These
- * are the stable identity fields the platformMessageId fallback chain in
- * `bot.onMessage` dedups on; without them a retried long-poll delivery
- * gets a fresh `Date.now()` and `session.prompt` thinks it's a new prompt.
- *
- * Tightening them to required (instead of optional in `IncomingLike`) means
- * the TypeScript compiler flags an SDK upgrade that drops the field —
- * exactly the regression we want to catch.
+ * IncomingBaseLike requires message_id and create_time_ms (server id + epoch ms) — stable identity fields bot.onMessage dedups on (fallback Date.now() made retried long-polls look new).
+ * Required (not optional) so TS flags any SDK upgrade that drops them.
  */
 export interface IncomingBaseLike {
     userId: string;

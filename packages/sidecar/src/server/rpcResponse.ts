@@ -104,15 +104,7 @@ export function getTurnKey(params: unknown): string | undefined {
 }
 
 /**
- * Convert any throwable to RpcResponse.error.
- *
- * Safety contract:
- *   - DomainError (including RpcHandlerError): re-thrown as a coded frame;
- *     code/message/data are ours and already safe.
- *   - Any other error: we don't control its message content, so we
- *     sanitise it (truncate to 200 chars, redact long alphanumeric tokens
- *     and UUIDs, prefix with "[upstream] ") and set code = "internal".
- *     This gives users enough to diagnose without becoming a leak channel.
+ * normalizeError — converts throwable to RpcResponse.error: DomainError/RpcHandlerError re-thrown with own safe code/message/data; all other errors sanitized (truncate 200 chars, redact long alphanumerics/UUIDs, prefix '[upstream] ', code 'internal') so diagnostics don't leak sensitive internals.
  */
 export function normalizeError(id: RpcId, e: unknown): CommandResponse {
     // Internal queue admission failed after harness acceptance. The caller must

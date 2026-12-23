@@ -14,14 +14,7 @@ declare const idBrand: unique symbol;
 export type Brand<T, B extends string> = T & { readonly [idBrand]: B };
 
 /**
- * Workspace ID = normalized cwd (project directory absolute path), an
- * `im://` URL for a virtual IM workspace, or a `bot://` URL for a first-class
- * bot workspace.
- *
- * `"*"` is reserved: it marks a frame or dispatch with no workspace dimension
- * (process-level pushes, RPCs that declare no `workspaceParam`). It is a valid
- * `WorkspaceId` as far as {@link asWorkspaceId} is concerned but never names a
- * real workspace, so do not pass it where a directory is expected.
+ * WorkspaceId = normalized cwd absolute path, im:// virtual IM workspace, or bot:// workspace. Reserved "*" marks no-workspace dimension (process pushes/RPCs) — valid brand for asWorkspaceId but never pass where a real directory is expected.
  */
 export type WorkspaceId = Brand<string, "WorkspaceId">;
 
@@ -62,20 +55,8 @@ export function asToolCallId(raw: string): ToolCallId {
 }
 
 /**
- * Why a compaction did not produce a summary. Shared by the `session.compact`
- * RPC result (`SessionCompactResult.reason`) and the
- * `session.compaction_finished` push, so both report a failure identically —
- * clients branch on this, never on message text.
- *
- * Lives here rather than beside either consumer because `session.ts` already
- * imports `push.ts`; declaring it in either would make the two files circular.
- *
- * - `aborted` — the caller cancelled the operation.
- * - `timeout` — the operation ran out of time.
- * - `cancelled` — compaction was skipped by an explicit cancel signal.
- * - `busy` — the session was busy, so compaction could not start.
- * - `nothing` — there was no context to compact; not an error.
- * - `harness_error` — an unexpected harness-level failure.
+ * CompactionFailureReason — shared by session.compact result and session.compaction_finished push (clients branch on code, never message text; lives here to avoid session.ts ↔ push.ts cycle).
+ * aborted (caller cancelled), timeout (ran out of time), cancelled (explicit cancel skip), busy (session busy), nothing (no context, not error), harness_error (unexpected harness failure).
  */
 export type CompactionFailureReason =
     | "aborted"
@@ -85,21 +66,9 @@ export type CompactionFailureReason =
     | "nothing"
     | "harness_error";
 
-/** Current wire compatibility contract. A major mismatch is not interoperable.
- *  v2 dropped the `sidecar.hello` push frame; v1 clients are not accepted.
- *  A minor bump means an older daemon would fail or, worse, answer ok while
- *  dropping the new fields, so the newer client must refuse it up front. The
- *  per-minor history of the published 2.x line lives in docs/sidecar-protocol.md.
- *
- *  3.0 is the first-class bots release (`bot://` workspaces, bot groups,
- *  templates, bot channel bindings). The 3.0–3.4 pre-release work collapsed
- *  into this baseline: 2.x legacy aliases, capability projections and the
- *  `session.detached` push were removed; methods use `namespace.action`
- *  camelCase wire names; no-params schemas accept no params; `partialResult`
- *  is always an object; workspace associations are entries-only; the
- *  skills/agents catalog carries layer refs; legacy API key fields folded
- *  into `apiKeys`; wire fields are required instead of legacy-optional; and
- *  `session.event` carries the typed harness payload union.
+/**
+ * SIDECAR_PROTOCOL_VERSION — wire compatibility: major mismatch not interoperable; minor bump also refused when older daemon would fail or drop new fields (minor history in docs/sidecar-protocol.md).
+ * 3.0 is first-class bots baseline (bot:// workspaces/groups/templates, bindings, namespace.action camelCase names, no-params schemas, partialResult object, entry associations, layer refs, folded apiKeys, required wire fields, typed session.event payload union; legacy aliases/capabilities/session.detached removed).
  */
 export const SIDECAR_PROTOCOL_VERSION = { major: 3, minor: 0 } as const;
 

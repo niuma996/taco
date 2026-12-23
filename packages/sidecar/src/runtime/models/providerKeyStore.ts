@@ -9,15 +9,7 @@ import { KeyedQueue } from "../../store/serial.ts";
 import type { Credential, CredentialInfo, CredentialStore } from "../pi/types.ts";
 
 /**
- * Process-wide record of `*_API_KEY` env vars this class injected.
- * `process.env` is process-global, so the record is too — shell tools read it
- * to scrub provider keys from the environment they hand to model-run commands.
- *
- * syncToEnv only clears stale env keys that this class itself wrote — external
- * shell-injected `*_API_KEY` values (not written by us) are never deleted.
- * Without this, an empty apiKeys at startup would let syncToEnv wipe derived
- * env keys like shell-set GOOGLE_API_KEY, violating the "credential → env"
- * spirit of pi's resolution order.
+ * injectedEnvKeys — process-global Set of *_API_KEY env vars ProviderKeyStore injected. syncToEnv deletes ONLY keys it injected, never user's shell-injected env keys (e.g. GOOGLE_API_KEY with mismatched provider naming), preserving pi credential→env resolution.
  */
 const injectedEnvKeys = new Set<string>();
 

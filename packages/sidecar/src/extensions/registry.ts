@@ -1,12 +1,6 @@
 /**
- * ExtensionRegistry — collects contributions from external extensions,
- * partitioned by source for ordered consumption by the harness.
- *
- * Bucketing matters: harness.on(...) registration order determines
- * message-pipeline order. Built-in hooks always run before external hooks.
- * Sources: `builtin` — first-party template hooks; `external` — npm/local.
- * Workspace activators (cwd-dependent, e.g. git-context) register via
- * `addWorkspaceActivator`; `activateExtensions` invokes them per workspace.
+ * ExtensionRegistry — extension contributions partitioned by source ('builtin' first-party before 'external' npm/local) because registration order sets harness message-pipeline order.
+ * Workspace activators (cwd-dependent e.g. git-context) added via addWorkspaceActivator and run per workspace by activateExtensions.
  */
 
 import {

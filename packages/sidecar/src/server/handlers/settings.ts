@@ -1,12 +1,5 @@
 /**
- * settings.* handler — process-level config read/write (not workspace-scoped).
- *
- * The returned `global` never carries raw key material —
- * `apiKeys.*` entries are converted via `toView` to `MaskedKey`,
- * so the client cache and inter-process RPC frames never expose plaintext
- * keys. (taco.json on disk still stores plaintext — that is what the
- * in-process toView masks.) Sync point for this contract:
- * `TacoGlobalConfigView` in `@taco-ai/protocol`.
+ * settings.* handlers — process-level config get/write. Returned global masks apiKeys via toView → MaskedKey so client cache/RPC frames never expose plaintext (taco.json on disk stays plaintext, masked in-process by toView); sync type TacoGlobalConfigView.
  */
 
 import type {

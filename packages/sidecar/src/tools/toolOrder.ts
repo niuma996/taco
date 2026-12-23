@@ -1,16 +1,6 @@
 /**
- * Deterministic tool order for the harness array and the system-prompt
- * `TOOL_NAMES` / `<tool_summary>` listing.
- *
- * Two consumers used to disagree: `defaultToolsWithTasks` returned insertion
- * order, while `createToolsetRefresher` merged as `[...next.tools, ...kept]`.
- * A same-name reshuffle then looked like a toolset change (`refreshToolset`
- * compares the `\u0000`-joined name string) and paid a full prompt-cache miss.
- *
- * Order is `localeCompare` on `name` — no builtin rank table. Plugins, MCP
- * tools, and deferred candidates sort in the same space as builtins, so a
- * newly registered name cannot land in an unranked tail and reshuffle the
- * prefix. Prompt-cache only needs: same set → same sequence.
+ * orderTools — deterministic localeCompare by name for harness array and system prompt TOOL_NAMES/tool_summary.
+ * Single space sort (no builtin rank table) lets plugins/MCP/deferred tools sort uniformly so additions never reshuffle prefix (old insertion vs merge order disagreement caused false toolset changes and full prompt-cache misses).
  */
 
 /** Sort by `name` with `localeCompare`. Equal names keep relative order. */

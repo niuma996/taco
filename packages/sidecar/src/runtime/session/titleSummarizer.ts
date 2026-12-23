@@ -1,14 +1,6 @@
 /**
- * Title summarization — re-derives a session's title on every successful
- * `run_end`, so a long conversation's title follows where it actually went.
- *
- * Gate: only "completed" runs; overwriting is bounded downstream —
- * `setSummaryTitle` refuses a user rename, `writeTitle` skips an unchanged
- * title. The tail ~4000 chars are summarized, since the newest turns are what
- * the old title does not describe.
- *
- * Failure is never fatal: `onRunEnd` swallows and logs it, and a provider
- * that returns no text leaves the previous title in place.
+ * TitleSummarizer — re-derives title on completed run_end from tail ~4000 chars (newest turns missing from old title).
+ * Overwriting bounded downstream (setSummaryTitle refuses user rename, writeTitle skips unchanged). Failure never fatal (onRunEnd logs/swallows; empty provider text keeps old title).
  */
 
 import type { SessionId } from "@taco-ai/protocol";

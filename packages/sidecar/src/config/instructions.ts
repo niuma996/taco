@@ -1,15 +1,7 @@
 /**
- * Project-context instructions resolution — reads CLAUDE.md / AGENTS.md /
- * DESIGN.md from a workspace-relative chain into `<instructions>` blocks.
- * Each file resolves independently; one missing file does not affect others.
- *
- * Priority chain per file (first non-empty match wins): `<cwd>/.taco/<name>.md`
- * (project overrides) → `<cwd>/<name>.md` (project root) →
- * `$TACO_HOME/<name>.md` (user global) → `~/.claude/<name>.md` (CLAUDE.md only).
- *
- * `filesOverride.<name>` skips the lookup and reads that path directly. Reads
- * are isolated per file — one directory's permission error cannot block the
- * others — and failures land in `resolveInstructions.errors[]`.
+ * Project instruction resolution into <instructions> blocks from CLAUDE.md / AGENTS.md / DESIGN.md (files resolve independently).
+ * Priority per file: <cwd>/.taco/<name>.md → <cwd>/<name>.md → $TACO_HOME/<name>.md → ~/.claude/<name>.md (CLAUDE.md only); filesOverride.<name> bypasses lookup.
+ * Reads isolated per file (permission error on one doesn't block others); failures land in resolveInstructions.errors[].
  */
 
 import { readFileSync } from "node:fs";
@@ -68,14 +60,8 @@ export interface InstructionBlock {
 }
 
 /**
- * Render one resolved block to the `<instructions source="…">…</instructions>`
- * XML the context hook and the subagent system-prompt appendix both use.
- *
- * The body is escaped so file content cannot close this tag early or forge a
- * sibling context tag; the attribute value is escapeAttr'd by construction
- * since `source` is a fixed literal union. A cloned repository's instruction
- * file is attacker-influenced content, so the body is treated as data rather
- * than trusted markup.
+ * Render resolved block to <instructions source="…"> XML (shared by context hook and subagent appendix).
+ * Body escaped so file content cannot close tag or forge context tags (attacker-influenced repo instructions treated as data); source is fixed literal union.
  */
 export function renderInstructionBlock(block: InstructionBlock): string {
     return `<instructions source="${block.source}">\n${instructionBody(block.content)}\n</instructions>`;

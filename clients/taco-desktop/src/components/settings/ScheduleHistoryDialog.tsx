@@ -1,15 +1,6 @@
 /**
- * ScheduleHistoryDialog — one job's recent runs.
- *
- * Two sources are joined here. `jobs.history` says how each fire went from the
- * scheduler's side: accepted, failed, or timed out waiting. For an
- * `agent.invoke` job, the entry also names the Work that tracked the turn,
- * and `work.list({ jobId })` says how that turn actually ended — which can be
- * later, and better, than a fire that timed out. The answer text is fetched
- * only when a row is opened.
- *
- * The dialog re-reads both on every `work.changed`, so a run that finishes
- * while it is open updates in place.
+ * ScheduleHistoryDialog — one job's recent runs joining jobs.history (scheduler fire: accepted/failed/timed out) with work.list({jobId}) outcome (turn result can arrive after a fire timeout).
+ * Answer text fetched only when row opened; both sources re-read on every work.changed while open.
  */
 
 import {

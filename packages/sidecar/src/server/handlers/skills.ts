@@ -265,23 +265,7 @@ export function registerSkillsHandlers(): void {
 }
 
 /**
- * Resolve a client-supplied skill path, enforcing that it is one the loader
- * already found.
- *
- * filePath must be in the already-loaded skill list — clients only construct it
- * from values returned by skills.list, but the RPC layer cannot trust the
- * client, so the whitelist blocks arbitrary path reads.
- *
- * Resolve against executionCwd (where skills were actually loaded), not
- * sessionCwd. For an IM workspace with a binding, the two differ, and using the
- * wrong base would silently shadow the loaded root if filePath ever became
- * relative. The whitelist still makes this safe today; using the right base
- * documents the intent.
- *
- * Both sides are compared in forward-slash form so the whitelist holds on
- * Windows regardless of whether the loader stored backslash (native) or
- * forward-slash (normalized via SlashNormalizedExecutionEnv / resolveWorkspaceConfigSources)
- * separators.
+ * resolveLoadedSkill — resolves client filePath only against already-loaded skills whitelist (blocks arbitrary path read). Compares against executionCwd (where skills loaded) not sessionCwd (IM session storage differs from binding dir), in forward-slash form on both sides for Windows native vs normalized separators.
  */
 function resolveLoadedSkill(
     workspace: MethodCtx<unknown>["workspace"],

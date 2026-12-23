@@ -87,17 +87,7 @@ function failChannel(
 export function createChannelControl(deps: ChannelControlDeps): ChannelControlSurface {
     const channelTypes = deps.channelTypes ?? createBuiltinChannelTypeRegistry();
     /**
-     * Union of in-memory `channelConfigs` (start-time snapshot) with anything
-     * written to taco.json since. Used by both `channels.list` and
-     * `channels.create` so they can't disagree about what exists — the bug
-     * they were diverging on surfaced as "channel already exists" without the
-     * UI seeing the new entry.
-     *
-     * Disk is authoritative; the in-memory record wins on `config` so a
-     * settings.write mutation made after startup isn't clobbered.
-     *
-     * Returns the wire (`ChannelInstanceConfig`) shape rather than the richer
-     * runtime `ChannelConfig`, since only the on-disk fields reach the wire.
+     * mergeConfiguredChannels — unions start-time channelConfigs snapshot with taco.json writes so channels.list and channels.create agree (old divergence caused 'channel already exists' while UI lacked entry). Disk authoritative except in-memory config wins for settings.write mutations; returns wire ChannelInstanceConfig shape.
      */
     function readConfiguredChannels(): ChannelInstanceConfig[] {
         return mergeConfiguredChannels(readGlobalConfig().channels ?? []);

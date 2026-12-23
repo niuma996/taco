@@ -1,23 +1,6 @@
 /**
- * `projectContextForPrompt` — render the `<project_context>` block from a
- * workspace's `.gitignore`, truncated to a safe budget.
- *
- * Goals:
- *
- *   - Give the model a denylist so it knows which paths to *avoid*
- *     when proposing grep/glob/read targets. The tools already honour
- *     `.gitignore` for filtering results, but the model still spends tokens
- *     describing searches that hit nothing. A denylist in the system prompt
- *     cuts that wasted effort.
- *   - Truncate conservatively (per-line, 2000 chars by default) so a
- *     multi-megabyte monorepo `.gitignore` does not blow the prompt budget.
- *   - Return `""` when there is no `.gitignore` or it is empty — the caller
- *     treats an empty string as "no contributor needed" and skips the splice.
- *
- * The truncation is **per line**: we accumulate whole lines until adding the
- * next line would exceed the budget. A line that pushes us over is dropped
- * (a partial ignore directive is worse than no directive at all — silently
- * dropping one is recoverable, silently including half of one is not).
+ * projectContextForPrompt — renders <project_context> denylist from workspace .gitignore so model avoids ignored paths in searches (tools filter anyway, denylist saves wasted search tokens).
+ * Whole-line accumulation budget (default 2000 chars/line boundary; line pushing over budget dropped whole, never partial directive). Returns "" when no/empty .gitignore so caller skips splice.
  */
 
 import { readFileSync } from "node:fs";

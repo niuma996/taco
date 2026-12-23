@@ -52,16 +52,8 @@ export interface PermissionBrokerOptions {
     /** Force an interactive `ask` (never auto-allow) for commands matching sensitive paths. */
     shouldForceAsk?: (command: string) => boolean;
     /**
-     * The directories a shell command may `cd` into.
-     *
-     * A thunk, not a value: the set grows with the workspace's associated
-     * directories, which the user can change while a session is live. A
-     * captured list would keep refusing a `cd` into a directory the user
-     * has since associated (or allow one they have since detached).
-     *
-     * This is the ONLY thing an association widens. The command itself is
-     * still evaluated against the allow/deny rules, so an associated
-     * directory does not make a mutating command auto-allowed.
+     * commandContext thunk — supplies cwd + allowedRoots (dirs shell may cd into) resolved per call so live associated-dir changes apply (not a captured snapshot).
+     * Association widens ONLY cd/allowed roots — command still evaluated against allow/deny rules (not auto-allowed).
      */
     commandContext?: () => Pick<CommandEvaluationContext, "cwd" | "allowedRoots">;
     /** False when no client can answer a prompt (IM with no desktop connected);
@@ -256,18 +248,7 @@ export class PermissionBroker extends EventEmitter {
     }
 
     /**
-     * Request approval for a global-config change.
-     *
-     * Unlike a shell command there is nothing to evaluate against the
-     * allow/deny rules — a config patch is not a command, and the rules
-     * describe command text. So this asks unconditionally: the user sees the
-     * fields being changed and decides.
-     *
-     * Scope is deliberately "once" only. Persisting an approval would mean
-     * storing a config patch as a reusable rule, and the next patch would
-     * differ in the fields it touches — a stored match on "any
-     * commandPermissions change" is exactly the kind of blanket grant that
-     * lets a later turn widen its own permissions.
+     * requestConfigApproval — asks unconditionally for global-config patch (rules match command text, not config). Scope strictly 'once' (persistentAllowed false): persisting 'any commandPermissions change' would let later turns widen own permissions.
      */
     async requestConfigApproval(args: {
         sessionId: string;
@@ -314,17 +295,7 @@ export class PermissionBroker extends EventEmitter {
     }
 
     /**
-     * Request approval for a write outside the plan document while plan mode
-     * is active.
-     *
-     * Plan mode is read-only except for the plan document; this is the single
-     * escape hatch. The model proposes the path, the user decides — the same
-     * trust boundary as a shell command, and the reason the gate must not
-     * accept the model's own claim that the user asked for it.
-     *
-     * Scope is "once" only: `persistentAllowed: false` keeps resolve() from
-     * storing a reusable rule, and the gate remembers the path for the
-     * lifetime of this plan-mode session instead.
+     * requestPlanWriteApproval — asks user for plan-mode write outside plan doc (sole escape hatch; user decides, never model claim). Scope 'once' (persistentAllowed:false); gate remembers approved path for plan session.
      */
     async requestPlanWriteApproval(args: {
         sessionId: string;

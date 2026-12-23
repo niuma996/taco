@@ -1,14 +1,6 @@
 /**
- * SkillForm — create or edit a SKILL.md.
- *
- * A skill is a directory: `<skillsDir>/<name>/SKILL.md`. The name doubles as
- * the directory name, and the loader rejects a frontmatter `name` that
- * differs from its parent directory — so the name field is the identity of
- * the skill, not a label.
- *
- * The target directory is chosen by scope: the global library, the
- * workspace's own `.taco/skills`, or an associated directory the user
- * granted the skills layer to.
+ * SkillForm — create/edit <skillsDir>/<name>/SKILL.md; directory name is identity (loader rejects frontmatter name differing from parent dir).
+ * Target dir chosen by scope: global library, workspace .taco/skills, or an associated dir granted skills layer.
  */
 
 import type { AgentScope, EditableLayerRef } from "@taco-ai/protocol";

@@ -1,13 +1,5 @@
 /**
- * CompactionPushAdapter — translates the compaction lifecycle into named push
- * frames (CompactionStarted / CompactionFinished). Extracted so SidecarServer
- * stays focused on routing + serialization.
- *
- * State machine: `taco_compaction_start` → CompactionStarted;
- * `taco_compaction_end` → CompactionFinished. Both are emitted by
- * CompactionController's paired lifecycle sink. pi 0.85 emits neither a
- * `session_before_compact` nor a `session_compact` event onto the bus this
- * adapter is fed from, so there is no pi-side pair to also accept.
+ * CompactionPushAdapter — translates CompactionController paired lifecycle into CompactionStarted/Finished push frames (taco_compaction_start/end). pi 0.85 emits no session_before_compact/session_compact on this bus, so no second pair accepted.
  */
 
 import { EventEmitter } from "node:events";
@@ -136,18 +128,8 @@ export class CompactionPushAdapter {
     }
 
     /**
-     * Emit CompactionFinished + release any `awaitCompactionEnd` waiters.
-     *
-     * `failed` is derived from the absence of a committed summary. `committed`
-     * is populated only when the controller read a compaction entry back off
-     * the session, so its absence covers a throw, a hook decline, and an
-     * admission failure alike — none of which produce a separate signal.
-     *
-     * `reason` is only written when the controller explicitly classified the
-     * failure. An unclassified failure (no `reason` and no `committed`) keeps
-     * the generic `failureMessage` so the client knows the classification
-     * pipeline itself did not run, rather than misreporting it as
-     * `harness_error`.
+     * finish() emits CompactionFinished and releases awaitCompactionEnd waiters.
+     * `failed` derived from absence of committed (controller only populates committed after reading compaction entry back, so absence covers throw/decline/admission failure). reason written only when explicitly classified; unclassified failure keeps generic failureMessage rather than mislabeling harness_error.
      */
     private finish(
         cwd: WorkspaceId,

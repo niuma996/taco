@@ -1,16 +1,6 @@
 /**
- * TUI visibility policy.
- *
- * Governs how tags appear in the TUI vs. what the model sees:
- *  - `hidden`: stripped entirely from TUI (model still receives them)
- *  - `ephemeral`: outer XML stripped, inner content shown (e.g. /plan directives)
- *  - `quote`: shown as structured quotations, omitted from author-only text
- *  - `visible`: shown with outer tags
- *
- * Functions accept optional `hiddenNames` / `ephemeralNames` overrides so
- * tests can exercise the policy without polluting the production tag
- * registry with test-only fixtures. Production callers leave them undefined
- * and the function derives the set from the live registry.
+ * TUI tag visibility policy: hidden (stripped from TUI, model sees), ephemeral (outer tag stripped, inner shown), quote (structured quote, omitted from author text), visible (with tags).
+ * Optional hiddenNames/ephemeralNames overrides let tests avoid polluting production registry; production derives from live registry.
  */
 
 import { detectFences, findBalancedTagsSkippingFences } from "../fenceAware.ts";

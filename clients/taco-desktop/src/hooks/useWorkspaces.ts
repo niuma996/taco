@@ -59,15 +59,8 @@ export type { WorkspaceState } from "../lib/chat/workspaceReducer";
 export type { UseWorkspacesApi } from "./workspacesTypes";
 
 /**
- * Whether a send may still hand off to the other delivery path.
- *
- * sendPrompt and steerPrompt each degrade into the other: a prompt rejected with
- * `session_busy` becomes a steer, and a steer that reports `idle` becomes a
- * prompt. Both conditions are real server states rather than stale reads, so a
- * session whose runs start and stop quickly (a queue draining, say) can flip
- * between them repeatedly — nothing about the handoff converges on its own.
- * The first hop passes "exhausted" so the second cannot hop again; it surfaces
- * an error the user can retry instead.
+ * Whether a send may still hand off between prompt and steer paths (SteerHandoff 'allowed' | 'exhausted').
+ * session_busy turns sendPrompt into steerPrompt; idle turns steerPrompt into prompt. Rapid state flips could loop forever, so first hop passes 'exhausted' to surface a retryable error.
  */
 type SteerHandoff = "allowed" | "exhausted";
 interface SubmissionState {

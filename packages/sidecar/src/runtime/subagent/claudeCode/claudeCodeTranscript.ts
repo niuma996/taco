@@ -1,13 +1,6 @@
 /**
- * Translate a Claude Code SDK message stream into pi `AgentMessage`s, so a
- * Claude Code subagent's run lands in its child session as an ordinary
- * transcript and the desktop renders it with the generic tool cards.
- *
- * The SDK emits one `assistant` frame per content block; frames of the same
- * model reply share `message.id`, and are merged here into one message. Every
- * text the child produced is passed through `neutralizeControlTags` before it
- * is persisted: the parent reads this transcript back, and Claude Code output
- * is not bound by taco's prompts.
+ * claudeCodeTranscript — converts Claude Code SDK stream to pi AgentMessages for child session.
+ * SDK emits one assistant frame per content block sharing message.id → merged into one message. All text passed through neutralizeControlTags before persisting (parent reads transcript back; child output not bound by taco prompts).
  */
 
 import type { AgentMessage } from "../../pi/types.ts";

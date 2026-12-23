@@ -1,14 +1,6 @@
 /**
- * Minimal disambiguated suffix naming for workspace paths.
- *
- * Pure browser- and Node-safe module (no `node:*` imports, no `process` global):
- * - Unique basenames stay short (`taco`).
- * - Colliding basenames expand leftward only as far as needed (`work/web`, `personal/web`).
- * - Home-directory prefixes (`homeDir`, `/Users/<name>`, `/home/<name>`) and
- *   Windows drive letters are stripped before expanding so host user prefixes
- *   are never exposed.
- * - Collisions remaining after exhausting safe segments receive deterministic
- *   ` #1`, ` #2`, … suffixes in input order.
+ * Minimal disambiguated workspace suffix naming (pure browser/Node-safe, no node:* or process).
+ * Unique basenames stay short; collisions expand leftward only as needed; home prefixes (/Users/<name>, /home/<name>) and Windows drive letters stripped first; remaining collisions get ` #1`, ` #2` in input order.
  */
 
 export interface DisambiguateWorkspaceNamesOptions {

@@ -1,20 +1,7 @@
 /**
- * agent tool — delegates a task to a subagent (independent session).
- * Thin shell: calls SubagentSpawnContext.spawn (injected per-session by
- * WorkspaceRuntime).
- *
- * Two result shapes, discriminated by `details.status`:
- *  - synchronous (default, `background` omitted or `false`): blocks until the
- *    child finishes; `content` is the child's final answer, `details.status`
- *    is `"completed"`.
- *  - background (`background: true`): returns as soon as the child session
- *    exists; `content` is a receipt, not an answer — the real result arrives
- *    later as an injected message in this session (see `subagentDelivery.ts`
- *    on the sidecar side). `details.status` is `"launched"`.
- *
- * The tool's own `onUpdate` is forwarded so the spawn can publish progress
- * before it returns (synchronous path only — a launched background spawn has
- * no more progress to report on this call).
+ * agent tool — thin shell delegating task to subagent via SubagentSpawnContext.spawn (injected per session).
+ * details.status discriminates result: completed (default background false — blocks, content = final answer) vs launched (background:true — returns at child session creation, content is receipt, real result arrives later as injected message via subagentDelivery.ts).
+ * Tool onUpdate forwarded to spawn for progress before return (synchronous path only; launched background call reports no further progress).
  */
 
 import type { AgentToolDetails } from "@taco-ai/protocol";

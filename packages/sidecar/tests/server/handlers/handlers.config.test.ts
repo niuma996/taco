@@ -21,14 +21,7 @@ import { useTempTacoHome } from "../../_helpers/tempTacoHome.ts";
 
 describe("config", () => {
     /**
-     * config.* handlers — the approval gate.
-     *
-     * The handler is where a model-proposed config change becomes a real write,
-     * so these tests pin the two properties that matter: nothing is written
-     * without an approval, and the reason for a denial reaches the caller (the
-     * tool turns it into guidance, and "the user said no" and "nobody answered"
-     * call for different behaviour).
-     *
+     * config.* approval gate tests — nothing written without approval and denial reason reaches caller (distinguishes user refusal from nobody answering).
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/config.test.ts
      */
 
@@ -200,17 +193,7 @@ describe("config", () => {
 
 describe("mcp.config", () => {
     /**
-     * mcp.getConfig / createConfig / updateConfig / deleteConfig handler tests.
-     *
-     * Covers the per-entry MCP config RPC contract:
-     *   - settings.get keeps returning a masked summary (no command/args/env/headers/url).
-     *   - mcp.getConfig is the only path that returns the full raw config for one server.
-     *   - updateConfig merges field-wise, preserving sensitive fields on disk.
-     *   - createConfig rejects duplicate ids; deleteConfig removes only the target.
-     *   - every write RPC reports that no process restart is required after hot reload.
-     *   - malformed input surfaces as `invalid_params` through the real dispatch
-     *     path (normalizeError), not `internal`.
-     *
+     * Per-entry mcp.* config handler tests: settings.get stays masked; mcp.getConfig sole full-config read; updateConfig field-wise merge keeps secrets; create duplicate rejected; delete removes target only; hot reload needs no restart; malformed input → invalid_params via real normalizeError.
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/mcp.config.test.ts
      */
 

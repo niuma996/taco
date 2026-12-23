@@ -1,15 +1,6 @@
 /**
- * useWorkspaceAssociations — load + edit the directories a workspace may
- * reach beyond its own root.
- *
- * An association widens the COMMAND SCOPE of a workspace: the agent may
- * `cd` into an associated directory and run commands there. Beyond that, the
- * user can grant a directory the `agents` or `skills` layer, which makes its
- * definitions part of this workspace's configuration. Both are per directory,
- * so each row carries its own grants.
- *
- * The store lives on the sidecar and `workspace.associations_changed` pushes
- * invalidate the matching React Query cache entry directly.
+ * useWorkspaceAssociations — load/edit directories reachable beyond workspace root (widens command scope for cd/commands; optional per-row agents or skills layer grants).
+ * Store on sidecar; workspace.associations_changed pushes invalidate matching React Query cache entries.
  */
 import type { WorkspaceAssociationEntry, WorkspaceAssociationKey } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

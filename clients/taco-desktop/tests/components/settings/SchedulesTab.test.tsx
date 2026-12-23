@@ -685,7 +685,7 @@ describe("SchedulesTab — built-in jobs", () => {
     });
 
     it("shows the hover label for a row action, including the disabled one", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         render(
             <SchedulesTab
                 client={makeClient({

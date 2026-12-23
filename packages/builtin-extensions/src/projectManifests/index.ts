@@ -1,23 +1,7 @@
 /**
- * Builtin project-manifest extension. Injects a single hidden `<project_manifests>`
- * tag listing the root-level manifest files detected in the workspace, so the model
- * can see the language stack and package manager without having to glob for them.
- *
- * Glob patterns (rather than exact filenames) so the detector handles families
- * with multiple conventions — `build.gradle` and `build.gradle.kts` for the JVM
- * Gradle family, `*.csproj` / `*.sln` for .NET, etc.
- *
- * The tag is `drop`-compressed (resident per-request overlay): re-injected on
- * every context build so it stays present across compactions without pinning
- * stale copies in history. Filenames only — never the files' contents (a
- * manifest may embed secrets).
- *
- * Silently no-ops when no manifest matches, when the workspace lacks read access,
- * or on IM/third-party channels (the activator is short-circuited in
- * `extensions/activation.ts` so the tag never reaches the remote platform).
- *
- * Disable via `disabledExtensions: ["@taco/builtin-project-manifest"]` in
- * ~/.taco/taco.json.
+ * Builtin project-manifest extension — injects hidden <project_manifests> listing root-level manifest filenames (stack/package manager visibility without globbing).
+ * Glob patterns cover naming families (build.gradle/.kts, *.csproj/.sln); drop-compressed per-request overlay re-injected every build without pinning stale copies. Filenames only, never contents (may hold secrets).
+ * No-ops on zero matches, missing read access, or IM/remote channels (short-circuited in extensions/activation.ts). Disable via disabledExtensions in ~/.taco/taco.json.
  */
 
 import type {
@@ -46,14 +30,7 @@ const TAG_SPEC: TagSpec = {
 };
 
 /**
- * Glob patterns for well-known root-level manifests. Glob (rather than exact
- * filename match) so families with multiple conventions — Gradle's `.gradle` /
- * `.gradle.kts`, .NET's `*.csproj` / `*.sln` — are covered uniformly.
- *
- * Adding a new ecosystem means adding one or two lines here. There is no
- * "core" notion of which languages the sidecar supports; this list is one
- * builtin extension's opinion, and can be replaced by a different extension
- * that ships its own patterns.
+ * MANIFEST_PATTERNS globs for root manifests covering naming families uniformly (extending = adding a line; extension's list, replaceable by another extension).
  */
 const MANIFEST_PATTERNS: ReadonlyArray<string> = [
     // Node / JS

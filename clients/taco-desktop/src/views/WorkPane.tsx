@@ -1,13 +1,7 @@
 /**
- * WorkPane — the overview and controls for managed background work.
- *
- * Every row is one Work the daemon tracks: a background subagent launch, or one
- * fire of a scheduled job.
- * Rows are grouped into what is running, what needs the user (a notice that
- * could not be delivered, a run a crash cut short) and what is finished. The
- * answer text is fetched only when a row is opened.
- *
- * Controls use the displayed attempt identity and the daemon's method capabilities.
+ * WorkPane — overview/controls for managed background Works (background subagent launches or scheduled job fires).
+ * Rows grouped into running, needs user (undelivered notice/crash-cut run), finished; answer text fetched only on row open.
+ * Controls use displayed attempt identity and daemon method capabilities.
  */
 
 import type { SessionTarget } from "@taco-ai/protocol";

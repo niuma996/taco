@@ -1,13 +1,6 @@
 /**
- * Subagent tool filtering:
- *   1. Intersect available tools with the whitelist (unrecognised names are dropped).
- *   2. When depth>=1, always remove the main-session-only tools, regardless of
- *      whitelist: `agent` (recursion guard) and the user-interaction tools.
- *
- * whitelist === undefined means "inherit all available" (depth guard still applies).
- *
- * Frontmatter tool names match strictly — no aliasing between `bash` / `powershell`
- * and `shell`; write new agent frontmatter with `shell`.
+ * Subagent tool filtering: intersect available with whitelist (unknown names dropped); at depth>=1 always strip main-only tools (agent recursion guard + user-interaction tools) regardless of whitelist.
+ * whitelist undefined = inherit all (depth guard still applies). Frontmatter names strict (bash/powershell not aliased to shell).
  */
 
 import type { AgentHarnessTool, ExecutionToolContext } from "../runtime/pi/types.ts";
@@ -18,18 +11,8 @@ type AgentTool = AgentHarnessTool<ExecutionToolContext>;
 const AGENT_TOOL_NAME = "agent";
 
 /**
- * Tools a subagent (depth>=1) never receives.
- *
- * - `agent` — recursion guard: subagents may not spawn further subagents.
- * - `askUser` / `planEnter` / `planExit` — these end the run (`terminate: true`)
- *   to wait for the user's answer, but a subagent has no user channel: the
- *   desktop submits answers to the parent session only. A child that calls
- *   one stops with its question unanswerable, and the parent gets back an
- *   empty-response error or a truncated result. Plan mode is a main-session
- *   UI concept on top of that.
- *
- * A subagent that needs a user decision reports it in its final reply and
- * the parent asks.
+ * Tools subagents (depth>=1) never receive: agent (recursion guard) and askUser/planEnter/planExit (terminate to await user answer, but user channel only reaches parent session — child stops with unanswerable question, parent gets empty/truncated result; plan mode is main-session UI too).
+ * Child needing user decision reports in final reply and parent asks.
  */
 const MAIN_SESSION_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
     AGENT_TOOL_NAME,
@@ -59,23 +42,8 @@ export function filterToolsForAgent(
 }
 
 /**
- * What a session may load on demand.
- *
- * When a profile declares `tools:`, that list bounds both the initial toolset
- * (`filterToolsForAgent`) and the deferred-load path. The deferred path used
- * to ignore it, which let a read-only profile load `configPatch` (mutates the
- * user's global config — no path argument, so the mutation gate does not see
- * it), `pdfMerge` / `pdfSplit` / `pdfFill` (write files) or `sessionSearch` /
- * `sessionList` (read the user's private transcripts), none of which its body
- * says it may do.
- *
- * A profile with no `tools:` list inherits the parent's full load surface;
- * that is the existing meaning of "inherit all", and the depth guard still
- * applies.
- *
- * The whitelist is the same list the initial toolset was filtered by, so a
- * tool the profile declared stays loadable even when it is deferred — the
- * filter does not accidentally strip a capability the profile asked for.
+ * Deferred tool load surface: profile `tools:` bounds BOTH initial toolset (filterToolsForAgent) and deferred loads (used to ignore list, letting read-only profile load mutating configPatch/PDF tools or private-transcript sessionSearch/SessionList that mutation gate misses).
+ * No `tools:` list inherits parent full load surface (inherit-all semantics, depth guard still applies). Whitelist stays loadable when deferred so declared capabilities aren't stripped.
  */
 export interface AgentToolPolicy {
     /** Names the session may load; undefined = inherit the full load surface. */
@@ -102,35 +70,14 @@ export function agentToolPolicy(
 }
 
 /**
- * Agent types whose `shell` tool is swapped for a read-only-broker instance.
- *
- * Membership is a permission boundary, not a hint: these profiles tell the
- * model it must not mutate anything, and prose alone does not stop a shell
- * call. Any profile whose body claims read-only must be listed here, or the
- * child inherits the user's root-session allowlist and can write.
- *
- * Lives here, not in the subagent runner, because it is an agent-definition
- * fact: both the shell swap (`childAttach`) and the caller-visible
- * `read_only` label (`workspace`) decide from it.
+ * Agent types whose shell tool is swapped for read-only broker instance — permission boundary (prompt prose alone doesn't stop shell writes; unlisted read-only-claiming profiles would inherit root-session allowlist).
+ * Single source shared by shell swap (childAttach) and read_only label (workspace).
  */
 export const READ_ONLY_SHELL_AGENT_TYPES: ReadonlySet<string> = new Set(["explorer", "reviewer"]);
 
 /**
- * Whether an agent can create or modify a file.
- *
- * "writes" covers every route, not just the `write` tool: a writable shell can
- * write a file, and the PDF tools (`pdfMerge` / `pdfSplit` / `pdfFill`) write
- * their output. Only a profile with no writer at all is `"read-only"` — a
- * profile with a working shell is not, even if it lacks `write` / `edit`
- * (`verification` runs builds and writes throwaway scripts).
- *
- * `toolNames === undefined` means "inherits the parent's tools", which may or
- * may not include a writer; it is treated as "writes" so a caller never
- * labels an inheriting agent read-only and withholds an output path it could
- * actually honour.
- *
- * Callers must exclude `claude-code` profiles: their names are Claude Code's
- * own, where `Bash` writes a file regardless of what the list says.
+ * Whether agent can create/modify files: writer covers write, writable shell, PDF merge/split/fill — only profile with no writer is read-only.
+ * undefined toolNames = inherit parent tools (may include writer) → treated as writes so caller never withholds output path. Callers must exclude claude-code profiles (Claude Code Bash writes regardless).
  */
 export function writeCapability(
     toolNames: readonly string[] | undefined,
@@ -162,14 +109,7 @@ export function hasDirectWriteTool(toolNames: readonly string[]): boolean {
 }
 
 /**
- * OR-aggregated "subagent visibility" check: given a list of agent whitelists,
- * is there at least one agent for which a depth=1 subagent could see this tool?
- *   - main-session-only tool → always false (depth guard)
- *   - no agent has a whitelist → all tools inherit, visible (true)
- *   - some agent's whitelist contains this tool (or that agent has no whitelist) → true
- *   - every explicit whitelist excludes this tool → false
- * OR aggregation better matches "can any of my subagents use it?" — avoids false negatives
- * where one agent omitting a tool would incorrectly flag the whole set as unavailable.
+ * OR-aggregated subagent visibility: true if any agent at depth=1 could see tool (depth-guarded main-only tools always false; any undefined whitelist or matching explicit whitelist → true; false only if every explicit whitelist excludes it). Avoids false negatives from one restrictive agent.
  */
 export function isToolVisibleForAnySubagent(
     name: string,

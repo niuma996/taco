@@ -44,14 +44,7 @@ export class SessionEventLog {
     }
 
     /**
-     * Seed the ring from the disk tail after a process restart.
-     *
-     * No-op while the stream is live (the in-memory ring is fresher and
-     * already continuous). On success the next `append` continues from the
-     * tail's last seq + 1 — a client whose cursor predates the restart sees
-     * contiguous frames instead of a seq reset it would discard as
-     * duplicates. A missing/empty tail leaves state untouched, so the first
-     * frame of a brand-new session still starts at seq 1.
+     * SessionEventLog.hydrate — seeds in-memory ring from durable disk tail after restart (no-op while live; next append continues at tail last seq+1 so pre-restart cursors see contiguous frames). Missing/empty tail leaves seq at 1 start.
      */
     async hydrate(workspace: WorkspaceId, session: SessionId): Promise<void> {
         if (!this.durable) return;
@@ -66,19 +59,8 @@ export class SessionEventLog {
     }
 
     /**
-     * Replay events newer than `afterSeq`.
-     *
-     * Returns `{ resetRequired: true, events: [] }` when `afterSeq` falls
-     * behind the in-memory ring's `firstSeq - 1` — the events the caller
-     * asked for are no longer buffered (either capacity eviction or a
-     * `session.deleted` tombstone aged out). Callers must reset session
-     * state and pull from the returned `firstSeq`; events between
-     * `afterSeq` and `firstSeq - 1` are unrecoverable through push replay.
-     *
-     * This is a process-local best-effort — the on-disk
-     * `sessions/<ws>/<sid>.jsonl` remains the canonical history. See the
-     * "Session Event Replay" section of `docs/sidecar-protocol.md` for the
-     * full contract.
+     * Replay events newer than afterSeq: returns {resetRequired:true, events:[]} when afterSeq < firstSeq-1 (capacity eviction or aged-out tombstone lost requested events). Caller resets state and pulls from returned firstSeq; gap unrecoverable via replay.
+     * Process-local best-effort; canonical history on disk. Full contract in docs/sidecar-protocol.md 'Session Event Replay'.
      */
     replay(workspace: WorkspaceId, session: SessionId, afterSeq: number): SessionEventReplay {
         const stream = this.streams.get(keyFor(workspace, session));

@@ -1,14 +1,6 @@
 /**
- * RPC contract table — the single source of truth for every method the
- * sidecar registers. Each domain file owns its wire names, types and params
- * schema; this module merges them and holds the cross-table assertions.
- *
- * Handlers are checked against this table at compile time and the client
- * reads the same table, so a drifted interface fails the build.
- *
- * `scope` is the client routing dimension, separate from the server's
- * `ensureWorkspace` flag: `workspace.ensure` / `workspace.dispose` are
- * routed by workspace but need no workspace runtime on the server.
+ * RPC contract table — single source of truth for sidecar methods. Domain files own names/types/schemas; index merges them and runs cross-table checks so handler/client type drift fails build.
+ * `scope` is client routing dimension (separate from server ensureWorkspace: workspace.ensure/dispose route by workspace without requiring a server runtime).
  */
 
 import type { RpcId, RpcRequest, WorkspaceId } from "../frames.js";

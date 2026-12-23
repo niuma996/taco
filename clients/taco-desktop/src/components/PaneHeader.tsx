@@ -1,15 +1,7 @@
 /**
- * PaneHeader — fixed header for a list/detail pane (skills, agents, tools, memory).
- *
- * Owns the left column's top strip: title + count badge on the left, an
- * expandable search box on the right (see PaneSearch, shared with
- * SubagentPanel). Everything below the header scrolls independently — the
- * header itself never does.
- *
- * Search is optional: omit `query`/`onQueryChange` and the toggle isn't
- * rendered (e.g. a pane that has nothing to filter yet still gets the header).
- * Extra controls (filter dropdowns, action buttons) slot in via `children`,
- * rendered between the badge and the search box.
+ * PaneHeader — fixed (non-scrolling) top strip for list/detail panes (skills, agents, tools, memory).
+ * Left: title + count badge; middle: optional children controls; right: PaneSearch toggle.
+ * Search omitted when query/onQueryChange absent; everything below the header scrolls independently.
  */
 
 import { useState } from "react";

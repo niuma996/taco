@@ -1,14 +1,6 @@
 /**
- * `work.*` wire contract for tracking and controlling managed background work.
- *
- * A Work is one tracked unit of work: a background subagent launch, or one
- * fire of a scheduled job. Three axes are reported separately on purpose: what
- * the execution did (`status`), how much of the answer survived (`completeness`), and whether
- * the user was told (`delivery`). A failed notification never turns a
- * completed Work into a failed one.
- *
- * The vocabularies live here, not in the sidecar, so the daemon that writes
- * them and the desktop that groups by them read the same strings.
+ * work.* wire contract — one Work = one background subagent launch or one scheduled job fire.
+ * Reports status (execution), completeness (answer survival), delivery (user notified) separately: failed notification never fails a completed Work. Vocabularies defined here so daemon and desktop share strings.
  */
 
 import type { ParamsOf } from "./rpcContract/types.js";

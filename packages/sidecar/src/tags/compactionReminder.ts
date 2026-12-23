@@ -1,12 +1,5 @@
 /**
- * compactionReminder — notify the model after a context compaction.
- *
- * When a compaction completes, `handle.notify()` is called. On the next
- * context build, the hook injects a `<compaction_reminder>` tag. The flag
- * is cleared on read, so the reminder fires exactly once per compaction.
- *
- * State is per-instance (closure), NOT module-level: one sidecar process
- * multiplexes many harnesses. A shared module flag would leak across sessions.
+ * compactionReminder — on handle.notify() sets per-instance closure flag so next context build injects <compaction_reminder> once (cleared on read). Per-instance (not module flag) so sessions sharing one sidecar process don't leak reminders.
  */
 
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";

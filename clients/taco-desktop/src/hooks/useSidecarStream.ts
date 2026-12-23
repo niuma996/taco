@@ -421,22 +421,11 @@ export function normalizePushFrame(p: ServerPush, dispatch: (a: SidecarAction) =
     }
 }
 
-/** Subscribes to sidecar pushes and serializes replay/recovery for each stream.
- *
- * Returns a `ready` promise alongside `clearCursors`; consumers that are
- * about to start the sidecar must `await ready` first so the stderr listener
- * is registered before the child process begins emitting. Without that gate,
- * a startup line written by the sidecar between `cmd.spawn()` and the
- * listener's `await listen(...)` returning would be dropped (Tauri's event
- * bus is fire-and-forget; there is no replay for late subscribers).
- *
- * Implementation note: `ready` is hoisted to module scope so the call order
- * between this hook and `useWorkspaces` doesn't matter — `useWorkspaces`
- * imports the same promise and awaits it before any `client.start`. Without
- * that, the only way to break the circular declaration order would be to
- * register `restoreSessionSnapshot` lazily via a ref. Module-scope is
- * simpler and the test (per-render isolation) doesn't apply here — both
- * hooks live in the same React tree instance. */
+/**
+ * Subscribes to sidecar pushes and serializes replay/recovery per stream; returns ready promise and clearCursors.
+ * Callers starting sidecar must await ready so stderr listener is registered before child spawns (Tauri events have no replay; lines between spawn and listen would drop).
+ * ready hoisted to module scope (READY_PROMISE) so hook/useWorkspaces call order never matters and no circular ref registration is needed.
+ */
 const READY_PROMISE: { promise: Promise<void>; resolve: () => void } = (() => {
     let resolve!: () => void;
     const promise = new Promise<void>((r) => {

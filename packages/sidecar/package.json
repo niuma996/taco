@@ -46,7 +46,7 @@
     "test:extensions": "tsx --import ./tests/_helpers/testSetup.ts --test tests/extensions/extensions.test.ts tests/extensions/extensions.activation.test.ts tests/runtime/workspace.core.test.ts",
     "test:config": "tsx --import ./tests/_helpers/testSetup.ts --test \"tests/config/*.test.ts\"",
     "test:skills": "tsx --import ./tests/_helpers/testSetup.ts --test \"tests/skills/*.test.ts\"",
-    "test:smoke": "tsx --import ./tests/_helpers/testSetup.ts --test tests/packaging/shellParserAssets.test.ts",
+    "test:smoke": "tsx --import ./tests/_helpers/testSetup.ts --test tests/packaging/bundles.test.ts",
     "test:memory": "tsx --import ./tests/_helpers/testSetup.ts --test tests/memory/memory.test.ts tests/server/handlers/handlers.workspace.test.ts tests/runtime/attachedSession.state.test.ts tests/tools/tools.builtin.test.ts"
   },
   "dependencies": {

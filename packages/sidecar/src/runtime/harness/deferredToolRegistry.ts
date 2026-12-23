@@ -1,13 +1,5 @@
 /**
- * DeferredToolRegistry — workspace-level deferred-tool candidate directory and lazy-load factory.
- *
- * Separates "which tools can be loaded on demand" from "which session has loaded which":
- *   - registry is a workspace-level snapshot: candidates with definition, summary, loading
- *     strategy, and a lazy-load factory.
- *   - each session holds its own loaded set via SessionToolController (see sessionToolController.ts).
- *
- * Future: MCP adapters inject/remove candidates on connect/disconnect.
- * This module has no MCP dependency.
+ * DeferredToolRegistry — workspace-level snapshot of loadable candidates (definition, summary, loading strategy, lazy factory) separated from per-session loaded set (SessionToolController). No MCP dependency in this module.
  */
 
 import { createLogger } from "../../lib/logger.ts";

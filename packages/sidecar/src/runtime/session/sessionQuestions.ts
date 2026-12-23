@@ -1,17 +1,6 @@
 /**
- * User-question reader — the messages a person actually typed into a session,
- * read straight from its pi JSONL file.
- *
- * "Actually typed" is decided by the same TUI visibility policy the desktop
- * renders with: synthetic user-role messages (askUser answers, background
- * subagent notices) are wrapped in hidden tags, so stripping hidden tags and
- * dropping what is left empty excludes them. Per-request context tags (git,
- * env, memory) are appended to the outbound request only and never persisted,
- * so there is nothing else to strip.
- *
- * pi storage is append-only: entries a compaction summarized away, and those
- * on abandoned branches, are still in the file and are still returned — the
- * user did ask them.
+ * sessionQuestions — extracts user-typed messages from pi JSONL using TUI visibility policy (strips hidden tags wrapping synthetic user messages like askUser answers/subagent notices and drops empty remainder; per-request context tags never persisted).
+ * Append-only file scan intentionally includes compacted-away and abandoned-branch entries (user did ask them).
  */
 
 import { createReadStream } from "node:fs";

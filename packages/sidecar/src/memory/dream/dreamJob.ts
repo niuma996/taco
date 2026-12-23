@@ -1,13 +1,6 @@
 /**
- * The `memory.dream` built-in job handler: consolidate every workspace that
- * passes its gate, at most MAX_WORKSPACES_PER_RUN per fire.
- *
- * Process-level on purpose. Memory lives in `projects/<hash>/`, one dir per
- * workspace, and the hash is one-way — the job walks the dirs directly and
- * opens each with `LocalMemoryStore.openByKey`. That store is a different
- * instance from any live session's, so in-process write ordering cannot be
- * relied on: the dream lock plus compare-and-swap writes are what keep a
- * concurrent extractor or UI edit from being clobbered.
+ * memory.dream job handler — consolidates gated workspaces up to MAX_WORKSPACES_PER_RUN per fire.
+ * Walks projects/<hash>/ dirs directly via LocalMemoryStore.openByKey (one-way hash); store instance differs from live sessions so in-process ordering can't serialize writes — dream lock + CAS protect against extractor/UI overwrites.
  */
 
 import { readGlobalConfig } from "../../config/config.ts";

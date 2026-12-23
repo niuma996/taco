@@ -1,17 +1,7 @@
 /**
- * Persistent store for workspace directory associations.
- *
- * A workspace's tool permissions are rooted at its own cwd plus any associated
- * directories the user granted. Lives at `$TACO_HOME/workspace-associations.json`
- * — a sidecar-owned file every client (desktop, CLI, scheduler) reads.
- *
- * Three scopes: `workspace` — one filesystem workspace or IM conversation;
- * `peer` — every conversation under one channel/peer directory; `channel` —
- * every conversation on one IM channel. Separate namespaces prevent ids that
- * happen to look like paths from colliding.
- *
- * Reads are uncached: several servers share this file, so a cache would serve
- * a stale set. The file holds paths, not secrets, but it is written 0600.
+ * WorkspaceAssociationStore — persistent grants at $TACO_HOME/workspace-associations.json (sidecar-owned, shared across desktop/CLI/scheduler).
+ * Scopes workspace (cwd or IM conversation), peer (under channel/peer dir), channel (channel-wide) use separate id namespaces preventing path-like collisions.
+ * Uncached reads (shared by multiple servers); file holds paths not secrets, written 0600.
  */
 
 import { randomUUID } from "node:crypto";
@@ -101,14 +91,7 @@ export interface AssociationStoreOptions {
 }
 
 /**
- * Normalize a storage key to a stable form.
- *
- * A workspace-scope key is a filesystem path, so it is resolved — the same
- * directory reached by a different spelling must be one entry. An IM
- * workspace's key is its `im://` URL, which must not be run through
- * `path.resolve`.
- *
- * Channel and peer keys are stable ids, not paths, so they are left alone.
+ * normalizeAssociationKey — filesystem workspace ids resolved to canonical path (same dir different spelling = one entry); im:// and bot:// URLs never path.resolve'd; channel/peer keys stable ids left as-is.
  */
 function normalizeAssociationKey(key: WorkspaceAssociationKey): string {
     if (key.scope === "channel" || key.scope === "peer") return key.id;
@@ -267,24 +250,8 @@ export class WorkspaceAssociationStore {
     }
 
     /**
-     * The effective set for a workspace, after the scope fallback.
-     *
-     * A conversation's own entry wins when it exists. Otherwise its peer
-     * directory applies, then the channel default. This lets a channel-wide
-     * grant cover future peers while one peer can set its own directories.
-     *
-     * The winning level supplies the paths AND their grants — the levels
-     * below are not consulted. A conversation with its own entry does not
-     * inherit the channel's directories, so it cannot inherit their grants
-     * either; merging the levels would turn the whole-list save into a
-     * per-path deny list, which is a different model than the store's.
-     * An empty set is stored as "no entry" (see `set`), so it falls back
-     * rather than denying: saving an empty list for one conversation means
-     * "this conversation has no associations of its own", not "this
-     * conversation may reach nothing".
-     *
-     * Filesystem workspaces have no channel to fall back to: their cwd is not
-     * a routing key, so there is nothing to inherit.
+     * resolve effective association set — conversation entry wins, else peer dir, else channel default (winning level supplies paths AND grants — lower levels NOT consulted/merged, which would turn whole-list save into per-path deny list).
+     * Empty set stored as 'no entry' so it falls back rather than denying (empty list means no own associations). Filesystem workspaces have no fallback (cwd not routing key).
      */
     resolve(workspace: WorkspaceId): WorkspaceAssociationResolution {
         const id = normalizeAssociationKey({ scope: "workspace", id: workspace });
@@ -323,16 +290,8 @@ export class WorkspaceAssociationStore {
     }
 
     /**
-     * Replace the set stored at one key.
-     *
-     * The whole set is replaced — the caller sends the list it wants, so a
-     * partial update would need a read-modify-write whose result could be
-     * stale by the time it lands. An empty list removes the entry rather
-     * than storing an empty one, so the channel fallback resumes to apply.
-     *
-     * A file that is not a current document is never rewritten: writing over
-     * it would drop every other association it holds. The write fails
-     * instead, and the file stays as it is.
+     * AssociationStore.set — replaces whole set at key (caller sends full list, avoiding stale partial read-modify-write); empty list removes entry so fallback resumes.
+     * Never overwrites non-current/unparseable document (writing over it would drop other associations) — write fails instead and file stays intact.
      */
     async set(
         key: WorkspaceAssociationKey,
@@ -409,14 +368,7 @@ export class WorkspaceAssociationStore {
     }
 
     /**
-     * Reject a root that must not become associated.
-     *
-     * The rules exist because an association IS a permission grant: the
-     * model's `write` / `edit` fence widens to cover it. Each rule closes a
-     * way that grant could reach further than the user meant.
-     *
-     * Returns the accepted root, or undefined when the root is a duplicate
-     * of one already accepted (same real path, different spelling).
+     * validateOne — rejects unsafe association roots (association widens write/edit fence, each rule blocks over-wide grant); returns accepted root or undefined on realpath duplicate of already-accepted root.
      */
     private validateOne(
         key: WorkspaceAssociationKey,
@@ -447,17 +399,8 @@ export class WorkspaceAssociationStore {
      * Split out from `validate` so each rule reads as one line of intent.
      */
     private assertSafeRoot(key: WorkspaceAssociationKey, root: string, real: string): void {
-        // A workspace must not be granted an ancestor of its own root: that
-        // would widen its reach beyond the directory the user picked, and the
-        // extra room is not visible anywhere in the UI.
-        //
-        // Only filesystem workspaces have a root to compare against — an IM
-        // workspace's id is a URL, and its working directory is a scratch
-        // under $TACO_HOME, already excluded by the check above.
-        //
-        // The workspace's own path is compared as given: it is the directory
-        // the user picked, and a workspace id that does not resolve to a
-        // directory cannot contain anything.
+        // Reject workspace being granted an ancestor of its own root (would widen reach beyond user-picked dir invisibly).
+        // Only filesystem workspaces compared (IM id is URL; scratch dir already excluded above); workspace path compared as given (unresolvable id contains nothing).
         if (
             key.scope === "workspace" &&
             !key.id.startsWith(IM_CWD_PREFIX) &&

@@ -1,15 +1,6 @@
 /**
- * Base components in `src/components/ui/` — Modal, Select, Slider, Switch and
- * TextInput. Consolidated into one file so vitest pays the jsdom setup cost
- * once instead of six times.
- *
- * The contracts locked here:
- *  - Modal: Escape / scrim dismiss, `dismissible={false}`, focus restoration,
- *    aria-describedby wiring.
- *  - Select: Radix combobox roles + value reporting (native <select> is banned).
- *  - Slider: discrete steps, arrow-key stepping, commit semantics, marks overlay.
- *  - Switch: role="switch" / aria-checked / disabled behaviour. labelledBy names it from visible text and does not also set aria-label.
- *  - TextInput: `.ui-input` class, className merge.
+ * Base ui/ components (Modal, Select, Slider, Switch, TextInput) consolidated so vitest pays jsdom setup once.
+ * Locks: Modal dismiss/dismissible/focus restore/aria-describedby; Select Radix roles + value (native <select> banned); Slider steps/keys/commit/marks; Switch role/checked/disabled/labelledBy (no duplicate aria-label); TextInput .ui-input merge.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

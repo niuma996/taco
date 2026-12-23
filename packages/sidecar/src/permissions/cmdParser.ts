@@ -45,14 +45,7 @@ function tokenizeSegment(segment: string): string[] {
 }
 
 /**
- * Parse the inner command string of a Windows `cmd /c` wrapper.
- *
- * cmd syntax diverges from bash and PowerShell: single quotes are ordinary
- * characters, `%VAR%`/`!VAR!` expand everywhere, and `^` escapes. Reusing the
- * tree-sitter parsers here could approve a command different from the one cmd
- * runs, so only a small static subset is accepted: simple commands separated
- * by `&&`, `&` or `||` with literal arguments. Anything else returns
- * `complete: false`, which the policy turns into an approval request.
+ * parseCmdCommand parses inner cmd /c string. cmd differs from bash/PS (single quotes ordinary, %VAR%/!VAR! expand, ^ escapes) so tree-sitter could approve a different command than cmd runs: accept only simple literal-arg commands separated by &&, &, ||; else complete:false → approval.
  */
 export function parseCmdCommand(inner: string, language: ShellLanguage): ParsedShellCommand {
     if (inner.length > MAX_CMD_LENGTH)

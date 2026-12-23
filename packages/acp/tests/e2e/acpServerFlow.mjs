@@ -1,15 +1,7 @@
 /**
- * End-to-end: ACP as the server side.
- *
- * A real `taco acp` bridge process (spawned from this checkout) serves a
- * real ACP client over stdio, in front of a real daemon and a real model.
- *
- * Covers: the initialize handshake, session/new, a prompt whose streaming
- * session/update frames reach the editor, history replay through
- * session/load, the model's config options, session/close, an approval
- * request answered by the editor, and a cancelled turn.
- *
- *   TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 node packages/acp/tests/e2e/acpServerFlow.mjs
+ * ACP-as-server end-to-end: real `taco acp` bridge process serving a real ACP client over stdio in front of real daemon and real model.
+ * Covers initialize, session/new, streaming session/update prompt, session/load history replay, model config options, session/close, approval round-trip, cancelled turn.
+ * Run: TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 node packages/acp/tests/e2e/acpServerFlow.mjs
  */
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";

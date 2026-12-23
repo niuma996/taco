@@ -1,12 +1,6 @@
 /**
- * Custom provider construction — `CustomProviderConfig` → pi-ai `Provider`.
- *
- * Protocol mapping: "chatcomplete" → openai-completions,
- * "response" → openai-responses, "anthropic" → anthropic-messages.
- *
- * `cost` fields are all 0 — no visibility into third-party pricing.
- * `auth` uses `envApiKeyAuth` with an empty `envVars` list; the key is
- * supplied by the injected `ProviderKeyStore` keyed by `cfg.id`.
+ * CustomProvider construction — CustomProviderConfig → pi-ai Provider. API mapping: chatcomplete→openai-completions, response→openai-responses, anthropic→anthropic-messages.
+ * cost fields 0 (unknown third-party pricing); envApiKeyAuth with empty envVars list, key supplied by injected ProviderKeyStore keyed by cfg.id.
  */
 
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";

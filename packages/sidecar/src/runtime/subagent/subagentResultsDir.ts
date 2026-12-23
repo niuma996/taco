@@ -1,18 +1,6 @@
 /**
- * Where a background subagent's result text lands on disk.
- *
- * A background spawn cannot hand its answer back through the tool result, and
- * inlining the full text into the parent's conversation would charge the
- * parent's context for output it may never need. So the text is written to a
- * file and the notification carries only a path.
- *
- * Keyed by the *parent* session, so one recursive delete of the parent's
- * directory reclaims every result it owns.
- *
- * "Under sessionsRoot" is not "beside the JSONL": pi lays sessions out as
- * `<sessionsRoot>/<cwdSlug>/<ts>_<sid>.jsonl`, so this is a sibling of that
- * cwd directory — which is why `repo.delete` never reaches it and
- * `SessionRegistry.deleteSession` removes the whole `<sid>/` directory.
+ * Background subagent result file location — written to disk (notification carries path only so full text doesn't charge parent context).
+ * Keyed by parent session so deleting parent dir reclaims all child results. Sibling of pi's <sessionsRoot>/<cwdSlug>/<ts>_<sid>.jsonl layout — outside repo.delete scope, so SessionRegistry.deleteSession removes whole <sid>/ directory.
  */
 
 import { readdir } from "node:fs/promises";
@@ -28,20 +16,8 @@ export function subagentResultsDir(parentSessionId: SessionId, sessionsRoot: str
 }
 
 /**
- * Child session ids that already have a result file under this parent.
- *
- * A result file is written exactly when a background child settles, so its
- * presence is a durable "this one finished" marker — the only one that survives
- * a restart. The desktop needs it because a background spawn's tool call reports
- * `ok` from launch: without this, a child killed mid-run and a child that
- * finished normally are indistinguishable on history replay, and both would
- * render as completed.
- *
- * Says nothing about the *outcome*: the file is written for an errored child too.
- * "It finished" is what replay needs; the child's own session holds the detail.
- *
- * A missing directory is the normal case for a parent that never delegated in
- * the background, so it reads as empty rather than throwing.
+ * settledSubagentResultIds — child session ids with a result file (written exactly at background child settle = only durable completion marker surviving restart).
+ * Needed because background tool call reported ok at launch: history replay otherwise renders killed-mid-run child as completed. Outcome-agnostic (errored children also have file). Missing dir (never background-delegated) reads as empty [] rather than throwing.
  */
 export async function settledSubagentResultIds(
     parentSessionId: SessionId,

@@ -1,13 +1,6 @@
 /**
- * addTools — enables the model to load deferred tools on demand.
- *
- * This tool is always present. Its description is a frozen string so the
- * tools JSON (a prompt-cache breakpoint) does not change when a candidate
- * is loaded. The live catalog lives in the system prompt's `<deferred_tools>`
- * section instead.
- *
- * When the model calls addTools("nameA,nameB"), those tools are active from the
- * next turn onward. Already-loaded tools are idempotent no-ops.
+ * addTools — model tool to load deferred tools on demand. Always present with frozen description so tools JSON cache breakpoint never changes when loading candidate; live catalog lives in system prompt <deferred_tools> section.
+ * Called names active from next turn; already-loaded tools idempotent no-ops.
  */
 
 import type { Static } from "typebox";

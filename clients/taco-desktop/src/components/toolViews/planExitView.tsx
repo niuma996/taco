@@ -1,12 +1,6 @@
 /**
- * planExit tool view — renders the attached plan Markdown artifact card (when
- * published by `planExit`) directly above the localized Approve / Reject /
- * Cancel question card.
- *
- * `tool.details.questions` and `tool.details.artifact` are written by
- * `applyEventToMessages` from `tool_end.details` and preserved across the
- * approval round-trip. Canonical English keys/labels are still submitted to
- * `session.submitAnswers` so the server's plan-exit check stays locale-agnostic.
+ * planExit view — published plan Markdown artifact card above localized Approve/Reject/Cancel card.
+ * questions and artifact persisted on tool.details by applyEventToMessages; canonical English keys/labels still sent to session.submitAnswers so server check stays locale-agnostic.
  */
 
 import { useContext, useMemo } from "react";

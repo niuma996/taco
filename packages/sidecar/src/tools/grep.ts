@@ -1,13 +1,6 @@
 /**
- * grep tool — search file contents and emit `relpath:line: text`.
- * Prefers system ripgrep (rg); falls back to fast-glob + per-file regex.
- * Both paths:
- *   - Use the selected root's .gitignore and safe defaults
- *   - Emit identical output format
- * Results truncated by line count (MAX_LINES), per-line length (MAX_LINE_CHARS)
- * and total size (MAX_OUTPUT_CHARS). A line cap alone is not a size cap: a few
- * hundred minified or jsonl rows can run to hundreds of KB, and one parallel
- * batch of those overflows the context window past what compaction can cut.
+ * grep tool — emits relpath:line: text, preferring system ripgrep with fast-glob + per-file regex fallback (both honour selected root .gitignore and safe defaults with identical output).
+ * Truncated by MAX_LINES, MAX_LINE_CHARS, and MAX_OUTPUT_CHARS: line cap alone insufficient since minified/jsonl rows run hundreds of KB each and overflow context past compaction's ability to cut.
  */
 
 import { spawn, spawnSync } from "node:child_process";

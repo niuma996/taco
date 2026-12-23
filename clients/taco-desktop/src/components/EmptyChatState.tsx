@@ -1,12 +1,6 @@
 /**
- * EmptyChatState — centered dome emblem + calm entrance slogan shown in <main>
- * when the active chat has no messages yet.
- *
- * Motion is intentionally finite: each new empty chat picks a fresh slogan,
- * types it out once with a subtle trailing caret that fades away on settle,
- * and then stays completely still so it never pulls focus while the user
- * thinks or composes a prompt. Clicking the slogan gently fades to the next
- * line on demand.
+ * EmptyChatState — dome emblem and one-shot typewriter slogan on empty chats; clicking cycles to the next slogan.
+ * Motion is finite (types once, trailing caret fades, then still) so it never pulls focus while composing.
  */
 
 import { useEffect, useRef, useState } from "react";

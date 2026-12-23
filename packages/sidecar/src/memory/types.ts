@@ -176,14 +176,8 @@ export interface MemoryStore {
     getTopic(id: string): MemoryEntry | undefined;
 
     /**
-     * replace semantics: verify id exists → overwrite topic file body,
-     * preserving createdAt/type and merging provenance. Refreshes updatedAt
-     * only when trimmed content or metadata changes. Throws if id is not
-     * in listTopics(). Read-validate and write must be inside the same
-     * writeChain tick — otherwise an extractor appendEntry / client
-     * deleteTopic can interleave and overwrite. Expected content/name/description
-     * reject stale snapshots before writing, including source-only updates.
-     * `expectedEntry` additionally guards type, timestamps and provenance.
+     * updateTopic replace contract: verify id exists in listTopics (else throw), overwrite body keeping createdAt/type, merge provenance; refresh updatedAt only when trimmed content/metadata changes.
+     * Read-validate and write in same writeChain tick (no interleaving append/delete); expectedContent/name/description and expectedEntry (guards type/timestamps/provenance too) reject stale snapshots incl source-only updates.
      */
     updateTopic(id: string, content: string, options?: MemoryUpdateOptions): Promise<MemoryEntry>;
 

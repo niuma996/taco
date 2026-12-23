@@ -1,24 +1,8 @@
 /**
- * Resize suppression — tells CSS to drop the panel width transition while the
- * width is being changed by something other than a layout animation.
- *
- * The panel width is a share of the chat area, so it changes whenever the
- * sidebar collapses or the window resizes. Those two want a transition (the
- * sidebar wipe drags the panel along with it), but the other two paths do not:
- *
- * - A live drag must track the pointer, not lag behind it.
- * - A keyboard step must land on the new width at once; animating it makes
- *   the panel crawl after each key press.
- * - A window resize re-derives the width on every frame, and animating each
- *   of those leaves the panel trailing the window edge.
- *
- * The mark has to outlive the frame that writes the new width — CSS resolves
- * the transition property during layout, so clearing it in the same tick
- * would let the transition start after all. Clearing it on the next frame
- * guarantees the width has already been laid out without the transition.
- *
- * A drag and a window resize can overlap, so holders are counted: the mark
- * survives until the last one lets go.
+ * Resize suppression — marks body (data-panel-resizing) so CSS drops panel width transition for non-layout-animation width changes.
+ * Sidebar collapse wants transition; live drag, keyboard steps, and window resize must apply immediately without lag/trailing.
+ * Clear on next frame (after CSS layout), not same tick, or transition starts after all.
+ * Reference-counted holders so overlapping drag + resize keep mark until last releases.
  */
 
 /** Marks the body so CSS can drop panel transitions. */

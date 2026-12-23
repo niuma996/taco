@@ -1,13 +1,5 @@
 /**
- * Re-export point for `@taco-ai/pi-harness/node`.
- *
- * Separated from `./types.ts` so the bare-package barrel stays a pure
- * `pi-agent-core` re-export, preserving the upstream module's split between
- * runtime harness types and Node-only execution environment types.
- *
- * `NodeExecutionEnv` is a class; `export {}` re-exports both its value
- * (so consumers can `extends` / `new`) and its type (so `import type` and
- * inline `type` markers keep working) without touching the upstream subpath.
+ * Node-only pi-harness re-export point (separate from ./types.ts keeping barrel browser-pure). Value export of NodeExecutionEnv re-exports both runtime class and type without upstream subpath import.
  */
 
 export type { FileInfo, Result } from "@taco-ai/pi-harness/node";

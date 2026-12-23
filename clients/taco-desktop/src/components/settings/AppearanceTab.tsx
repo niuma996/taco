@@ -1,14 +1,6 @@
 /**
- * AppearanceTab — Settings drawer "Appearance" tab: light/dark/system theme,
- * UI language, and which conversation list opens on startup.
- *
- * Subscribes to `globalConfig.ts`; changes are reactive via useTheme writing
- * `data-theme` for immediate effect. Language changes trigger
- * `i18n.changeLanguage` via the subscriber set up in
- * `wireI18nToClientSettings()`.
- *
- * The startup preference is not a client setting: it lives in
- * `~/.taco/desktop.json`, which both dev and the packaged build read.
+ * AppearanceTab — theme (light/dark/system), UI language, and startup conversation list settings; subscribes to globalConfig.ts (useTheme sets data-theme, wireI18nToClientSettings calls i18n.changeLanguage).
+ * Startup preference lives in ~/.taco/desktop.json (shared by dev and packaged build), not client settings.
  */
 
 import type { WorkspaceId } from "@taco-ai/protocol";

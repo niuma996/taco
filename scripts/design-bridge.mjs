@@ -1,23 +1,8 @@
 #!/usr/bin/env node
 /**
- * design-bridge.mjs — run the desktop client in a plain browser with a live
- * sidecar, so design tools can inspect the rendered DOM.
- *
- * The client normally reaches the sidecar through Tauri's IPC layer, which a
- * browser lacks. This bridge reverse-proxies the Vite dev server, injects a
- * `__TAURI_INTERNALS__` shim, and carries NDJSON frames over a short-poll
- * endpoint to the daemon's unix socket.
- *
- * Like the Rust host, the bridge is a byte pipe: every daemon frame reaches
- * the frontend as `sidecar-event`, and the frontend dispatcher correlates
- * responses by id. The bridge never inspects a frame's `id`.
- *
- * Loopback only; no repository file is written. OS-level commands with no
- * browser analogue are safe no-ops, so this is an inspection surface, not a
- * full desktop runtime.
- *
- * Usage: node design-bridge.mjs [--dev] [--port 1430]
- *         [--upstream http://localhost:1420] [--socket <daemon.sock>]
+ * design-bridge.mjs — runs desktop client in plain browser with live sidecar: reverse-proxies Vite dev server, injects __TAURI_INTERNALS__ shim, short-polls NDJSON over daemon unix socket.
+ * Byte pipe like Rust host (frames forwarded as sidecar-event, dispatcher correlates by id; bridge never reads id). Loopback only, writes no repo file, OS-only commands are no-ops.
+ * Usage: node design-bridge.mjs [--dev] [--port 1430] [--upstream http://localhost:1420] [--socket <daemon.sock>]
  */
 
 import { existsSync, statSync } from "node:fs";

@@ -1,27 +1,7 @@
 /**
- * configGet / configPatch — read and change the global taco configuration.
- *
- * Both are DEFERRED: they are registered as tool candidates and loaded on
- * demand via `addTools`, so their schema and description cost nothing in the
- * per-request tools JSON. Most sessions never touch the global config, and
- * the ones that do are rare enough that a listing in `<deferred_tools>` is a
- * better trade than a resident tool.
- *
- * `configGet` reads through `settings.get`, which masks every secret (API
- * keys, MCP env/headers, channel credentials). The model never sees
- * plaintext key material.
- *
- * `configPatch` goes through `config.patch`, which asks the user BEFORE
- * writing. The approval lives in the handler, not here: a config change can
- * disable the very approvals that would review it, so the write must not be
- * reachable without one. A tool that approved and then wrote separately
- * would leave a gap between the two.
- *
- * BOUNDARY. These tools exist only in a LOCAL MAIN SESSION. An IM
- * conversation is driven by a third party, and a subagent runs without the
- * user watching — neither may rewrite the global config. The check is here
- * (so the model gets a clear reason) AND in the handler (so the boundary
- * holds even if something else reaches the RPC).
+ * configGet / configPatch — DEFERRED tools (loaded on demand via addTools so schema/description cost no per-request tools JSON tokens; most sessions never edit global config).
+ * configGet via settings.get masks secrets (API keys, MCP env/headers, channel creds). configPatch via config.patch which approves BEFORE writing in handler (approval in handler, not tool, avoids gap where change disables approvals).
+ * Local MAIN session only (not IM third-party chat or unwatched subagent) — enforced in tool (clear reason to model) AND handler.
  */
 
 import type {
@@ -107,19 +87,8 @@ type ConfigGetToolInput = Static<typeof configGetSchema>;
 type ConfigPatchToolInput = Static<typeof configPatchSchema>;
 
 /**
- * The only config fields the model may write.
- *
- * Everything else — API keys, provider definitions, MCP servers, channels —
- * carries secret material that `configGet` masks on read. A model that could
- * write those would replace a stored secret with a value it never saw, and
- * the whole-array replaces (MCP servers, channels) would drop the secrets of
- * entries it did not know about. `commandPermissions.mode: "full"` and
- * `commandPermissions.decisionModel` are likewise desktop-only so the model
- * cannot escalate its own shell mode or weaken safety review.
- *
- * The boundary is here, in the tool, and not in the `config.patch` handler:
- * the desktop writes the same fields through `settings.write`, where the
- * user typed the secret and the approval prompt is not needed.
+ * WRITABLE_FIELDS — whitelist of config fields model may write: excludes secrets/masked collections (keys, provider defs, MCP servers, channels — whole-array replace could drop unseen secrets) and desktop-only commandPermissions.mode 'full' / decisionModel (self-escalation review).
+ * Boundary lives in tool, not config.patch handler, because desktop writes these via settings.write where user typed secret without prompt.
  */
 const WRITABLE_FIELDS = [
     "defaultModel",

@@ -1,14 +1,7 @@
 /**
- * useDragResize — pointer-driven resize for a right-anchored panel, working
- * in the caller's value units (`pixelsPerUnit` scales a pointer delta).
- * `requested` is what the user asked for and is persisted; the exposed width
- * is `clamp(requested)`, derived while rendering — unclamped by the
- * layout-aware bound, so a preference survives a temporary squeeze.
- *
- * Listeners attach on pointerdown and are removed by `stop`, so no effect
- * re-runs for the latest `clamp` / `onCommit`. pointercancel / blur are
- * handled too, or a pointer released outside the window leaves the body
- * stuck with a resize cursor.
+ * useDragResize — pointer resize for right-anchored panel in caller units (pixelsPerUnit scales delta).
+ * Persists unclamped requested; exposed width is clamp(requested) derived during render (survives temporary squeeze).
+ * Listeners attach on pointerdown, removed by stop (fresh clamp/onCommit closure), handling pointercancel/blur so cursor never sticks.
  */
 import { useCallback, useRef, useState } from "react";
 

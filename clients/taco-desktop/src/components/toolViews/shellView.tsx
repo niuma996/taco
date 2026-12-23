@@ -1,12 +1,5 @@
 /**
- * shell tool view.
- *
- * Input: `tool.args.command` (string); `tool.resultText` is the reducer's
- * `stringifyResult` output (see packages/sidecar/src/tools/shell.ts).
- * Terminal style: dark monospace background with a "$ <cmd>" header.
- *
- * The prompt string is fixed: the sidecar runs one `shell` tool and chooses the
- * interpreter itself, so args carry no shell kind to branch on.
+ * shell tool view: args.command + stringifyResult resultText in dark terminal style with fixed "$ <cmd>" header (sidecar picks interpreter itself, args carry no shell kind).
  */
 
 import { ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";

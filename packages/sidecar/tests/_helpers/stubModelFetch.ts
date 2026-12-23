@@ -1,12 +1,5 @@
 /**
- * Make model network calls fail immediately instead of reaching a provider.
- *
- * Tests that drive the real inbound path (`ingress.submit` → `session.prompt`)
- * are asserting routing, forwarding and push fan-out — not model output. Left
- * alone, the prompt resolves whatever provider key the developer's environment
- * exports and waits out real connection timeouts, which turns these suites from
- * sub-second into minutes. Registers its own before/after hooks; call once at
- * module top level.
+ * stubModelFetch — fails model network calls immediately instead of reaching developer's real provider key (routing/push tests would otherwise wait real connection timeouts for minutes). Registers own before/after hooks; call once at module top level.
  */
 import { after, before } from "node:test";
 

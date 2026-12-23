@@ -18,22 +18,7 @@ import { callMethod } from "../../_helpers/handlerCall.ts";
 
 describe("jobs", () => {
     /**
-     * jobs.* handler — unsafe-ID validation tests.
-     *
-     * The handler signature is `MethodCtx<JobsXxxParams>` and `params` in
-     * that ctx IS the wire body. For `jobs.create`, the desktop client sends
-     * `call(client, RPC.jobsCreate, { job })` (see
-     * `clients/taco-desktop/src/lib/jobsClient.ts`), so on the server
-     * `params = { job: { ... } }`. `jobs.update` is the same shape. The
-     * `jobs.delete` / `jobs.runNow` / `jobs.history` / `jobs.get` calls
-     * use a flat `{ id }` payload — their `params` is `{ id }` directly.
-     *
-     * `params: { workspace, params: { job: ... } }` is NOT the wire shape:
-     * `assertJob(params, "job")` would read the inner wrapper, throw on the
-     * missing `obj.id`, and never reach `assertSafeJobId` — a test that
-     * passes for the wrong reason.
-     *
-     * These tests use the real wire shape callers actually depend on.
+     * jobs.* unsafe-ID validation tests using REAL wire params: create/update send {job:{...}} (jobsClient.ts), delete/runNow/history/get send flat {id}. Wrong wrapper {params:{job:...}} would fail assertJob inner wrapper and never reach assertSafeJobId (false pass for wrong reason).
      */
 
     type AnyServer = MethodCtx<unknown>["server"];
@@ -272,17 +257,8 @@ describe("jobs", () => {
     });
 
     /**
-     * Regression: jobs.* handlers are process-level scheduler RPCs and must NOT
-     * require `params.workspace`. Before the fix, `jobs.create/update/delete/runNow`
-     * were registered with `ensureWorkspace: true`, so any wire payload that
-     * omitted `workspace` was rejected with `missing required field: workspace`
-     * by `SidecarServer.executeRpcRequest` — even though the handlers themselves
-     * never read the workspace. The Schedules UI never sends `workspace`, so
-     * saving a job failed at the wire layer.
-     *
-     * These tests go through `handleRpcRequest` (the same path real NDJSON
-     * traffic hits) and assert the call lands on the controller with the
-     * `workspace` parameter absent.
+     * Regression: jobs.* are process-level scheduler RPCs that must NOT require params.workspace (previously ensureWorkspace:true made executeRpcRequest reject workspace-less UI payloads with missing field).
+     * Tests use handleRpcRequest (real NDJSON path) and assert call reaches controller without workspace.
      */
 
     async function dispatchThroughServer(
@@ -384,16 +360,7 @@ describe("jobs", () => {
     });
 
     /**
-     * Regression: `jobs.create` accepts a body with no `id`.
-     *
-     * The daemon mints the id, so no caller sends one — the desktop's
-     * "new schedule" form and the LLM's `jobsCreate` tool both omit it. The
-     * contract table's schema for this method once required `id`, and schema
-     * validation runs *before* the handler, so every real create failed with
-     * `invalid_params: must have required properties id`.
-     *
-     * These go through `handleRpcRequest` because the failure lived in the
-     * schema gate, which a direct handler call never reaches.
+     * Regression: jobs.create accepts body without id (daemon mints id; desktop form and jobsCreate tool omit it — schema once required id and rejected before handler). Tested through handleRpcRequest since failure lived in schema gate.
      */
     describe("jobs.create — id optional (regression)", () => {
         it("accepts a body without an id and lets the daemon mint one", async () => {

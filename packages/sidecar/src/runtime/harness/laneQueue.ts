@@ -26,17 +26,8 @@ export type CancelQueuedKind = "cancelled" | "already_consumed" | "not_found";
 export type QueueKind = "steer" | "followUp";
 
 /**
- * Enqueue a message onto the lane's steer or followUp queue.
- *
- * `steer` is consumed at every tool-batch checkpoint (interrupt and redirect);
- * `followUp` only at a may-finish boundary (queue behind the current work). Both
- * require an active *run*: a compaction operation occupies the lane without
- * consuming either queue, which is why the guard tests `kind === "run"` and not
- * merely "an operation is present".
- *
- * The inspect-then-write pair is best-effort by nature — the run can end in the
- * window between the two calls. Callers handle that as the `idle` case reported
- * on the *next* attempt, not as a correctness bug here.
+ * enqueueLaneMessage — enqueues to lane steer (consumed at tool-batch checkpoints) or followUp (at may-finish boundary). Requires active run (kind==='run', not merely any operation, since compaction occupies lane without consuming queues).
+ * Inspect-then-write race (run may end between calls) handled by callers as idle on next attempt.
  */
 export async function enqueueLaneMessage(
     lane: AgentLane,

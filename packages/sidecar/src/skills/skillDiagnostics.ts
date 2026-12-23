@@ -1,23 +1,7 @@
 /**
- * skillDiagnostics — map loader warnings into the wire shape `skills.list`
- * returns.
- *
- * Two independent sources feed this:
- *  - pi-agent-core's `loadSourcedSkills`, which reports per-file failures
- *    (unreadable, unparseable, invalid metadata) and tags each with the search
- *    root it came from.
- *  - taco's own `dedupeSkillsByNameWithDuplicates`, which is the only place a
- *    same-name collision is observable — pi does not dedupe, so it has no
- *    diagnostic for "your skill was shadowed by a higher-priority one".
- *
- * Pure functions, no I/O: `server.ts` does the loading, this file only reshapes,
- * which keeps it unit-testable without standing up a workspace.
- *
- * The loader `code` field is typed as `SkillDiagnosticCode` rather than
- * `string`: the protocol enum already mirrors pi's `SkillDiagnosticCode`
- * exactly (see `@taco-ai/protocol`'s `tools.ts`), so a future pi code would
- * fail typecheck here and force a deliberate enum extension — no silent
- * "fallback to parse_failed" masking unrecognized values.
+ * skillDiagnostics — maps loader warnings + dedupe collisions to skills.list wire shape (pure functions, no I/O; loading in server.ts).
+ * Sources: pi loadSourcedSkills per-file issues (tagged with search root) and taco dedupeSkillsByNameWithDuplicates (pi doesn't dedupe so shadowing only observable there).
+ * code typed as SkillDiagnosticCode (mirrors pi codes) so new upstream pi code fails typecheck rather than silently falling back to parse_failed.
  */
 
 import type { SkillDiagnosticCode, SkillDiagnosticEntry } from "@taco-ai/protocol";
@@ -69,19 +53,8 @@ export function mapDuplicateDiagnostics<T extends { name: string; filePath: stri
 const VALID_RUN_AS = ["inline", "subagent"] as const;
 
 /**
- * Check the taco-private frontmatter keys pi ignores (`runAs`, `inlineOnly`,
- * `allowedTools`, `whenToUse`) for a skill that already loaded, and emit one
- * diagnostic per problem.
- *
- * pi's loader drops these keys without looking at them, so a malformed value
- * loads cleanly and otherwise only fails when the skill is invoked — catching
- * it here surfaces the mistake on `skills.list` at load / hot-reload time.
- *
- * `frontmatter` is typed as the *valid* shape, but the runtime object is raw
- * parsed YAML, so fields may be the wrong type. Read them as `unknown` and
- * narrow. Deliberately absent: `name` / `description` / YAML errors (pi already
- * reports those via `invalid_metadata` / `parse_failed`) and the
- * `unknown_allowed_tool` cross-check (tool names are not known at load time).
+ * checkSkillFrontmatter — validates taco-private frontmatter keys pi ignores (runAs, inlineOnly, allowedTools, whenToUse) for already-loaded skills, emitting one diagnostic per problem (pi drops keys silently so bad values otherwise only fail at invocation).
+ * Reads raw YAML fields as unknown and narrows (not typed shape); omits name/description/YAML errors (pi reports) and unknown_allowed_tool cross-check (tool names unknown at load).
  */
 export function checkSkillFrontmatter(
     frontmatter: SkillFrontmatter,
@@ -176,16 +149,7 @@ export function formatSkillDiagnosticMessage(d: SkillDiagnosticEntry): string {
 }
 
 /**
- * Emit the full set of diagnostics produced by one `loadSkills` pass.
- *
- * Everything routes through `info`, never `warn`: the desktop forwards
- * `[warn]` stderr lines to a toast, and skill hygiene problems would otherwise
- * toast on every boot and on every hot reload. Users still see them by opening
- * the skills pane (`useSkillsPane` reads `diagnostics` from `skills.list`).
- *
- * Centralising the level choice here — rather than scattering `log.info` /
- * `log.warn` across server.ts — makes the contract testable: a spy logger can
- * assert that `warn` is never called and `info` sees every entry.
+ * logSkillDiagnostics — logs one loadSkills pass diagnostics through info, NEVER warn (desktop turns warn stderr lines into toasts which would fire every boot/hot reload; users see issues in skills pane via skills.list diagnostics). Centralized level lets spy logger assert warn never called.
  */
 export function logSkillDiagnostics(
     diagnostics: SkillDiagnosticsToLog,

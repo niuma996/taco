@@ -30,14 +30,7 @@ import { SIDECAR_INSTANCE_ID } from "../push.ts";
 type LooseProtocolVersion = { [K in keyof InitializeParams["protocolVersion"]]?: unknown };
 
 /**
- * `initialize` params as they may arrive on the wire.
- *
- * The contract declares both fields required, but the frame is untrusted: a
- * client may omit one or send a malformed value, and the handler has to
- * answer `invalid_params` rather than crash reading `undefined.major`.
- * Deriving the field names from the contract keeps the two linked — a
- * rename in `InitializeParams` breaks this type instead of leaving the
- * handler reading a field that no longer exists.
+ * LooseInitializeParams — wire params treated as untrusted optional fields so handler answers invalid_params instead of crashing on undefined.major. Derived from InitializeParams keys so contract rename breaks type here.
  */
 type LooseInitializeParams = {
     [K in keyof InitializeParams]?: K extends "protocolVersion" ? LooseProtocolVersion : unknown;

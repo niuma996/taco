@@ -12,14 +12,7 @@ import { asWorkspaceId, WORKSPACE_ASSOCIATION_SCOPES } from "@taco-ai/protocol";
 import { RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
 /**
- * Validate the key shape.
- *
- * The typebox schema already checked the wire shape, but the handler's
- * params type is an assertion about untrusted input — `methodRegistry.ts`
- * says so explicitly — so the check repeats here.
- *
- * The accepted scopes come from the protocol's own list, so the handler
- * cannot refuse a scope the schema accepts.
+ * requireKey — re-validates association key scope (wire TypeBox check isn't trusted for handler params type; scopes read from protocol's own list so schema and handler never disagree).
  */
 function requireKey(
     params: { key?: WorkspaceAssociationKey } | undefined,

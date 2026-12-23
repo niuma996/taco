@@ -65,17 +65,7 @@ function shouldExitPlanMode(answers: Record<string, string | string[]>): boolean
 }
 
 /**
- * Wait out an in-flight compaction before starting a turn, and refuse the turn
- * if it never finishes.
- *
- * Proceeding regardless (the previous behaviour) means calling `harness.prompt()`
- * while the harness is in its `compaction` phase, which throws
- * `HarnessFault("busy")` — an error the client cannot act on. Returning
- * `session_busy` instead gives callers a retryable, documented code.
- *
- * The desktop freezes its composer for the duration of a compaction, so callers
- * that reach the reject path are mostly non-desktop (IM, TUI); telling them to
- * retry beats dropping the message.
+ * requireCompactionSettled — waits out in-flight compaction before turn and refuses with retryable session_busy on timeout (calling prompt during compaction throws unactionable HarnessFault busy; desktop freezes composer so callers here mostly IM/TUI benefiting from retryable code).
  */
 async function requireCompactionSettled(
     server: MethodCtx<{ workspace: string; sessionId: string }>["server"],
@@ -96,15 +86,7 @@ async function requireCompactionSettled(
 }
 
 /**
- * Translate pi's internal busy signal into the wire-stable `session_busy`.
- *
- * `normalizeError` only preserves the code of an `RpcHandlerError`; anything
- * else is flattened to `internal` with a redacted message, which would hide a
- * transient, retryable condition behind a generic server error.
- *
- * Detection lives in `isBusyError` because pi 0.85's `LaneBusy` is a tagged
- * error, not a `HarnessFault` subclass — an `instanceof HarnessFault` test
- * returns false for it and would silently stop classifying busy.
+ * rethrowBusyAsSessionBusy — maps pi busy errors to wire-stable session_busy via isBusyError (LaneBusy in pi 0.85 is _tag tagged error, NOT HarnessFault subclass so instanceof HarnessFault fails). Otherwise normalizeError flattens non-RpcHandlerError to redacted internal, hiding retryable condition.
  */
 function rethrowBusyAsSessionBusy(e: unknown): never {
     if (isBusyError(e)) {

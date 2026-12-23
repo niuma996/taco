@@ -1,20 +1,7 @@
 /**
- * NotificationBell — topbar bell that collects what used to be the full-width
- * error banner: sidecar `[error]` lines, failed RPCs, model/level change
- * failures. Nothing takes over the topbar row any more; the bell just marks
- * itself unread and the user opens the list when they want to read it.
- *
- * Unread is presentation, so it lives here rather than in the store. Ids are
- * allocated monotonically by the store, so "unread" is simply every row whose
- * id is above the newest one the user has had on screen: opening the popover
- * reads everything in it, rows arriving while it is open are read on arrival,
- * and dismissing or clearing rows can never resurrect an older one as new.
- * Coalesced repeats keep their id, so a repeating error stays one unread row.
- *
- * `onNewArrival` hands each genuinely new row to App, which decides — via
- * `toastsOnArrival` — whether it also deserves a toast. Rows that do not get
- * one are announced through this component's own live region instead, so a
- * screen-reader user hears every arrival exactly once.
+ * NotificationBell — topbar bell for errors and failed RPCs/model actions formerly shown in a full-width banner; unread badge opens the popover.
+ * Unread is local presentation state: store ids are monotonic, so unread means id above the newest id seen. Opening reads all; rows arriving while open are read on arrival; coalesced repeats keep their id.
+ * onNewArrival hands genuinely new rows to App (which decides toasts via toastsOnArrival); rows without a toast are announced once via this component's live region.
  */
 
 import { Bell, X } from "lucide-react";

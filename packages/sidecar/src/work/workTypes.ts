@@ -1,17 +1,6 @@
 /**
- * Work: one trackable unit of managed work — a background subagent launch, or
- * one fire of a scheduled `agent.invoke` job.
- *
- * A Work record is the process-level ledger entry that outlives the session
- * that started it. Three axes are kept apart on purpose:
- *
- *  - `status`        what the execution did,
- *  - `completeness`  how much of the answer survived,
- *  - `delivery`      whether the user was told.
- *
- * A failed notification never turns a completed Work into a failed one, and a
- * completed Work does not mean the business goal was verified — only that the
- * run closed normally and its result is on disk.
+ * Work — process-level ledger record outliving starting session (background subagent launch or scheduled agent.invoke fire).
+ * Keeps status (execution), completeness (answer survival), delivery (user notified) separate: failed notification never fails completed Work, and completed Work means run closed with result on disk (not business goal verified).
  */
 
 import type {

@@ -13,24 +13,8 @@ export { RPC, type RpcMethodName } from "@taco-ai/protocol";
 import { RPC } from "@taco-ai/protocol";
 
 /**
- * Methods that must answer promptly or not at all.
- *
- * These are read operations: the server answers from disk, memory or bounded local Git queries without waiting
- * on a model or the network. A daemon that has accepted the
- * connection and finished the handshake but cannot answer one of these within
- * seconds is not "busy", it is broken — and the caller is better served by an
- * error it can retry than by a promise that never settles. The default RPC
- * ceiling is deliberately huge (a `session.prompt` can stream for minutes);
- * applying it to a metadata read is what let a wedged daemon leave the
- * desktop's sidebar empty with nothing to catch.
- *
- * Deliberately NOT in this set: anything model- or network-bound
- * (`session.prompt` / `compact` / `submitAnswers`, `providers.listModels`,
- * `channels.*` bind/verify, which waits on a human); anything unbounded in
- * practice (`session.steer` / `followUp`, whose compaction wait can outlast
- * the 15s ceiling, leaving the caller unsure whether the message landed); and
- * any mutation (`session.cancelQueued`, `checkpoints.restore`, `memory.write`,
- * `*.create/update/delete`), where a spurious timeout is ambiguous.
+ * FAST_RPC_METHODS — read-only RPCs that must answer promptly from disk/memory/bounded local git (wedged daemon should fail fast for retry rather than hang sidebar under huge prompt ceiling).
+ * Excludes model/network-bound calls (session.prompt/compact/submitAnswers, providers.listModels, bind/verify human waits), potentially unbounded steers/followUps, and mutations (timeout ambiguous).
  */
 export const FAST_RPC_METHODS: ReadonlySet<string> = new Set<string>([
     RPC.workspaceList,

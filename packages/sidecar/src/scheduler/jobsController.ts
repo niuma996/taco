@@ -1,14 +1,6 @@
 /**
- * JobsController — bridges the `jobs.*` RPC surface to the file-backed
- * `JobStore` and the running `Scheduler`; the scheduler owns that contract.
- *
- * Concurrency: `reload()` is idempotent, so an edit plus an immediate
- * list-then-fire is safe.
- *
- * Scope: an optional `actor` narrows visibility — `im` matches
- * channelId+peerId, `ide` matches args.workspace, `undefined` means no
- * scope: all jobs visible. `create`/`update` re-derive channelId/peerId
- * server-side and refuse actor mismatches, so an IM tool cannot escape.
+ * JobsController — bridges jobs.* RPCs to file JobStore + running Scheduler; reload() idempotent (edit then immediate list-then-fire safe).
+ * Optional actor scopes visibility (im by channelId+peerId, ide by args.workspace, undefined all visible); create/update re-derive channel/peer server-side and reject mismatches so IM tools cannot escape scope.
  */
 
 import { randomUUID } from "node:crypto";
@@ -166,14 +158,8 @@ export class JobsController implements JobsControl {
     }
 
     /**
-     * Seed a built-in job if its file is missing. Idempotent across boots: an
-     * existing file — including one the user disabled or rescheduled — wins,
-     * so a later change to the defaults reaches new installs only. That is the
-     * intended trade-off: the user's edits are never overwritten on upgrade.
-     *
-     * `last_run_at` starts at seed time. A job with no last run replays at
-     * boot unconditionally, which would make the first start after an upgrade
-     * call a model before the user has seen the feature exists.
+     * seedBuiltin — seeds built-in job JSON if missing (idempotent: existing file incl user-disabled/rescheduled wins over new defaults, never overwriting user edits on upgrade).
+     * Initializes last_run_at to seed time so job with no last run doesn't replay at first boot and call model before user knows feature exists.
      */
     async seedBuiltin(job: Job): Promise<Job> {
         if (!isBuiltinJob(job)) throw new Error(`not a built-in job: ${job.id}`);

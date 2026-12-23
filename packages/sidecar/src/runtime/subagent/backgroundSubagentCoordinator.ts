@@ -34,15 +34,7 @@ const log = createLogger("sidecar.backgroundSubagent");
 export const MAX_CONCURRENT_BACKGROUND_SUBAGENTS = 8;
 
 /**
- * Wall-clock allowance per turn, used to derive a background run's time budget
- * from its turn budget.
- *
- * The two limits have to agree, or one of them silently governs: a run with a
- * 100-turn budget that is cut off after 10 minutes never reaches the turns it
- * was allowed, and the work it did is thrown away with the timeout. A turn
- * that legitimately needs more than this is rare — a model round trip plus a
- * tool call is seconds — and a turn stuck on a slow command is exactly what
- * the timeout exists to catch.
+ * BACKGROUND_TURN_ALLOWANCE_MS (30s) — per-turn wall-clock allowance deriving background run time budget from turn budget so 100-turn budget isn't cut at 10min mid-work; turns normally seconds, stuck slow command is what timeout catches.
  */
 const BACKGROUND_TURN_ALLOWANCE_MS = 30_000;
 
@@ -569,15 +561,7 @@ export class BackgroundSubagentCoordinator {
     }
 
     /**
-     * Re-deliver notices this parent never received.
-     *
-     * Invoked on every `session.attached`. A session with nothing pending costs
-     * one value read, which is why there is no "is this a parent" test — that
-     * test would be a second source of truth about who can own pending entries.
-     *
-     * Delivery is sequential and each entry is cleared as it lands: a partial
-     * flush (the parent goes busy halfway through) leaves the rest pending for
-     * the next attach rather than dropping them.
+     * flush pending parent notices on session.attached (no 'is parent' pre-check — one value read when nothing pending avoids second source of truth). Sequential delivery, each cleared as it lands so partial flush leaves remainder for next attach.
      */
     async flush(parentSessionId: SessionId, trackedOnly = false): Promise<void> {
         if (this.flushingParents.has(parentSessionId)) return;

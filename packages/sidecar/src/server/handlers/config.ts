@@ -1,15 +1,6 @@
 /**
- * config.* handler — the model's path to the global taco configuration.
- *
- * `config.patch` is where a model-proposed config change becomes a real
- * write. The approval lives HERE, not in the tool: a config change can
- * disable the very approvals that would review it, so the write must not be
- * reachable without one. A tool that asked for approval and then wrote
- * separately would leave a gap between the two.
- *
- * The desktop's own path is `settings.write` — the user is already at the
- * settings pane, so no approval is needed there. Both persist through the
- * config transaction store and refresh the runtime after writing.
+ * config.* handlers — model's path to global taco config. Approval lives in config.patch HANDLER (not tool): config change can disable approvals that would review it, so write must not be reachable without approval in between.
+ * Desktop uses settings.write (user already at settings pane, no approval needed); both persist via config transaction store and refresh runtime.
  */
 
 import type { ConfigPatchResult, GlobalConfigPatch } from "@taco-ai/protocol";

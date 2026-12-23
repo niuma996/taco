@@ -1,12 +1,6 @@
 /**
- * readView's countReadLines — the number shown on a successful `read` card.
- * The tool appends its own truncation note to the file body; the count must
- * describe the file, not the note.
- *
- * NOTES below are copied verbatim from pi-agent-core's read tool
- * (dist/harness/tools/read.js). They are the contract this function reads
- * against: if an upgrade rewords or restructures them, these assertions fail
- * rather than the count silently drifting upward in the UI.
+ * readView countReadLines — counts file lines, excluding the tool's own trailing truncation note.
+ * NOTES fixtures below are verbatim from pi-agent-core's read tool so rewording on upgrade fails here rather than silently inflating UI line counts.
  */
 
 import assert from "node:assert/strict";

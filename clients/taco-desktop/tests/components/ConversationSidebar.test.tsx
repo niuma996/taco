@@ -757,7 +757,7 @@ describe("workspace removal menus", () => {
         async (clean) => {
             const input = props();
             render(<Sidebar {...input} />);
-            const user = userEvent.setup();
+            const user = userEvent.setup({ delay: null });
             const group = screen.getByRole("region", { name: "one" });
             const menu = within(group).getByRole("button", {
                 name: "workspaceRemoval.moreActions",
@@ -781,7 +781,7 @@ describe("workspace removal menus", () => {
     it("removes a collapsed workspace through its row menu without expanding it", async () => {
         const input = props({ expandedWorkspaces: [] });
         render(<Sidebar {...input} />);
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const group = screen.getByRole("region", { name: "two" });
         await user.click(
             within(group).getByRole("button", { name: "workspaceRemoval.moreActions" }),
@@ -799,7 +799,7 @@ describe("workspace removal menus", () => {
     it("temporarily removes an IM conversation without deleting or navigating", async () => {
         const input = props({ mode: "im" });
         render(<Sidebar {...input} />);
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const row = screen.getByRole("button", { name: "chat-1" }).closest("li");
         await user.click(
             within(row as HTMLElement).getByRole("button", { name: "session.moreActions" }),
@@ -816,7 +816,7 @@ describe("workspace removal menus", () => {
     it("preserves local chat deletion", async () => {
         const input = props();
         render(<Sidebar {...input} />);
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const row = screen.getByRole("button", { name: "First chat" }).closest("li");
         await user.click(
             within(row as HTMLElement).getByRole("button", { name: "session.moreActions" }),

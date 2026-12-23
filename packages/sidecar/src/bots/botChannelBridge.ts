@@ -1,14 +1,7 @@
 /**
- * IM Channel ↔ Bot / BotGroup bidirectional bridge (`botChannels.*`).
- *
- * 1. **Inbound routing**: maps an external IM channel (or specific chatId) to
- *    either a dedicated session on `bot://<botId>` (queued via `Work` for
- *    non-blocking ack, media staging, per-session serialization, and reliable
- *    reply delivery) or a `BotGroup` (with causal tag correlation so only
- *    IM-triggered bot reply chains mirror back to the originating IM route).
- * 2. **Outbound tools**: allows explicitly allowlisted bots (`toolsPolicy.channels`)
- *    to discover permitted IM targets and send text replies via `ChannelRegistry`
- *    (chunked and binding-validated).
+ * IM Channel ↔ Bot/BotGroup bidirectional bridge (botChannels.*).
+ * Inbound: external channel/chatId → dedicated bot:// session via Work queue (non-blocking ack, media staging, per-session serialization, reliable delivery) or BotGroup (causal tag correlation so only IM-triggered reply chains mirror back to originating IM route).
+ * Outbound: allowlisted bots (toolsPolicy.channels) discover permitted targets and send chunked, binding-validated text via ChannelRegistry.
  */
 
 import { createHash, randomUUID } from "node:crypto";

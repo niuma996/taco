@@ -1,12 +1,6 @@
 /**
- * hookWiring — hook assembly for `AgentHarness`, extracted from
- * `AttachedSession.create()`.
- *
- * Registration order matters — see the inline "HOOK ORDERING" comments.
- *
- * Returns unsubscribe + any handles the caller needs further. This module
- * owns no `AttachedSession` state, so hook assembly is independently
- * unit-testable.
+ * hookWiring — AgentHarness hook assembly extracted from AttachedSession.create (order matters, see inline HOOK ORDERING notes).
+ * Returns unsubscribe + caller handles; owns no AttachedSession state so independently unit-testable.
  */
 
 import type { InstructionsConfig, SupportedLocale } from "@taco-ai/protocol";
@@ -96,15 +90,7 @@ const log = createLogger("taco-ext");
 export const HOOK_TIMEOUT_MS = 2_000;
 
 /**
- * Thin wrapper over `withDeadline` for extension hooks. Keeps the original
- * `(promise, label)` signature so existing call sites and tests do not
- * change; the underlying timer / signal / cleanup logic now lives in one
- * place (`lib/async.withDeadline`) and is shared with MCP, shell, and
- * future capability callers.
- *
- * The trailing " hook" on the label preserves the original error message
- * (`"foo hook timed out after 2000ms"`) so downstream log scrapers and
- * error-string assertions keep working.
+ * Extension hook timeout wrapper over lib/async.withDeadline (timer/signal/cleanup shared across hook/MCP/shell callers); keeps (promise, label) signature and trailing ' hook' suffix so error text 'foo hook timed out after 2000ms' stays identical.
  */
 function withHookTimeout<T>(
     promise: Promise<T>,
@@ -325,16 +311,8 @@ function wrapContextHook(
 }
 
 /**
- * Wrap an extension-supplied hook (tool_call / tool_result) so sync throws
- * AND async rejections are caught and logged, never failing the harness call.
- * Also bounds the wait — a hung hook times out instead of blocking the harness
- * chain. Same pattern as wrapContextHook above.
- *
- * `onFailure` supplies the fallback result. It defaults to `undefined`
- * ("no opinion"), which is right for tool_result but NOT for tool_call, where
- * `undefined` means "allow": a hook whose whole job is to block a dangerous
- * command must not fail open just because it was slow. See the tool_call
- * registration below, which passes a fail-closed fallback.
+ * wrapExtensionHook — catches and logs sync throws and async rejections from extension tool_call/tool_result hooks, bounded by hook timeout so hung hooks never block harness chain.
+ * onFailure fallback defaults to undefined (no opinion, right for tool_result) — tool_call must pass fail-closed fallback because undefined means allow (slow hook must not open dangerous command).
  */
 export function wrapHook<T, R>(
     fn: (e: T) => R | Promise<R>,

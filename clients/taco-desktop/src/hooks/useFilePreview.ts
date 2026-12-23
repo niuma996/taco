@@ -1,15 +1,7 @@
 /**
- * useFilePreview — file preview state + cancellation flag.
- *
- * Gate order in select(): binary extension → unsupported extension →
- * oversize (stat before read) → read. Only files passing all gates hit
- * readText / readBinary, so the webview never pulls in a file it can't render.
- *
- * Images read as bytes and become a `data:` URL in `content`; everything else
- * reads as text.
- *
- * Cancellation flag pattern: each select() produces a nonce; resolve checks whether it still
- * matches the current nonce — if not, the result is discarded. Rapid A→B→A only shows A's final state.
+ * useFilePreview — file preview state + nonce cancellation.
+ * Gate order: binary ext → unsupported ext → oversize (stat before read) → read, so webview never reads unrenderable files. Images read bytes → data: URL; others text.
+ * Each select() issues a nonce and discards stale results on resolve (rapid A→B→A shows only final A).
  */
 import { useCallback, useRef, useState } from "react";
 import type { FsClient } from "../lib/clients/fsClient";

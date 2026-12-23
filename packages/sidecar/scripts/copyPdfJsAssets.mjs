@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Copy the PDF.js font resources next to a sidecar bundle.
- *
- * PDF.js needs a CMap per character collection and the standard-font files to
- * decode a document's text. Without them a CJK PDF loses its characters
- * silently — the pages render, the text comes back empty.
- *
- * They are copied rather than bundled: they are looked up by URL at runtime,
- * and the desktop release ships `lib/` alone, with no node_modules to resolve
- * `pdfjs-dist` against.
+ * Copy PDF.js cmaps and standard_fonts beside sidecar bundle: PDF.js looks them up by URL at runtime (unbundled desktop release ships lib/ without node_modules); without them CJK text decodes silently empty.
  */
 
 import { cpSync, mkdirSync, rmSync } from "node:fs";

@@ -1,19 +1,8 @@
 /**
- * react-markdown `components.pre` override — wraps fenced code blocks with a
- * copy-button header above the shiki tokenized `<pre>`.
- *
- * Overrides `pre` (not `code`): react-markdown v10 removed the `inline` prop
- * older overrides used to branch on, and rehype-shiki swaps the whole `<pre>`
- * for a fragment whose className is `shiki …` (no `language-xxx`), leaving no
- * reliable inline detection on `code`. Fenced blocks fire `pre`; inline code
- * never wraps in `<pre>`.
- *
- * Language tag comes from the shiki `captureLanguage` transformer in
- * `AssistantMarkdown`, which tags shiki's own `<pre>` output — a rehype
- * plugin running before shiki would write onto the node shiki discards.
- * hast's `dataLanguage` property arrives here as the `data-language` prop.
- * Before shiki has the grammar, the block is remark's plain `<pre><code>` and
- * the language is read from the code element's `language-*` class instead.
+ * react-markdown components.pre override wrapping fenced code blocks with a copy header above shiki's tokenized <pre>.
+ * Overrides pre (not code): react-markdown v10 dropped the inline prop and shiki replaces <pre> with a .shiki fragment (no language-* class), leaving inline code indistinguishable on code. Fenced blocks emit pre; inline code never does.
+ * Language tag comes from AssistantMarkdown's shiki captureLanguage transformer on shiki's own <pre> (a pre-shiki rehype plugin would miss it) and arrives as data-language.
+ * Before grammar load, the block is plain <pre><code> and language falls back to the code element's language-* class.
  */
 
 import { Code, Workflow } from "lucide-react";

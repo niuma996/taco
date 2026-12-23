@@ -17,17 +17,8 @@ import { truncate } from "./_util";
 import { type ToolViewProps, toolViews } from "./registry";
 
 /**
- * The tool appends a bracketed note after a blank line when it truncates
- * (`…\n\n[Showing lines 1-2000 of 5000. Use offset=2001 to continue.]`), or
- * makes the note the entire payload when even the first line exceeds the byte
- * limit.
- *
- * Matched on that shape rather than on the note's opening words: the wording
- * belongs to pi-agent-core and can change on any upgrade, whereas "trailing
- * bracketed line, set off by a blank line" is what makes it distinguishable
- * from file content in the first place. The tradeoff is a file whose own last
- * line is a bracketed token after a blank line, which would undercount by two —
- * rarer than a dependency rewording its messages, and just as harmless.
+ * Tool appends a bracketed note after a blank line on truncation (or makes note the whole payload when line 1 exceeds byte limit): TRUNCATION_NOTE_RE / ONLY_NOTE_RE.
+ * Match shape (trailing bracketed line after blank line) rather than pi-agent-core's wording (can change on upgrade); tradeoff is a file ending with a bracketed line undercounting by two — rarer and equally harmless.
  */
 const TRUNCATION_NOTE_RE = /\n\n\[[^\]]*\]$/;
 const ONLY_NOTE_RE = /^\[[^\]]*\]$/;

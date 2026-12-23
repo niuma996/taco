@@ -1,17 +1,6 @@
 /**
- * Slash-normalized execution env — a thin wrapper around pi-agent-core's
- * NodeExecutionEnv that rewrites backslash-separated Windows paths in the
- * `path` / `name` fields of returned FileInfo entries to forward slashes.
- *
- * Why: pi-agent-core's `relativeEnvPath(root, path)` in
- * `dist/harness/skills.js` compares paths with `path.startsWith(root + "/")`,
- * expecting both to use `/` separators. NodeExecutionEnv on Windows calls
- * `resolve(...)` which yields `\`-separated paths, so the comparison fails
- * and the fallback `path.replace(/^\/+/, "")` returns the absolute path
- * unchanged. The `ignore` package then throws "path should be a
- * `path.relative()`'d string" when handed that absolute path.
- *
- * Keep `name` aligned with the normalized path for skill filtering.
+ * Slash-normalized NodeExecutionEnv wrapper: rewrites Windows backslash paths in FileInfo path/name to '/'.
+ * pi relativeEnvPath compares startsWith(root + '/') — unnormalized resolve() backslashes break match, fallback strips leading '/' leaving absolute path which `ignore` rejects ('path.relative()' error). Keeps name aligned with path.
  */
 
 import type { FileError, FileInfo, Result } from "../pi/node.ts";

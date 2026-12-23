@@ -1,15 +1,6 @@
 /**
- * Deliver a background subagent's result to its parent session.
- *
- * A `background: true` spawn returns to the caller as soon as the child
- * session exists, and the original tool call already returned its launch
- * receipt — so the parent's conversation is the only channel left for the
- * result.
- *
- * In-memory only: with no attached parent there is no `AttachedSession` to
- * prompt, and the notice cannot land here. That is not a lost result —
- * `subagentPending.ts` records the notice before this call and clears it only
- * on success, so the next attach can retry.
+ * Deliver background subagent result to parent session (background spawn already returned launch receipt to tool call, so parent conversation is only channel left).
+ * In-memory only: no attached parent AttachedSession → returns unreachable, not lost — subagentPending recorded notice before delivery and clears only on success, so next attach retries.
  */
 
 import { isBusyError } from "../harness/harnessErrors.ts";
@@ -27,20 +18,9 @@ import type { SessionRegistry } from "../session/sessionRegistry.ts";
 export type SubagentDeliveryOutcome = "replied" | "queued" | "unreachable";
 
 /**
- * Send `notificationText` to `parentSessionId`, retrying through the
- * steer/followUp queue if the parent is mid-turn.
- *
- * `unreachable` (not a throw) for the "parent isn't around" case — a missing
- * or dead `AttachedSession` is a normal outcome (see module doc), not a
- * caller error; the caller must not treat this the same as a delivered notice,
- * or it will clear the pending record for a notice nobody received. Genuine
- * harness faults (anything that isn't a busy-lane rejection) still throw so the
- * caller's `.catch()` can log them — those are unexpected, not the
- * "unreachable parent" case this outcome exists to distinguish.
- *
- * `onRunStart` fires with the operation id just before the idle prompt is sent,
- * so a caller that needs to recognise that run's events (the Work layer holds
- * the reply back from the channel) can do so before any of them are emitted.
+ * deliverSubagentResultDetailed — sends notificationText to parent, degrading to steer/followUp queue when parent mid-turn.
+ * Returns 'unreachable' (not throw) for missing/dead parent AttachedSession (normal, caller must NOT clear pending notice as if delivered). Genuine harness faults (non-busy-lane errors) still throw to caller .catch.
+ * onRunStart fires with operationId just before idle prompt so caller (Work layer holding reply from channel) can recognize run events before emitted.
  */
 export async function deliverSubagentResultDetailed(
     sessionRegistry: SessionRegistry,

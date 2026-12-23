@@ -1,15 +1,12 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
     test: {
         environment: "happy-dom",
-        // Component tests mount real markdown/shiki pipelines and Radix portals.
-        // Capping workers keeps shiki grammar loading from starving the timers
-        // these tests rely on (default CPU-count parallelism made the same
-        // assertions pass or fail depending on machine load).
-        maxWorkers: 4,
-        // A loaded box needs more than the 5s default before a legitimate
-        // render is called a hang.
+        // Keep 4 workers on small CI runners (shiki loading starved real timers at
+        // CPU-count concurrency); 8 on larger hosts stays well clear of that edge.
+        maxWorkers: Math.min(8, Math.max(4, availableParallelism())),
         testTimeout: 15000,
         // Only runs .test.tsx — other .test.ts go through the `pnpm test`
         // tsx --test path. Pure function + reducer unit tests use node:test;

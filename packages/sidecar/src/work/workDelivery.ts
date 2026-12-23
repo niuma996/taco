@@ -1,14 +1,6 @@
 /**
- * Delivers a settled Work's notice to the IM peer who started it.
- *
- * One deliverer per Work, chunks strictly in order, and the count of
- * confirmed chunks is persisted after each one. A restart resumes from the
- * next unconfirmed chunk rather than from the top, so a long answer split in
- * five does not arrive twice just because the process died after the third.
- *
- * Semantics are at-least-once. If the platform accepts a chunk and the process
- * dies before `confirmedChunks` is written, that one chunk is sent again.
- * That is the price of not losing the message, and it is bounded to one chunk.
+ * WorkDeliverer — delivers settled Work notice to starting IM peer: one deliverer per Work, chunks strictly ordered, confirmedChunks persisted after each chunk.
+ * Restart resumes from next unconfirmed chunk (no full resend). At-least-once semantics: crash between platform accept and counter persist resends at most that ONE chunk.
  */
 
 import { type ImRoute, WORK_RETRYABLE_DELIVERY_STATUSES } from "@taco-ai/protocol";

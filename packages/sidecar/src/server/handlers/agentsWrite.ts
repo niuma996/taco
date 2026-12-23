@@ -1,13 +1,6 @@
 /**
- * Write/delete agent definitions in the two directories the editor owns:
- * `$TACO_HOME/agents` (scope `global`) and `<workspace>/.taco/agents` (scope
- * `workspace`).
- *
- * The UI's agent editor writes through `agents.write` / `agents.delete`.
- * `~/.claude/agents` and `~/.pi/agents` are files the user manages by hand,
- * and builtin agents ship with the package. The writable boundary is the
- * `filePath` the loader recorded, not the name in the request, so a user
- * definition that shadows a builtin elsewhere stays read-only here.
+ * agentsWrite — write/delete agent defs in editor-owned scopes: global ($TACO_HOME/agents) and workspace (<workspace>/.taco/agents).
+ * ~/.claude/agents, ~/.pi/agents and builtin agents read-only here. Writable boundary is loader-recorded filePath (not request name), so a user definition shadowing a builtin elsewhere stays read-only.
  */
 
 import { existsSync } from "node:fs";
@@ -321,15 +314,7 @@ function requireEditable(
 }
 
 /**
- * Validate params and write `<agentType>.md` into the requested scope's
- * directory. The caller (the `agents.write` handler) rescans the catalog
- * afterwards via `server.reloadAgents()`.
- *
- * A local definition may shadow a global or inherited project definition
- * (the loader gives the local directory highest priority), and
- * a file already sitting in the target directory is never overwritten by a
- * create — the catalog only shows the winner, so the file system is the
- * authority on what a scope already holds.
+ * writeUserAgent — validates params and writes <agentType>.md in scope dir (caller reloadAgents() afterwards). Local may shadow global/inherited (loader gives local highest priority); create never overwrites existing file on disk (catalog only shows winner so disk is authority).
  */
 export async function writeUserAgent(
     params: AgentsWriteParams,

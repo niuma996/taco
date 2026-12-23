@@ -1,15 +1,6 @@
 #!/usr/bin/env node
 /**
- * release-preflight.mjs — fail-fast gate before pushing release tags.
- *
- * Defaults to the minimal packaged-runtime regression. Pass --full for
- * every static check the CI workflow gates publish on, plus a
- * lockfile-sync probe that catches the most common regression: bumping
- * package.json without re-running `pnpm install`. Also surfaces the
- * current GitHub Actions artifact storage so the operator can decide
- * whether to clean old artifacts before triggering a release.
- *
- * Run from repo root. Exits 0 only when every check passes.
+ * release-preflight.mjs — fail-fast pre-tag gate from repo root: default minimal packaged-runtime regression; --full runs CI static checks + lockfile-sync probe (catches package.json bump without pnpm install) and surfaces GitHub Actions artifact storage usage. Exits 0 only if all checks pass.
  */
 
 import { spawnSync } from "node:child_process";

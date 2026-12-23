@@ -1,14 +1,6 @@
 /**
- * Resolve a tool's `path` argument to what is actually on disk.
- *
- * `env.absolutePath` only expands and resolves the string; it does not check
- * existence or type. Tools that hand the result to `spawn({ cwd })` or to a
- * directory walker must distinguish "directory", "single file" and "missing"
- * themselves — a file as cwd surfaces as a bare `spawn ENOTDIR`, and a missing
- * cwd either fails with ENOENT or silently yields zero matches.
- *
- * Uses `node:fs/promises.stat` (follows symlinks) rather than `env.fileInfo`,
- * whose contract is lstat-like and cannot classify a symlink-to-file target.
+ * pathTarget — resolves tool `path` via env.absolutePath and stats target into directory / single file / missing.
+ * Callers passing result to spawn cwd or walker must distinguish (file as cwd → bare spawn ENOTDIR; missing cwd → ENOENT or silent zero matches). Uses fs.stat (follows symlinks) over env.fileInfo (lstat-like, misclassifies symlink-to-file).
  */
 
 import { stat } from "node:fs/promises";

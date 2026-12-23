@@ -1,12 +1,5 @@
 /**
- * Boundary to the optional `@anthropic-ai/claude-agent-sdk` package and the
- * user's local `claude` CLI.
- *
- * The SDK is not a dependency of this package: installing it drags in a
- * ~240 MB platform binary, and its license (Anthropic Commercial Terms) is not
- * ours to redistribute in the bundle. It is loaded at run time instead, so the
- * types below cover only the slice of its API taco uses — checked against
- * SDK 0.3.295.
+ * Boundary to optional @anthropic-ai/claude-agent-sdk (not package dependency: pulls ~240MB platform binary and Anthropic Commercial Terms license not redistributable in bundle). Loaded at runtime; local types cover only taco-used API slice (checked against SDK 0.3.295).
  */
 
 import { existsSync } from "node:fs";

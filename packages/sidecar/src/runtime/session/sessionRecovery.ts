@@ -16,18 +16,7 @@ import { MAIN_BRANCH } from "./sessionBranch.ts";
 const log = createLogger("sessionRecovery");
 
 /**
- * What happened to one operation that a previous process left in flight.
- *
- * `status` is about the recovery attempt, not the operation's own result:
- *
- *   - `recovered` — resume drove it to a terminal state; the lane is usable.
- *     `outcome` carries pi's own status ("completed" / "aborted" / "suspended").
- *   - `already_settled` — it finished between `create()` reporting it and the
- *     resume call. Benign race, nothing was done.
- *   - `failed` — resume could not drive it. The lane may still be occupied, so
- *     this is the case that leaves a session needing manual intervention.
- *   - `skipped` — the entry belonged to another lane, which this session cannot
- *     resume (`lane.resume()` only recovers its own lane).
+ * RecoveryOutcome status is about recovery attempt, not operation result: recovered (resume drove to terminal state; outcome has pi status completed/aborted/suspended), already_settled (finished before resume; benign race), failed (resume failed, lane may stay occupied needing manual intervention), skipped (other lane, lane.resume only recovers own lane).
  */
 export interface RecoveryOutcome {
     readonly operationId: string;
@@ -48,17 +37,9 @@ export interface ResumeOperationsArgs {
 }
 
 /**
- * Drive operations that `AgentHarness.create()` reported as still open.
- *
- * Not optional: a restored operation occupies the lane's `state.operation`,
- * and `lane.prompt()` rejects with `LaneBusy` while that field is non-null —
- * ignoring `open[]` leaves the session unable to accept another message,
- * across restarts, with no way for the user to clear it. `lane.resume()`
- * re-enters the existing operation (same branch), and since no taco tool
- * opts into `replay: "safe"`, recovery never re-runs a side effect — an
- * unfinished call is reported as interrupted instead. Failures are
- * contained: the caller runs this detached from `create()`, so a session that
- * cannot be resumed is degraded, not fatal.
+ * resumeOpenOperations — drives operations open[] left open by AgentHarness.create. Required because open state.operation blocks lane.prompt with LaneBusy across restarts.
+ * Uses lane.resume on same branch; no taco tool opts into replay:'safe' so unfinished side effects report interrupted rather than re-running.
+ * Failures contained (runs detached from create; degraded session not fatal).
  */
 export async function resumeOpenOperations(args: ResumeOperationsArgs): Promise<RecoveryOutcome[]> {
     const { lane, sessionId, open } = args;

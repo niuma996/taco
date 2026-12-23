@@ -22,16 +22,9 @@ export interface ConversationModeController {
 }
 
 /**
- * Which conversation list the sidebar shows.
- *
- * The startup preference decides the mode once, before any user has
- * interacted. It is applied as soon as it is known rather than after the
- * channel list arrives — a preference the user set should not be delayed by
- * a sidecar handshake — and falls back to the workspace list only if the
- * channel it names turns out to be unusable.
- *
- * After the start, the mode follows the active conversation: opening an IM
- * chat switches to the channel list, moving to a workspace switches back.
+ * Chooses sidebar conversation list mode (workspace vs channel).
+ * Startup preference applied once as soon as known (not delayed by channel handshake), falling back to workspace list only if named channel unusable.
+ * After start, mode follows active conversation (opening IM chat → channel list, workspace → workspace list).
  */
 export function useConversationMode(
     options: UseConversationModeOptions,

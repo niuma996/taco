@@ -1,17 +1,8 @@
 #!/usr/bin/env node
 /**
- * generateMacOSIcon.mjs — build icon.icns for the macOS bundle.
- *
- * Two things matter for how macOS 26 (Tahoe) draws the installed icon:
- *
- * 1. The artwork must fill the canvas with opaque corners. Icons carrying
- *    transparent margins are drawn shrunken inside a gray rounded tray
- *    ("icon jail"). icon-macos-source.png is the full-bleed variant.
- * 2. The .icns must carry ic09/ic10/ic14 (512/1024) renditions. Tauri derives
- *    .icns from the PNGs in `bundle.icon`, whose largest is 256px, so its
- *    generated file stops at ic08/ic13 and macOS upscales from 256 in the Dock.
- *
- * Runs only on macOS; sips and iconutil ship with the OS.
+ * generateMacOSIcon.mjs — build icon.icns for the macOS bundle (macOS only: sips/iconutil).
+ * Artwork must fill the canvas opaquely (icon-macos-source.png) to avoid transparent margins that macOS 26 draws shrunken in a gray tray.
+ * Carries ic09/ic10/ic14 (512/1024) renditions: Tauri's PNG-derived .icns stops at 256px (ic08/ic13), which macOS would upscale in the Dock.
  */
 
 import { spawnSync } from "node:child_process";

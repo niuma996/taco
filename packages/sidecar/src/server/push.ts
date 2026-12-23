@@ -22,14 +22,7 @@ import {
 import { redactUnknown } from "../lib/secretRedaction.ts";
 
 /**
- * Scrub tool-call `args` before pushing to the desktop UI.
- *
- * `args` is forwarded on `tool_start` *before* the tool runs —
- * the outputRedaction hook only sees `tool_result.content`, so a literal
- * key in a bash command would otherwise reach the desktop shell view raw.
- * Delegates to `redactUnknown`, which handles serialization + warn-on-failure.
- * If `args` is not JSON-serializable, `redactUnknown` logs a warning and
- * passes `args` through unchanged.
+ * redactToolArgs — scrubs tool args before tool_start push (tool_start precedes run and outputRedaction hook only sees tool_result.content, so secrets in bash args would otherwise reach desktop raw). Delegates to redactUnknown (warns and passes through unchanged on non-JSON-serializable).
  */
 function redactToolArgs(args: unknown): [unknown, boolean] {
     return redactUnknown(args);

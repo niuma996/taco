@@ -1,13 +1,6 @@
 /**
- * PolicyRuleLayers — allow/deny rules grouped by contributing layer.
- *
- * Inherited groups are read-only; only the current scope's group accepts
- * edits. This makes the append semantics visible: the user is adding to the
- * parent list, not replacing it.
- *
- * The composer for new rules is docked at the bottom of the card rather than
- * living inside the editable group, so two rule editors of different length
- * still end on the same line.
+ * PolicyRuleLayers — allow/deny rules grouped by contributing layer; inherited groups read-only, only current scope editable (append semantics).
+ * New-rule composer docked at card bottom so editors of different heights align.
  */
 
 import type { ImPolicyRuleGroup } from "@taco-ai/protocol";

@@ -1,13 +1,6 @@
 /**
- * ModalScopeBar — top control strip for Group 1 scoped capability sections
- * inside ConfigModal (Agents, Skills, Memory, Tools).
- *
- * Hosts:
- *  - Internal decoupled 3-state SegmentedControl (never mutates outer chat);
- *  - Pill target Select (hidden on `tools + workspace`, replaced by a clear
- *    workspace-uniform note and quick jumps to permissions / MCP / plugins);
- *  - "Granted dirs" shortcut for the current target;
- *  - Decoupled divergence indicator + one-click "Sync with outer" button.
+ * ModalScopeBar — top control strip for Group 1 scoped sections in ConfigModal (Agents, Skills, Memory, Tools).
+ * Hosts internal 3-state SegmentedControl (never mutates outer chat), target Select (replaced by note/jumps on tools+workspace), Granted dirs shortcut, and divergence indicator with Sync with outer.
  */
 
 import { Link2, RefreshCw } from "lucide-react";

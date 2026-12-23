@@ -1,13 +1,6 @@
 /**
- * PaneSearch — the magnifier button that slides out into a filter box.
- *
- * Extracted from PaneHeader because SubagentPanel also needs it, but not a
- * whole header: it renders its title through RightPanel's title slot and its
- * search through the actions slot so the button lands immediately left of the
- * close button, exactly like FilesDrawer's folder button.
- *
- * The button owns the open/closed state and reports it upward, since the
- * caller has to give up the row (hide the title) while the box is expanded.
+ * PaneSearch — magnifier button that slides out into a filter box (shared by PaneHeader and SubagentPanel).
+ * Owns open/closed state and reports it up because caller hides its title row while expanded.
  */
 
 import { Search } from "lucide-react";

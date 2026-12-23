@@ -24,14 +24,7 @@ import { callMethod } from "../../_helpers/handlerCall.ts";
 
 describe("channels.bind", () => {
     /**
-     * channels.bind SDK-missing error regression test.
-     *
-     * Verifies that when ChannelFactory.create throws a ChannelSdkMissingError
-     * subclass (SDK missing for the corresponding channel), channels.bind
-     * surfaces the error as the coded error code "channel_sdk_missing" — with
-     * `{ channel, package }` in `error.data`, not "invalid_params" — through
-     * the real dispatchRpc path where normalizeError operates.
-     *
+     * channels.bind SDK-missing test: ChannelSdkMissingError from ChannelFactory.create surfaces via real dispatchRpc/normalizeError as code 'channel_sdk_missing' with {channel, package} data (not invalid_params).
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/channels.bind.test.ts
      */
 

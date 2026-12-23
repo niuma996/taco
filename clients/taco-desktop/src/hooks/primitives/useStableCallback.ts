@@ -1,12 +1,5 @@
 /**
- * useStableCallback — wraps a callback into a reference-stable function.
- *
- * Purpose: before React 19's useEvent / useEffectEvent, wrapping a callback in a ref lets
- * effects / memo deps stay stable without rebuilding the listener on every render.
- *
- * Usage:
- *   const stableOnAction = useStableCallback(onAction);
- *   useEffect(() => { ... }, [stableOnAction]);
+ * useStableCallback — ref-backed reference-stable callback wrapper so effects/memo deps stay stable without rebuilding listeners per render (pre-useEvent pattern).
  */
 import { useCallback, useRef } from "react";
 

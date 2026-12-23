@@ -159,21 +159,7 @@ function ensureDir(path: string): void {
 }
 
 /**
- * Stable per-workspace directory name derived from the workspace path.
- *
- * `workspaceId` is the absolute cwd (e.g. `D:\github\nium-wiki` on Windows
- * or `/home/me/proj` on POSIX). It contains characters that are illegal in
- * directory names on Windows (`:` after the drive letter, `\` separators)
- * and on every platform for the shell-injection surface it would create if
- * interpolated into a path. Hash to a 16-char hex prefix so every input —
- * regardless of separator or case — maps to a portable directory name.
- *
- * Forward-slash-normalise the input first so the same logical cwd on
- * different platforms hashes to the same key. (e.g. `D:\a\b` and the
- * drive-letter-cased `d:/A/B` would otherwise hash to different buckets.)
- *
- * Exported so tests (and any future migration tooling) can compute the on-disk
- * directory for a given workspace id instead of hardcoding the raw path.
+ * workspaceKey — portable 16-hex sha256 directory key for workspace path (raw cwd has : and \ illegal/shell-unsafe in dir names). Input normalized to forward slashes (and drive case per comment example) so same logical cwd hashes consistently across platforms. Exported for tests/migrations to compute dir name.
  */
 export function workspaceKey(workspaceId: string): string {
     return memoryPartitionKey(workspaceId);

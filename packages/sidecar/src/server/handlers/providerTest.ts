@@ -1,24 +1,7 @@
 /**
- * providers.testConnection — top-level RPC that sends one minimal chat turn to
- * a provider and reports whether it answered.
- *
- * The probe goes through the same pi streaming path a session uses (the
- * provider's own protocol implementation, auth resolution and headers), so a
- * pass means the key, endpoint, protocol and model id all work together —
- * something `providers.listModels` cannot show, since many relays answer
- * `/models` while rejecting chat, or the reverse.
- *
- * Two param shapes:
- * - `{ providerId, modelId, apiKey? }` — a saved provider. The key comes from
- *   the process ProviderKeyStore unless `apiKey` overrides it (a key typed in
- *   the detail panel but not yet saved). pi's auth layer lets an explicit
- *   apiKey win over the stored credential, so nothing has to be written.
- * - `{ baseUrl, api, apiKey, modelId }` — the create-custom form. A throwaway
- *   custom provider is built from the form values; it is never registered.
- *
- * Each probe runs in its own `createModels()` collection so it can neither
- * read nor mutate the workspace catalog. Cost: a few input tokens; the reply
- * is deliberately one word long.
+ * providers.testConnection — sends one minimal chat turn via real pi streaming path (provider protocol, auth, headers) verifying key+endpoint+protocol+model together (listModels /models can pass while chat fails or vice versa).
+ * Saved {providerId, modelId, apiKey?} uses stored key unless explicit apiKey override wins in pi auth (nothing written); custom form {baseUrl, api, apiKey, modelId} builds throwaway unregistered provider.
+ * Each probe gets own createModels() (cannot read/mutate workspace catalog); ~few input tokens and one-word reply.
  */
 
 import type { Api, AssistantMessage, Model, Provider } from "@earendil-works/pi-ai";

@@ -1,19 +1,6 @@
 /**
- * Taco-owned session facts.
- *
- * The sidecar attaches its own durable attributes to a session: whether it is a
- * subagent, which agent type, how deep in the spawn chain, and (for forked
- * subagents) the rendered parent transcript.
- *
- * Before pi 0.85 these rode along in a free-form `metadata` bag passed to
- * `repo.create()`. 0.85 fixed the metadata shape (`id`, `createdAt`, `cwd`,
- * `parentSessionId`, plus the repo's own fields) and provides a general
- * key/value store for application state instead, so the facts moved there.
- *
- * Consequence worth knowing: values are written AFTER the session exists, not
- * atomically with creation, so a reader must tolerate their absence on a
- * session that was interrupted between the two steps. Every getter here
- * defaults rather than throwing.
+ * Taco-owned session facts (subagent kind/agentType/depth, forked parent transcript) stored in pi 0.85 key/value store instead of removed free-form metadata bag.
+ * Written AFTER session creation (not atomic with it), so interrupted creation may lack facts — every getter defaults rather than throwing.
  */
 
 import { harnessContext } from "../../lib/harnessContext.ts";

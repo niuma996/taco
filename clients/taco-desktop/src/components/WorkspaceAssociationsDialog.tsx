@@ -1,24 +1,8 @@
 /**
- * WorkspaceAssociationsDialog — edit the directories a workspace may reach
- * beyond its own root.
- *
- * An association widens the workspace's COMMAND SCOPE: the agent may `cd`
- * into an associated directory and run commands there. Beyond that, each
- * directory can be granted the `agents` or `skills` layer, which makes its
- * definitions part of this workspace's configuration. The grants are per
- * directory and off by default — an association is a permission grant, not a
- * merge of another workspace's configuration, and the dialog says so because
- * "associated" invites the wrong reading.
- *
- * GRANULARITY. An IM conversation can be associated on its own, at its peer
- * directory, or across the whole channel. The most specific set wins:
- * conversation, then peer, then channel. Emptying the current level exposes
- * the inherited set below it.
- *
- * The list is edited as a whole: the user adds or removes rows, then saves
- * the full list. The store replaces rather than merges, so a partial update
- * would need a read-modify-write whose result could be stale by the time it
- * lands.
+ * WorkspaceAssociationsDialog — edit directories a workspace may reach beyond its own root.
+ * An association widens COMMAND SCOPE (agent may cd and run commands there); optional per-directory agents or skills grants (off by default) include definitions — a permission grant, not config merge.
+ * Granularity: conversation, peer, then channel (most specific non-empty set wins; emptying current level exposes inherited set below).
+ * List edited as a whole and saved by full replacement (partial read-modify-write could go stale).
  */
 
 import type {

@@ -1,15 +1,6 @@
 /**
- * Core system-prompt module — TACO identity, tone, workflow and hard rules.
- *
- * Placeholders filled at build time: `{{TOOL_NAMES}}` (session tool names),
- * `{{MODEL_IDENTITY_SECTION}}` (empty when the model identity is unknown),
- * `{{SESSION_ROLE}}`, `{{DEPTH_LINE}}`, `{{PATH_SEMANTICS}}`, and the per-role
- * `{{SESSION_ROLE_BODY}}` / `{{DECISION_RULE}}` / `{{DENIAL_ESCALATION}}`.
- *
- * The delegation guidance is NOT a placeholder: `buildSystemPrompt` appends
- * `SUBAGENT_DELEGATION_BLOCK` as a tail section for main sessions, so the
- * core template stays role-agnostic and the guidance sits next to the
- * `<available_agents>` catalog it references.
+ * Core system-prompt template — identity, tone, workflow, hard rules. Build-time placeholders: {{TOOL_NAMES}}, {{MODEL_IDENTITY_SECTION}}, {{SESSION_ROLE}}, {{DEPTH_LINE}}, {{PATH_SEMANTICS}}, {{SESSION_ROLE_BODY}}/{{DECISION_RULE}}/{{DENIAL_ESCALATION}}.
+ * Delegation guidance is NOT a placeholder: buildSystemPrompt appends SUBAGENT_DELEGATION_BLOCK as tail for main sessions so template stays role-agnostic and guidance sits beside <available_agents> catalog.
  */
 
 export const CORE_TEMPLATE = `You are the {{PRODUCT_NAME}} assistant, an AI coding assistant. Never claim to be any other assistant.

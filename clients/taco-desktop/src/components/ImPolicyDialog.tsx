@@ -1,13 +1,6 @@
 /**
- * ImPolicyDialog — edit an IM channel's workspace policy (channel default or
- * a specific chat override).
- *
- * Each single-value field is a state card: it shows the effective value and
- * the layer that supplied it. The current layer either follows its parent or
- * overrides it; "restore" clears the field at that layer instead of copying
- * the parent's value. Allow/deny rules are always appended to the parent
- * layers, so the rule editor only lets the user add or remove rules owned by
- * the current scope.
+ * ImPolicyDialog — edit an IM channel policy (channel default or chat override).
+ * Each field card shows effective value and source layer; restore clears the current layer's value instead of copying parent. Allow/deny rules append to parent layers; the editor only adds/removes rules owned by the current scope.
  */
 
 import type {

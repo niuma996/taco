@@ -276,17 +276,8 @@ export function buildGitContextHook(
         const uncommittedText = formatUncommittedFiles(uncommittedFiles, fileLimit);
         if (commits.length === 0 && !uncommittedText) return undefined;
 
-        // Append (in-place) so `messages[0]` stays the original user turn. A
-        // fresh array prepend used to sit in front of every other hook and
-        // rewrite the prompt-cache prefix on every working-tree change.
-        //
-        // Re-render on every context build, never skip when the body is
-        // unchanged: the tag is a per-request overlay, not history, so
-        // suppressing an unchanged push is what makes it vanish. This hook
-        // instance is also shared by the main session and every subagent
-        // (activation.ts builds one hook per workspace), so a per-hook
-        // "last pushed" cache let whichever session built context first claim
-        // the tag and silently starve the others.
+        // Append in place so messages[0] stays original user turn (prepending fresh array rewrote prompt-cache prefix every working-tree change).
+        // Re-render on every context build, never skip unchanged body: overlay tag must be pushed each time. Hook instance shared by main session and subagents, so per-hook last-pushed cache would starve other sessions.
         if (commits.length > 0) {
             host.appendWorkspaceTag(
                 event.messages,

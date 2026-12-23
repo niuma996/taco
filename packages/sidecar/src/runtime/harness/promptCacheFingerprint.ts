@@ -1,15 +1,6 @@
 /**
- * Prompt-cache fingerprint — hash the request prefix so a cache miss can name
- * which field changed (system / tools / messages[0] / tool order).
- *
- * Anthropic-compatible providers key the prefix from system + tools + the
- * first user message. A 128-token `cacheRead` on a later turn is almost
- * always one of those three moving, not TTL. This module does not change
- * the payload; it only logs hashes.
- *
- * State is keyed by `sessionId:lane` and capped (LRU) so a burst of
- * short-lived subagents cannot grow the map unboundedly — or evict the
- * parent session that is still taking turns.
+ * Prompt-cache fingerprint — hashes request prefix (system/tools/messages[0]/tool order) to log which field changed on cacheRead miss (not payload mutation).
+ * Keyed by sessionId:lane with LRU cap so short-lived subagent bursts cannot grow map or evict active parent session.
  */
 
 import { createHash } from "node:crypto";

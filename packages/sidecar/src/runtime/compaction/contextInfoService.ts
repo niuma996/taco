@@ -1,22 +1,7 @@
 /**
- * ContextInfoService — session context-usage queries + context-info assembly.
- *
- * cacheHitRatio = ΣcacheRead / Σ(input + cacheRead) over assistant turns
- * **and** compaction / branch_summary entries.
- * cacheHitRatioTurns = the same formula over assistant turns only — compaction
- * rows (`cacheRead=0`) no longer dilute the number, so a policy change that
- * summarises more often cannot look like a prefix-cache regression.
- * Denominator excludes `cacheWrite` (first-turn prefix is unavoidable) and
- * `output` (pi compaction uses `cacheRetention: "none"`; summary would dilute the
- * ratio).
- *
- * The aggregate is accumulated over session entries rather than read from
- * `Session.getStats()`, even though the latter is one call: `getStats` folds in
- * every usage row pi writes, including per-tool rows (`insertUsage` from
- * `tool-placement`), while this ratio is defined over assistant turns and
- * compaction summaries only. Same reason the whole-log scan is intentional
- * rather than a branch walk — the metric is authoritative over abandoned
- * branches too.
+ * ContextInfoService — session context-usage + context-info assembly.
+ * cacheHitRatio = ΣcacheRead/Σ(input+cacheRead) over assistant turns AND compaction/branch_summary entries; cacheHitRatioTurns excludes compaction rows (cacheRead=0) so heavier summarizing never looks like prefix-cache regression. Denominator excludes cacheWrite (unavoidable first prefix) and output.
+ * Accumulated over all session entries (not Session.getStats() which folds in per-tool insertUsage rows) — whole-log scan intentional for authority across abandoned branches.
  */
 
 import type { SessionContextInfoResult } from "@taco-ai/protocol";

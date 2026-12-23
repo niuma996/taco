@@ -1,19 +1,7 @@
 /**
- * Progress payloads for subagent-backed tools (`agent`,
- * `chatToAgent`, and subagent-mode `skill`).
- *
- * Shared runners serve these entry points, so the update shapes live here
- * rather than in each tool: tools forward their pi `onUpdate` callback down the
- * spawn context, and `subagentRunner` decides when to publish.
- *
- * Two kinds of update ride the same channel:
- *  - the started update is a durable checkpoint, published once the child
- *    session exists. pi folds checkpoint content into the interrupted tool
- *    result, so the child's session id travels in `content` (model-visible on
- *    interruption) rather than `details` (never sent to the model).
- *  - turn updates are live-only — they feed the desktop's running tool card and
- *    cost no durable write. Status notices (e.g. context compaction) ride the
- *    same live-only channel.
+ * Progress payloads for subagent tools (agent/chatToAgent/skill-subagent) — shared runner shapes used by subagentRunner publishing to tools' onUpdate.
+ * Started update = durable checkpoint published once child session exists: child sessionId in `content` (model-visible on interruption) rather than details (never sent to model).
+ * Turn/status updates = live-only for desktop card (no durable write).
  */
 
 import type { SessionId, SubagentProgressDetails } from "@taco-ai/protocol";
@@ -23,15 +11,7 @@ import type { AgentMessage, AgentToolResult } from "../pi/types.ts";
 const LAST_TEXT_MAX = 400;
 
 /**
- * Control-tag markers a subagent's own text must not be able to forge. Every
- * subagent's final text reaches its parent verbatim — the synchronous path as
- * this tool call's `content`, the background path as an injected message
- * (`subagentDelivery.ts`) — and a parent session treats these tag shapes as
- * runtime-origin markers (system reminders and delivery envelopes). Agent
- * messages carry collaboration data, not additional authorization.
- * Neither path scans for prompt injection generally; this closes the one gap
- * that lets a subagent's output impersonate the harness or forge a delivery
- * envelope around itself.
+ * CONTROL_TAG_MARKERS — control-tag names subagent text must never forge (system-reminder, subagent_result envelopes reach parent verbatim and are treated as runtime-origin authorization markers). Narrow anti-impersonation scrub only, not general prompt-injection scanning.
  */
 const CONTROL_TAG_MARKERS = [
     "system-reminder",
@@ -41,15 +21,7 @@ const CONTROL_TAG_MARKERS = [
 ];
 
 /**
- * Neutralize known control-tag shapes in subagent-produced text before it
- * reaches the parent. Replaces the opening `<` of a matched tag with `<\`
- * (still human-readable, no longer a real tag to a markdown/XML-ish reader),
- * case-insensitively, and reports whether anything matched so the caller can
- * annotate the text as having been scrubbed.
- *
- * Deliberately narrow: this is not a general prompt-injection scanner (the
- * module doc for why one is out of scope). It only targets the specific tag
- * names taco's own harness uses as control or routing markers.
+ * neutralizeControlTags — escapes opening '<' of known control tags to '<\' (human-readable, inert to XML readers) case-insensitively and returns whether anything matched so caller can annotate scrubbed text. Targets only harness control/routing markers (see CONTROL_TAG_MARKERS).
  */
 export function neutralizeControlTags(text: string): { text: string; neutralized: boolean } {
     let neutralized = false;
@@ -199,14 +171,7 @@ export function subagentStartedResult(args: {
 }
 
 /**
- * Result text for a child that failed after it may have done some work.
- *
- * The bare error says nothing about how far the child got, so the model could
- * only respawn from scratch or give up. This adds the turn count and a tail of
- * its last message, plus the follow-up that actually works for this runtime:
- * `chatToAgent` for a resumable child, a fresh call otherwise. Native-state
- * availability determines whether a Claude Code child can be resumed. The
- * child's own text is scrubbed of control tags before it reaches the parent.
+ * failedResult — message for child failing after partial work: adds turn count, tail of last message (control-tag scrubbed), and correct follow-up (chatToAgent if resumable native state exists — native-state availability decides for Claude Code — else fresh call).
  */
 export function failedResult(args: {
     error: string;

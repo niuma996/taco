@@ -261,15 +261,8 @@ export interface ImCommandPolicy {
 }
 
 /**
- * Where a channel's tools actually run.
- *
- * - `shared`: one directory shared by every conversation on the channel.
- * - `per-chat`: one directory per conversation.
- * - `custom`: a fixed absolute path.
- *
- * This replaced the old `binding` + `perChatScratch` pair, which described
- * one outcome through two independent fields and made the UI show two
- * conflicting "active" settings.
+ * ImExecutionDirMode — where channel tools run: shared (one dir for all chats), per-chat (one per chat), custom (fixed absolute path).
+ * Replaces old binding + perChatScratch pair that produced conflicting active settings.
  */
 export type ImExecutionDirMode = "shared" | "per-chat" | "custom";
 

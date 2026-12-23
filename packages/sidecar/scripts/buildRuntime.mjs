@@ -1,14 +1,6 @@
 #!/usr/bin/env node
 /**
- * buildRuntime.mjs — bundles sidecar as an ESM portable Node runtime.
- * Output layout (triple = aarch64-apple-darwin):
- *   dist/runtime/aarch64-apple-darwin/
- *     bin/taco-sidecar-node    (Node binary, chmod 755)
- *     lib/index.mjs           (esbuild ESM bundle)
- *     agents/builtin/*.md      (built-in agent definitions)
- *     skills/builtin/...      (built-in skills)
- *     extensions/builtin/<name>/skills/...  (extension-bundled skills)
- *     manifest.json           (version, node, target, sha256)
+ * buildRuntime.mjs — bundles sidecar into portable ESM Node runtime under dist/runtime/<triple>/: bin/taco-sidecar-node (755), lib/index.mjs esbuild bundle, agents/builtin, skills/builtin, extensions/builtin/<name>/skills, manifest.json (version/node/target/sha256).
  */
 
 import { spawnSync } from "node:child_process";

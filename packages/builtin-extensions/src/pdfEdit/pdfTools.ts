@@ -1,18 +1,7 @@
 /**
- * PDF editing tools: merge, split, fill.
- *
- * Reading a PDF is code in `read`; these produce a new document, so they are
- * tools the model calls. The work itself is in pdfOps.ts — a tool here is
- * the model's way to reach it.
- *
- * Files are read and written through the execution env, so paths resolve the
- * same way they do for `read` and `write`. The mutation gate fences the write
- * target the same way it fences `write` / `edit`. The env does not contain
- * a path.
- *
- * Tool objects are created without `pdf-lib`. The engine loads on execute,
- * so listing schemas or calling `addTools` does not pay for editing. Each
- * tool still refuses an IM session whose policy denies filesystem tools.
+ * PDF editing model tools (merge, split, fill) wrapping pdfOps.ts (work logic there; reading is read tool).
+ * Paths resolve via execution env like read/write and writes pass mutation gate.
+ * Tools created without loading pdf-lib (lazy load on execute keeps schema/addTools cheap); still refuse IM sessions denying fs tools.
  */
 
 import { basename, join } from "node:path";

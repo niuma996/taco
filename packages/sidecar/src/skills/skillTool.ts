@@ -61,15 +61,7 @@ const skillSchema = Type.Object({
 type SkillToolInput = Static<typeof skillSchema>;
 
 /**
- * Factory: builds the Skill tool with access to the skill list.
- * getSkills is a thunk, not a snapshot array — SessionRegistry mutates its
- * backing skill list on hot reload (see updateSkills), and re-reading on
- * every execute() is what makes an already-built tool object see the
- * post-reload list without the workspace rebuilding the tool itself.
- * spawnSkillSubagent is optional — if absent, subagent mode returns a clear error.
- * parentSessionId is captured in the closure so subagent mode can set correct metadata.
- * getReinjector is a thunk that returns the per-session reinjector handle (set after
- * AttachedSession.create() wires the harness hooks).
+ * createSkillTool — builds Skill tool reading getSkills thunk each execute so hot-reloaded list is visible to existing tool object without rebuild. spawnSkillSubagent optional (absent → clear error on subagent mode); parentSessionId closure supplies child metadata; getReinjector thunk returns handle wired after AttachedSession.create.
  */
 export function createSkillTool(
     getSkills: () => readonly Skill[],

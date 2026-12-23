@@ -23,14 +23,7 @@ import { createTaskStore } from "../../../src/tasks/taskTypes.ts";
 
 describe("session.compactionHandlers", () => {
     /**
-     * session.compact / session.contextInfo handler tests.
-     *
-     * Covers two paths:
-     *   - "not attached → invalid_state" — workspace.getAttached returns undefined
-     *   - "attached → handler directly forwards to AttachedSession.compact / getContextInfo"
-     *
-     * Uses stub workspace + stub attached to avoid introducing real pi harness / provider
-     * heavy dependencies. Integration tests are in attachedSession.compaction.test.ts.
+     * session.compact / contextInfo handler tests with stub workspace/attached: unattached → invalid_state; attached → forwards to compact/getContextInfo (integration in attachedSession.compaction.test.ts).
      */
 
     before(() => {
@@ -164,13 +157,7 @@ describe("session.compactionHandlers", () => {
 
 describe("session.list", () => {
     /**
-     * session.list kind filter logic — verifies main sessions are shown and subagent
-     * sessions are hidden, exposing metadata fields.
-     *
-     * Uses a stub workspace (listSessions returns handwritten metadata) to drive the
-     * real session.list handler, asserting correct filter (main only) and field
-     * mapping. No model / real harness required.
-     *
+     * session.list kind filter test with stub metadata — main shown, subagent hidden, fields mapped (no model).
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/session.list.test.ts
      */
 
@@ -804,14 +791,7 @@ describe("session.list", () => {
 
 describe("session.taskHistoryGet", () => {
     /**
-     * session.taskHistory.get handler tests.
-     *
-     * Key behaviours:
-     *   - When not attached: auto-attach (so disk hydrate runs), then read from
-     *     the attached store. Must not return [] directly — that would misread
-     *     as an "empty list" to the UI.
-     *   - Unknown listId → returns [] (empty list is also a valid value).
-     *   - Already attached → does not re-attach.
+     * session.taskHistory.get tests: unattached auto-attaches (hydrates disk) rather than returning misleading []; unknown listId → []; already attached skips re-attach.
      */
 
     before(() => {
@@ -917,21 +897,7 @@ describe("session.taskHistoryGet", () => {
 
 describe("session.turnBusy", () => {
     /**
-     * session.prompt / session.submitAnswers busy-path tests.
-     *
-     * Two ways a turn can be refused, both of which used to reach the client as an
-     * unactionable `internal` error:
-     *   - an in-flight compaction never settles → the handler must not call prompt()
-     *     at all (pi would refuse the run from its compaction operation)
-     *   - the lane is already running something → must be translated, since
-     *     normalizeError only preserves the code of an RpcHandlerError
-     *
-     * The busy signal is pi 0.85's `LaneBusy`, a tagged error. It is deliberately
-     * constructed here rather than faked with a message, because `LaneBusy` is NOT
-     * a `HarnessFault` subclass — `instanceof HarnessFault` is false for it — and
-     * an `instanceof`-based translation would silently stop detecting busy.
-     *
-     * Stub workspace / attached, same pattern as session.compactionHandlers.test.ts.
+     * session.prompt/submitAnswers busy tests — compaction not settling must never call prompt(); lane busy (real LaneBusy tagged error constructed, not message fake — not HarnessFault subclass so instanceof fails) maps via isBusyError rather than normalizeError's generic internal. Stub workspace/attached.
      */
 
     before(() => {

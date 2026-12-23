@@ -1,17 +1,8 @@
 import type { ReactElement } from "react";
 import { queryWrapper } from "../../helpers/queryWrapper";
 /**
- * ProviderSection — deleting a custom provider must not leave the global
- * config pointing at it.
- *
- * The bug this pins: `defaultProvider` naming a deleted provider resolves to
- * nothing in the catalog, so every later `session.create` fails with
- * "no model configured — select a provider and model in Settings" while the
- * UI shows a perfectly good default model selected. No catalog entry can ever
- * bring a deleted provider id back, so the stale qualifier has to go with it.
- * Clearing it lets the default-model lookup fall back to a cross-provider
- * search by id, which finds the same model id when the user has added it on
- * another provider.
+ * ProviderSection — deleting a custom provider must clear defaultProvider pointing at it.
+ * Otherwise stale defaultProvider resolves to no catalog model and later session.create fails ('no model configured') despite UI showing a default model. Clearing it lets default-model lookup find the same model id on another provider.
  */
 
 import type { CustomProviderConfig, ProviderView, WorkspaceId } from "@taco-ai/protocol";

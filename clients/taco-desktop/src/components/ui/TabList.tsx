@@ -23,17 +23,9 @@ export interface TabListProps<T extends string> {
 }
 
 /**
- * Controlled horizontal tabs with roving activation.
- *
- * Keyboard contract:
- * - Arrow keys move focus one tab at a time, including onto a disabled tab.
- *   A disabled tab carries the reason it is disabled (`disabledHint`), and a
- *   tab that cannot take focus cannot explain itself — so disabled tabs use
- *   `aria-disabled` instead of the native `disabled` attribute, which would
- *   also stop the hint from opening on hover.
- * - Home and End jump to the first/last *activatable* tab, so they always
- *   change the value instead of landing on a tab that cannot be selected.
- * - A disabled tab never activates: Enter, Space and click are inert.
+ * Controlled horizontal TabList with roving activation.
+ * Arrow keys move focus incl disabled tabs; disabled tabs use aria-disabled (not native disabled) so disabledHint hover/focus still opens.
+ * Home/End jump to first/last activatable tab; Enter/Space/click never activate a disabled tab.
  */
 export function TabList<T extends string>({
     label,

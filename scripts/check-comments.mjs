@@ -107,19 +107,9 @@ function scan(file) {
         const lineCount = block.split("\n").length;
 
         if (lineCount > 10) {
-            // The project's documented style is "≤10 lines preferred". Two
-            // exemptions make the rule practical without dropping it:
-            //
-            //   1. Module-top JSDoc (the first /** block before any import or
-            //      code) — it surfaces in IDE hover and is the right place for
-            //      architectural rationale that doesn't belong inside any one
-            //      function.
-            //   2. Inline blocks up to 20 lines — legitimate export-contract
-            //      docs on types/functions/classes commonly run 11-20 lines
-            //      when they enumerate cases, name cross-file constraints, or
-            //      justify a non-obvious choice. 20 is the empirical ceiling
-            //      for the current codebase; anything past that is almost
-            //      certainly stale narration.
+            // Style prefers ≤10-line blocks; two practical exemptions:
+            // 1. Module-top JSDoc (first /** before any import/code): IDE hover surface for architectural rationale.
+            // 2. Inline contract blocks up to 20 lines (empirical ceiling above which comments are usually stale narration).
             const beforeBlock = text.slice(0, startOffset).trim();
             const isModuleTop = beforeBlock.length === 0;
             const isExempt = isModuleTop || lineCount <= 20;

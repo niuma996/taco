@@ -45,16 +45,8 @@ export type ReadGlobalConfig = () => ReturnType<typeof readGlobalConfig>;
 export type Now = () => number;
 
 /**
- * Compaction lifecycle signal. Emitted as a strictly paired start/end around
- * manual/post-run compactions (`runCompact`) and run-internal threshold or
- * overflow compactions (`subscribe`), so downstream consumers (the push
- * adapter's in-flight map, the desktop input freeze) cannot stay latched on.
- *
- * `runCompact` owns admission refusals (`LaneBusy` / `NothingToCompact`) where
- * pi emits nothing. `subscribe` handles run-internal `compaction_start` /
- * `compaction_end` synchronously on start and closes any open pair on `fault`
- * or disposer teardown. Success is reported through `committed`, not through a
- * `session_compact` event (pi 0.85 has no such event).
+ * CompactionLifecycleSignal — strictly paired start/end around manual/post-run (runCompact) and run-internal threshold/overflow (subscribe) compactions so consumers (in-flight map, input freeze) never latch on.
+ * runCompact owns admission refusals (LaneBusy/NothingToCompact, pi emits nothing); subscribe pairs start synchronously and closes open pair on fault/dispose. Success reported via committed (pi 0.85 has no session_compact event).
  */
 export type CompactionLifecycleSignal =
     | { phase: "start"; tokensBefore: number }
@@ -80,20 +72,8 @@ function classifyCompactionStatus(
 }
 
 /**
- * Map a compaction failure onto the wire-visible failure reason.
- *
- * pi 0.85 splits failures across two error families, and each is read through
- * its own structured discriminant rather than its message:
- *
- *   - Tagged errors (`LaneBusy`, `NothingToCompact`) carry `_tag`.
- *     `toHarnessError` copies `_tag` onto its wrapper but not the prototype,
- *     so the tag is checked as a string as well as via the `.is()` guard.
- *   - `CompactionError` carries a structured `code` and no `_tag`.
- *
- * A `before_compaction` hook returning `{decline: true}` is not an error in
- * 0.85 — `compact()` succeeds with `declined` status, handled at the call site.
- * The `cancelled` reason survives here for pre-0.85 sessions and test doubles
- * that still surface a cancelling hook as a rejection.
+ * classifyCompactFailure — maps pi 0.85 failure onto CompactionFailureReason via structured discriminants: tagged errors (LaneBusy, NothingToCompact) carry _tag (toHarnessError copies _tag without prototype, so check string tag plus .is()); CompactionError carries code.
+ * before_compaction decline:true is status declined (not error); cancelled kept for pre-0.85 sessions/doubles rejecting on cancel.
  */
 function classifyCompactFailure(e: unknown): CompactionFailureReason {
     if (isBusyError(e)) return "busy";
@@ -262,24 +242,9 @@ export class CompactionController {
     }
 
     /**
-     * Run `harness.compact()` bracketed by a paired lifecycle start/end.
-     * `finally` is the pairing guarantee — every path out of `compact()` (hook
-     * cancel, summary failure, `session_compact` never emitted, busy) still
-     * emits `end`, so a consumer's in-flight state cannot latch. Guards around
-     * each emit keep a lifecycle-sink throw from becoming a compaction failure.
-     * Returns the classified outcome rather than throwing, so the RPC reports
-     * the same classification the sink published.
-     *
-     * Manual compaction publishes `start` immediately — the user is waiting.
-     * Auto-compaction publishes it only once pi admits the operation, so losing
-     * the admission race to a new prompt (LaneBusy) or to Stop stays invisible
-     * instead of toasting a failure nobody asked for. `end` is emitted iff
-     * `start` was.
-     *
-     * `signal` cancels before lane admission. Manual compact temporarily
-     * replaces `keepRecentTokens` (sized from compactable entries) for this
-     * call only; auto compact leaves the shared threshold-derived settings
-     * alone. An empty cut (no history, no split-turn prefix) is `nothing`.
+     * runCompact — runs harness.compact() bracketed by paired start/end (finally guarantees end on every path; guarded emits so sink throw can't fail compaction). Returns classified outcome (not throw) matching sink publication.
+     * Manual start emitted immediately (user waiting); auto start only after admission so LaneBusy/Stop race stays invisible (end emitted iff start was).
+     * signal cancels before lane admission; manual compact temporarily overrides keepRecentTokens (sized from compactable entries), auto leaves shared settings. Empty cut → nothing.
      */
     private async runCompact(
         request: CompactRequest,
@@ -552,17 +517,7 @@ export class CompactionController {
     }
 
     /**
-     * Explicitly invalidate the TTL cache for `effectiveCompaction()`.
-     *
-     * Called by the `settings.write` handler after writing the compaction
-     * field, so a user threshold change in Settings is reflected by the very
-     * next `effectiveCompaction()` call (no waiting for TTL). The derived
-     * settings are re-pushed as a side effect — without that, pi's own
-     * turn-boundary check would keep firing on the previous threshold.
-     *
-     * Fire-and-forget: the settings fanout that calls this is synchronous, and
-     * `maybeCompact` reads the fresh threshold through `effectiveCompaction()`
-     * regardless of whether the push has landed yet.
+     * invalidate() — clears effectiveCompaction TTL cache and fire-and-forget re-pushes derived settings via syncSettings after settings.write threshold change, so pi turn-boundary check uses new threshold. maybeCompact reads fresh threshold via effectiveCompaction regardless of push timing.
      */
     invalidate(): void {
         this.cachedEffective = undefined;
@@ -570,17 +525,8 @@ export class CompactionController {
     }
 
     /**
-     * Push the derived settings onto pi, so all three compaction paths (pi's
-     * turn-boundary overflow check, `maybeCompact`, and the pin-aware hook)
-     * read one instance instead of three disagreeing ones.
-     *
-     * Re-derived on every call rather than cached: the inputs are a config
-     * field and the lane's model window, both of which change without this
-     * controller being reconstructed (pi 0.85 keeps model selection per-lane).
-     *
-     * Guarded by comparison — `setCompactionSettings` emits a `config_update`
-     * event, so an unconditional write would broadcast on every attach and
-     * every settings write whether or not anything actually moved.
+     * syncSettings — pushes derived CompactionSettings so pi turn-boundary check, maybeCompact, and pin-aware hook share one settings instance.
+     * Re-derived each call (config field and per-lane model window change without controller rebuild); comparison-guarded since setCompactionSettings emits config_update (no pointless broadcast on every attach/settings write).
      */
     async syncSettings(): Promise<void> {
         const { enabled, threshold } = this.effectiveCompaction();
@@ -608,15 +554,7 @@ export class CompactionController {
     }
 
     /**
-     * Subscribe to the harness events this controller reacts to. Returns one
-     * disposer per subscription for the caller to release on detach.
-     *
-     * Two triggers:
-     *  - `run_end` → schedule an auto-compaction check (deferred via
-     *    `lane.waitForIdle` so it does not race a queued steer / follow-up
-     *    turn, nor a compaction or navigation operation)
-     *  - `compaction_end` → maintain the pinOnce consumed set for pinOnce
-     *    tenants (such as `skill_body`; see `wireHooks.pinOnceConsumer`)
+     * subscribe() — subscribes to harness triggers, returns disposer per subscription: run_end → schedule auto-compact check deferred via lane.waitForIdle (avoids racing queued steer/followUp or compaction/navigation); compaction_end → updates pinOnce consumed set (pinOnceConsumer).
      */
     subscribe(): Array<() => void> {
         const disposers: Array<() => void> = [];
@@ -918,24 +856,9 @@ export class CompactionController {
     }
 
     /**
-     * Manually trigger compaction and await pi's `compaction_end` event. RPC
-     * `session.compact` calls this directly. `tokensBefore` / `fromHook` are
-     * read off the committed entry named by that event, so they are only
-     * available on success.
-     *
-     * Bounded by `COMPACT_TIMEOUT_MS` (90s). `signal` aborting, the timeout
-     * elapsing, and a classified harness rejection all resolve to
-     * `{ ok: false, reason }` so callers need not parse logs. Retention is
-     * sized from current usage, not the auto-compact trigger, so Compact on a
-     * 1M-window session that is 10% full still cuts history; if
-     * `prepareCompaction` would summarize nothing under that budget, the call
-     * returns `nothing` without committing an empty summary.
-     *
-     * The caller's signal is threaded into pi's Context (`contextFor`), so
-     * aborting cancels the in-flight summary LLM call — pi hands
-     * `context.abortSignal` to the provider request. A cancelled summary
-     * surfaces as status "aborted" or a thrown `CompactionError`; either way
-     * the wait resolves `{ ok: false, reason: "aborted" }`.
+     * compact() — manual session.compact trigger: awaits compact completion, tokensBefore/fromHook read from committed entry (available on success). Bounded by COMPACT_TIMEOUT_MS (90s); abort, timeout, and classified rejection resolve {ok:false, reason}.
+     * Retention sized from current usage (not auto trigger) so 10%-full 1M session still cuts; prepareCompaction summarizing nothing under budget returns nothing.
+     * Caller signal threaded via contextFor into summary LLM abortSignal; cancelled summary resolves {ok:false, reason:'aborted'}.
      */
     async compact(
         customInstructions?: string,

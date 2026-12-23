@@ -1,13 +1,6 @@
 /**
- * ProviderDetailModal — unified edit panel for built-in and custom providers.
- * One modal holds the API key (masked view / reveal / replace), the custom-only
- * fields (name/api/id read-only while editing, baseUrl editable), and the model
- * list (fetch + row-by-row add + manual add + remove user-added entries).
- *
- * Save semantics: built-ins write `apiKeys` + `providerExtraModels` (extras
- * replace the provider's whole extra list); customs replace the whole
- * `customProviders` array. Both are assembled by the caller — this component
- * never touches settings.write directly.
+ * ProviderDetailModal — unified edit panel for built-in and custom providers (masked/replaceable API key, custom fields with read-only name/api/id when editing, model fetch/add/remove).
+ * Save: built-ins write apiKeys + full providerExtraModels replacement; customs replace full customProviders array. Caller assembles payloads; modal never calls settings.write.
  */
 import type {
     CustomModelEntry,

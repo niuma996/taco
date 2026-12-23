@@ -253,17 +253,7 @@ describe("settings.providerExtraModels", () => {
 
 describe("providers.listModels", () => {
     /**
-     * providers.listModels handler — invokes the registered top-level RPC and
-     * asserts the schema-tolerance / protocol-branch / error-reason logic.
-     *
-     * Network is stubbed by re-registering the handler with a fake
-     * `performModelsRequest` injected through deps; fetch is never called.
-     *
-     * `performModelsRequest` itself (the outbound HTTP builder) is exercised
-     * separately in the lower "performModelsRequest" suite via node:test mock
-     * on globalThis.fetch — that one cannot go through deps without altering
-     * the production signature just to make it observable.
-     *
+     * providers.listModels handler tests — network stubbed via injected fake performModelsRequest through handler deps (fetch never called); performModelsRequest itself tested separately via node:test globalThis.fetch mock (testing it via deps would alter production signature).
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/handlers.settingsModels.test.ts
      */
 

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { join } from "node:path";
-import { describe, it, type TestContext } from "node:test";
+import { after, describe, it, type TestContext } from "node:test";
 import { mockChannelManifest } from "@taco-ai/builtin-channels/mock";
 import { manifest as pdfEditManifest } from "@taco-ai/builtin-extensions/pdf-edit";
 import { pdfToolCandidates } from "@taco-ai/builtin-extensions/pdf-edit/candidates";
@@ -886,7 +886,12 @@ describe("daemonOwnership", () => {
         return asCommandResponse(frame as RpcResponse);
     }
 
-    async function startPair(t: TestContext) {
+    async function stopPair(pair: { connections: ConnectionServer[]; owner: SidecarServer }) {
+        await Promise.all(pair.connections.map((connection) => connection.stop()));
+        await pair.owner.stop();
+    }
+
+    async function startPair(t?: TestContext) {
         const sinks = new ClientSinkRegistry();
         const owner = new SidecarServer({
             providerKeyStore: new ProviderKeyStore({}),
@@ -896,10 +901,8 @@ describe("daemonOwnership", () => {
         const connections = transports.map(
             (transport) => new ConnectionServer(owner, transport, sinks),
         );
-        t.after(async () => {
-            await Promise.all(connections.map((connection) => connection.stop()));
-            await owner.stop();
-        });
+        const pair = { connections, owner };
+        if (t) t.after(() => stopPair(pair));
         await owner.start(new NullTransport(), [mockChannelConfig]);
         const initialized = [];
         for (const [index, connection] of connections.entries()) {
@@ -915,8 +918,19 @@ describe("daemonOwnership", () => {
         return { owner, transports, connections, initialized, sinks };
     }
 
-    it("two initialized clients advertise the single host's running channel", async (t) => {
-        const { owner, initialized } = await startPair(t);
+    // Four read/session-scoped scenarios below use disjoint peerIds (or no IM
+    // session), so one shared server replaces four boots.
+    let sharedPair: Awaited<ReturnType<typeof startPair>> | undefined;
+    const getSharedPair = async () => (sharedPair ??= await startPair());
+    after(async () => {
+        if (sharedPair) {
+            await stopPair(sharedPair);
+            sharedPair = undefined;
+        }
+    });
+
+    it("two initialized clients advertise the single host's running channel", async () => {
+        const { owner, initialized } = await getSharedPair();
         assert.deepEqual(owner.channelRegistry.startedIds(), ["mock-1"]);
         for (const result of initialized) {
             assert.deepEqual(result.serverCapabilities.channels, ["mock-1"]);
@@ -947,8 +961,8 @@ describe("daemonOwnership", () => {
         assert.equal(owner.conversationRouterView?.findRouteBySessionId(sessionId)?.peerId, "u1");
     });
 
-    it("includes the session title and content time in channel conversations", async (t) => {
-        const { owner, transports } = await startPair(t);
+    it("includes the session title and content time in channel conversations", async () => {
+        const { owner, transports } = await getSharedPair();
         const { sessionId } = await owner.buildChannelContext("mock-1").ingress.submit({
             channelId: "mock-1",
             peerId: "u1",
@@ -988,8 +1002,8 @@ describe("daemonOwnership", () => {
         assert.ok(entry?.updatedAt && !Number.isNaN(Date.parse(entry.updatedAt)));
     });
 
-    it("prunes a routed conversation after its session disappears", async (t) => {
-        const { owner, transports } = await startPair(t);
+    it("prunes a routed conversation after its session disappears", async () => {
+        const { owner, transports } = await getSharedPair();
         const { sessionId } = await owner.buildChannelContext("mock-1").ingress.submit({
             channelId: "mock-1",
             peerId: "stale",
@@ -1043,8 +1057,8 @@ describe("daemonOwnership", () => {
         assert.equal(owner.channelRegistry.has("mock-1"), true);
     });
 
-    it("filesystem requests use the host runtime alongside IM workspaces", async (t) => {
-        const { owner, transports } = await startPair(t);
+    it("filesystem requests use the host runtime alongside IM workspaces", async () => {
+        const { owner, transports } = await getSharedPair();
         await owner.ensureWorkspace(asWorkspaceId(makeImCwd("mock-1", "u3", "c1")));
         const cwd = asWorkspaceId(mkdtempSync(join(home, "fs-workspace-")));
         const runtime = await owner.ensureWorkspace(cwd);

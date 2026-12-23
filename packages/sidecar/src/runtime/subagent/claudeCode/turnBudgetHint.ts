@@ -1,13 +1,6 @@
 /**
- * Static turn-budget guidance appended to a Claude Code child's system prompt.
- *
- * Claude Code offers no mid-run system-context channel, so this text is fixed
- * for the whole run. It must stay a pure function of `maxTurns`: no clock,
- * counters, or random values, so identical caps yield byte-identical text
- * (stable prompt-cache prefix across resumes).
- *
- * The cap is per invocation (the SDK counts turns per query), so the wording
- * says "this run", not "in total".
+ * turnBudgetHint — static per-run turn-cap text for Claude Code system prompt (SDK has no mid-run context channel).
+ * Pure function of maxTurns (no clock/random — byte-identical prefix for cache stability across resumes); says 'this run' since SDK counts per query.
  */
 export function turnBudgetHint(maxTurns: number): string {
     return [

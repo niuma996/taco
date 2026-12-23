@@ -1,25 +1,8 @@
 /**
- * UpdateDialog — modal that surfaces a pending desktop update.
- *
- * Lifecycle:
- *   1. App.tsx's mount-time `checkForUpdate()` decides whether the
- *      dialog opens at all (parent owns `open`).
- *   2. On open we re-check (`checkForUpdate` again) so the version
- *      string shown matches the latest manifest — the parent check
- *      happened during a different React render and could be stale by
- *      the time the user opens the modal.
- *   3. Clicking "Now" runs `applyUpdate`, which renders the progress
- *      bar. On success we land in `ready` and the primary button
- *      relabels to "Restart now" — that one calls `relaunchDesktop`
- *      (no silent swallow, so an OS elevation-cancel surfaces back
- *      here as an `error` state).
- *   4. Clicking "Later" just dismisses — the next mount re-checks.
- *
- * Why a dedicated modal instead of inlining in App.tsx:
- *   The check/install/race orchestration is a real state machine; keeping
- *   it out of App.tsx avoids another useState cluster. The component is
- *   presentation-only — all side effects go through `./lib/updater`
- *   so tests can stub the wrapper.
+ * UpdateDialog — modal for a pending desktop update; all side effects go through ./lib/updater so tests can stub them.
+ * Lifecycle: parent checkForUpdate on mount controls initial open; on open re-check to show latest manifest version.
+ * Now runs applyUpdate with progress bar → ready state relabels primary button to Restart now (calls relaunchDesktop; OS elevation-cancel surfaces as error). Later dismisses until next mount.
+ * Separate component keeps check/install state machine and its useState cluster out of App.tsx.
  */
 import { useCallback, useEffect, useState } from "react";
 import { applyUpdate, checkForUpdate, relaunchDesktop, type UpdateStatus } from "../lib/updater.ts";

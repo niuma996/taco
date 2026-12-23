@@ -1,36 +1,13 @@
 /**
- * Outbound request identity for provider streams — tags the `streamOptions`
- * handed to `AgentHarness` with the sidecar version.
- *
- * Split out of `AttachedSession` because it is a pure function over
- * (streamOptions, models, provider) with no session state; `create()` is its
- * only caller. The non-stream callers (`providerModels`, `MemoryExtractorImpl`,
- * `factExtractor`) share the header vocabulary through
- * `runtime/requestIdentity.buildRequestHeaders()`.
+ * withTacoUserAgent — pure helper tagging AgentHarness streamOptions headers with sidecar version (extracted from AttachedSession; non-stream callers share vocabulary via runtime/requestIdentity.buildRequestHeaders()).
  */
 
 import type { AgentHarnessStreamOptions, Models } from "../pi/types.ts";
 import { buildRequestHeaders } from "../requestIdentity.ts";
 
 /**
- * Tag provider requests with the sidecar version.
- *
- * `user-agent: taco/<version>` — set on every NON-OAuth provider. OAuth
- * providers (Anthropic OAuth in particular) need their
- * `claude-cli/<version>` identity preserved: pi-ai's openai / anthropic
- * SDKs read `this.constructor.name` for the default UA, and overriding
- * with `taco/<version>` would lose Claude Code's OAuth beta features.
- * The OAuth check uses `checkAuth` (never triggers a token refresh)
- * rather than `getAuth`.
- *
- * `x-taco-sidecar-version: <version>` — set on EVERY provider, unless the
- * user configured a custom User-Agent (that header names taco outright).
- * On an OAuth call it is the only taco tag that survives, which is enough
- * to attribute the request to a taco version in the provider's logs.
- *
- * If `checkAuth` cannot classify the provider we skip the UA override
- * but still attach the version header — the version is safe; the UA
- * is the identity-bearing field.
+ * withTacoUserAgent — sets user-agent taco/<version> on NON-OAuth providers (OAuth keeps pi-ai claude-cli/<version> identity for Claude Code beta features; uses checkAuth never getAuth so no token refresh triggered) and x-taco-sidecar-version on all providers unless custom UA configured.
+ * If checkAuth cannot classify provider, skips UA override (identity-sensitive) but still attaches safe version header.
  */
 export async function withTacoUserAgent(
     streamOptions: AgentHarnessStreamOptions,

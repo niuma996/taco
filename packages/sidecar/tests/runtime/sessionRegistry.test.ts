@@ -1522,20 +1522,8 @@ describe("SessionRegistry", () => {
 });
 
 /**
- * SessionRegistry reads the workspace's system prompt through a thunk, not a
- * snapshot.
- *
- * `WorkspaceRuntime.refreshToolset()` / `reloadSkillsNow()` rebuild the baked
- * prompt after construction. `SessionRegistry` used to copy that string at
- * construction (`getSystemPrompt: () => this.systemPrompt` was
- * `systemPrompt: this.systemPrompt`), so a session attached *after* one of
- * those rebuilds still got the *previous* prompt handed to `attachChild` —
- * the exact tool/prompt mismatch `refreshToolset` exists to prevent, just on
- * the attach path instead of the per-turn one.
- *
- * `AttachedSession.create` is stubbed to capture the prompt it was given
- * without needing a real model call — same technique as
- * agentSpawner.instructionsThunk.test.ts and .toolsThunk.test.ts.
+ * SessionRegistry systemPrompt thunk (rebuilt by refreshToolset/reloadSkillsNow after construction; snapshot previously gave later-attached child stale prompt mismatching tools).
+ * Captures prompt via stubbed AttachedSession.create (no real model call).
  */
 
 const fakeToolPromptThunk = (name: string): TacoTool =>

@@ -1,13 +1,6 @@
 /**
- * Outbound request identity — the headers the sidecar presents to model
- * providers on every LLM request.
- *
- * One decision point for both request paths: the harness stream options
- * (`runtime/models/requestHeaders.ts`) and the one-shot calls that bypass the
- * harness (memory extraction, session titles, provider probes).
- *
- * The identity is derived state: it is rebuilt from the global config on every
- * `refreshConfiguration()` rather than watched for changes.
+ * Outbound request identity — headers presented to model providers on every LLM request (single decision point for harness streamOptions and bypassing one-shot calls: memory extraction, titles, provider probes).
+ * Derived from global config rebuilt on every refreshConfiguration() (not watched).
  */
 
 import { sidecarVersion } from "./runtimeResources.ts";
@@ -28,17 +21,8 @@ export function setRequestIdentity(next: RequestIdentity): void {
 }
 
 /**
- * Build the identity headers for one outbound model request.
- *
- * - A custom User-Agent replaces `taco/<version>` and suppresses
- *   `x-taco-sidecar-version` — that header names taco outright, so keeping
- *   it would defeat the point of a custom identity.
- * - Without a custom User-Agent the default identity is sent:
- *   `user-agent: taco/<version>` plus the version header.
- * - OAuth providers get no `user-agent` at all: pi-ai sends its own
- *   `claude-cli/<version>` identity for Anthropic OAuth, and overriding it
- *   costs the Claude Code beta features. The version header still follows
- *   the same rule as above.
+ * buildRequestHeaders — custom User-Agent replaces taco/<version> AND suppresses x-taco-sidecar-version (which names taco). Default UA: taco/<version> + version header.
+ * OAuth providers get NO user-agent (pi-ai sends claude-cli/<version>; override costs Claude Code beta features), version header still per above rule.
  */
 export function buildRequestHeaders(opts?: { oauth?: boolean }): Record<string, string> {
     const version = sidecarVersion();

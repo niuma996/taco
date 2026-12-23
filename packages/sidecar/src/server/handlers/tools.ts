@@ -1,12 +1,5 @@
 /**
- * tools.* handler — list workspace-available tools (builtin +
- * extension + session). Sources: workspace.tools
- * (defaultToolsWithTasks() + extension tools, dedupOverride already
- * applied) and workspace.sessionRegistry.getListingTools()
- * (session-level agent / skill). Categories: "builtin" /
- * "external" (may override same-named builtin) / "session"
- * (main-session-only meta-tools). availableInSubagent is an
- * OR-aggregation UI signal across workspace.agents whitelists.
+ * tools.* handler — lists workspace tools from workspace.tools (defaultToolsWithTasks + extensions deduped) and sessionRegistry.getListingTools(); categories builtin/external/session. availableInSubagent OR-aggregated across workspace.agents whitelists.
  */
 
 import type { ToolEntry, ToolsListResult } from "@taco-ai/protocol";

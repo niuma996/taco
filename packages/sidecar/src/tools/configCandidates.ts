@@ -1,14 +1,6 @@
 /**
- * The config tools as deferred-tool candidates.
- *
- * Registered alongside the MCP candidates so they appear in the
- * `<deferred_tools>` listing and are loaded on demand via `addTools`. They
- * are not resident: most sessions never touch the global config, and their
- * schema and description would otherwise cost tokens on every request.
- *
- * The boundary — local main session only — is enforced inside the tools
- * (see `configToolsAllowed`), not here: a candidate is workspace-level, so
- * it cannot know which session will load it.
+ * Config deferred tool candidates — listed in <deferred_tools> and loaded via addTools (non-resident to save per-request schema tokens).
+ * Local-main-session-only boundary enforced inside tools via configToolsAllowed, not at candidate level (candidates workspace-level, don't know loading session).
  */
 
 import type { ToolCandidate } from "../runtime/harness/deferredToolRegistry.ts";

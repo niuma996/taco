@@ -492,17 +492,8 @@ export default function App() {
         }
     }, [conversationMode, rightPanel.panel, rightPanel.close]);
 
-    // Fallback chain mirrors activeLevel:
-    //   1. per-session override (already shown)
-    //   2. the attached session's real model, as the sidecar reports it
-    //   3. global default from settings (TacoGlobalConfigShape.defaultModel)
-    //   4. first catalog option (last-resort)
-    //   5. null (no options loaded yet, no default, no session)
-    //
-    // (2) comes first because the global default is not the session's model:
-    // a session keeps the model it was created with, and the sidecar is the
-    // only side that knows it. Without it the chip names a model the session
-    // does not run on.
+    // Fallback: activeModel (per-session) → sessionModel from contextInfo → settings defaultModel → first catalog option → null.
+    // sessionModel precedes the global default because a session keeps its creation-time model and only the sidecar reports it.
     const globalConfigState = lifecycle.globalConfigState;
     const defaultModel = defaultModelForNewSession(globalConfigState.global);
     const sessionModel = contextInfo.info?.modelId

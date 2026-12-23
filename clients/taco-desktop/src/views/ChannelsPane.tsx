@@ -1,12 +1,6 @@
 /**
- * ChannelsPane — IM channel binding, status, and conversations.
- *
- * Presentational only: all state and RPC live in useChannelsPane /
- * useConversationsPane. The two tabs (bindings / conversations) are mutually
- * exclusive views of the same pane — adding a third "ActivityRail" icon
- * would have stranded conversations next to unrelated icons (the wrong
- * abstraction: an IM conversation is a peer to a binding, not a peer to a
- * plugin).
+ * ChannelsPane — presentational IM channel bindings and conversations (state/RPC in useChannelsPane / useConversationsPane).
+ * Mutually exclusive bindings/conversations tabs in one pane (conversation is peer to a binding, not a separate rail icon).
  */
 
 import type {

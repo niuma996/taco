@@ -1,14 +1,7 @@
 /**
- * PinOnceConsumer — tracks which pinOnce tag instances have been consumed
- * during the first compaction, so context hooks can skip re-injecting them.
- *
- * The consumed set is reconstructed from session history on construction,
- * merged from past `CompactionEntry.details.consumedPinOnceInstances`. This
- * means the consumer is accurate even after an AttachedSession restart.
- *
- * `skill_body` registers as `pinOnce` (deduped per `name`) and reads
- * `isConsumed()` in `buildPinAwareCompactHook` to retire previously pinned
- * skill bodies after their first compaction unless freshly re-invoked.
+ * PinOnceConsumer — tracks pinOnce tag instances consumed in first compaction so context hooks skip re-injecting them.
+ * Rebuilt on construction from past CompactionEntry.details.consumedPinOnceInstances (survives AttachedSession restart).
+ * skill_body registers pinOnce (deduped by name); buildPinAwareCompactHook checks isConsumed() to retire pinned bodies after first compaction unless freshly invoked.
  */
 
 import type { Entry } from "../pi/types.ts";

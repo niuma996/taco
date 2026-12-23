@@ -1,21 +1,6 @@
 /**
- * Which tools touch the filesystem, and through which arguments.
- *
- * The single source for the mutation gate's write/read fences, the IM
- * file-tool deny list, the deferred-tool catalog filter and the deferred
- * load-time deny gate. A built-in tool that reads or writes files and is
- * missing here fails open: its write target skips containment and an IM
- * session can reach it. The consistency test in
- * `tests/tools/fileAccess.test.ts` checks every built-in against this table.
- *
- * Built-in declarations are immutable and process-wide: they describe the
- * core tools, which every workspace runs. Extension declarations belong to
- * the workspace that owns the extension, so a resolver supplied by that
- * workspace answers for them — two workspaces may declare the same tool
- * name without either seeing the other's metadata.
- *
- * Keyed by name and kept free of imports, so the gate and the deferred
- * catalog can consult it without loading a tool's implementation.
+ * fileAccess — single source of which tools touch filesystem and via which args, used by mutation write/read gates, IM fs-tool deny list, deferred catalog filter and load gate (consistency test fileAccess.test.ts checks all built-ins).
+ * Built-in entries immutable process-wide; extension entries per owning workspace resolver (same name in two workspaces independent). Keyed by name and import-free so gate/catalog consult without loading tool implementation.
  */
 
 import type { FileAccess } from "@taco-ai/extension-api";
@@ -61,17 +46,8 @@ export function getBuiltinFileAccessToolNames(): readonly string[] {
 }
 
 /**
- * The file-access declarations of one workspace.
- *
- * Two kinds of extension tool can carry a declaration: a resident tool the
- * workspace installs, and a deferred candidate it may load later. The two
- * are kept apart because a name collision decides the owner: a resident tool
- * wins over a candidate of the same name, and a candidate that lost its name
- * (to a builtin or an MCP candidate) is dropped from the table entirely, so
- * it never changes the metadata of the tool that won.
- *
- * A workspace owns one of these. Nothing here is shared between workspaces,
- * so two workspaces may declare the same tool name with different metadata.
+ * Per-workspace extension file-access table (resident tools and deferred candidates kept separate because name collisions resolve by winner): resident beats candidate; candidate losing name to builtin/MCP candidate dropped entirely so it never mutates winner's metadata.
+ * Owned per workspace — different workspaces can map same name to different metadata.
  */
 export class WorkspaceFileAccess {
     /** Names owned by a resident tool; a candidate never shadows them. */

@@ -1,13 +1,6 @@
 /**
- * Switch — shared on/off toggle built on @radix-ui/react-switch.
- *
- * Wraps the Radix primitive so the whole desktop app draws one switch
- * visual language (track + thumb, brand-orange when on). Callers pass
- * controlled state + an onChange callback; the Radix root carries the
- * role="switch" / aria-checked semantics and Space-to-toggle keyboard
- * handling. `label` is the accessible name when no visible text names the
- * control. `labelledBy` points at that text instead, so a screen reader
- * does not read the name twice.
+ * Switch — shared on/off toggle wrapping @radix-ui/react-switch (brand-orange track/thumb, Radix switch role, aria-checked, Space key handling).
+ * Controlled state + onChange. Use label for accessible name or labelledBy pointing to visible text (never both, avoiding duplicate announcement).
  */
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import type { ComponentPropsWithoutRef } from "react";

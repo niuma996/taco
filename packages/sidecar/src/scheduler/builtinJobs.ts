@@ -1,16 +1,6 @@
 /**
- * Built-in scheduled jobs — system tasks the daemon seeds itself and runs
- * through a native handler instead of an agent prompt.
- *
- * A built-in job is an ordinary `Job` file (same store, timer, lock, history,
- * failure breaker, Schedules UI) with `builtin: true` and a command from
- * `BUILTIN_JOB_COMMANDS`. The rules that make it safe to show in a CRUD UI:
- *   - only the daemon creates one (seeded at boot under a fixed id);
- *   - it cannot be deleted, only disabled;
- *   - `command`, `builtin` and the id are fixed; schedule, enabled and the
- *     handler's own args stay editable;
- *   - it carries no workspace, so workspace-scoped actors (the model's jobs
- *     tools) never see it.
+ * Built-in scheduled jobs — ordinary Job JSON (same store/timer/lock/history/breaker/UI) with builtin:true and command from BUILTIN_JOB_COMMANDS run by native handler.
+ * Rules: seeded at boot by daemon under fixed id; cannot be deleted only disabled; command/builtin/id fixed (schedule/enabled/own args editable); no workspace so workspace-scoped model tools never see it.
  */
 
 import type { DreamOptions } from "../memory/dream/dreamPlan.ts";

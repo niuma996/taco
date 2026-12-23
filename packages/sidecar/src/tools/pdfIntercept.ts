@@ -1,14 +1,6 @@
 /**
- * PDF interception for the `read` tool.
- *
- * pi's read decodes every non-image file as UTF-8, so a PDF comes back as
- * mojibake. This module recognises the PDF magic and reads the document
- * properly instead: its text layer when it has one, and the pages as images
- * when it does not.
- *
- * The interception happens before pi's own read, so the bytes never reach the
- * decoder: the result is real text, paginated with the same offset/limit
- * semantics as any other file.
+ * PDF interception for read tool — pi decodes non-image files as UTF-8 mojibake; intercepts PDF magic before decoder: extracts text layer or falls back to page images when no text layer.
+ * Result is real text with file-like offset/limit semantics.
  */
 
 import { open } from "node:fs/promises";
@@ -247,15 +239,8 @@ export async function renderScan(
 }
 
 /**
- * Read a PDF's bytes, or undefined when the path is not a PDF.
- *
- * Returns undefined when the path does not resolve or cannot be read — the
- * caller then lets pi produce its own error, which is the message the model
- * already knows how to act on. A non-PDF is not read here: the env has no
- * ranged read, so the magic is checked with a probe of the path
- * `absolutePath` already resolved. That probe is not a permission gate —
- * `readBinaryFile` is a plain read of the same path — and it keeps a text
- * file from being loaded twice.
+ * readPdfBytes — returns PDF bytes or undefined (unresolvable/unreadable/non-PDF). Non-PDF/unreadable returns undefined so pi's own familiar error reaches model.
+ * No env ranged read, so magic probed via path absolutePath already resolved (probe isn't permission gate — readBinaryFile reads same path; avoids loading text files twice).
  */
 export async function readPdfBytes(
     env: ReadEnv,

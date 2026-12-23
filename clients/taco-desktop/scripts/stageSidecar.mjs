@@ -69,21 +69,9 @@ function main() {
         }
     }
 
-    // Sync the runtime into the installed @taco-ai/sidecar-<platform>/
-    // package so a launchd-managed daemon picks up the new bundle. Without
-    // this the daemon keeps running whatever was current at `taco install`
-    // time and `beforeDevCommand` looks like it has no effect on the
-    // running sidecar — exactly the regression that produced the 5s hello
-    // timeout. Cross-target builds (rare; --target windows on a mac host)
-    // skip this step because the daemon is a host-platform concept only.
-    //
-    // `--rebuild` makes sync re-run package:runtime whenever the sidecar
-    // src is newer than the staged bundle, so developers editing sidecar
-    // code don't have to remember to rebuild before `tauri dev`.
-    // CI skips the sync: the launchd daemon is a dev-machine concept, and the
-    // release bundle stages the runtime into generated/ below without reading
-    // the launchd path. (sync:staging is a no-op when no platform package is
-    // installed, so the CI guard is belt-and-braces rather than load-bearing.)
+    // Sync runtime into installed @taco-ai/sidecar-<platform> so the launchd dev daemon runs the new bundle, not the stale install-time one (avoids 5s hello timeouts).
+    // --rebuild re-runs package:runtime when sidecar src is newer than the staged bundle.
+    // Skipped on cross-target builds (launchd is host-only) and CI (which stages into generated/ directly).
     if (!process.env.CI && (!explicitTarget || explicitTarget === currentTriple())) {
         const sync = spawnSync(
             "pnpm",

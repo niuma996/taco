@@ -54,14 +54,7 @@ function pipeStderr(transport: StdioClientTransport, serverId: string, log: Logg
 }
 
 /**
- * Helper for `withDeadline` calls in this module: packs MCP-specific
- * `serverId` / `op` into the unified `label` so the error message keeps
- * reading `mcp server <id>: <op> timed out after <ms>ms` exactly as before.
- *
- * The `externalSignal` and `onTimeout` pass through to `withDeadline`; this
- * is the only difference from `withDeadline`'s signature — the rest of the
- * timeout logic (timer, signal fusion, cleanup race, structured error) now
- * lives in one place.
+ * mcpDeadline — withDeadline helper packing serverId/op into label so error keeps `mcp server <id>: <op> timed out after <ms>ms` format; timer/signal-fusion/cleanup live in shared withDeadline.
  */
 async function mcpDeadline<T>(
     promise: Promise<T>,

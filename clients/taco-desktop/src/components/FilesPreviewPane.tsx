@@ -1,21 +1,7 @@
 /**
- * FilesPreviewPane — file preview popup body.
- *
- * Render rules:
- *  - loading → "…"
- *  - blocked → hint and actions to open in the default app or reveal in folder
- *  - forbidden → grant-access prompt (path outside the FS scope)
- *  - error → error message
- *  - markdown → rendered view (AssistantMarkdown) with a rendered/source toggle
- *  - html → sandboxed iframe loaded via `convertFileSrc(absPath)` so relative
- *    resources resolve against the file's own directory; sandbox=allow-scripts
- *    to keep parity with browser rendering. Falls back to "Open in browser"
- *    for files that need full browser privileges
- *  - code → shiki-highlighted, one innerHTML render (never per-line nodes)
- *  - plain text → unhighlighted <pre>
- *
- * The parent keys this component by selectedRelPath so the markdown view
- * toggle resets on file switch.
+ * FilesPreviewPane — file preview body: loading …, blocked (open/reveal), forbidden (grant-access prompt), error, markdown (rendered/source toggle), html (sandboxed iframe via convertFileSrc), code (shiki one innerHTML render), plain text (<pre>).
+ * HTML iframe uses sandbox="allow-scripts" and convertFileSrc(absPath) so relative resources resolve beside the file; privileged pages fall back to Open in browser.
+ * Parent keys it by selectedRelPath so the markdown source toggle resets on file switch.
  */
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";

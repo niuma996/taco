@@ -1,12 +1,6 @@
 /**
- * Turns an SDK send failure into a `SendOutboundResult`.
- *
- * Neither SDK distinguishes "try again" from "never going to work" in its
- * types alone, so this reads the shapes they do expose (`code`, `httpStatus`,
- * `errcode`, node error codes) and falls back to *retryable*. Retrying a send
- * that cannot succeed costs a few backoff slots and ends in `retryExhausted`;
- * giving up on one that could have succeeded loses the message. The default
- * errs toward the cheaper mistake.
+ * Maps SDK send failure to SendOutboundResult by reading exposed codes (code, httpStatus, errcode, node error codes); falls back to retryable.
+ * Errs toward retrying: false retry ends in retryExhausted (cheap), false give-up loses the message (costly).
  */
 
 import type { SendOutboundResult } from "../contract.ts";

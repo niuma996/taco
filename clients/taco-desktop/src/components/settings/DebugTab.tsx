@@ -1,16 +1,7 @@
 /**
- * DebugTab — Settings drawer Debug tab. Two toggles:
- *  - debugMode: drives the in-memory LLM Dump panel via TACO_DEBUG_LLM_PAYLOAD=1.
- *    The toggle takes effect only after "Apply & Restart" (dispose + re-ensure).
- *  - llmDumpToFile: second opt-in that also appends the same `[taco:llm]`
- *    lines to `~/.taco/logs/llm-dump.log` (owner-only, 10 MiB rotation × 3
- *    retained). Hidden unless `debugMode` is on — without debugMode there
- *    are no `[taco:llm]` lines to tee. Same restart gate as debugMode.
- *
- * The on-disk `[taco:llm]` mirror lives in `~/.taco/desktop.json` so the
- * Rust host can read it at spawn time without crossing the WebView
- * boundary. Rust applies the filter in its stderr reader — the sidecar
- * is unaware of this toggle.
+ * DebugTab — debugMode toggle (TACO_DEBUG_LLM_PAYLOAD=1 LLM Dump panel) and llmDumpToFile toggle, both gated on Apply & Restart.
+ * llmDumpToFile mirrors [taco:llm] lines to ~/.taco/logs/llm-dump.log (owner-only, 10 MiB x3 rotation), shown only when debugMode is on.
+ * Persisted in ~/.taco/desktop.json so Rust reads it at spawn and filters stderr lines itself; sidecar never sees this toggle.
  */
 
 import { useEffect, useState } from "react";

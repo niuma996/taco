@@ -1,14 +1,7 @@
 /**
- * End-to-end: ACP as the subagent side.
- *
- * A real daemon runs a real session whose model calls the `agent` tool; the
- * acp engine then spawns a real external ACP agent process (separate OS
- * process, own model call) and the answer reaches the parent session.
- *
- * The acp definition lives in the global scope only ($TACO_HOME/agents),
- * because an acp definition names a command to spawn.
- *
- *   TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 node packages/acp/tests/e2e/acpSubagentFlow.mjs
+ * ACP-as-subagent end-to-end: real daemon session calls agent tool → acp engine spawns separate external ACP agent process (own model call) → answer returns to parent.
+ * acp agent definition lives only in global $TACO_HOME/agents (names a command to spawn).
+ * Run: TACO_E2E_MODEL_BASE_URL=http://127.0.0.1:15721 node packages/acp/tests/e2e/acpSubagentFlow.mjs
  */
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

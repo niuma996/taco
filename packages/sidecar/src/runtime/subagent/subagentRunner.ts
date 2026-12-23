@@ -1,14 +1,6 @@
 /**
- * Run an attached subagent to completion and report its result.
- *
- * Split out of `AgentSpawner` because it is a self-contained sequence over one
- * already-attached session: the turn cap is local state, and the only thing it
- * needs from the spawner is a way to read the child's last assistant text.
- *
- * `readLastAssistantText` is used only on the settle paths (final answer, or the
- * partial answer left by a capped run). Per-turn progress reads the assistant
- * message off the `turn_end` event instead, so a running subagent adds no
- * session reads.
+ * runAttachedSubagent — runs already-attached subagent to completion (local turn-cap state, split from AgentSpawner; only spawner dependency is reading child's last assistant text).
+ * readLastAssistantText used only on settle paths (final or capped partial); per-turn progress reads turn_end event message (zero session reads during run).
  */
 
 import type { AgentToolDetails, SessionId, SubagentProgressDetails } from "@taco-ai/protocol";

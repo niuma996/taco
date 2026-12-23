@@ -1,13 +1,6 @@
 /**
- * CheckpointsPane — restore-point list and restore action.
- *
- * Rendered when `mainView === "checkpoints"`. The pane is purely view; the
- * sidecar fetch + restore live in useCheckpointsPane. Restore must be
- * confirmed: it is destructive, even with the auto-protection snapshot.
- *
- * Sessions must be active for restore — otherwise the protection snapshot
- * would land in a phantom session. The hook passes the current session id
- * through and the pane disables the action when it is missing.
+ * CheckpointsPane — pure view for restore-point list (shown at mainView==='checkpoints'); fetch/restore in useCheckpointsPane.
+ * Restore is destructive and confirmed, and requires an active session id so protection snapshot never lands in phantom session (disabled otherwise).
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";

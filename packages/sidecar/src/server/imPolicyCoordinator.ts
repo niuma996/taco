@@ -87,14 +87,8 @@ export class ImPolicyCoordinator {
     }
 
     /**
-     * Drop every cached IM workspace for a channel after an admin policy write.
-     * Enqueues `im.workspaces_invalidated` notices BEFORE disposing each
-     * workspace so frames reach clients before session events and listeners are
-     * torn down.
-     *
-     * TRADEOFF: this releases attached sessions and interrupts any in-flight
-     * turn on those workspaces. Acceptable for a low-frequency admin action;
-     * must not be wired into a hot path (e.g. every inbound message).
+     * invalidateWorkspaces — drops cached IM workspaces for channel after admin policy write: enqueues im.workspaces_invalidated notices BEFORE disposing so clients get notice before listeners torn down.
+     * Tradeoff: releases attached sessions and interrupts in-flight turns (acceptable for rare admin action, never wire to hot path).
      */
     async invalidateWorkspaces(channelId: string): Promise<void> {
         const keys = this.deps.channelRegistry.workspacesForChannel(channelId);

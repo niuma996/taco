@@ -1,16 +1,6 @@
 /**
- * Scheduler types — persisted job definitions + their in-flight history.
- *
- * Jobs live as one JSON file per id under $TACO_HOME/jobs/<id>.json — the
- * durable contract between the UI and the daemon. The UI writes through
- * `jobs.*` RPCs, which reload the schedule immediately; there is no filesystem
- * watcher, so a hand-edited file takes effect only after a restart.
- *
- * History is a 20-entry ring in the same JSON. A `<id>.lock` file keeps one
- * job's fires from overlapping. `run_on_startup` (snake_case — the JSON is the
- * user-facing contract) governs catch-up on restart. When true, an enabled
- * job replays one missed fire or runs once at boot if it has never run;
- * when false, neither startup run is requested.
+ * Job persisted types — one JSON per id under $TACO_HOME/jobs/<id>.json (UI writes via jobs.* RPCs which reload schedule immediately; no fs watcher so hand edits apply on restart).
+ * History 20-entry ring in same JSON; <id>.lock prevents overlapping fires; run_on_startup governs restart catch-up (true: replay one missed or run once if never run; false: neither).
  */
 
 import type {

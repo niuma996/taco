@@ -1,21 +1,7 @@
 #!/usr/bin/env node
 /**
- * archiveRuntime.mjs — 把 buildRuntime.mjs 产出的 runtime 目录打包成可分发的 tar.gz / zip。
- *
- * 产物放在 packages/sidecar/dist/archives/:
- *   macOS / Linux → taco-sidecar-<version>-<triple>.tar.gz
- *   Windows       → taco-sidecar-<version>-<triple>.zip
- *
- * Host tooling requirement:
- *   - macOS / Linux: `tar` (BSD on macOS, GNU on Linux). All macOS/Linux
- *     runners ship this in /usr/bin by default.
- *   - Windows: `tar -a -cf` (PowerShell / Git for Windows ship tar.exe
- *     that supports `tar -a -cf <name>.zip …` to emit real zip archives).
- *     The default windows-2022 runner does not provide the GNU `zip`
- *     utility, so this script uses `tar -a` instead of `zip` so CI does
- *     not need an extra `choco install zip` step. Local Windows builds
- *     can still install `zip` and override `taco-archive-tool=zip` if
- *     they prefer the legacy formatter.
+ * archiveRuntime.mjs — packs buildRuntime runtime dir into packages/sidecar/dist/archives/taco-sidecar-<version>-<triple>.tar.gz (macOS/Linux) or .zip (Windows).
+ * Uses system tar (macOS BSD / Linux GNU); on Windows uses `tar -a -cf` for real zip since windows-2022 runner lacks GNU zip (no choco install needed; local override taco-archive-tool=zip supported).
  */
 
 import { execSync } from "node:child_process";

@@ -1,19 +1,6 @@
 /**
- * providers.listModels — top-level RPC that fetches the remote model catalog
- * so the settings UI can suggest ids.
- *
- * Two param shapes:
- * - `{ baseUrl, api, apiKey }` — custom-provider form; the key travels in
- *   params and is never persisted, logged, or echoed back.
- * - `{ providerId }` — already-saved provider (built-in or custom); baseUrl/api
- *   resolve via the registered provider and the key comes from the process
- *   ProviderKeyStore, so plaintext keys never cross the wire.
- *
- * Protocol coverage: every protocol shares one model catalog — OpenAI-family
- * ({baseUrl}/models, Bearer) and Anthropic ({baseUrl}/v1/models, x-api-key).
- * The `api` value only selects auth headers and the path prefix; it does not
- * gate discovery. Anthropic also honours a baseUrl already ending in /v1.
- * Response shape is parsed tolerantly by `extractModelIds`.
+ * providers.listModels — fetches remote model catalog for settings suggestions. Params: {baseUrl, api, apiKey} (custom form key never persisted/logged/echoed) or {providerId} (resolves baseUrl/api from registered provider and key from ProviderKeyStore so keys never cross wire).
+ * All protocols support catalog discovery (OpenAI {baseUrl}/models Bearer, Anthropic {baseUrl}/v1/models x-api-key honoring trailing /v1); api only selects auth/path, response parsed tolerantly by extractModelIds.
  */
 
 import type {

@@ -1,19 +1,6 @@
 /**
- * useAutoClearError — one transient error slot for a pane.
- *
- * Panes surface RPC failures as a message that disappears on its own, so the
- * user isn't left dismissing stale banners after the next action already
- * succeeded. This centralizes three behaviours that were previously copied per
- * hook and had drifted apart:
- *
- *  - `unknown` → string via an `instanceof Error` check. A bare
- *    `(e as Error).message` renders "undefined" when a non-Error is thrown
- *    (a rejected string, a DOMException-like object), which is worse than the
- *    stringified value.
- *  - a single pending timer: a second failure restarts the window instead of
- *    letting the first one's timer clear the newer message early.
- *  - cleanup on unmount, so a pane closed inside the window doesn't set state
- *    on an unmounted component.
+ * useAutoClearError — one auto-expiring transient error slot per pane.
+ * Normalizes unknown thrown values via instanceof Error (never renders 'undefined' for rejected strings/objects), restarts single pending timer on new error so old timer can't clear newer message, and cleans timer on unmount.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

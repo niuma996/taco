@@ -1,14 +1,6 @@
 /**
- * MIME detection for attachments.
- *
- * Whether a file travels as an image block is decided from its bytes, not its
- * name or the type the client declared: a renamed `.png` that is really an
- * executable must not be sent to a provider as an image, and a screenshot
- * pasted without an extension still is one. Extensions only label the rest.
- *
- * Only the raster formats model providers accept as image input are sniffed.
- * SVG is deliberately a plain file here: providers reject it, and it can
- * carry script.
+ * Attachment MIME detection sniffs bytes, not name/declared type (renamed executable can't be sent as image; extensionless screenshot still is); extensions label non-images only.
+ * Only provider-accepted raster formats sniffed; SVG treated as plain file (rejected by providers, can carry script).
  */
 
 import { open } from "node:fs/promises";

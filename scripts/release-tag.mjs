@@ -1,23 +1,8 @@
 #!/usr/bin/env node
 /**
- * release-tag.mjs — move desktop-v* and sidecar-v* tags to HEAD and push.
- *
- * Tags are force-moved because the release pipeline overwrites the version
- * at publish time; the workflow's `git checkout --` only restores manifests,
- * not the tag. Defaults to dry-run; pass `--push` to actually push. Refuses
- * a dirty working tree unless `--allow-dirty` is passed.
- *
- * Scope:
- *   - desktop-v* → publish a GitHub Release with the Tauri bundle (DMG,
- *     exe, portable) — the Releases page is the canonical home for binaries.
- *   - sidecar-v* → only push the tag so `release-sidecar.yml` runs and
- *     publishes npm packages. Do NOT create a GitHub Release — the sidecar
- *     has no binary artifacts, and an empty Release page is noise.
- *
- * Usage:
- *   node scripts/release-tag.mjs 0.1.1              # dry-run
- *   node scripts/release-tag.mjs 0.1.1 --push       # force-move + push
- *   node scripts/release-tag.mjs 0.1.1 --allow-dirty
+ * release-tag.mjs — force-moves desktop-v* / sidecar-v* tags to HEAD and pushes (pipeline overwrites version at publish; defaults dry-run, --push to push, --allow-dirty for dirty tree).
+ * Scope: desktop-v* → GitHub Release with Tauri bundles; sidecar-v* → tag push ONLY (npm publish via release-sidecar.yml; never create empty GitHub Release).
+ * Usage: node scripts/release-tag.mjs 0.1.1 [--push] [--allow-dirty]
  */
 
 import { spawnSync } from "node:child_process";

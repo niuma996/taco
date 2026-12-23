@@ -1,13 +1,6 @@
 /**
- * PolicyExecutionDirPicker — the three ways a channel's tools pick a
- * working directory.
- *
- * One choice, one meaning: the previous model split this into a "binding"
- * plus a "per-chat scratch" flag, so two independent settings could both
- * claim the same outcome.
- *
- * Rendered as the same dropdown as the other policy fields; the custom mode
- * reveals a path input below it.
+ * PolicyExecutionDirPicker — single dropdown for a channel's tool working-directory mode (replaces old split binding + per-chat scratch flag).
+ * Custom mode reveals a path input below the dropdown.
  */
 
 import type { ImExecutionDir, ImExecutionDirMode } from "@taco-ai/protocol";

@@ -1,13 +1,6 @@
 /**
- * Sidebar — workspace session list with rename/delete actions.
- *
- * Pure view: takes WorkspaceState, the search API and callbacks; holds only
- * the search box's open state. Always mounted in the chat view — collapse is
- * a CSS width transition driven by .layout[data-sidebar-collapsed], so the
- * list wipes in/out and keeps its scroll position across toggles.
- *
- * While a query is active the list shows the server's matches instead of the
- * workspace's sessions, and "load more" pages through those matches.
+ * Sidebar — workspace session list with rename/delete; pure view holding only search box open state.
+ * Always mounted (collapse via .layout[data-sidebar-collapsed] CSS width transition keeps scroll position). Active search query shows server matches with paginated load more.
  */
 
 import { Plus } from "lucide-react";

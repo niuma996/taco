@@ -1,20 +1,8 @@
 /**
- * PDF text extraction for the `read` tool.
- *
- * pi TextDecodes every non-image file, so a PDF arrives as mojibake. unpdf
- * parses the structure instead and returns the document's text layer.
- *
- * Three rules the implementation must keep:
- *
- *  - Always go through `getDocumentProxy` and hand the proxy to `extractText`.
- *    unpdf's raw-bytes path transfers the buffer to the PDF.js worker and
- *    throws `Cannot transfer object of unsupported type` on Node.
- *  - PDF.js takes ownership of the buffer it is given and detaches it, so the
- *    caller's bytes are never handed over directly — a second read of the
- *    same array would fail.
- *  - CMap and standard-font files live next to the bundle. Without them a
- *    CJK document loses characters silently, and a release has no
- *    node_modules to resolve `pdfjs-dist` against.
+ * PDF text extraction via unpdf (pi decodes PDFs as UTF-8 mojibake). Three invariants:
+ * 1. Always getDocumentProxy handed to extractText (raw-bytes path transfers buffer to PDF.js worker and throws 'Cannot transfer object of unsupported type' on Node).
+ * 2. PDF.js detaches buffers it owns — pass a copy, never caller's original array (second read would fail).
+ * 3. CMaps/standard fonts live beside bundle (unbundled release lacks node_modules; without them CJK text silently drops).
  */
 
 import { existsSync } from "node:fs";

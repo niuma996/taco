@@ -1,14 +1,6 @@
 /**
- * File-backed Work store: `<root>/<workId>/work.json` is the authoritative
- * snapshot, `results/<resultId>.json` holds the immutable answer.
- *
- * The write path is the same shape as `scheduler/store.ts`: one in-memory
- * queue per id, a unique temp file, then `rename`. That survives a crashed
- * process leaving a half-written file; it does not promise durability across
- * power loss (no fsync), which this ledger does not claim.
- *
- * Every path is derived from an id that passed `assertSafeWorkId`. No RPC
- * accepts a path.
+ * WorkStore — file-backed store: <root>/<workId>/work.json authoritative snapshot, results/<resultId>.json immutable answer.
+ * Per-id in-memory queue + unique temp + rename (survives mid-write process crash; no power-loss fsync claim). All paths derived from assertSafeWorkId-checked ids (no RPC path input).
  */
 
 import { createHash } from "node:crypto";
@@ -137,14 +129,8 @@ export class WorkStore {
     }
 
     /**
-     * Serialized read-modify-write. Returning `undefined` from the update leaves
-     * the record as it is.
-     *
-     * `changed` says whether a write happened. Callers must use it rather than
-     * truthiness of `record`: a declined update still resolves with the current
-     * snapshot (so a caller can read what blocked it), and acting on that
-     * snapshot as if this call succeeded is how a no-op settle used to fire a
-     * push and drop its delivery intent.
+     * WorkStore.mutate — serialized read-modify-write (undefined return leaves record unchanged).
+     * Callers must check `changed` not truthiness of `record`: declined update still resolves with current snapshot (returning what's blocking); treating it as success caused no-op settle to fire push and drop delivery intent.
      */
     async mutate(
         workId: string,

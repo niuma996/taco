@@ -299,21 +299,8 @@ export class SubagentSpawnCoordinator {
     }
 
     /**
-     * Push one persisted child message as pi-style events so the desktop panel
-     * streams it live. The registry routes by the facts cache (`noteSessionKind`),
-     * so the frame lands in `childMessagesBySubSessionId` as a subagent.
-     *
-     * Order matters, because the desktop reducer attaches each tool event to
-     * the *last assistant bubble*. pi always opens that bubble first; a
-     * `tool_start` that arrives with no bubble to land in is rendered as a
-     * plain fallback text row ("▶ Read", "✓ Grep: …") instead of a card. So an
-     * assistant message is replayed the way pi emits one:
-     *
-     *   message_start → message_end (text + thinking) → tool_start per call
-     *
-     * and a toolResult as `tool_end`, which then finds its card in that bubble.
-     * Both events carry the message's own timestamp — the reducer keys the
-     * bubble on it (`live-asst-<timestamp>`), and start and end must agree.
+     * pushChildMessages — replays persisted child message as pi-style session.event frames so desktop reducer renders proper tool cards (reducer attaches tool events to last assistant bubble; orphan tool_start renders plain fallback row).
+     * Replay order message_start → message_end (text+thinking) → tool_start per call, toolResult as tool_end. Both carry message's own timestamp (reducer keys bubble by live-asst-<timestamp>; start/end must match). Routed to childMessagesBySubSessionId via facts cache noteSessionKind.
      */
     private pushChildMessages(subSessionId: SessionId, m: AgentMessage): void {
         const emit = (event: object) =>

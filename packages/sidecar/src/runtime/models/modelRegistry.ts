@@ -1,12 +1,5 @@
 /**
- * ModelRegistry — model switching + availability view.
- *
- * pi-native design: built-in providers stay in the catalog permanently;
- * "available" is determined at request time by whether a key can be lazily
- * resolved. Keys come from `ProviderKeyStore` by provider id; adding a key
- * takes effect immediately without rebuilding the catalog.
- *
- * Custom providers (via `buildCustomProvider`) also stay in the catalog.
+ * ModelRegistry — model switching & availability view (pi-native: built-ins and custom providers stay in catalog permanently; availability resolved at request time via lazy key lookup in ProviderKeyStore by id, so adding key takes effect immediately without rebuilding catalog).
  */
 
 import type { MutableModels, Provider } from "@earendil-works/pi-ai";
@@ -91,14 +84,8 @@ export interface BuiltinProviderEntry {
 }
 
 /**
- * Built-in provider factory table (curated set + popular CN ones, pure
- * API-key auth).
- *
- * To add a provider: append a row here. All entries stay registered
- * permanently — see "pi-native design" in the file header. Keys are
- * resolved through `ProviderKeyStore` (CredentialStore) by id; no env-var
- * name mapping needed (so google→GEMINI / moonshotai→MOONSHOT and similar
- * name-mismatch issues do not arise).
+ * BUILTIN_PROVIDER_FACTORIES — curated built-in provider factory table (pure API-key auth, append row to add).
+ * All stay registered permanently; keys resolved by provider id via ProviderKeyStore (no env-var name mapping needed, avoiding google→GEMINI name mismatches).
  */
 const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
     { id: "anthropic", name: "Anthropic", factory: () => anthropicProvider() },
@@ -128,15 +115,8 @@ const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
 ];
 
 /**
- * Registers ALL built-in providers into the catalog (pi-native: permanent).
- *
- * `setProvider` is upsert-by-id and idempotent — the facade may call it
- * once during construction (to resolve `defaultModel`) and again from
- * ModelRegistry's constructor without conflict. No provider is ever deleted.
- *
- * `extraModels` / `hiddenModels` (global config `providerExtraModels` /
- * `providerHiddenModels`) are the user's list edits, applied via
- * `withModelEdits`.
+ * Registers all built-in providers via idempotent setProvider upsert-by-id (safe from facade construction and ModelRegistry constructor; none ever deleted).
+ * extraModels / hiddenModels global list edits applied via withModelEdits.
  */
 export function applyBuiltinProviders(
     models: MutableModels,
@@ -154,17 +134,8 @@ export function applyBuiltinProviders(
 }
 
 /**
- * The thinking level map an added model inherits, with one exception on the
- * anthropic-messages api. There pi sends `thinking: {type:"disabled"}` for a
- * reasoning model whenever a call omits a level, unless the map says "off"
- * is unsupported (`off: null`, the shape Anthropic's own catalog uses). The
- * Anthropic-compatible providers serve variants their catalog does not
- * describe, and MiniMax M3.1 answers that flag with HTTP 400 `requires
- * adaptive thinking`, so an added model there defaults "off" to null.
- *
- * Other apis keep the template's map untouched: on openai-completions,
- * openai-responses and google `off: null` suppresses the disable parameter,
- * and a user who turns thinking off would get a model that still thinks.
+ * Thinking-level inheritance for added models: on anthropic-messages default 'off' to null (unsupported) because pi otherwise sends thinking:{type:'disabled'} which providers like MiniMax M3.1 reject with 400 requires adaptive thinking (matches Anthropic own catalog off:null).
+ * Other APIs keep template map (off:null there suppresses disable param so off would still think).
  */
 function extraThinkingLevelMap(
     template: Model<Api>,
@@ -177,15 +148,8 @@ function extraThinkingLevelMap(
 }
 
 /**
- * The static model an added one inherits from: the first reasoning model on
- * the first model's api, else the first model. Catalog order is alphabetical,
- * so OpenAI's first entry is gpt-4 (no reasoning, an 8k cap) while a newly
- * added id is almost always a current, thinking model; `entry.reasoning`
- * still overrides for one that is not.
- *
- * Deliberately not "the largest output cap": MiniMax would inherit M3's 512k
- * and send a max_tokens a smaller added model may reject. Every other
- * built-in already lists a reasoning model first, so only OpenAI changes.
+ * extraModelTemplate — static model an added model inherits from: first reasoning model on first model's api, else first model. Catalog alphabetical so OpenAI first is gpt-4 (non-reasoning, 8k cap) while new ids are usually thinking (entry.reasoning overrides).
+ * Not largest output cap (MiniMax added model could inherit M3's 512k and be rejected).
  */
 function extraModelTemplate(base: Provider): Model<Api> | undefined {
     const statics = base.getModels();
@@ -195,15 +159,8 @@ function extraModelTemplate(base: Provider): Model<Api> | undefined {
 }
 
 /**
- * Convert a user-added entry into a chat Model for a built-in provider.
- * `api`/`baseUrl` inherit from a template static model (extraModelTemplate)
- * so the new model streams through the same protocol implementation.
- *
- * `reasoning`, `maxTokens` and `compat` inherit from that template too. The
- * provider already knows whether its models think; overriding `reasoning:
- * false` for a thinking model leaves pi unable to send
- * `thinking: {type:"disabled"}`, and the provider then reasons by default —
- * spending the output budget on reasoning and returning no text.
+ * Convert user-added model entry to built-in chat Model inheriting api/baseUrl/reasoning/maxTokens/compat from extraModelTemplate.
+ * Inheriting reasoning avoids marking a thinking model false (which leaves pi unable to disable thinking → provider thinks by default and eats short output budget).
  */
 function toExtraModel(entry: CustomModelEntry, base: Provider): Model<Api> | undefined {
     const template = extraModelTemplate(base);
@@ -231,14 +188,8 @@ function toExtraModel(entry: CustomModelEntry, base: Provider): Model<Api> | und
 }
 
 /**
- * Apply the user's model-list edits to a built-in provider: drop hidden
- * static ids, append user-added entries. pi's Provider is a plain object
- * whose getModels/getAllModels are own properties, so a spread wrapper
- * overrides them while stream dispatch keeps the base closures.
- *
- * Hiding filters the static list only — a user-added entry that happens to
- * share a hidden static id survives, since extras and removals are
- * independent edits.
+ * withModelEdits — applies hidden/extra model edits to built-in Provider: spread wrapper overrides own getModels/getAllModels while keeping base closures.
+ * Hiding filters static list only; user extra sharing a hidden static id survives (extras and removals independent).
  */
 function withModelEdits(
     base: Provider,

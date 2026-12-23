@@ -1,19 +1,6 @@
 /**
- * Persisted per-workspace session metadata index.
- *
- * `SessionRegistry.hydrateSessionMetadata` fills the name/facts/activity/
- * message-count caches by streaming every line of a session's JSONL file.
- * Those caches are in-memory only, so a cold daemon pays one full scan per
- * session on the first `session.list` — with a few hundred sessions that is
- * the bulk of the desktop's cold-start wait, and it is proportional to the
- * total bytes on disk, not the page the client asked for.
- *
- * This module persists the scan results to one small JSON file per
- * workspace. An entry is trusted only when its recorded `modifiedAt` equals
- * the session file's current mtime (which `repo.list` already stats): every
- * mutation path — message append, rename, facts write — bumps mtime, and a
- * delete removes the file, so a match cannot serve stale data and a
- * mismatch simply falls back to rescanning that one file.
+ * Persisted per-workspace session metadata index — avoids cold-daemon full JSONL scan of every session on first session.list.
+ * Entries trusted only when recorded modifiedAt equals current file mtime (all mutations bump mtime, deletes remove file); mismatch rescans just that file.
  */
 
 import { createHash } from "node:crypto";

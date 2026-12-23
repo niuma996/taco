@@ -1,20 +1,8 @@
 #!/usr/bin/env node
 /**
- * syncPnpmStaging.mjs — copy the freshly-built dist/runtime/<triple>/ into
- * the installed @taco-ai/sidecar-<platform>/ package under node_modules.
- *
- * Why: `taco install` writes a launchd wrapper that points at
- * `node_modules/.pnpm/@taco-ai+sidecar-<platform>@<ver>/...` — that path
- * is resolved ONCE at install time and never re-resolved, while
- * `package:runtime` writes to packages/sidecar/dist/runtime/ which the
- * daemon does NOT see. Without this sync a developer who rebuilds the
- * sidecar ships new code only to the desktop's Tauri bundle; the
- * launchd-spawned daemon keeps running the old bundle and the client
- * shows "sidecar connected but sent no hello within 5s".
- *
- * Pass `--rebuild` to force `package:runtime` before syncing; a
- * src-vs-bundle mtime comparison is unreliable because esbuild doesn't
- * always retouch the bundle mtime on transitive dep changes.
+ * syncPnpmStaging.mjs — copies fresh dist/runtime/<triple>/ into installed node_modules @taco-ai/sidecar-<platform> package.
+ * `taco install` launchd wrapper hardcodes install-time .pnpm path, so without sync rebuilt sidecar code never reaches launchd daemon (client hangs 5s for hello).
+ * --rebuild forces package:runtime first (esbuild may not retouch mtime on transitive changes).
  */
 
 import { spawnSync } from "node:child_process";

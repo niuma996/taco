@@ -1,18 +1,7 @@
 /**
- * Run one subagent turn on the user's local Claude Code CLI via the Agent SDK.
- *
- * Counterpart to `runAttachedSubagent` for `runtime: claude-code`: no pi
- * harness, so this drives the SDK stream and persists the transcript into the
- * child session. Never throws.
- *
- * taco only launches Claude Code; what the child may do is Claude Code's own
- * permission system's call. `permissionPrompts: "none"` denies every prompt
- * in-process — taco has no surface to answer one — and `disallowedTools` keeps
- * a definition's tool list from re-adding AskUserQuestion. `settingSources:
- * ["user"]` lets the CLI find the user's login; `strictMcpConfig` keeps their
- * MCP servers out. The env drops provider keys injected by taco; user-supplied
- * env keys remain. Files Claude Code writes bypass taco's file tools, so
- * checkpoints miss them.
+ * claudeCodeRunner — runs one claude-code subagent turn on local Claude Code CLI via Agent SDK (counterpart to runAttachedSubagent; no pi harness, drives SDK stream and persists child transcript; never throws).
+ * Permission handled by Claude Code: permissionPrompts:'none' denies prompts in-process (taco has no answer UI), disallowedTools blocks AskUserQuestion re-add, settingSources:['user'] for user login with strictMcpConfig excluding user MCP servers.
+ * Env drops taco-injected provider keys (keeps user keys); Claude-written files bypass taco tools so checkpoints miss them.
  */
 
 import { randomUUID } from "node:crypto";

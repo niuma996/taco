@@ -2,19 +2,8 @@
 // tsx process (each file previously paid its own startup cost).
 
 /**
- * AgentSpawner.spawnSubagent — `background: true` branch.
- *
- * Covered without a real LLM harness (executeSubagentSession is stubbed, same
- * technique agentSpawner.resume.test.ts uses for runResume):
- *  - immediate return with a session id, before the stubbed run resolves
- *  - the deferred run's result reaches deliverSubagentResult once it settles
- *  - concurrency gate rejects a ninth unresolved background launch,
- *    without creating a child session
- *  - timeout aborts the child's signal once the wall-clock budget elapses
- *
- * Not covered here: the real executeSubagentSession → subagentRunner path
- * (exercised by workspace.subagent.test.ts / subagentRunner.test.ts) and the
- * real deliverSubagentResult sequence (subagentDelivery.test.ts).
+ * AgentSpawner background:true branch tests (executeSubagentSession stubbed, no real LLM): immediate return before run settles, deferred result delivered once, concurrency gate rejecting 9th unresolved background launch without child session, wall-clock timeout aborting signal.
+ * Real runner/delivery sequences covered by workspace.subagent/subagentRunner/subagentDelivery suites.
  */
 
 import assert from "node:assert/strict";
@@ -329,16 +318,8 @@ describe("AgentSpawner.spawnSubagent — background", () => {
         }
     });
 
-    // Delivery needs the parent's live AttachedSession, and there are normal
-    // states where that route is closed (parent mid-compaction, process
-    // restarted). The notice is recorded before the attempt and cleared only
-    // once it lands, so a failed delivery leaves a record to retry from.
-    // Also covers the fix for the outer .catch previously treating any
-    // deliverSubagentResult throw as "the run failed": outcome/resultPath/
-    // description here can only come from the .then branch's own
-    // recordPending — the outer .catch's fallback always writes outcome
-    // "error" with no resultPath, so seeing "completed" + a real path proves
-    // delivery failures no longer fall through to that fallback.
+    // Delivery needs live parent AttachedSession (closed during compaction/restart); notice recorded before attempt, cleared only on landing so failed delivery leaves retry record.
+    // Also pins fix where outer .catch treated deliverSubagentResult throw as run failure: completed outcome + real resultPath can only come from .then recordPending (outer catch always writes error with no resultPath).
     it("keeps a pending record when delivery fails, and clears it when it succeeds", async () => {
         const registry = ws.sessionRegistry as unknown as {
             getAttached: (id: unknown) => unknown;
@@ -1167,17 +1148,8 @@ describe("WorkspaceRuntime.reloadAgentsNow", () => {
 });
 
 /**
- * AgentSpawner inherits parent instructions through a thunk, not a snapshot.
- *
- * `settings.write` → `server.refreshInstructions` → `updateInstructionsConfig`
- * re-renders `WorkspaceRuntime.parentInstructionsBlock`. AgentSpawner used to
- * copy that string at construction, so every subagent stayed pinned to the
- * startup config for the life of the process while the parent session picked
- * the change up on its next LLM call.
- *
- * The child's system prompt is captured by stubbing `attachChild` — spawn wraps
- * attach failures into `{ isError: true }`, so throwing from the stub lets us
- * read the prompt without a real LLM harness.
+ * AgentSpawner inherits instructions via thunk (settings.write → updateInstructionsConfig → parentInstructionsBlock), not construction-time snapshot that pinned children to startup config.
+ * Captures child prompt by stubbing attachChild to throw (spawn wraps attach failure as isError result — reads prompt without real LLM).
  */
 
 const defsInstructions: AgentDefinition[] = [
@@ -1269,20 +1241,8 @@ describe("AgentSpawner parent-instructions inheritance", () => {
 });
 
 /**
- * AgentSpawner.resumeSubagent — tests the validation paths that do not need
- * a real LLM harness.
- *
- * Covered:
- *  - missing subagent session id → error (openSession throws)
- *  - target session is not a subagent (kind !== "subagent") → error
- *  - parentSessionId mismatch → error (cross-parent isolation)
- *  - single-flight: concurrent resumeSubagent on the same subSessionId shares
- *    one in-flight promise
- *
- * Not covered here (require a real harness with model): the happy-path run
- * against an attached child session. The narrow validation branches are the
- * ones most likely to regress silently — the happy path is exercised by the
- * end-to-end subagent smoke tests.
+ * resumeSubagent validation tests (no LLM): missing id, non-subagent kind, parentSessionId mismatch (cross-parent isolation), and single-flight sharing one promise on concurrent resume.
+ * Real-harness happy path covered by e2e subagent smoke tests.
  */
 
 const defsResume: AgentDefinition[] = [
@@ -1530,17 +1490,7 @@ describe("AgentSpawner.resumeSubagent — validation", () => {
 });
 
 /**
- * AgentSpawner.spawnSkillSubagent — inlineOnly guard.
- *
- * Second-line defense: SkillTool already rejects inlineOnly skills in
- * subagent mode, but a future caller (extension, hook) could reach
- * `spawnSkillSubagent` directly. The spawner must fail closed regardless of
- * who calls in.
- *
- * Only the validation branch is exercised here — the happy path requires a
- * real harness with a model, which the end-to-end subagent smoke tests
- * already cover. This test focuses on the inlineOnly short-circuit, which is
- * the path most likely to regress silently if someone removes the guard.
+ * spawnSkillSubagent inlineOnly guard (second-line defense behind SkillTool rejection, fail-closed against direct future callers). Tests only inlineOnly short-circuit; happy path covered by e2e subagent smoke tests.
  */
 
 const defsSkill: AgentDefinition[] = [
@@ -1620,19 +1570,8 @@ describe("AgentSpawner.spawnSkillSubagent — inlineOnly guard", () => {
 });
 
 /**
- * AgentSpawner reads the parent toolset through a thunk, not a snapshot.
- *
- * `WorkspaceRuntime.refreshToolset()` replaces `this.tools` per turn (IM
- * policy grants, extension changes). AgentSpawner used to copy that array at
- * construction (`getTools: () => this.tools` was `tools: this.tools`), so a
- * tool granted to the parent after the workspace was built stayed invisible
- * to every subagent for the life of the process, even though the parent
- * session itself picked the grant up on its next turn.
- *
- * The child's tool list is captured by stubbing `attachChild` — spawn wraps
- * attach failures into `{ isError: true }`, so throwing from the stub lets us
- * read the tools without a real LLM harness (same technique as
- * agentSpawner.instructionsThunk.test.ts).
+ * AgentSpawner reads parent toolset via thunk (refreshToolset replaces this.tools per turn; construction snapshot previously hid later tool grants from subagents for process life).
+ * Captures child tools by stubbing attachChild to throw (same attach-failure-isError technique).
  */
 
 const defsTools: AgentDefinition[] = [

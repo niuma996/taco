@@ -29,15 +29,8 @@ import type { WorkspaceAssociationKey } from "./workspace.js";
 
 // Push event payloads
 
-/*
- * `PushMethods` categories — stable wire strings, never renamed or reused.
- * - streaming/lifecycle: `session.event`, `session.tool_call_*`,
- *   `session.attached`/`_error`/`_deleted`,
- *   `session.compaction_started` / `_finished`
- * - workspace-dimension: `models.changed`, `channels.status_changed`,
- *   `channels.conversations_changed`
- * - reverse-request: `command_permission.requested` / `_resolved`, `subagent.spawned`,
- *   invalidate: `tasks.updated`, `plan.state.updated`
+/**
+ * PushMethods stable wire strings (never renamed/reused): streaming/lifecycle (session.event, tool_call_*, attached/_error/_deleted, compaction_started/_finished), workspace dimension (models/channels changes), reverse-request (command_permission.*, subagent.spawned) and invalidate (tasks/plan updates).
  */
 
 /*
@@ -116,16 +109,7 @@ export const PushMethods = {
      */
     SessionDeleted: "session.deleted",
     /**
-     * Emitted whenever a session's title actually changes on disk, whatever
-     * set it: the LLM title summary (re-derived after each completed run, so
-     * it lands well after the `session.prompt` RPC has returned and no
-     * in-flight response can carry it), the truncation placeholder, or an
-     * explicit `session.rename`. A rename's own caller already knows the
-     * name, but a second client window on the same session does not — so the
-     * push is unconditional rather than filtered by source. A write that
-     * resolves to the name already stored emits nothing. Carries the new name
-     * so a client patches its session list in place instead of re-pulling
-     * `session.list`.
+     * session.renamed emitted whenever stored title changes on disk (LLM summary after run completion, truncation placeholder, session.rename). Unconditional across windows so second client updates without re-pulling session.list; unchanged name emits nothing; carries new name for in-place patch.
      */
     SessionRenamed: "session.renamed",
     /**
@@ -171,15 +155,8 @@ export const PushMethods = {
      */
     ImWorkspacesInvalidated: "im.workspaces_invalidated",
     /**
-     * Emitted when a workspace's associated-directory set changes. Workspace-
-     * dimensioned (no session): the frame's `workspace` field carries the
-     * affected workspace, so a channel-scoped change fans out to every
-     * conversation on that channel.
-     *
-     * Invalidate-not-delta, like ModelsChanged / ImPolicyChanged — the client
-     * re-pulls `workspace.resolveAssociations` to repopulate the editor. A
-     * change to the set can change what the model may write, so clients that
-     * show the current permissions need to learn about it without a poll.
+     * workspace.associations_changed — workspace-dimensioned push (no session) on associated-directory set change; channel-scoped change fans out to all channel conversations.
+     * Invalidate-not-delta (like ModelsChanged): client re-pulls workspace.resolveAssociations and refreshes permission UI without polling.
      */
     WorkspaceAssociationsChanged: "workspace.associations_changed",
     /**
@@ -213,15 +190,8 @@ export const PushMethods = {
 } as const;
 
 /**
- * `session.compaction_started` push params — emitted by the sidecar when a
- * compaction begins. Desktop marks the ContextIndicator "compacting" and
- * disables the composer (in ChatPane) for the duration.
- *
- * The client freeze is a UX affordance, not the safety mechanism: the sidecar
- * itself waits out an in-flight compaction before starting a turn and answers
- * `session_busy` if it never settles, so clients that ignore this frame are
- * still protected (the safety net is `session_busy` — see
- * `sessionTurn.ts:rethrowBusyAsSessionBusy`).
+ * session.compaction_started params — UI marks ContextIndicator compacting and disables composer.
+ * UX affordance, not safety mechanism: sidecar itself waits out in-flight compaction or answers session_busy (see sessionTurn.ts rethrowBusyAsSessionBusy), so ignoring clients stay protected.
  */
 export interface SessionCompactionStartedParams {
     cwd: WorkspaceId;
@@ -413,15 +383,8 @@ export type SubagentSpawnedParams = SubagentSpawnedPayload;
 export type SubagentStartedParams = SubagentStartedPayload;
 
 /**
- * `subagent.settled` params — runtime emits when a background subagent
- * reaches a terminal state. `outcome` is what the parent will be told; the
- * result text itself travels as an injected message, not here.
- *
- * Alias, not a separate shape: this used to redeclare the same fields as
- * `SubagentSettledPayload` (tools.ts) with a narrower `outcome` union that
- * silently dropped `"aborted"` — the wire value passed through untyped
- * because `EventEmitter.emit` doesn't check against either interface, so
- * `pnpm typecheck` couldn't catch the mismatch. One definition now.
+ * SubagentSettledParams — alias of SubagentSettledPayload (emitted on background subagent terminal state; outcome is summary for parent, result text arrives as injected message).
+ * Single shared shape prevents narrower outcome union silently dropping 'aborted' untyped by EventEmitter.emit.
  */
 export type SubagentSettledParams = SubagentSettledPayload;
 

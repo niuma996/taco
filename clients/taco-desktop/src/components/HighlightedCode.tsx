@@ -1,14 +1,6 @@
 /**
- * HighlightedCode — shiki-highlighted block with a plain-text fallback.
- *
- * Extracted from FilesPreviewPane so the file preview and the tool cards' raw
- * arguments share one highlighting path: the async load, the code/html pairing,
- * and the grammar-failure fallback are all things both need and neither should
- * reimplement.
- *
- * Emits shiki's dual-theme output (`--shiki-light` / `--shiki-dark`), which the
- * global `.shiki` rules in chatMarkdown.css already map to the active theme, so
- * switching themes needs no re-render.
+ * HighlightedCode — shared shiki block with plain-text fallback (file preview and tool-card raw args).
+ * Centralizes async load and grammar-failure fallback. Emits shiki dual-theme vars (--shiki-light/--shiki-dark) mapped by chatMarkdown.css, so theme switches need no re-render.
  */
 
 import { useEffect, useState } from "react";

@@ -1,18 +1,7 @@
 /**
- * PendingApprovalsPanel — shell approvals still awaiting a decision, across
- * every open workspace.
- *
- * The tool card is not a reliable surface for these. A background spawn's card
- * reports `ok` from the moment it launches, and the user usually leaves the
- * session that spawned it long before the child asks to run something — so the
- * request would otherwise sit invisible until the broker times it out. The
- * same holds across workspaces: an IM chat or another project can block while
- * the user is looking elsewhere, so the list is not scoped to the active one.
- *
- * The panel hangs off the topbar like the notification bell, not off the
- * window centre: an approval is something the user checks between other
- * tasks, and a centred modal takes over the window to say so. Resolving one
- * request drops it from the list and leaves the rest on screen.
+ * PendingApprovalsPanel — shell approvals awaiting decision across all open workspaces (background spawns' cards report ok immediately and cross-workspace requests stay invisible on tool cards).
+ * Hangs off topbar like notification bell rather than a center modal (approvals are checked between tasks).
+ * Resolving one drops it from the list and leaves the rest on screen.
  */
 
 import type { CommandPermissionRequest, CommandPermissionScope } from "@taco-ai/protocol";

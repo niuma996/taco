@@ -1,15 +1,6 @@
 /**
- * Register TACO's built-in tools.
- *
- *  - read / write / edit   — pi builtins
- *  - grep / glob           — context-aware search
- *  - shell                 — context-aware shell (platform-conditional)
- *  - agent / Skill         — per-session; main-session only
- *
- * The shared `TacoToolContext` (`tools/context.ts`) is injected by the
- * harness via `toolContext` and read by every tool that needs per-turn
- * state (workspace, call, actor). Tools no longer take constructor deps —
- * adding a new tool is a single-file change with no caller signature updates.
+ * Built-in tool registration: read/write/edit (pi builtins), grep/glob (search), shell (platform shell), agent/Skill (per-session main-only).
+ * Shared TacoToolContext injected by harness via toolContext for per-turn state (workspace, call, actor) instead of constructor deps — new tools are single-file changes without caller signature updates.
  */
 
 import type { TacoTool as ExtensionTool, TacoToolMetadata } from "@taco-ai/extension-api";

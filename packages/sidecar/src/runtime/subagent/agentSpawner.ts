@@ -128,16 +128,8 @@ export interface AgentSpawnerOptions {
      */
     readonly hideWorkspacePath?: boolean;
     /**
-     * Reads the parent's rendered instruction blocks (CLAUDE.md / AGENTS.md /
-     * DESIGN.md), appended as an `<instructions>` section to every child's
-     * rebuilt system prompt so the parent's project rules apply in the child
-     * session too. Returns "" when inheritance is disabled or no files resolved.
-     *
-     * A thunk, not a string: `WorkspaceRuntime.updateInstructionsConfig()`
-     * re-renders the block on `settings.write`, and a value captured at
-     * construction would pin children to the startup config for the process's
-     * lifetime while the parent picked up the change. Same reason
-     * `SessionRegistry` takes `getInstructionsConfig`.
+     * getParentInstructionsBlock thunk — parent's rendered instructions blocks appended to child system prompt so project rules apply (empty when disabled/unresolved).
+     * Thunk so updateInstructionsConfig on settings.write reaches children rather than pinning startup config for process lifetime.
      */
     readonly getParentInstructionsBlock?: () => string;
     /**
@@ -368,17 +360,7 @@ export class AgentSpawner extends EventEmitter {
     >;
 
     /**
-     * parentSessionId → set of parentToolCallIds whose subagent is still running.
-     *
-     * This is the authoritative liveness signal for an agent tool card. A history
-     * read cannot distinguish "subagent died with the process" from "subagent is
-     * still working" — both look like a toolCall with no toolResult on disk. This
-     * set answers that question: it lives in process memory, so it is necessarily
-     * empty for sessions whose run ended when a previous process exited, and
-     * necessarily populated for subagents actually in flight right now.
-     *
-     * Surfaced through `session.attach` so the desktop can expire orphaned cards
-     * without misfiring on live ones. See `inFlightAgentToolCallIds`.
+     * inFlight map (parentSessionId → running parentToolCallIds) — authoritative liveness signal for agent cards (history can't tell dead-with-process from still-running toolCall lacking toolResult). Memory-only → empty after prior process exit, populated for live runs. Surfaced via session.attach to expire orphaned cards safely.
      */
     private readonly inFlight: Map<SessionId, Set<string>>;
 
@@ -386,17 +368,8 @@ export class AgentSpawner extends EventEmitter {
     private readonly runLifecycle: SubagentRunLifecycle;
 
     /**
-     * Abort every running child of `parentSessionId` and wait for them to stop,
-     * giving up after `timeoutMs`.
-     *
-     * Aborting only fires the signal — the child harness unwinds asynchronously,
-     * and its session stays open until it does. A caller that goes on to delete
-     * the parent (and therefore the children's transcripts) has to wait for that
-     * window or pi's repo rejects the delete with "Session is open".
-     *
-     * Returns the children still running when the wait ended, so the caller can
-     * skip them rather than fail the whole operation over one slow child. On
-     * timeout this list is non-empty; on a clean stop it is empty.
+     * stopChildrenOf — aborts running children of parentSessionId and waits until stopped or timeoutMs.
+     * Signal only starts async harness unwind (session stays open until then); callers deleting parent transcripts must wait to avoid pi 'Session is open' error. Returns still-running children on timeout (caller skips them rather than failing whole operation).
      */
     async stopChildrenOf(parentSessionId: SessionId, timeoutMs = 5_000): Promise<SessionId[]> {
         return this.runLifecycle.stopChildrenOf(parentSessionId, timeoutMs);
@@ -475,15 +448,7 @@ export class AgentSpawner extends EventEmitter {
     }
 
     /**
-     * Core subagent execution: create session → emit spawned → attach harness →
-     * run prompt → extract result. Used by both spawnSubagent (agent tool) and
-     * runSkillSubagent (Skill tool subagent mode).
-     *
-     * Never throws — errors (including `repo.create` / attach failures) are
-     * wrapped in `{ isError: true }`. The background fire-and-forget chain
-     * in `spawnBackgroundSubagent` relies on this: `.then` always fires, so
-     * a launch failure still reaches the parent as an error notification
-     * instead of dying in `.catch` as a log line.
+     * executeSubagentSession — core child run (create → spawned → attach → prompt → extract result) shared by spawnSubagent and runSkillSubagent. Never throws (create/attach errors → isError result) so background .then delivery always sends parent error notification instead of dying in .catch.
      */
     async executeSubagentSession(args: SubagentSessionArgs): Promise<SubagentRunResult> {
         return this.spawnCoordinator.executeSubagentSession(args);
@@ -585,14 +550,7 @@ export class AgentSpawner extends EventEmitter {
     }
 
     /**
-     * Reads the child session's current branch and returns the concatenated
-     * text of the last assistant message, with an explicit empty flag so an
-     * empty reply is distinguishable from a reply that happens to contain the
-     * word "(empty response)".
-     *
-     * findEntriesOnBranch() (not findEntries()) anchors to the current leaf — findEntries
-     * returns the whole append log, which would surface text from a forked-off
-     * branch if the session ever gets one.
+     * extractLastAssistantText — last assistant text on current branch via findEntriesOnBranch (anchored to leaf, not whole append log findEntries which leaks forked-off branch text); explicit isEmpty flag distinguishes empty reply from literal '(empty response)' text.
      */
     private async extractLastAssistantText(
         sessionId: SessionId,
@@ -671,14 +629,8 @@ export class AgentSpawner extends EventEmitter {
     }
 
     /**
-     * Resume an existing subagent by `subSessionId`. The caller MUST be the
-     * same parent session that originally spawned it (verified via JSONL
-     * metadata). Concurrent calls with the same `subSessionId` share the
-     * single in-flight result.
-     *
-     * Re-applies the original agentType's role body + few-shots to the
-     * rebuilt system prompt, and subtracts already-consumed assistant
-     * messages from `maxTurns` so the turn cap continues across resumes.
+     * resumeSubagent — resumes subSessionId only if caller parentSessionId matches original JSONL metadata; concurrent resumes of same subSessionId share single in-flight result.
+     * Re-applies agentType role body + few-shots, subtracts consumed assistant messages from maxTurns so cap continues across resumes.
      */
     async resumeSubagent(args: {
         parentSessionId: SessionId;

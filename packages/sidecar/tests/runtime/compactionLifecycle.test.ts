@@ -1,18 +1,6 @@
 /**
- * Compaction lifecycle interlock — CompactionController → CompactionPushAdapter.
- *
- * Regression coverage for the gap that let the interlock rot silently: the
- * adapter's own unit tests feed the compaction event straight into
- * `handleSessionEvent`, so they passed while nothing in production ever
- * delivered it. pi dispatches `before_compaction` to hook handlers only, which
- * never reaches the event bus that feeds `session.event`.
- *
- * These tests drive the real controller and assert on what the adapter
- * observes, so a future regression in either half — or an upstream change to
- * pi's dispatch channels — fails here.
- *
- * The controller reacts to `run_end` and waits for lane idleness without
- * holding an idle-owner callback while it invokes `lane.compact()`.
+ * Compaction interlock tests — real CompactionController driving CompactionPushAdapter.
+ * Adapter unit tests fed events directly and passed while production bus never delivered (pi dispatches before_compaction only to hooks, not session.event bus). Real controller → adapter wiring catches regressions on either side or upstream channel changes; run_end check waits for lane idle without holding idle-owner during lane.compact().
  */
 
 import { strict as assert } from "node:assert";

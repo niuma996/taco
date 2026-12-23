@@ -17,15 +17,8 @@ export const PRODUCT_NAME_EDIT_GUIDANCE =
 const PRODUCT_NAME_MAX_CODE_POINTS = 80;
 
 /**
- * Characters a name may never contain:
- *  - control and format characters (which covers tabs, CR/LF and the bidi
- *    overrides);
- *  - the Unicode line and paragraph separators;
- *  - `<`, `>` and `{}` — a name is inserted into the system prompt, so
- *    these would let it open a section or a `{{template marker}}`.
- *
- * Checked before trimming, so a trailing newline is rejected rather than
- * silently trimmed away.
+ * FORBIDDEN chars for product name: control/format (Cc/Cf incl tabs, CR/LF, bidi overrides), line/para separators (Zl/Zp), < > {} (prevent section or {{template}} injection in prompt).
+ * Checked before trimming so trailing newline rejected rather than stripped.
  */
 const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>{}]/u;
 

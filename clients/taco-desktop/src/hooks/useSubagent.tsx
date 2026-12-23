@@ -1,12 +1,6 @@
 /**
- * SubagentContext — provides agentView (subagent tool card) with:
- *   - cwd: for `client.sessionHistory({ workspace: cwd, sessionId: subSessionId })`
- *   - loadSubagentHistory: reducer wrapper that writes back the history path
- *   - liveMessagesFor: reads the live UiMessage stream for a child session
- *
- * Only the minimal surface needed by agentView is exposed. Context value is
- * stabilized with useMemo to avoid re-rendering all messages on every provider
- * update.
+ * SubagentContext — minimal agentView surface: cwd (for client.sessionHistory), loadSubagentHistory (reducer writeback wrapper), liveMessagesFor (live UiMessage stream).
+ * Context value memoized with useMemo to avoid re-rendering all messages per provider update.
  */
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";

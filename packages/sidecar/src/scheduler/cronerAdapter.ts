@@ -1,12 +1,5 @@
 /**
- * Thin croner / setInterval adapter so the rest of the scheduler is
- * agnostic to which timer engine is in use. We isolate it here so a
- * croner major-version bump only touches one file, and so unit tests
- * can stub `scheduleNext` without depending on cron semantics.
- *
- * Croner exposes `{ stop, nextRun }` directly; setInterval doesn't, so
- * we wrap it in the same shape (nextRun for an interval is "now + ms",
- * which is approximate but correct enough for UI display).
+ * Thin timer adapter over croner / setInterval exposing { stop, nextRun } (interval nextRun approximated as now + ms for UI) so croner major bumps touch one file and tests stub scheduleNext without cron semantics.
  */
 
 import { Cron } from "croner";
@@ -38,20 +31,8 @@ export function scheduleNext(spec: ScheduleSpec, cb: () => void): ScheduledHandl
 }
 
 /**
- * Compute the next fire time strictly after `from`. For interval jobs
- * this is `from + interval.ms` (deterministic, timezone-free). For
- * cron jobs we instantiate a non-running `Cron` solely to call
- * `nextRun(from)` — the scheduler uses this to decide if a job missed a
- * fire window during downtime so the boot-replay path can replay it.
- *
- * Returns `undefined` when the schedule has no future fire (e.g. a cron
- * that already terminated, or an invalid spec). Callers treat that as
- * "no missed fire" rather than an error — a schedule that has run out
- * is its own terminal state.
- *
- * No scheduling side effects: croner starts an internal timer only when
- * a callback is supplied; we pass none, so this is safe to call from the
- * boot replay hot path.
+ * nextFireAfter — next fire strictly after from (interval: from+ms; cron: non-running Cron instance only calling nextRun(from)) used for downtime missed-fire replay.
+ * undefined when no future fire (callers treat as no missed fire, not error). No timer side effects (no callback passed to Cron).
  */
 export function nextFireAfter(spec: ScheduleSpec, from: Date): Date | undefined {
     if (spec.kind === "interval") {

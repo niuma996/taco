@@ -16,7 +16,8 @@ import { restrictOwnerSync } from "../lib/fsPermissions.ts";
 import { createLogger } from "../lib/logger.ts";
 
 const log = createLogger("config");
-const LOCK_TIMEOUT_MS = 1000;
+// Tests shorten lock timeouts via TACO_CONFIG_LOCK_TIMEOUT_MS to skip idle waits.
+const LOCK_TIMEOUT_MS = Number(process.env.TACO_CONFIG_LOCK_TIMEOUT_MS ?? 1000);
 const waitBuffer = new Int32Array(new SharedArrayBuffer(4));
 // Only finished transactions may retry cleanup; an active same-process lock stays exclusive.
 const pendingReleases = new Set<() => void>();

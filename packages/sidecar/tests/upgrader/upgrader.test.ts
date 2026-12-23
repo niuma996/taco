@@ -7,7 +7,7 @@ import type { UpgradeMarker } from "../../src/upgrader/orchestrator.ts";
 import { UpgradeOrchestrator, writeUpgradeMarker } from "../../src/upgrader/orchestrator.ts";
 
 // Marker read/write/clear primitives are covered by
-// `packages/shared/tests/daemonPaths.test.ts`; the orchestrator's use of them
+// `packages/shared/tests/nodeSupport.test.ts`; the orchestrator's use of them
 // is what this suite pins down.
 describe("orchestrator", () => {
     async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {

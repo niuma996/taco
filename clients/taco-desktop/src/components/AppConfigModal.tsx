@@ -1,12 +1,6 @@
 /**
- * AppConfigModal — the App-level assembly layer for the unified Configuration
- * Center modal.
- *
- * App owns the state machine (`useConfigModalState`) and the data every page
- * needs; this component only wires them together: the shell props, the
- * IM-target loading/error state, and the `renderSection` bridge into
- * `ConfigModalContent`. Keeping the wiring here keeps `App.tsx` about layout
- * and orchestration instead of a 50-line prop wall.
+ * AppConfigModal — App-level wiring for the unified Configuration Center modal.
+ * App owns state (useConfigModalState) and page data; this component wires shell props, IM-target load/error state, and renderSection into ConfigModalContent.
  */
 import type { ComponentProps } from "react";
 import type { ConfigModalState } from "../hooks/useConfigModalState";

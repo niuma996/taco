@@ -1,16 +1,7 @@
 /**
- * useRightPanelAutoOpen — pop the task or subagent panel open when the running
- * turn produces something new to watch, at most once per run.
- *
- * Arming is the whole design. Only a run observed *starting* in the session on
- * screen arms it, so attaching an old session (whose history, task list and
- * subagents all arrive asynchronously after the switch) never pops a panel.
- * The one exception is a session that did not exist a moment ago: "new chat"
- * leaves no active session, and the first send allocates one whose run is
- * already in flight by the time its id lands here.
- *
- * Once per run: a user who closes the panel is not interrupted again until the
- * next turn, and a parallel fan-out does not keep stealing the selection.
+ * useRightPanelAutoOpen — opens task/subagent panel on new output at most once per run.
+ * Armed only by a run observed starting in visible session (attaching old session never auto-opens), except brand-new session allocated on first send already running.
+ * Once per run: user close or fan-out doesn't re-trigger until next turn.
  */
 import { useEffect, useRef } from "react";
 import { type SubagentEntry, shouldAutoOpen, shouldAutoOpenTasks } from "../lib/chat/subagentList";

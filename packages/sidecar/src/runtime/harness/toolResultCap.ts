@@ -1,13 +1,6 @@
 /**
- * Size cap on every tool result before it is committed to the session.
- *
- * A single oversized result cannot be rescued by compaction: pi never splits
- * a run of tool results, so it lands whole in the retained tail, and the next
- * request overflows with nothing left to cut. Per-tool limits miss MCP tools
- * and anything added later, so the backstop sits at the harness boundary.
- *
- * Keeps head and tail — build and test output put the failure at the end,
- * search output puts the best matches at the start.
+ * Tool-result size cap before session commit: oversized single tool result can't be saved by compaction (pi never splits tool-result runs → retained whole in tail, next request overflows). Per-tool limits miss MCP/new tools, so harness boundary enforces backstop.
+ * Keeps head + tail (failures at end of build/test logs, best matches at start of search).
  */
 
 import type { ToolResultEvent, ToolResultPatch } from "@taco-ai/extension-api";

@@ -14,22 +14,9 @@ const UPWARD_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const DOWNWARD_KEYS = new Set(["ArrowDown", "PageDown", "End", " ", "Spacebar"]);
 
 /**
- * Keep a scroll container pinned to its bottom while content grows, unless the
- * user has scrolled up away from it. Snaps to the bottom on mount and whenever
- * `resetKey` changes, before the browser paints.
- *
- * The observers attach to the element itself, so the caller must keep the ref
- * on a node that unmounts with it — a forwarded ref from a never-unmounting
- * parent leaves the observers on a detached node after a conditional re-render.
- *
- * The follow re-arms near the bottom (at it, or within 80px) and drops only on
- * an upward move the user made — within a short window of a wheel, touch,
- * upward-key or scrollbar input.
- *
- * `pin` re-sticks and snaps immediately, clearing the unpin. `unpin` stops the
- * follow with no user input and outranks the near-bottom heuristic: the jump
- * sets scrollTop and the browser dispatches a scroll for it, which must not
- * re-arm the follow.
+ * Keeps scroll container pinned to bottom while content grows unless user scrolled up; snaps on mount and resetKey change before paint. Ref must stay on element (observers attach to node).
+ * Re-arms at bottom or within 80px only after near-bottom user input; unpins only on upward user move (wheel/touch/key/scrollbar window).
+ * pin re-sticks/snaps immediately and clears unpin; unpin stops follow regardless of near-bottom so programmatic scroll doesn't re-arm.
  */
 export function useStickToBottom(
     ref: RefObject<HTMLElement | null>,

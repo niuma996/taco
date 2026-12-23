@@ -1,17 +1,6 @@
 /**
- * jobs.* model tools — let the LLM manage its own scheduled jobs.
- *
- * Each tool is a thin self-RPC wrapper around the matching `jobs.*` RPC. The
- * harness injects the workspace + actor + call via `toolContext` (see
- * `tools/context.ts`); the schema only carries business fields, so the model
- * never has to know about the scope rule — the server enforces it once and
- * the tool just fills in the actor from context.
- *
- * Six tools (list / get / create / update / delete / runNow). `history`
- * deliberately has no tool counterpart: the model rarely needs past runs
- * during a session, and the UI surfaces history alongside the job list.
- *
- * See `memory.ts` for the same self-RPC pattern.
+ * jobs.* model tools — thin self-RPC wrappers over jobs.* RPCs. workspace + actor + call injected by harness via toolContext (schema carries only business fields so model never handles scope rules — server enforces once).
+ * Six tools (list/get/create/update/delete/runNow); history intentionally has no tool (rarely needed by model, UI surfaces it; saves context). Same self-RPC pattern as memory.ts.
  */
 
 import type { Job, SessionStrategy } from "@taco-ai/protocol";
@@ -267,18 +256,10 @@ function formatSchedule(job: Job): string {
     return `every ${job.schedule.ms}ms`;
 }
 
-/** Default `sessionStrategy` per actor kind:
--   - IM (channelId/peerId triple): `"reuse"` — every fire continues the
--     current channel conversation.
--   - IDE (fs workspace): `"pin"` — every fire reuses the job's dedicated
--     session; callers may explicitly choose `"new"` instead.
--   - undefined actor (admin / tests): `"pin"`.
--   The schema intentionally still lists `"new` / `"reuse` / `"pin` so the
--   model sees one vocabulary; the tool fills in the right default and
--   rejects mismatches with a clear message instead of silently falling
--   back. The dispatcher (`scheduler/dispatcher.ts`) enforces the same
--   rule server-side; the tool layer rejects earlier so the LLM never
--   has to round-trip a request that's known to fail. */
+/**
+ * defaultStrategyFor — default sessionStrategy by actor: IM → reuse (continue channel conversation), IDE or undefined admin → pin (dedicated session; callers may choose new).
+ * Schema keeps all three names for one vocabulary; tool fills default and rejects mismatches early (dispatcher also enforces server-side) so LLM never round-trips known-failing request.
+ */
 function defaultStrategyFor(ctx: TacoToolContext): SessionStrategy {
     if (!ctx.actor) return "pin";
     return ctx.actor.kind === "im" ? "reuse" : "pin";

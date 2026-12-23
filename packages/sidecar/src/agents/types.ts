@@ -8,57 +8,22 @@ import type { AgentToolDetails, SessionId } from "@taco-ai/protocol";
 import type { AgentHarnessToolUpdateCallback } from "../runtime/pi/types.ts";
 
 /**
- * Progress sink forwarded from a tool down to the subagent runner.
- *
- * Typed over `never`, not over a payload type: pi types a tool's updates as
- * carrying that tool's own result details, but the subagent-backed tools
- * (`agent`, `chatToAgent`, and subagent-mode `skill`) share one
- * payload shape, which is not assignable to each tool's own details type.
- * Contravariance makes every tool callback assignable to this sink; the runner
- * asserts the payload it publishes (see subagentRunner).
+ * SubagentProgressSink — progress sink from tool to subagent runner typed over never: agent/chatToAgent/skill-subagent share one payload shape not assignable to each tool's own details type, so contravariance over never makes all callbacks assignable (runner asserts published payload).
  */
 export type SubagentProgressSink = AgentHarnessToolUpdateCallback<never>;
 
 /**
- * How a subagent receives context from its parent session.
- *
- * - `independent` — a fresh session with no parent history. The default, and
- *   the only behavior before fork support. Correct for `explorer` /
- *   `verification`, whose value is a clean view uncolored by the parent's
- *   assumptions.
- * - `fork` — the subagent additionally sees a transcript of the parent
- *   conversation up to the fork point. Correct for roles that must judge a
- *   result against the intent that was discussed (e.g. `reviewer`).
- *
- * Fork passes context, not authority: the child's toolset, permissions, plan
- * state, and task store are all still built fresh for the child session.
+ * SubagentContextMode: independent (fresh session, no parent history; default; clean view for explorer/verification) vs fork (includes parent transcript up to fork point for intent-aware roles like reviewer).
+ * Fork passes context, not authority: child toolset, permissions, plan state, task store all built fresh.
  */
 export type SubagentContextMode = "independent" | "fork";
 
 /**
- * Which engine runs a subagent. Never model-visible: the model picks an agent
- * by name and the spawner dispatches on the definition's runtime.
- *
- * - `standard` — taco's own harness. The default when frontmatter omits it.
- * - `claude-code` — the whole run is delegated to the user's local Claude
- *   Code CLI through the Agent SDK: Claude Code's own tools and permission
- *   system rather than taco's, always `independent`. `chatToAgent` continues
- *   it through native resume when saved native session state is available;
- *   old display-only history without a native mapping cannot be restored.
- * - `codex` — the whole run is delegated to the Codex SDK (a pinned,
- *   lazily installed `@openai/codex-sdk`). Optional at runtime: a missing
- *   SDK surfaces an install/recovery path instead of a replacement session.
- *   `chatToAgent` input sent while a Codex run is active is queued durably
- *   and drained after the current turn settles — never a second concurrent
- *   SDK run on the same native thread.
- * - `acp` — the run is delegated to an external command that speaks Agent
- *   Client Protocol over stdio, spawned per run. taco gates it only through
- *   `session/request_permission` callbacks (see {@link AcpPermissionProfile})
- *   and its own fs handlers — a cooperative boundary, not a sandbox.
- *   Definitions are restricted to the global `$TACO_HOME/agents` scope: the
- *   command is arbitrary, so a workspace-cloned file must not be able to
- *   name one. `chatToAgent` continues it through `session/load` when the
- *   agent advertises `loadSession` and the native mapping was saved.
+ * SubagentRuntime engine (model never sees it; model picks agent name, spawner dispatches by definition runtime):
+ * standard — taco harness (default when frontmatter omits).
+ * claude-code — whole run via local Claude Code CLI Agent SDK (own tools/permissions, always independent); chatToAgent native resume when native session state saved (display-only history not restorable).
+ * codex — Codex SDK (pinned, lazy @openai/codex-sdk; missing SDK → install/recovery path); chatToAgent during active run queued durably and drained after turn settles (never concurrent runs on same thread).
+ * acp — external stdio ACP command per run, gated only via session/request_permission and fs handlers (cooperative, not sandbox); restricted to global $TACO_HOME/agents scope (arbitrary command must not come from workspace-cloned file); chatToAgent via session/load when loadSession advertised and mapping saved.
  */
 export type SubagentRuntime = "standard" | "claude-code" | "codex" | "acp";
 
@@ -91,15 +56,7 @@ export interface CodexAgentConfig {
 }
 
 /**
- * taco's gate over an ACP agent's `session/request_permission` callbacks,
- * keyed by the reported tool-call kind. Cooperative, not a sandbox: an agent
- * that never asks is never gated.
- *
- * - `read-only` (default) — allow read/search/fetch/think; deny everything
- *   else, including shell execution and unclassified tools.
- * - `workspace-write` — additionally allow edit/move/delete and unclassified
- *   tools (e.g. MCP-provided ones); still deny shell execution.
- * - `danger-full-access` — allow everything, including shell execution.
+ * ACP agent permission gate (session/request_permission by reported tool kind; cooperative, not sandbox). Default read-only (read/search/fetch/think; no shell/edits/unclassified); workspace-write (+edit/move/delete/unclassified, still no shell); danger-full-access (all incl shell).
  */
 export type AcpPermissionProfile = "read-only" | "workspace-write" | "danger-full-access";
 
@@ -231,14 +188,7 @@ export interface SubagentSpawnContext {
         /** Overrides the agent definition's `context` default when present. */
         context?: SubagentContextMode;
         /**
-         * Run the child without blocking this call. Defaults to `false`
-         * (today's behavior: await the child to completion). When `true`,
-         * `spawn` resolves as soon as the child session exists — `resultText`
-         * is empty and the real result is delivered later as an injected
-         * message in the parent session (see `subagentDelivery.ts`). The
-         * `signal` passed in this case is NOT used to cancel the child; the
-         * child gets its own timeout-driven `AbortController` instead, since
-         * a background run must outlive the parent turn that launched it.
+         * background option: default false (await child to completion). When true, spawn resolves once child session exists (resultText empty; real result later as injected parent message via subagentDelivery.ts); caller signal not used to cancel child (gets own timeout AbortController so background run outlives parent turn).
          */
         background?: boolean;
         signal?: AbortSignal;

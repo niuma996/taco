@@ -1,12 +1,5 @@
 /**
- * SidebarConfigDock — bottom floating island in the left sidebar.
- *
- * Surfaces:
- *  - Current outer mode indicator badge (Workspace / Channel / Bot);
- *  - 2×2 capability quick-launch buttons (Agents, Skills, Memory, Tools) with
- *    live effective counts from `useTargetCapabilityCounts`;
- *  - Unified "All settings & extensions" trigger (`⌘,` / `Ctrl+,`) carrying
- *    the update-available status dot.
+ * SidebarConfigDock — bottom floating island: outer mode badge, 2x2 capability buttons (Agents/Skills/Memory/Tools with useTargetCapabilityCounts), and settings trigger (⌘, / Ctrl+,) with update dot.
  */
 
 import { Bot, Brain, Settings, Sparkles, Wrench } from "lucide-react";

@@ -1,14 +1,6 @@
 /**
- * CopyButton — clipboard write with idle / copied / failed state.
- *
- * Single shared copy button: code-block headers (CodeBlockWithCopy) and the
- * per-message meta row (MessageMeta) both need the same `navigator.clipboard`
- * + `execCommand` fallback and the same icon-swap-on-success pattern, so the
- * state machine lives here; the shared writeToClipboard helper is reused by
- * session metadata actions as well.
- *
- * `labels` is required so the caller owns its own copy — the button stays
- * free of i18n coupling (this lives under `ui/`, which has no locale).
+ * CopyButton — shared clipboard button (idle/copied/failed icon swap) used by code-block headers and MessageMeta.
+ * Uses shared writeToClipboard helper (navigator.clipboard + hidden-textarea execCommand fallback). labels prop required so ui/ stays free of i18n coupling.
  */
 
 import { Check, Copy, X } from "lucide-react";

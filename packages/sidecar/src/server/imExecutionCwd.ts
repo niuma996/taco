@@ -1,16 +1,6 @@
 /**
- * Resolve where an IM workspace's tools actually run (executionCwd), given
- * the workspace policy. The session storage cwd is NEVER changed by this —
- * JsonlSessionRepo partitions JSONL by it, so it is fixed per workspace.
- *
- * The policy names one working directory per scope:
- * - `custom`: the configured absolute path, when it is a writable directory.
- * - `per-chat`: one directory per conversation.
- * - `shared`: one directory for the whole channel.
- *
- * A custom path that fails validation (missing dir, not a directory,
- * unwritable) falls back to the shared scratch with a `warning` so the caller
- * can log it.
+ * imExecutionCwd — resolves IM tool working directory by policy without ever changing session storage cwd (JsonlSessionRepo partitions by session cwd): custom (configured absolute dir if writable), per-chat (per conversation), shared (channel-wide).
+ * Invalid custom path (missing/not dir/unwritable) falls back to shared scratch with warning.
  */
 
 import { accessSync, constants, mkdirSync, realpathSync, statSync } from "node:fs";

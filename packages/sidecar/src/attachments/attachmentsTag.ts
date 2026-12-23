@@ -1,14 +1,6 @@
 /**
- * The `attachments` tag: how a message tells the model which files came with
- * it, and how the sidecar reads that back out to give clients chips to render.
- *
- *   <attachments>
- *   <file path="/abs/report.pdf" name="report.pdf" type="application/pdf" size="1234" kind="file"/>
- *   </attachments>
- *
- * The tag is the record. A client is never sent the raw tag (it is a hidden
- * tag); it gets the list this module parses out, so the text a client matches
- * its optimistic bubble against is the text the user typed.
+ * Hidden <attachments> tag format (<file path name type size kind/>) — record for model and parsed back for client chips.
+ * Raw tag never sent to client; client receives parsed list and matches optimistic bubble against user-typed text (excluding tag).
  */
 
 import type { MessageAttachment } from "@taco-ai/protocol";

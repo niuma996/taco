@@ -30,20 +30,7 @@ import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
 import { createTestWorkspace } from "../_helpers/testWorkspace.ts";
 
 /**
- * WorkspaceRuntime.reloadSkillsNow — unit-level coverage using a stub
- * `reloadSkills` callback (no real filesystem/chokidar involved; that's
- * covered separately by the real-chokidar describe below).
- *
- * Verifies the three things a hot reload is supposed to update:
- *  - `resources.skills` (skills.list RPC reads this)
- *  - `systemPrompt` (the baked <available_skills> section used by the next attach)
- *  - the live skill list SessionRegistry.getListingTools()'s skill tool resolves
- *
- * Also verifies the documented limitation: reload with no `reloadSkills`
- * callback configured (the constructor-test default) is a safe no-op, not a
- * throw — matters because `dispose()` and other paths call into a
- * WorkspaceRuntime that many existing tests construct without hot-reload
- * wiring at all.
+ * reloadSkillsNow unit tests with stub reloadSkills (real chokidar covered below): verifies resources.skills, baked systemPrompt <available_skills>, and live skill tool list all update; reload without callback is safe no-op (dispose etc. rely on it).
  */
 
 function mkSkill(name: string): TacoSkill {
@@ -228,16 +215,7 @@ describe("WorkspaceRuntime.reloadSkillsNow", () => {
 });
 
 /**
- * Real-filesystem, real-chokidar coverage for skill hot reload — the first
- * fs-watcher test in this codebase. Kept as a single targeted case rather
- * than a full suite: real fs event timing can be flaky in CI, so this only
- * proves the wiring (watch → debounce → reloadSkillsNow → resources.skills)
- * works end to end; the pure logic (dedup, frontmatter, prompt rebuild) is
- * covered by the reloadSkillsNow tests above and skillFrontmatter tests with
- * stub callbacks instead of a live watcher.
- *
- * Uses a bounded poll rather than a fixed sleep, since the debounce (300ms)
- * plus OS fs-event latency isn't perfectly deterministic.
+ * Single end-to-end real chokidar skill watcher test (watch → debounce → reloadSkillsNow → resources.skills wiring; pure logic covered by stub-callback tests above). Bounded poll rather than fixed sleep since 300ms debounce + OS event latency varies.
  */
 
 async function waitFor(
@@ -683,23 +661,8 @@ describe("WorkspaceRuntime — extension commandPermissionRules reach the broker
 });
 
 /**
- * WorkspaceRuntime's PermissionBroker is wired with a `resolveImPolicy()`
- * thunk, not a constructor-time snapshot of `commands`.
- *
- * Before this fix the broker was constructed with
- * `imCommandPolicy: () => imPolicy?.commands`, where `imPolicy` is the local
- * const captured at line 472 — before `resolveImPolicy` was assigned on line
- * 480. Tool assembly, by contrast, already called `this.resolveImPolicy()`
- * directly, so the two paths disagreed: a hand-edited `commands` block
- * (`mode: ask -> auto`, an `allow` rule) took effect for the next turn's
- * tool list but never for command evaluation on a live IM workspace.
- *
- * The test reads the broker's `imCommandPolicy` thunk via reflection on the
- * WorkspaceRuntime's public `permissionBroker` field, then flips the policy
- * the workspace resolves to and asserts the broker's thunk returns the new
- * `commands` object on the very next call. This is the exact line content
- * that matters: any future engineer closing over `imPolicy` again would
- * fail this assertion.
+ * PermissionBroker resolveImPolicy thunk wiring test — broker thunk reads live resolveImPolicy() rather than constructor-local imPolicy snapshot (tool assembly already read resolveImPolicy directly, so hand-edited commands took effect in tool list but not command evaluation).
+ * Reads broker's imCommandPolicy via permissionBroker reflection, flips policy and asserts thunk returns new commands next call.
  */
 
 const ASK_POLICY: ImWorkspacePolicy = {

@@ -1,19 +1,7 @@
 /**
- * useStableUserMessageGuide — the guide's loaded window with a stable identity.
- *
- * The chat re-renders on every streaming token, and the guide indexes the
- * loaded window's user messages. A new window object on every token would make
- * a memoized rail re-render with it, so the window is derived on every use and
- * the previous object is kept while its contents did not change: an assistant
- * token that leaves the guide alone leaves the rail alone.
- *
- * The comparison covers everything a preview shows — id, absolute message
- * index, ordinal, text and the images' type, data and mime type — plus the
- * session-wide total, so a changed or shifted user message still produces a
- * new value.
- *
- * A ref, not `useMemo`: React may drop a `useMemo` cache and recompute it,
- * which would break the very stability this hook exists to provide.
+ * useStableUserMessageGuide — stable-identity window object for memoized guide rail (token re-renders keep previous object while contents unchanged).
+ * Compares preview fields (id, absolute index, ordinal, text, image type/data/mime) plus session total so real changes still produce new object.
+ * Uses ref rather than useMemo because React may drop useMemo cache.
  */
 
 import { useRef } from "react";

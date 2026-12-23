@@ -1,15 +1,7 @@
 /**
- * Topic usage tracking — records when the model opens a topic file with the
- * `read` tool.
- *
- * Injection is not usage: the newest topics are in every turn's `<memory>`
- * block whether they matter or not. Opening the full file is the signal that
- * a topic was actually needed, so it is the read time dream's staleness
- * check uses. Times go to `.dream/usage.json`, never the topic frontmatter,
- * so tracking cannot bump `updatedAt` or reorder injection.
- *
- * Writes are batched: reads accumulate in memory and flush on a debounce,
- * so a turn that opens ten topics costs one file write.
+ * Topic usage tracking — records when model opens topic file via read tool (injection into <memory> is not usage).
+ * Writes to .dream/usage.json (never frontmatter, so never bumps updatedAt or reorders injection); read time drives staleness check.
+ * Writes debounced/batched in memory (10 reads in one turn → one file write).
  */
 
 import { basename, dirname, isAbsolute, resolve } from "node:path";

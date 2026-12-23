@@ -73,31 +73,15 @@ function readPackageVersion(): string {
 const UNKNOWN_VERSION = "0.0.0-unknown";
 
 /**
- * Thinking level for the sidecar's background one-shot calls (dream,
- * extraction, session titles, provider probes).
- *
- * pi's simple-stream adapters send `thinking: {type:"disabled"}` when a call
- * omits `reasoning` while the model is marked as reasoning; some providers
- * reject that flag outright (MiniMax M3.1: "requires adaptive thinking" →
- * HTTP 400, which surfaces as `stopReason:"error"` and no text). Asking for
- * the cheapest level instead makes such providers answer and keeps the
- * thinking budget bounded — pi adds the budget on top of `maxTokens`, so the
- * answer room survives. Non-reasoning models get undefined: pi omits the
- * thinking parameter for them either way.
+ * backgroundThinkingLevel — 'minimal' for reasoning models (else undefined) on background one-shot calls: pi otherwise sends thinking:{type:'disabled'} which MiniMax M3.1 rejects (400 requires adaptive thinking); minimal keeps budget bounded above maxTokens.
  */
 export function backgroundThinkingLevel(model: { reasoning?: boolean }): "minimal" | undefined {
     return model.reasoning ? "minimal" : undefined;
 }
 
 /**
- * require resolution root for npm extensions. Bundled release ships no
- * node_modules, so the default points to `$TACO_HOME/extensions`;
- * TACO_EXTENSION_ROOT can override for tests/deploy.
- *
- * ⚠ Don't confuse with TACO_EXTENSIONS_DIR:
- *   - TACO_EXTENSION_ROOT (singular): createRequire resolution root for npm extensions
- *   - TACO_EXTENSIONS_DIR (plural): scan root for directory-form extensions
- * Both default to `$TACO_HOME/extensions` but have distinct semantics.
+ * extensionRequireRoot — createRequire resolution root for npm extensions ($TACO_HOME/extensions default, TACO_EXTENSION_ROOT override).
+ * Distinct from TACO_EXTENSIONS_DIR (scan root for directory-form extensions) though both default to $TACO_HOME/extensions.
  */
 export function extensionRequireRoot(): string {
     if (process.env.TACO_EXTENSION_ROOT) return process.env.TACO_EXTENSION_ROOT;

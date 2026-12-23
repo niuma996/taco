@@ -1,12 +1,6 @@
 /**
- * Registers handlers against the protocol's params/result types and schema.
- * Params are derived from that schema; explicit Type.Unsafe pins remain trust
- * boundaries. Validation checks raw input without casting or stripping fields.
- * Handlers retain semantic checks (permissions, state, conflicts, open bodies).
- * Client scope and server ensureWorkspace are separate: workspace.ensure,
- * workspace.dispose and workspace.associations.resolve need no runtime up front.
- * Mutations marked command use process-scoped commandId deduplication with
- * byte-exact JSON.stringify(params) fingerprints and bounded settled records.
+ * methodRegistry — registers typed handlers bound to contract params/result types and TypeBox schema (explicit Type.Unsafe pins stay trust boundaries; raw input validated without cast/strip, semantic checks in handlers).
+ * Client scope separate from server ensureWorkspace (workspace.ensure/dispose/associations.resolve need no runtime). command mutations deduped by process commandId with byte-exact JSON.stringify fingerprints and bounded settled cache.
  */
 
 import type { RpcId, WorkspaceId } from "@taco-ai/protocol";
@@ -65,15 +59,7 @@ export interface RegisterMethodOptions {
 const registry = new Map<string, RegisteredMethod>();
 
 /**
- * Registers one method.
- *
- * `key` names a row in the protocol contract table. The handler's params
- * and result types are checked against that row: a handler that reads a
- * field the contract does not declare, or returns a different shape, fails
- * to compile here.
- *
- * The registry itself is keyed by the wire method name, because that is what
- * the dispatcher looks up.
+ * registerMethod — registers one handler against protocol contract row key (params/result checked against row so undeclared field read or wrong result fails compile); registry keyed by wire method name for dispatcher.
  */
 export function registerMethod<K extends RpcContractKey, EnsureWorkspace extends boolean>(
     key: K,

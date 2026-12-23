@@ -1,13 +1,6 @@
 /**
- * PolicyValueCard — one policy field in the IM strategy editor.
- *
- * The control lists every value and tags the one the parent layer would
- * supply; picking that one means "follow the parent", so there is no separate
- * override / restore state to show. Once this layer picks a value of its own,
- * the field is badged so the override is visible.
- *
- * The group is named by `aria-label`: a legend would break out of the card's
- * border, and the label already lives in the head row.
+ * PolicyValueCard — one IM policy field control listing values with the parent's choice tagged.
+ * Picking the parent's value follows it (no separate override state); custom picks badge as override. Group labelled by aria-label in head row.
  */
 
 import type { ReactNode } from "react";

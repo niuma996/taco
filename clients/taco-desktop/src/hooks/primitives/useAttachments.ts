@@ -1,12 +1,6 @@
 /**
- * useAttachments — stage files for the next prompt: picker, drag-drop, paste.
- *
- * Replaces useImageAttachments. `attachments` stays owned by the parent
- * (controlled); this hook only owns the actions.
- *
- * Files with a real path (picker, drag-drop) are staged by path, so the
- * sidecar copies them and a large PDF never crosses the RPC frame. Pasted
- * files have no path and are staged by bytes.
+ * useAttachments — controlled file staging actions (picker, drag-drop, paste) for next prompt; attachments state owned by parent.
+ * Files with real path staged by path (sidecar copies, large PDFs skip RPC frames); pasted files without path staged by bytes.
  */
 
 import { convertFileSrc } from "@tauri-apps/api/core";

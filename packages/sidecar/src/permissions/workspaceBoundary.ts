@@ -112,19 +112,7 @@ export async function resolveWithinRoot(root: string, rawPath: string): Promise<
 }
 
 /**
- * Resolve `rawPath` against a workspace root plus the directories the user
- * associated with it, and accept it if it lands in either.
- *
- * A relative path resolves against the PRIMARY root only. The model's cwd is
- * the primary root, so "the file called `x`" means one specific thing; letting
- * an associated root re-anchor a relative path would make the same argument
- * mean different files depending on the grant. Associated roots therefore
- * only ever MATCH a path — one that resolves (relative to the primary root)
- * into the associated directory.
- *
- * Every root is compared through `realpathThroughExistingAncestor`, so a
- * symlinked root or a symlinked ancestor of the target cannot turn a
- * lexically-inside path into an outside one.
+ * resolveWithinRootSet — resolves rawPath against primary root and accepts if inside primary OR any associated root. Relative paths resolve ONLY against primary root (associated roots only match, never re-anchor). Compares via realpathThroughExistingAncestor so symlinked roots/ancestors can't fake containment.
  */
 export async function resolveWithinRootSet(
     primary: string,

@@ -1,15 +1,6 @@
 /**
- * `toolSummaryForPrompt` — render the per-tool routing guide from inline
- * `taco` metadata that each tool's factory declares on itself, co-located
- * with the schema description that defines what the tool does.
- *
- * Schema description and `promptSummary` are intentionally not duplicates: the
- * description goes into the tool spec the model sees in every turn, while
- * `promptSummary` is the one-line "when to prefer this tool" prose that ships
- * in the system prompt — they have different budgets.
- *
- * Unknown tools (no `promptSummary`) still render a fallback line so they
- * never disappear from the prompt silently.
+ * toolSummaryForPrompt — renders per-tool routing guide from inline `taco.promptSummary` metadata co-located with tool schema.
+ * Not duplicate of schema description: description goes in tool spec every turn; promptSummary is one-line 'when to prefer' in system prompt (different budgets). Tools lacking promptSummary get fallback line so none vanish silently.
  */
 
 import type { NamedTool } from "./types.ts";

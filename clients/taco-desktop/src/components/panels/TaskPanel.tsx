@@ -9,16 +9,9 @@ import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { RightPanel } from "./RightPanel";
 
 /**
- * Renders the current session's task list.
- *
- * Open/close is controlled by the parent (session-bar toggle button). When
- * open with no tasks, an empty placeholder is shown instead of nothing.
- * Active tasks get an icon per status (spinning loader / circle / check / x).
- * History rows show an inline badge `{completedCount}/{taskCount}` and expand
- * on click to show details.
- *
- * `workspaces` is a prop (not fetched via useTaskSnapshot → useWorkspaces) to
- * avoid a dual-reducer bug where the two state instances diverge.
+ * Renders current session task list; open/close controlled by parent session-bar toggle; empty placeholder when open with no tasks.
+ * Active tasks show status icon; history rows show completed/total badge and expand on click.
+ * workspaces passed as prop (not useWorkspaces inside) to avoid dual-reducer divergence.
  */
 export function TaskPanel({
     cwd,

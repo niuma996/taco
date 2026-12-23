@@ -1,13 +1,6 @@
 /**
- * Skill hot reload — watches the skill directories, debounces the fs-event
- * burst, and runs the injected rescan through a SingleFlight so concurrent
- * bursts (and an explicit reload racing a debounced one) collapse into one
- * in-flight scan.
- *
- * Split out of `WorkspaceRuntime` because it owns a real lifecycle — chokidar
- * handle, debounce timer, in-flight scan — that nothing else in the workspace
- * touches. The workspace only declares which dirs to watch and decides what
- * "apply the scan" means.
+ * SkillHotReloader — watches skill dirs, debounces fs burst, runs injected rescan via SingleFlight (overlapping bursts/manual reload collapse to one scan).
+ * Owns chokidar handle, debounce timer, flight lifecycle (split from WorkspaceRuntime); workspace only supplies dirs and applyScan.
  */
 
 import { existsSync, mkdirSync } from "node:fs";
@@ -32,14 +25,7 @@ export interface SkillHotReloadOptions {
     /** Directories to watch; empty or absent disables the watcher entirely. */
     readonly skillDirs?: readonly string[];
     /**
-     * The directories to watch, resolved NOW.
-     *
-     * A thunk, not a value: the watched set follows the configuration, and
-     * an associated directory can be granted the skills layer while the
-     * workspace is already live. A captured list would leave that directory
-     * unwatched — a skill written there would never be picked up.
-     *
-     * Takes precedence over `skillDirs` when both are given.
+     * resolveWatchDirs thunk — resolves current watch dirs now (associated dir can gain skills layer while workspace live; captured list would miss it). Takes precedence over skillDirs.
      */
     readonly resolveWatchDirs?: () => readonly string[];
     /**
@@ -86,7 +72,8 @@ export class SkillHotReloader {
         if (reload) {
             this.flight = new SingleFlight<"skills", SkillScanResult>(() => reload());
             const initial = options.resolveWatchDirs?.() ?? options.skillDirs ?? [];
-            if (initial.length > 0) {
+            // Tests opt out of chokidar fs watching (slow FSWatcher close); manual reload still works.
+            if (initial.length > 0 && process.env.TACO_DISABLE_SKILL_HOT_RELOAD !== "1") {
                 const { watcher, ready } = this.startWatcher(initial);
                 this.watcher = watcher;
                 this.watchedDirs = [...initial];
@@ -163,33 +150,12 @@ export class SkillHotReloader {
         watcher: FSWatcher;
         ready: Promise<void>;
     } {
-        // chokidar v4 watches the nearest *existing* ancestor of a missing
-        // path and reports it once it appears — but only when some ancestor
-        // exists. For a path whose whole parent chain is absent (the common
-        // first-run case for `<cwd>/.taco/skills`, since `.taco/` itself is
-        // only created lazily), chokidar watches nothing and never emits.
-        // Verified against chokidar 4.0.3: `getWatched()` is `{}` and the
-        // first `mkdir -p` + SKILL.md write produces zero events. So ensure
-        // the taco-owned leaf exists first (`<cwd>/.taco/skills`,
-        // `$TACO_HOME/skills`). mkdir is idempotent and these are taco's own
-        // dirs; we deliberately do NOT watch an ancestor like `cwd`, because
-        // that would fire a rescan on every unrelated file change in the
-        // project. `~/.claude/skills` / `~/.pi/skills` belong to other tools
-        // — never created here; for those the parent dir already exists, so
-        // the nearest-ancestor fallback works.
+        // Ensure taco-owned skill dirs exist before chokidar watch: chokidar v4 only watches nearest EXISTING ancestor; if whole parent chain missing (common first-run .taco/skills), getWatched() stays {} and first mkdir+SKILL.md produces zero events.
+        // Idempotent mkdir for taco dirs only (never watch cwd ancestor → would rescan on every project file change; never mkdir ~/.claude/skills or ~/.pi/skills which belong to other tools).
         for (const dir of skillDirs) {
             this.ensureWatchableDir(dir);
         }
-        // Only SKILL.md matters for hot reload: skill metadata/instructions
-        // live there, while every other file under a skill dir (helper
-        // scripts, templates, images, node_modules…) is read lazily at
-        // invocation time. The bundled sidecar has no fsevents, so chokidar
-        // falls back to per-file fs.watch — watching whole dirs holds one fd
-        // per file (measured: +778 fds for ~450 skill files). Filtering
-        // non-SKILL.md files out of the watch drops that to ~148 (the
-        // SKILL.md files plus the directories chokidar must keep watching to
-        // discover newly added skills). Directories are never ignored here:
-        // pruning one would hide a SKILL.md created inside it later.
+        // Ignore non-SKILL.md files in watch: only SKILL.md changes affect metadata/instructions (other files read lazily at invocation). Bundled sidecar lacks fsevents → per-file fs.watch; filtering cut fds from ~778 (for ~450 skill files) to ~148. Never ignore directories (pruning would hide new SKILL.md inside).
         const watcher = watchFs([...skillDirs], {
             ignoreInitial: true,
             ignored: (path, stats) => Boolean(stats?.isFile()) && basename(path) !== "SKILL.md",

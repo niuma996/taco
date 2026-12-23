@@ -1,14 +1,6 @@
 /**
- * Per-(channel, chat) workspace policy for IM workspaces.
- *
- * The current `disableFsTools = true` blanket is replaced by a two-level
- * policy — channel default + per-chat override — resolved by route. All
- * dimensions default to deny; only explicit admin configuration relaxes
- * them. See docs/superpowers/specs/2026-08-09-im-channel-capabilities-design.md.
- *
- * The pure-data types (`ImRoute`, `ImWorkspacePolicy`, …) live in
- * `@taco-ai/protocol` so both sidecar and desktop share them; this file
- * owns the merge / validation / hashing logic that depends on Node APIs.
+ * Per-(channel, chat) IM workspace policy — channel default + per-chat override by route (replaces blanket disableFsTools=true); all dimensions default deny, relaxed only by explicit admin config.
+ * Pure-data types in @taco-ai/protocol; this module owns Node-dependent merge/validate/hash logic.
  */
 
 import { createHash } from "node:crypto";

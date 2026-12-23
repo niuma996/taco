@@ -1,12 +1,5 @@
 /**
- * memory.* handler — lets the desktop MemoryPane read and write the
- * memory subsystem.
- *
- * Key constraint: reuse MethodCtx.workspace.memoryStore; never `new`
- * a fresh instance. Writes must share the same writeChain as the
- * extractor — that shared chain is the whole reason this design holds.
- * Every method here is ensureWorkspace: true (workspace-scoped);
- * MethodCtx auto-injects the workspace.
+ * memory.* handlers — reuse MethodCtx.workspace.memoryStore (NEVER new fresh instance so writes share extractor writeChain — shared chain is the core invariant). All methods ensureWorkspace:true; MethodCtx injects workspace.
  */
 
 import type {

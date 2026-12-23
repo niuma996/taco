@@ -1,6 +1,6 @@
 /**
  * CLI-side upgrade-marker tests. The shared implementation is covered by
- * `packages/shared/tests/daemonPaths.test.ts` and the sidecar orchestrator
+ * `packages/shared/tests/nodeSupport.test.ts` and the sidecar orchestrator
  * suite; this file keeps only the CLI wrapper surface and the cross-package
  * compatibility smoke check.
  */

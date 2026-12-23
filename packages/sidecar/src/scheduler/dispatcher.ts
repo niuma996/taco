@@ -1,18 +1,7 @@
 import { resolveWaitingInteraction } from "../runtime/session/waitingInteraction.ts";
 /**
- * dispatcher.ts — routes scheduled job fires to the SidecarServer RPC layer.
- *
- * The scheduler fires callbacks without a live workspace context, so this
- * module calls `SidecarServer.dispatchRpc` directly instead of the `MethodCtx`
- * handler registry.
- *
- * Session strategy governs how a fire maps onto a session id:
- *   - `new`: creates a `sched-<uuid>` session and prompts it in one wire call,
- *     so no create→prompt race.
- *   - `reuse`: IM only — re-prompts the job's bound session; no route is an
- *     error, never a fall back to `new`.
- *   - `pin`: the first fire writes `sched-pin-<jobId>` back to the job; a lost
- *     id is re-created and re-pinned.
+ * Scheduler dispatcher — routes job fires via SidecarServer.dispatchRpc (no live workspace context for MethodCtx).
+ * Session strategies: new (create sched-<uuid> and prompt in one wire call, no create→prompt race), reuse (IM only, re-prompt bound session; missing route is error, never fallback to new), pin (first fire writes sched-pin-<jobId> back to job; lost id recreated and re-pinned).
  */
 
 import { randomUUID } from "node:crypto";
@@ -227,20 +216,8 @@ async function invokeAgent(
         case "pin": {
             const id = `sched-pin-${job.id}`;
             const pinned = job.pinnedSessionId;
-            // A pinned id can outlive its session: manual deletion, a
-            // cleanup script, or a wiped sessions dir. Probe before
-            // attaching — `session.attach` on a missing session surfaces an
-            // opaque `[upstream] Cannot read properties of undefined` rather
-            // than a clean not_found, and the old code let that repeat on
-            // every fire forever with no path back to a working state.
-            // Falling through to the create branch re-pins a fresh session
-            // instead, so the job self-heals on its next tick.
-            //
-            // The deterministic id is probed too, not just the stored pin: a
-            // first fire that failed mid-turn (an abort, a provider error)
-            // leaves its transcript on disk but never reaches
-            // `onPinnedSessionCreated`, so `pinned` is still unset while the
-            // session exists — creating it again would fail on the taken id.
+            // Pinned session id can outlive session (deleted/wiped): probe before attach because session.attach on missing session throws opaque '[upstream] Cannot read properties of undefined' forever without recovery. Fall through to create branch to re-pin fresh session.
+            // Probe both stored pin and deterministic id: first fire failing mid-turn leaves transcript on disk without onPinnedSessionCreated pin write, so creating same id would collide.
             for (const candidate of new Set(pinned ? [pinned, id] : [id])) {
                 if (!(await sessionExists(server, workspace, candidate))) continue;
                 const result = await run(candidate, () =>
@@ -478,16 +455,10 @@ function isImWorkspace(workspace: string): boolean {
     return workspace.startsWith("im://");
 }
 
-/** Probe whether a session is still on disk, via `session.history` (the same
- *  check ConversationRouter uses — `session.list` filters subagents out and
- *  would report a live session as missing).
- *
- *  Returns false on any failure. That biases toward re-creating a session
- *  that actually exists, which `JsonlSessionRepo` tolerates poorly (create
- *  does not overwrite, it writes a second parallel file). The alternative
- *  bias is worse: treating a transport hiccup as "exists" sends us into the
- *  attach path against a session that isn't there, which is the opaque
- *  `[upstream]` crash this probe exists to avoid. */
+/**
+ * sessionExists probes disk via session.history (NOT session.list which filters subagents and would miss live session).
+ * Returns false on any failure — biases toward recreate (parallel file risk) over treating transport hiccup as exists and entering attach crash on nonexistent session.
+ */
 async function sessionExists(
     server: DispatchSurface,
     workspace: string,
@@ -537,20 +508,10 @@ async function attachAndPrompt(
     return promptWithBusyFallback(server, workspace, sessionId, prompt);
 }
 
-/** Deliver a job's prompt, degrading to a queued follow-up when the target
- *  session already has a turn in flight.
- *
- *  `reuse` re-prompts the session bound to the job's chat, and the common way
- *  a job is force-fired is from inside that very conversation's turn — the
- *  agent calling `jobsRunNow` on itself. A bare `session.prompt` there is a
- *  guaranteed self-collision: pi's lane holds a single operation slot and
- *  rejects the second prompt with `LaneBusy` → `SessionBusy`. Failing the
- *  fire is what led the observed IM session to conclude "this is a deadlock".
- *  Queue the prompt as a follow-up instead — consumed at the run's next
- *  `may_finish` boundary — so the fire waits its turn instead of failing.
- *
- *  If the run ended between the rejection and the enqueue (mode "idle"), retry
- *  the prompt once so the fire isn't left sitting in an unconsumed inbox. */
+/**
+ * promptWithBusyFallback — delivers job prompt, degrading to queued followUp on LaneBusy (self-force-fired from own IM turn collides on single lane operation slot → SessionBusy; old failure made IM conclude deadlock). Follow-up consumed at next may_finish.
+ * If run ended before enqueue (mode 'idle'), retries prompt once so fire isn't stranded in inbox.
+ */
 async function promptWithBusyFallback(
     server: DispatchSurface,
     workspace: string,

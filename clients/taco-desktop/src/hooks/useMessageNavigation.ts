@@ -1,19 +1,8 @@
 /**
- * useMessageNavigation — jump the chat to a user message picked in the guide.
- *
- * The guide indexes the loaded window's user messages, so a jump normally
- * lands on a mounted row; the reveal path stays for a target the window does
- * not cover. This hook owns both. It releases the bottom follow, reveals the
- * target when the window does not cover it, scrolls it into the middle of the
- * viewport and keeps it there while the revealed rows finish rendering.
- *
- * Two positions come out of it. `activeId` is the message the chat is
- * showing: it follows the scroll position, but a jump holds it, so the guide
- * does not walk through every row a smooth scroll passes. `highlightedId` is
- * the message the last jump landed on.
- *
- * The user always wins — wheel, touch, an upward key or a scrollbar grab
- * ends the jump, its correction and the hold together.
+ * useMessageNavigation — jump chat to a user message from the guide.
+ * Jumps release bottom follow, reveal off-window targets, scroll target to viewport middle and hold while rows render.
+ * activeId follows scroll normally but held during smooth jump; highlightedId is last jump target.
+ * Any user input (wheel, touch, upward key, scrollbar) cancels jump, correction and hold.
  */
 
 import type { RefObject } from "react";

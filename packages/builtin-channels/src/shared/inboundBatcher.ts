@@ -1,23 +1,9 @@
 import type { ChannelContext, ChannelMediaRef, Logger } from "../contract.ts";
 
 /**
- * Groups one chat's inbound messages that arrive close together into a batch.
- *
- * An IM platform delivers a picture and the words sent with it as separate
- * messages, with no ordering between them: the picture has to upload first, so
- * a caption typed after it often arrives before it. Submitted one by one, the
- * caption starts a run on its own and the picture becomes a follow-up the
- * model only sees after it has already answered. Holding a chat's messages
- * until the chat goes quiet lets the pair reach the model as one prompt.
- *
- * Each item is a promise so the slow part (a media download) starts the moment
- * the message arrives and runs while the window is still open; the batch is
- * handed over once the window closes and every item has settled.
- *
- * The batch stays open while any item is still in flight. A large file can
- * take a minute to download, and the platform delivers the caption that
- * belongs to it only after the download finishes — a batch that closed on a
- * timer would leave that caption to start a second, separate turn.
+ * Groups one chat's nearby inbound messages into one batch (IM sends picture and caption separately, often caption first, so per-message submit starts run before image arrives).
+ * Items are promises so media download starts immediately in parallel with the quiet window; batch handed over once window closes AND every item settles.
+ * Stays open while items in flight (large download finishes before its caption arrives; timer-only close would split caption into second turn).
  */
 
 /**

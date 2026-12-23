@@ -1,15 +1,6 @@
 /**
- * Ambient group-turn router.
- *
- * An unmentioned group message used to wake every member with a full main-model
- * call (N × system prompt + memory + tools, even when N-1 end in groupNoReply).
- * This module decides — with one cheap lite-model call over the member roster
- * and recent messages — which 0–2 members should actually answer.
- *
- * Failure posture is deliberately soft: no lite model configured, a provider
- * error, or an unparseable answer all return `undefined`, and the coordinator
- * falls back to waking everyone. Routing is a cost optimization, never a
- * correctness dependency.
+ * Ambient group-turn router — picks 0–2 group members to answer unmentioned message via one cheap lite-model call over roster/recent messages (replaces waking all N with full model calls).
+ * Soft failure (no lite model, provider error, unparseable answer → undefined): coordinator falls back to waking everyone; cost optimization, not correctness dependency.
  */
 
 import type { BotGroupMessage, BotGroupProfile, BotProfile } from "@taco-ai/protocol";

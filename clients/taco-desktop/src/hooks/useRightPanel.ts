@@ -1,13 +1,6 @@
 /**
- * useRightPanel — the single right-side slot shared by the task list, file
- * tree, and subagent panel.
- *
- * One value instead of three booleans: the three panels occupy the same slot,
- * so mutual exclusion is a property of the state, not something each toggle
- * has to remember to enforce.
- *
- * Width is a share of the chat area, not a pixel width: the same preference
- * then reads the same on a laptop and on a wide display.
+ * useRightPanel — single right-side slot state shared by tasks, file tree, subagent panels (mutual exclusion enforced by state shape, not three booleans).
+ * Width persisted as share of chat area (ratio), consistent across display sizes.
  */
 import { useCallback, useEffect, useState } from "react";
 import { readPersistedRightPanelRatio, writePersistedRightPanelRatio } from "../lib/clientSettings";

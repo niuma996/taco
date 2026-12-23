@@ -1,18 +1,7 @@
 /**
- * `memory` tag — context hook.
- *
- * Reads MEMORY.md on every LLM context build and injects it as a
- * `<memory source="user">` user message at the tail.
- *
- * Memory is RESIDENT, not pinOnce: pi's `transform_context` hands hooks a
- * per-request copy of the message list, so the tag never persists into
- * session history and compaction never sees it (preparations are built from
- * persisted entries). Re-injection on every build is what keeps memory
- * present across compactions in long IM sessions that roll forever with
- * compaction as the only context management. The registry's `drop` policy
- * records this: no preservation machinery applies.
- *
- * A failing read MUST NOT fail the LLM call.
+ * memory tag context hook — injects MEMORY.md as <memory source="user"> user message at tail on EVERY context build.
+ * Resident (drop policy), not pinOnce: transform_context works on per-request copy so tag never persists into history and compaction never drops it; re-injection keeps it present across compactions in forever-rolling IM sessions.
+ * Read failure must never fail the LLM call.
  */
 
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";

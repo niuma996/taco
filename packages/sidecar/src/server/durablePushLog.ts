@@ -1,19 +1,6 @@
 /**
- * Durable disk tail for sequenced session push frames — one JSONL file per
- * (workspace, session) stream under `<root>/<sessionId>-<workspaceHash>.jsonl`.
- *
- * `SessionEventLog`'s ring is process-local: after a restart the client's
- * cursor sits at a high seq while the new ring restarts at 1, so every later
- * frame is discarded as a duplicate and the session view freezes. Hydrating
- * the ring from this tail restores seq continuity.
- *
- * Seq numbering lives in the ring. A shared DurablePushLog rejects a second
- * ring per stream, but ownership is only enforced in memory: independent
- * sidecars must use separate stream files even if appends are serialized.
- * Appends are buffered: a crash may lose the unflushed window or tear the
- * last line; both fall back to a `resetRequired` snapshot, never silent seq
- * reuse. `loadTail` returns
- * complete lines only; `flush()` drains the buffer on graceful shutdown.
+ * DurablePushLog — JSONL disk tail per (workspace, session) at <root>/<sessionId>-<workspaceHash>.jsonl so SessionEventLog in-memory ring restores seq continuity after restart (new ring at 1 would discard client's high cursor as duplicates).
+ * One ring per stream enforced in memory only — independent sidecars need separate files. Buffered appends: crash can lose unflushed window/tear last line → both handled via resetRequired snapshot, never silent seq reuse. loadTail returns complete lines only; flush() drains on shutdown.
  */
 
 import { createHash } from "node:crypto";
@@ -77,14 +64,7 @@ export class DurablePushLog {
     }
 
     /**
-     * Buffer one frame; the timer batches high-frequency streaming pushes.
-     *
-     * `owner` identifies the calling ring. The first caller to touch a stream
-     * claims it; frames from a second ring are dropped rather than interleaved,
-     * because each ring numbers seqs independently and a mixed tail would
-     * hydrate a restarted server to a sequence that never existed. Dropping is
-     * safe: the loser's client falls back to snapshot recovery, which is the
-     * behaviour it had before any tail existed.
+     * scheduleAppend buffers frame batched by timer. First ring touching stream claims owner; frames from second ring dropped (never interleaved into mixed independent seq numbering) — loser falls back to snapshot recovery (pre-tail behavior).
      */
     scheduleAppend(event: ServerPush, owner: object): void {
         // Only session-scoped frames carry a seq (SessionEventLog.append only

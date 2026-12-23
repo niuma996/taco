@@ -113,7 +113,7 @@ function setupBindDialog(channel: ChannelStatusEntry, channelType?: ChannelTypeE
 
 describe("ChannelBindDialog", () => {
     it("submits a verification code from the pinned footer and with Enter", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const { onSubmitVerifyCode } = setupBindDialog({
             channelId: "test",
             name: "test",
@@ -134,7 +134,7 @@ describe("ChannelBindDialog", () => {
     });
 
     it("shows one footer for credentials and submits the associated form", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const { onBindCreds } = setupBindDialog(
             {
                 channelId: "wecom",

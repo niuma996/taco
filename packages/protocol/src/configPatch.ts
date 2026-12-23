@@ -17,15 +17,8 @@ import type { SessionId, ToolCallId, WorkspaceId } from "./frames.js";
 import type { LiteThinkingLevel, ThinkingLevel } from "./messages.js";
 
 /**
- * A `settings.write` patch: `TacoGlobalConfigShape` with `null` allowed on the
- * scalar fields `saveGlobalConfig` documents as clearable, as the explicit
- * "clear this field" value.
- *
- * `undefined` cannot express that over the wire — `JSON.stringify` drops an
- * undefined-valued key, so the field never reaches the sidecar and the stored
- * value survives a patch the client believed cleared it. `null` survives
- * serialization. Composite fields (nested config blocks, arrays, maps) keep
- * their existing merge semantics and are not part of this contract.
+ * settings.write patch type: Partial TacoGlobalConfigShape with null allowed on clearable scalar fields as explicit 'clear this field'.
+ * undefined is dropped by JSON.stringify (never reaches sidecar, old value survives); null survives wire. Composite fields keep merge semantics outside this contract.
  */
 export type GlobalConfigPatch = Partial<
     Omit<

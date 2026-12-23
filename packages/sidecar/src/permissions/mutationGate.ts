@@ -1,23 +1,9 @@
 /**
- * Dispatch-level gate for mutating tool calls.
- *
- * Three guarantees that a system prompt cannot provide, because the model is
- * free to ignore prose:
- *   1. Plan mode is read-only, except for the plan document and write paths
- *      the user explicitly approves at the moment of the write.
- *   2. Built-in write targets stay inside the workspace root, an associated
- *      directory, or an `extraWriteRoots` entry. Which argument names the
- *      target comes from `tools/fileAccess.ts` — PDF tools write `output` /
- *      `outputDir`, which the unknown-tool path fence does not see.
- *   3. Absolute path arguments of unknown tools (MCP servers, extensions) stay
- *      inside the workspace root — the tool may do anything with them, but a
- *      target that escapes the root (including via a symlinked ancestor) is
- *      refused at dispatch.
- *
- * Registered as a `tool_call` hook. pi 0.85's `before_tool` short-circuits on
- * the first `block`, so an extension cannot overwrite a refusal decided here;
- * the gate stays registered after extension interceptors so arg rewrites are
- * visible to it.
+ * Mutation gate — dispatch-level tool_call guard enforcing what prompt prose cannot:
+ * 1. Plan mode read-only except plan doc + write paths user explicitly approves at write time.
+ * 2. Built-in write targets confined to workspace root, associated dirs, or extraWriteRoots (target arg names via tools/fileAccess.ts so PDF output/outputDir covered).
+ * 3. Unknown-tool absolute path args (MCP/extensions) confined to workspace root incl symlinked ancestors.
+ * Stays registered after extension interceptors so arg rewrites are seen; pi before_tool short-circuits on first block so extensions cannot overwrite a refusal.
  */
 
 import { readFile } from "node:fs/promises";
@@ -104,29 +90,13 @@ export interface MutationGateOptions {
     /** Workspace root; every built-in write target must resolve inside it. */
     readonly root: string;
     /**
-     * The workspace's associated directories, resolved on every call.
-     *
-     * They widen the set of directories the workspace may write to: a
-     * built-in write target inside one of them is allowed, and a shell
-     * command may `cd` into one. They do NOT merge another workspace's tool
-     * configuration — MCP servers, tool sets and subagent toolsets stay
-     * anchored to the workspace's own root — and they do not widen the
-     * unknown-tool path fence.
-     *
-     * The set is read per call so a grant added or removed mid-session
-     * reaches the next command.
+     * getAssociatedRoots thunk — associated dirs writable by built-ins and allowed for shell cd, resolved per call so mid-session grant/detach applies next command.
+     * Does NOT merge other workspace's MCP/toolsets, nor widen unknown-tool path fence.
      */
     readonly getAssociatedRoots?: () => readonly string[];
     readonly getPlanState: () => PlanModeState;
     /**
-     * Asks the user to approve a built-in write whose target is outside the
-     * plan document while plan mode is active.
-     *
-     * Plan mode is read-only except for the plan document. The model proposes
-     * the path; only the user's answer opens the gate, and the approval is
-     * remembered for the rest of this plan-mode session (a later `edit` of the
-     * same file must not re-prompt). Absent means no approval UI is available
-     * and every such write stays refused.
+     * requestPlanWriteApproval — asks user for write outside plan doc in plan mode (only user answer opens gate; path remembered for this plan session so later edit doesn't re-prompt; absent approver → refused).
      */
     readonly requestPlanWriteApproval?: PlanWriteApprover;
     /**
@@ -135,17 +105,8 @@ export interface MutationGateOptions {
      */
     readonly resolveUnattendedMode?: () => MutationGateUnattendedMode;
     /**
-     * Additional directories a built-in write may target outside
-     * `root`, checked with the same symlink-safe containment. Plan mode
-     * ignores them (it still allows only the plan document), and the
-     * unknown-tool path fence does not consult them: an MCP or extension tool
-     * stays fenced to `root`.
-     *
-     * Production passes `$TACO_HOME/skills` and `$TACO_HOME/agents`, for
-     * local main sessions only, so skill and agent authoring works without a
-     * shell redirect that prompts. `$TACO_HOME` itself is deliberately not
-     * included: `taco.json` holds API keys and the shell permission rules, and
-     * a silent write there could disable every later approval.
+     * extraWriteRoots — additional symlink-safe build-in write dirs; ignored in plan mode and NOT consulted by unknown-tool path fence (MCP/extension tools stay fenced to root).
+     * Production passes $TACO_HOME/skills and agents for local main sessions only (authoring without redirect prompt); $TACO_HOME itself excluded (holds keys/rules).
      */
     readonly extraWriteRoots?: readonly string[];
     /**
@@ -182,17 +143,7 @@ export interface MutationGateOptions {
         input: Record<string, unknown>,
     ) => boolean | Promise<boolean>;
     /**
-     * The directories a read-only tool may reach, when set.
-     *
-     * `read` / `grep` / `glob` are exempt from the unknown-tool path fence
-     * (they legitimately take absolute paths), so without this they can read
-     * anywhere on the machine. An IM conversation is driven by a third party,
-     * so its reads are fenced to the workspace's own directory plus the
-     * directories the user associated with it.
-     *
-     * The primary is the workspace's execution directory; the associated
-     * roots come from `getAssociatedRoots`. Unset (a local session) leaves
-     * reads unfenced.
+     * readRoots — optional fence for read/grep/glob (exempt from unknown-tool absolute-path fence otherwise) restricting reads to execution primary + getAssociated roots for third-party IM chats; unset for local sessions (unfenced).
      */
     readonly readRoots?: {
         readonly primary: string;
@@ -218,16 +169,7 @@ export interface MutationGateOptions {
 }
 
 /**
- * Refuse a read that lands outside the allowed roots.
- *
- * The allowed set is the workspace's execution directory plus the
- * directories the user associated with it. A read outside is refused
- * outright — the caller is told it has no access, and told not to try
- * again, because a third-party-driven conversation that keeps retrying
- * would otherwise turn a denial into a search loop.
- *
- * Returns undefined when the read is allowed (or when the tool takes no
- * path argument).
+ * fenceReadPath — refuses read outside primary + associated roots outright (no access, do not retry — prevents third-party chat turning denial into search loop). Returns undefined when allowed or tool has no path arg.
  */
 async function fenceReadPath(
     event: ToolCallGateEvent,
@@ -256,14 +198,7 @@ async function fenceReadPath(
 }
 
 /**
- * Resolve a built-in write target the way `write` / `edit` are resolved.
- *
- * Extra roots are ignored in plan mode, and a relative path is never
- * re-anchored onto one: pi resolves a relative path against cwd.
- *
- * In plan mode a target outside the plan document is offered to the user
- * through {@link PlanWriteApprover}; an approved path is remembered for the
- * rest of that plan-mode session.
+ * containWrite — resolves built-in write target like write/edit (relative paths resolve against cwd, never re-anchored to extra roots; extra roots ignored in plan mode). In plan mode outside-plan targets offered via PlanWriteApprover and approved paths remembered for plan session.
  */
 async function containWrite(
     opts: MutationGateOptions,

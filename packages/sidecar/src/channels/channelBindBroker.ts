@@ -1,12 +1,6 @@
 /**
- * Reverse-request broker for channel binding: the sidecar needs an answer from
- * the client (scan the QR, then type the pairing code) but the transport is
- * one-directional — ServerFrame is only a push or a response, and the client
- * dispatcher routes by `typeof ok === "boolean"`, so a server-initiated request
- * would be silently dropped as a push.
- *
- * Shape mirrors PermissionBroker: hold a pending map, return a Promise, emit a
- * push carrying the requestId, and resolve when a separate inbound RPC arrives.
+ * Reverse-request broker for channel binding (server asks client to scan QR/type code): ServerFrame only carries push/response and client dispatcher routes by typeof ok === 'boolean', so server-initiated requests would drop as pushes.
+ * Mirrors PermissionBroker: pending map + Promise, push with requestId, resolved by separate inbound RPC.
  */
 
 import { randomUUID } from "node:crypto";
@@ -16,15 +10,7 @@ import { EventEmitter } from "node:events";
 const DEFAULT_VERIFY_TIMEOUT_MS = 3 * 60 * 1000;
 
 /**
- * How long `connecting` may last before it is reported as an error.
- *
- * `connecting` is the one state no local event is guaranteed to leave: it ends
- * when the platform answers our auth, and a platform can decline in ways the
- * SDK doesn't classify (a WeCom rejection frame that omits `req_id` reaches
- * neither the `authenticated` nor the `error` handler). Without this the UI
- * spins forever with the reason only in the log. Generous enough to cover the
- * SDK's own reconnect back-off, which retries with exponential delay capped at
- * 30s.
+ * DEFAULT_CONNECT_TIMEOUT_MS (90s) — connecting watchdog to error state: platform auth failure modes (e.g. WeCom rejection frame without req_id) reach neither authenticated nor error handlers and would spin UI forever. Covers SDK reconnect backoff capped at 30s.
  */
 const DEFAULT_CONNECT_TIMEOUT_MS = 90 * 1000;
 

@@ -1,14 +1,6 @@
 /**
- * LlmDumpDock — open/collapse cycle + drag-vs-click regression tests.
- *
- * The dock previously had two ways to look "broken": a press that never
- * produced a click could leave the drag flag stuck true and swallow the next
- * real click on the fab, and a fab dragged off-canvas (window resized
- * between drag and collapse) would render where nobody could see it. Both
- * are covered here.
- *
- * Run:
- *   pnpm --filter @taco-ai/desktop test
+ * LlmDumpDock — open/collapse cycle and drag-vs-click regression tests (stuck drag flag swallowing next fab click; dragged-off-canvas fab after resize/collapse).
+ * Run: pnpm --filter @taco-ai/desktop test
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

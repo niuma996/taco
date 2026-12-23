@@ -161,25 +161,9 @@ function toSidecarOptions(deps: ResolvedDeps): SidecarServerOptions {
     };
 }
 
-/** Daemon mode entry. Bound by the @taco-ai/cli launcher or directly by
- *  the Tauri UI in production (see clients/taco-desktop/src-tauri/src/lib.rs).
- *  Activated by TACO_DAEMON_MODE=1; the launcher writes TACO_SOCKET (NDJSON
- *  socket) and TACO_CONTROL_SOCKET (single-instance marker — see runDaemon).
- *
- * One SidecarServer owns every workspace and channel. Each NDJSON connection
- * owns only its handshake and transport. Disconnecting a client leaves turns
- * running on the daemon; the launcher terminates it via
- * SIGTERM (or its launchd / schtasks wrapper).
- *
- * Lifecycle invariants:
- *  - Control socket binds first as the single-instance lock; a healthy
- *    boot probe, or losing the bind race with EADDRINUSE, means another
- *    daemon is already live and we exit 0 (see runDaemon).
- *  - NDJSON binds second; failure closes + unlinks the control socket.
- *  - On clean shutdown both socket files are unlinked; the
- *    `process.on('exit')` hook is a sync fallback for crash exits.
- *  - At startup we probe the NDJSON socket path and unlink a stale
- *    ECONNREFUSED entry from a previous crash before binding.
+/**
+ * Daemon entry (TACO_DAEMON_MODE=1) via @taco-ai/cli or Tauri UI: launcher sets TACO_SOCKET (NDJSON) and TACO_CONTROL_SOCKET (single-instance lock). One SidecarServer owns workspaces/channels; client disconnects leave turns running until launcher SIGTERM.
+ * Lifecycle invariants: control socket binds first (EADDRINUSE or healthy probe → existing daemon, exit 0); NDJSON binds second (failure closes/unlinks control); clean shutdown unlinks both + process exit fallback unlinks; startup unlinks stale ECONNREFUSED socket before bind.
  */
 
 const IS_UNIX = process.platform !== "win32";
@@ -395,16 +379,7 @@ async function runDaemon(
             lockDir: jobsDir,
             invoke: createJobDispatcher(
                 () => runtime,
-                // Pin strategy writes the created sessionId back to the job so
-                // subsequent fires can attach the same session. The callback
-                // here IS a write — earlier comments claimed "the dispatcher
-                // never mutates the store", which was misleading once we
-                // added onPinnedSessionCreated. The store is still the
-                // single-writer for job JSON on disk (every write goes
-                // through JobStore.mutate, whose per-id queue serialises
-                // against the runner's history write and the controller's
-                // update), but the dispatcher triggers that write rather
-                // than leaving it implicit.
+                // onPinnedSessionCreated writes created sessionId back to job (store stays single writer via JobStore.mutate per-id queue serializing with history/update writes; dispatcher triggers write, earlier 'never mutates' wording outdated).
                 {
                     onPinnedSessionCreated: async (jobId, sessionId, generation) => {
                         await pinSession(jobStore, jobId, sessionId, generation);
@@ -473,21 +448,8 @@ async function runDaemon(
             `daemon listening ndjson=${socketPath} control=${controlSocketPath} sessionsRoot=${deps.sessionsRoot}`,
         );
 
-        // Pid file — single source of truth for "which daemon owns this
-        // runtime directory". The CLI's wedged-daemon reaper reads it on
-        // every `taco start`; the desktop's reap path reads it before
-        // spawning a replacement; both check `install_id` to avoid
-        // killing a sibling taco install that happens to share the home.
-        // Written only after both sockets are bound so a half-booted
-        // process never advertises itself; removed on the shutdown/exit
-        // paths below.
-        //
-        // The directory comes from TACO_RUNTIME_DIR, not the socket path:
-        // on Windows the socket is a named pipe (`\\.\pipe\...`), whose
-        // dirname is not a filesystem location. Both launchers always set
-        // the env; dirname(socketPath) is the unix fallback for direct
-        // invocations. `sidecar_version` lets launchers reap a stale-code
-        // daemon instead of reusing it (see killWedgedDaemon / daemon_reap).
+        // Pid file (runtime dir / TACO_RUNTIME_DIR) — source of truth for which daemon owns runtime dir (CLI wedged reaper & desktop reap check install_id to avoid killing sibling install). Written only after both sockets bound; removed on shutdown.
+        // Dir from TACO_RUNTIME_DIR not socket dirname (Windows named pipes have no fs dirname; launchers set env, unix fallback dirname(socketPath)); sidecar_version enables stale-code reap.
         const pidPath = join(process.env.TACO_RUNTIME_DIR ?? dirname(socketPath), "sidecar.pid");
         try {
             const installId = computeInstallId(
@@ -537,23 +499,8 @@ async function runDaemon(
             log.info(`caught ${sig}, shutting down daemon...`);
             scheduler.stop();
             upgradeOrchestrator.stop();
-            // Retire from the runtime dir FIRST, before the slow teardown below.
-            // The pid file is how the next desktop decides whether a previous
-            // daemon exists; leaving it in place across a multi-second shutdown
-            // makes a restarting desktop discover a daemon that stopped serving
-            // the moment this handler ran, fail three control pings against it,
-            // then SIGTERM it and wait out the grace period — up to 5.3s of
-            // cold-start latency caused entirely by the *previous* exit. Closing
-            // the listeners and unlinking here means the next desktop sees no
-            // pid file (NoPidFile, the fast path) and spawns immediately, while
-            // this process finishes draining in the background.
-            //
-            // Ordering within this block matters: close the listeners before
-            // unlinking, so no connection is accepted against a path that is
-            // already gone. Unlinking early is also what makes it safe for the
-            // next daemon to bind a fresh inode while this one is still exiting
-            // — the unlinks below cannot then delete the *new* daemon's socket,
-            // because they have already run.
+            // Shutdown unlinks pid file and closes/unlinks sockets FIRST before slow teardown: leaving pid file across multi-second drain makes restarting desktop probe dead daemon (3 control pings + SIGTERM grace ≈ 5.3s latency) instead of fast NoPidFile spawn.
+            // Close listeners BEFORE unlinking (no accepts on unlinked path); early unlink lets next daemon bind fresh inode without later exit cleanup deleting new daemon's sockets.
             await closeServer(ndjsonServer, clientSockets);
             await closeServer(controlServer, controlSockets);
             unlinkSocketSync(socketPath);
@@ -694,17 +641,7 @@ async function main(): Promise<void> {
                 logPath,
                 `\n--- sidecar started pid=${process.pid} cwd=${process.cwd()} ${new Date().toISOString()} ---\n`,
             );
-            // One long-lived append stream, NOT fs.appendFile per line.
-            // appendFile does open+write+close per call and is fire-and-forget
-            // here, so a burst of stderr (skill diagnostics alone emit dozens of
-            // lines in one tick) puts thousands of concurrent opens in flight.
-            // Each holds an fd, so the daemon hit the macOS per-process limit
-            // (61440) within seconds — measured 61406 fds all pointing at this
-            // one log file — while the pending promises and retained chunks grew
-            // the heap past 2GB. The event loop wedged, every RPC timed out, and
-            // V8 aborted at the heap limit. Worse, it self-amplified: more log
-            // volume meant more fds meant more errors to log. A single stream
-            // holds exactly one fd and serializes writes internally.
+            // Stderr tee uses one long-lived append stream (1 fd) instead of fs.appendFile per line: fire-and-forget open+write+close bursts (e.g. skill diagnostics) opened thousands of concurrent fds — hit macOS 61440 fd limit and >2GB heap, wedging event loop and self-amplifying error logs.
             const { installStderrTee } = await import("./lib/stderrTee.ts");
             // Bounded, and without `[taco:llm]` payload dumps: the desktop
             // reads those off live stderr into its opt-in llm-dump.log.

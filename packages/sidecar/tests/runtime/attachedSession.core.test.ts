@@ -315,7 +315,7 @@ describe("attachedSession.streaming", () => {
     }
 
     it("preserves the source streaming message timestamp for continuation deltas", async () => {
-        const attached = await makeAttached("abcdefgh", true, { tokensPerSecond: 500 });
+        const attached = await makeAttached("abcdefghij", true, { tokensPerSecond: 30 });
         let firstDelta!: () => void;
         const ready = new Promise<void>((resolve) => {
             firstDelta = resolve;
@@ -706,15 +706,8 @@ describe("attachedSession.streaming", () => {
         });
 
         /**
-         * The case D1 exists for. A run interrupted by a killed process stays in
-         * the lane's `state.operation`, which is the same slot `lane.prompt()`
-         * rejects on — so without resume the session is permanently unusable, and
-         * a restart does not help because the operation is durable.
-         *
-         * Proven directly here rather than asserted on a stub: the first attach is
-         * abandoned mid-prompt (session closed under the running turn), then a
-         * second `AttachedSession.create` over the same session must recover on its
-         * own and accept a fresh prompt.
+         * D1 regression case: operation left in lane state.operation by killed process blocks lane.prompt and survives restart — must be resumed.
+         * Proven with real AttachedSession: first attach closed mid-prompt, second AttachedSession.create over same session must recover and accept fresh prompt (no stub).
          */
         it("resumes an operation interrupted by a killed process, so the lane accepts prompts again", async () => {
             const env = new NodeExecutionEnv({ cwd: tmp });

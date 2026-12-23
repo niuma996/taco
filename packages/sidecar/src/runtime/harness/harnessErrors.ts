@@ -1,17 +1,6 @@
 /**
- * Harness error helpers.
- *
- * pi 0.85 replaced the thrown `AgentHarnessError` (which carried a `code`) with
- * two distinct failure channels:
- *
- *   - Expected, actionable failures are RETURNED as `Result.err(TaggedError)`.
- *     `lane.prompt()` resolving with `{ok: false}` is normal control flow.
- *   - Invariant violations are THROWN as `HarnessFault`.
- *
- * Tagged errors are plain `Error` subclasses discriminated by a `_tag` string,
- * NOT by prototype: `new LaneBusy(...) instanceof HarnessFault` is `false`.
- * Identity must be tested with the factory's `.is()` guard (or `_tag`), never
- * with `instanceof HarnessFault`.
+ * Harness error model (pi 0.85): expected failures RETURNED as Result.err(TaggedError) ({ok:false} is normal flow); invariant violations THROWN as HarnessFault.
+ * Tagged errors are Error subclasses discriminated by _tag string, not prototype (instanceof HarnessFault is false) — test via factory .is() or _tag.
  */
 
 import { LaneBusy } from "@taco-ai/pi-harness";
@@ -52,19 +41,8 @@ interface TerminalOutcome {
 }
 
 /**
- * Convert a non-`completed` operation record into a throwable `Error`.
- *
- * A run can reach a terminal state without producing a reply — the model is
- * unavailable, a hook declined, the turn was aborted. pi records why in
- * `record.error` ({code, message}); that field is the ONLY place the reason
- * exists, since the run itself resolved `ok: true` (reaching a terminal state is
- * not a call failure). Dropping it leaves callers guessing from a downstream
- * symptom — "expected an assistant reply, got role=user" instead of
- * "model_unavailable".
- *
- * The `code` is carried on the returned error so RPC layers can map it, and the
- * status is always included: `aborted` with no `error` is a normal outcome that
- * still needs to be distinguishable from a failure.
+ * toTerminalError — converts non-completed operation outcome to throwable Error: run reached terminal state without reply (model unavailable, hook declined, aborted) and run resolved ok:true, so reason exists ONLY in record.error {code,message}.
+ * Preserves code for RPC mapping and always includes status (aborted without error distinguishable from failure).
  */
 export function toTerminalError(operation: string, outcome: TerminalOutcome): Error {
     const code = outcome.error?.code;

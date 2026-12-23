@@ -12,15 +12,8 @@ import {
 import { escapeTagText, tagWrap } from "../tags/xmlTag.ts";
 
 /**
- * Render the "where do I put a new skill" + "what frontmatter does taco read"
- * block. Always non-empty — unlike `formatSkillsForSystemPrompt`, there is no
- * "zero skills" case that would make this section noise: the guidance is
- * about the mechanism, not the current listing, so it is worth showing even
- * to a workspace with no skills yet.
- *
- * `cwd` should be `executionCwd`, not `sessionCwd` — for IM workspaces the two
- * diverge (session storage vs. scratch/local-binding), and the source resolver
- * is what actually gets scanned against the execution location.
+ * Renders skill-authoring guidance (where to place a new skill + taco frontmatter keys); always non-empty (guidance is about mechanism, not listing, useful even with zero skills).
+ * cwd should be executionCwd not sessionCwd (IM session storage vs scratch/execution diverge; source resolver scans execution location).
  */
 export function formatSkillAuthoringGuidance(
     cwd: string,

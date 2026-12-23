@@ -1,13 +1,6 @@
 /**
- * A minimal ACP agent for end-to-end testing of the acp subagent runtime.
- *
- * It speaks the Agent Client Protocol over stdio and answers every prompt
- * with a fixed line, so a test can assert the whole spawn → handshake →
- * prompt → transcript path without a model or a network. The reply echoes
- * the prompt so a test can tell which turn produced it.
- *
- * Run it directly (it is a plain ACP agent, not a test):
- *   node packages/sidecar/tests/fixtures/acpEchoAgent.mjs
+ * acpEchoAgent — minimal ACP stdio agent echoing prompt in fixed reply so tests verify spawn→handshake→prompt→transcript path without model/network.
+ * Run: node packages/sidecar/tests/fixtures/acpEchoAgent.mjs
  */
 import { Readable, Writable } from "node:stream";
 import { agent, methods, ndJsonStream } from "@agentclientprotocol/sdk";

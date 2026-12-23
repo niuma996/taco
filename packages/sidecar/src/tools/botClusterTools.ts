@@ -1,13 +1,6 @@
 /**
- * Directory-scoped communication tools registered for `bot://` workspaces:
- * `botListPeers`, `botSendMessage`, `botSendToGroup`, `groupReadHistory`, `groupNoReply`,
- * `botUpdateSelf`, `botDelegateToWorkspace`, `botWorkStatus`, `botWorkCancel`.
- *
- * Registration-time surface facts (whether the bot has any delegatable
- * workspace, belongs to any group, or has work-ledger access) come from the
- * bridge so tools a turn can never use are not mounted at all — runtime
- * policies (read-only turns, trust-tier origins) are enforced by the
- * mutation gate and governance context, not by re-hiding tools per turn.
+ * botClusterTools — directory-scoped bot:// communication tools (botListPeers, botSendMessage, botSendToGroup, groupReadHistory, groupNoReply, botUpdateSelf, botDelegateToWorkspace, botWorkStatus, botWorkCancel).
+ * Mount-time surface facts (delegatable workspace, group membership, work ledger access) from bridge omit unusable tools at registration; per-turn policies (read-only, trust origin) enforced by mutation gate/governance context, not per-turn tool hiding.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";

@@ -373,21 +373,8 @@ describe("WorkspaceRuntime sessionCwd / executionCwd split", () => {
 });
 
 /**
- * WorkspaceRuntime — default model resolution policy.
- *
- * A configured default can stop resolving whenever the catalog moves under it:
- * the provider is deleted, or the model is removed from a provider's list (an
- * extra dropped, a static hidden, a custom provider's list edited). The
- * constructor and the hot-reload path used to disagree on what to do about that
- * — construction returned undefined (every session.create then failed with
- * "no model configured", a message that points at the wrong thing) while
- * hot-reload silently kept the previous value (looked fine, broke on the next
- * restart). Both now fall back to the first catalog model.
- *
- * A cleared API key is NOT one of these: the model still resolves and the
- * failure surfaces per-request as "Provider is not configured", so the test
- * file deliberately excludes that case.
- *
+ * WorkspaceRuntime default model policy tests: unresolvable configured default (deleted provider/hidden model/edited list) falls back to first catalog model consistently in constructor and hot reload (old paths returned undefined or kept stale).
+ * Cleared API key deliberately excluded (model still resolves, fails per-request as 'Provider is not configured').
  * Run: cd packages/sidecar && pnpm exec tsx --test tests/runtime/workspace.core.test.ts
  */
 
@@ -462,16 +449,7 @@ describe("WorkspaceRuntime — default model resolution", () => {
 });
 
 /**
- * IM/third-party channel path-privacy propagation.
- *
- * Regression guard: the workspace derives `isIm` once and must hand it to BOTH
- * the parent system prompt and the AgentSpawner, which rebuilds every subagent
- * prompt. A child that missed the flag would receive the default path-semantics
- * block (absolute-path example, "absolute paths are accepted") and no
- * `<channel_safety>` section, then relay full filesystem paths back through the
- * channel. The parent-only assertions passed while that gap was live, so these
- * tests deliberately reach into the spawner's inherited state.
- *
+ * IM path-privacy propagation tests — workspace derives isIm once and passes to both parent prompt and AgentSpawner (child missing flag would emit absolute-path semantics and omit <channel_safety>, leaking full paths via channel; parent-only tests missed this gap).
  * Run: pnpm --filter @taco-ai/sidecar test
  */
 

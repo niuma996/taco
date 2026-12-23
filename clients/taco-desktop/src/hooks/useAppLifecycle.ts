@@ -53,17 +53,8 @@ export function useAppLifecycle(
             });
     }, []);
 
-    // ── mirror client.debugMode from webview localStorage → ~/.taco/desktop.json ─
-    // Rust's prewarm_daemon reads `debugMode` from desktop.json at spawn time
-    // to decide whether to inject TACO_DEBUG_LLM_PAYLOAD=1 into the sidecar
-    // process env (which gates the `[taco:llm]` stderr writer that feeds the
-    // in-memory LLM Dump panel). The sync must run on app mount — *before*
-    // prewarm spawns — so a user with debugMode=true from a prior session
-    // gets the env on the very next cold start. Doing it inside DebugTab's
-    // mount effect loses this race: prewarm spawns the daemon well before
-    // the user opens Settings, so the daemon reads stale disk (no debugMode)
-    // and the LLM Dump chip never appears until the next manual restart.
-    // Idempotent: only writes when the values differ.
+    // Mirror client.debugMode from localStorage → ~/.taco/desktop.json on app mount before daemon prewarm: Rust prewarm_daemon reads it at spawn to inject TACO_DEBUG_LLM_PAYLOAD=1.
+    // Doing this in DebugTab mount loses race with prewarm (stale disk hides LLM Dump until manual restart). Idempotent: writes only when values differ.
     useEffect(() => {
         const localValue = getGlobalConfig().client.debugMode;
         void (async () => {

@@ -1,20 +1,6 @@
 /**
- * Follow the lane's queue so a scheduled fire that had to queue its prompt
- * learns what actually happened to it.
- *
- * A follow-up enqueued behind a running turn is not work done: the turn may
- * pick it up and answer it, a stop may clear the queue first, or the user may
- * cancel the entry. The scheduler records such a fire as a Work, and must not
- * call that Work finished on the strength of the enqueue alone.
- *
- * The watcher is created *before* the prompt is sent and buffers the session's
- * events, so nothing is missed however quickly the enqueue is consumed. It
- * resolves each awaited entry from the lane's own signals:
- *
- *  - the entry is placed into the transcript (`message_end` with its id); the
- *    run that placed it answers it, and its `run_end` says how;
- *  - a queue snapshot no longer lists it before that → it never ran;
- *  - the session detaches or is deleted → it never ran.
+ * queuedWatch — tracks a followUp queued behind running turn until actual outcome (enqueue is not work done; scheduler must not mark Work finished on enqueue alone).
+ * Watcher created before prompt send, buffers session events: resolves on transcript message_end with entry id (its run_end gives outcome), queue snapshot dropping it before placement (never ran), or session detach/delete.
  */
 
 import type { AgentMessage } from "../pi/types.ts";

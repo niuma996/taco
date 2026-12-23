@@ -1,12 +1,5 @@
 /**
- * Invoke a tool's `execute` from a test.
- *
- * pi 0.85 changed the signature to
- * `execute(toolCallId, params, onUpdate, toolContext, invocation, context)` —
- * the abort signal moved onto the trailing `Context`, and an `invocation`
- * (durable replay memos) was added. Tests care about the params and the tool
- * context; this helper supplies believable defaults for the rest so the shape
- * is defined in one place.
+ * invokeTool test helper — calls tool.execute(toolCallId, params, onUpdate, toolContext, invocation, context) per pi 0.85 signature (abort signal on trailing Context, invocation replay memos), supplying defaults in one place for fields tests don't exercise.
  */
 
 import type { Context } from "../../src/runtime/pi/types.ts";

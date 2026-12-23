@@ -122,26 +122,13 @@ export interface TacoGlobalConfigShape {
     /** Project-context instructions injection (CLAUDE.md / AGENTS.md / DESIGN.md). */
     instructions?: InstructionsConfig;
     /**
-     * Product name used in the assistant's system prompt identity line.
-     *
-     * LIFECYCLE: read once at sidecar startup; a change takes effect only
-     * after a restart. The running identity is a startup snapshot, so every
-     * workspace and subagent of one process agrees on it.
-     *
-     * Scope: the prompt identity only. It does not rename the desktop app,
-     * the on-disk paths (`.taco`, `taco.json`, `TACO_HOME`), the skill
-     * names, or the wire identifiers.
+     * productName — assistant system prompt identity name; read once at sidecar startup (snapshot, restart required), so all workspaces/subagents in one process agree.
+     * Prompt identity only: does not rename desktop app, on-disk paths (.taco, taco.json, TACO_HOME), skill names, or wire ids.
      */
     productName?: string;
     /**
-     * User-Agent sent to model providers instead of the default `taco/<version>`.
-     * Unset keeps the default identity. A custom value replaces the UA and
-     * suppresses the `x-taco-sidecar-version` header — that header names taco
-     * outright, so keeping it would defeat the point of a custom identity.
-     *
-     * OAuth providers keep their own `claude-cli/<version>` identity: pi-ai
-     * hardcodes it for Anthropic OAuth and overriding it costs the Claude
-     * Code beta features.
+     * userAgent — custom User-Agent replacing default taco/<version> and suppressing x-taco-sidecar-version header (which would reveal taco).
+     * OAuth providers keep claude-cli/<version>: pi-ai hardcodes it for Anthropic OAuth and overriding costs Claude Code beta features.
      */
     userAgent?: string;
 }
@@ -230,16 +217,7 @@ export interface CommandEvaluation {
     persistentAllowed?: boolean;
 }
 /**
- * What a pending approval is about.
- *
- * `command` is the default and the historical shape: a shell command the
- * broker evaluated. `config` is a global-config change — there is no command
- * to evaluate, so the broker asks unconditionally and the UI shows the fields
- * being changed instead of a command line. `planWrite` is a file write outside
- * the plan document while plan mode is active; `unattendedWrite` is a file
- * write during an unattended bot turn governed by `queue-approval`;
- * `sandboxBypass` is a one-time unsandboxed retry of a command blocked by the
- * OS sandbox.
+ * Pending approval kind: command (shell command evaluated by broker), config (global config change, asks unconditionally, UI lists changed fields), planWrite (write outside plan doc in plan mode), unattendedWrite (unattended bot queue-approval write), sandboxBypass (one-time unsandboxed retry of sandbox-blocked command).
  */
 export type PermissionRequestKind =
     | "command"
@@ -268,14 +246,7 @@ export interface CommandPermissionRequest {
     displayToolCallId?: ToolCallId;
 }
 /**
- * Why an approval was not granted.
- *
- * - `no_approver`: an IM request with no desktop client connected to answer it.
- * - `im_channel`: an IM conversation; approvals are refused outright there,
- *   because the person on the channel has no approval UI and the desktop
- *   user is usually not watching.
- * - `unattended_bot`: an unattended bot turn (group chat, scheduled job, or
- *   delegation) whose policy does not permit interactive approval prompts.
+ * Approval denial reason: no_approver (IM request with no desktop client to answer), im_channel (IM conversation, refused outright since IM has no approval UI), unattended_bot (unattended group/scheduled/delegated turn whose policy forbids interactive prompts).
  */
 export type CommandPermissionDenialReason =
     | "user_denied"
@@ -305,14 +276,8 @@ export const CUSTOM_PROVIDER_PREFIX = "custom:";
 
 /** One model under a custom provider. pi's `createProvider` requires the full model list at construction. */
 /**
- * Anthropic-compatible gateway capabilities. Unset flags keep today's request
- * shape. A model entry overrides the provider entry field by field; `false`
- * wins over a provider-level `true`.
- *
- * These flags are declarations, not probes: `allowEmptySignature` only when
- * the gateway accepts `signature: ""`, `forceAdaptiveThinking` only when it
- * rejects budget thinking, and `supportsThinkingOff: false` means "do not send
- * thinking.type disabled" — the gateway may still think by default.
+ * Anthropic-compatible gateway flags; unset keeps default request shape. Model entry overrides provider entry field by field (`false` beats provider `true`).
+ * Declarations, not probes: allowEmptySignature only if gateway accepts signature:""; forceAdaptiveThinking if it rejects budget thinking; supportsThinkingOff:false means omit thinking.type disabled (gateway may still think).
  */
 export interface AnthropicCompatibility {
     forceAdaptiveThinking?: boolean;
@@ -330,16 +295,8 @@ export interface CustomModelEntry {
     /** Per-output cap in tokens, default 8192. */
     maxTokens?: number;
     /**
-     * Whether the model reasons before answering. Left unset, the model
-     * inherits the capability of the provider it is added to — a model the
-     * provider lists as a thinking model is one, even when the user adds it
-     * by hand.
-     *
-     * This is not cosmetic: pi only sends `thinking: {type:"disabled"}` to a
-     * model it believes thinks. A thinking model left marked as
-     * non-reasoning keeps thinking by default, and the reasoning tokens eat
-     * the output budget — a request for a short JSON answer can come back
-     * with no text at all.
+     * Model reasoning capability; unset inherits provider's listed capability (incl hand-added models).
+     * Behavioral, not cosmetic: pi only sends thinking:{type:'disabled'} to models marked reasoning. Marking a thinking model non-reasoning leaves thinking on and reasoning tokens can eat the whole short-JSON output budget.
      */
     reasoning?: boolean;
     /**
@@ -420,20 +377,9 @@ export interface McpServerConfig {
 }
 
 /**
- * CompactionConfig — auto-compaction policy block in `taco.json`.
- *
- * Trigger: `usedTokens > model.contextWindow * threshold`.
- *
- * The same threshold sizes how much recent context survives compaction:
- * `keepRecentTokens` is derived as a fraction of `contextWindow * threshold`,
- * so a higher threshold means both "compact later" and "keep more afterwards".
- * `reserveTokens` is derived independently (capped at pi's default of 16384)
- * and bounds the summary's output budget, which is why it is not simply
- * `ctx * (1 - threshold)`. See `deriveCompactionSettings` in the sidecar.
- *
- * `threshold ∈ [0, 1]`, default 0.7. `enabled === false` suspends
- * auto-compaction on both paths — the `run_end` check and pi's turn-boundary
- * overflow check; manual `session.compact` RPC still works.
+ * CompactionConfig — auto-compaction policy in taco.json. Trigger: usedTokens > contextWindow * threshold.
+ * Higher threshold means both compact later and keep more afterwards (keepRecentTokens derived from contextWindow * threshold). reserveTokens derived independently (capped at pi's 16384 default) bounding summary output budget (not simply ctx*(1-threshold)); see sidecar deriveCompactionSettings.
+ * threshold in [0,1], default 0.7. enabled:false disables auto-compaction on both run_end and turn-boundary overflow checks; manual session.compact RPC still works.
  */
 export interface CompactionConfig {
     enabled?: boolean;
@@ -492,16 +438,8 @@ export type McpServerConfigView = Omit<
 >;
 
 /**
- * Safe view of `TacoGlobalConfigShape` — the shape returned by
- * `settings.get` / `settings.write`. Never contains raw secret material:
- *  - API key fields are replaced with `MaskedKey`.
- *  - `channels[i].config` is omitted entirely (see ChannelInstanceConfigView).
- *  - `mcpServers[i]` has `env` / `headers` / `command` / `args` / `url`
- *    stripped (see McpServerConfigView).
- *
- * Field names mirror `TacoGlobalConfigShape` so consumers can switch by
- * type only — `TacoGlobalConfigView extends Omit<TacoGlobalConfigShape, ...>`
- * keeps the other fields (defaultModel / extensions / ...) byte-identical.
+ * Safe settings.get/settings.write view of TacoGlobalConfigShape, never carrying secrets: keys as MaskedKey, channels[i].config omitted, mcpServers[i] env/headers/command/args/url stripped.
+ * Field names mirror TacoGlobalConfigShape via Omit so other fields stay byte-identical.
  */
 export interface TacoGlobalConfigView
     extends Omit<TacoGlobalConfigShape, "apiKeys" | "channels" | "mcpServers" | "extensionConfig"> {

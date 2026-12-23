@@ -101,7 +101,7 @@ describe("WorkspaceRemovalDialog", () => {
             cleanup: true,
             client: { workspaceCleanupPreview: request } as unknown as TacoClient,
         });
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const remove = screen.getByRole("button", {
             name: "workspaceRemoval.confirmRemoveAndClean",
         });
@@ -182,7 +182,7 @@ describe("WorkspaceRemovalDialog", () => {
     it("blocks Escape, scrim, cancel and repeated confirmation while removal is busy", async () => {
         const pending = deferred<undefined>();
         const input = setup({ onRemove: vi.fn().mockReturnValue(pending.promise) });
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const remove = screen.getByRole("button", { name: "workspaceRemoval.remove" });
         await user.click(remove);
         expect((remove as HTMLButtonElement).disabled).toBe(true);
@@ -212,7 +212,7 @@ describe("WorkspaceRemovalDialog", () => {
             .mockResolvedValueOnce(result)
             .mockResolvedValueOnce({ ...result, failed: [] });
         const input = setup({ cleanup: true, onRemove });
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         await screen.findByText(preview.removed[0]);
         await user.click(screen.getByRole("switch"));
         await user.click(
@@ -267,7 +267,7 @@ describe("WorkspaceRemovalDialog", () => {
                 .mockRejectedValueOnce(new Error("cleanup partially failed"))
                 .mockResolvedValueOnce(undefined),
         });
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         await user.click(screen.getByRole("button", { name: "workspaceRemoval.remove" }));
         expect(await screen.findByRole("alert")).toBeTruthy();
         expect(screen.getByText("cleanup partially failed")).toBeTruthy();
@@ -277,7 +277,7 @@ describe("WorkspaceRemovalDialog", () => {
     });
 
     it("portals with a named dialog, focuses cancel and restores focus on dismissal", async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ delay: null });
         const opener = document.createElement("button");
         document.body.append(opener);
         opener.focus();

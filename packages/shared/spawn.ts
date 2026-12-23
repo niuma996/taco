@@ -1,12 +1,5 @@
 /**
- * Default sidecar spawn config — shared by cli / e2e / embedded test scripts.
- *
- *  - Defaults to `tsx packages/sidecar/src/index.ts` (assumes the repo root)
- *  - Override via `TACO_SIDECAR_CMD` / `TACO_SIDECAR_ARGS` env vars
- *  - Caller's `command` / `args` win; repoRoot inference is then skipped
- *  - Caller's `repoRoot` wins; else `TACO_SIDECAR_CWD` env; else `process.cwd()`
- *
- * `repoRoot` is NOT auto-derived from `import.meta.url`; callers pass it.
+ * Default sidecar spawn config: tsx packages/sidecar/src/index.ts unless overridden by TACO_SIDECAR_CMD/ARGS or caller command/args (then repoRoot inference skipped). cwd precedence: caller repoRoot > TACO_SIDECAR_CWD > process.cwd(); repoRoot never inferred from import.meta.url.
  */
 
 import { existsSync } from "node:fs";

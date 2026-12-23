@@ -1,12 +1,5 @@
 /**
- * Catalog blocks that used to live inside tool JSON (`addTools.description`,
- * `agent.description` / parameter schema). Those fields sit on the tools
- * cache breakpoint, so a newly loaded deferred tool or a newly registered
- * agent type rewrote the whole tools array and missed the prefix.
- *
- * The listings now append to the system prompt (dynamic tail). Tool JSON
- * stays process-stable; only the catalog section changes, which is the
- * cheaper miss.
+ * Catalog blocks moved out of tool JSON (addTools/agent schema) into system prompt dynamic tail: tool descriptions sit on prompt cache breakpoint, so deferring tool load or agent registration rewrote whole tools array and missed prefix cache. Now tool JSON stays process-stable.
  */
 
 import { escapeXml } from "../tags/xmlTag.ts";

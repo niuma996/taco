@@ -87,6 +87,7 @@ describe("work execution seam (pi lane)", () => {
                     tools: (options.tools ?? []) as never,
                     resources: {},
                     streamOptions: {},
+                    retry: { enabled: true, maxRetries: 3, baseDelayMs: 200, maxAgentDelayMs: 300 },
                     toolContext: () => ({ env, workspace: tmp }) as never,
                 } as never,
                 harnessContext,

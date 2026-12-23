@@ -321,19 +321,7 @@ describe("settings.write on a real server", () => {
 
 describe("settings.corrupt", () => {
     /**
-     * Regression coverage at the RPC boundary: when taco.json is malformed, the
-     * settings.* / mcp.* handlers must surface a non-zero error frame instead
-     * of crashing the process or silently returning an empty view. This is the
-     * fix's contract as observed from the desktop's perspective.
-     *
-     * Background: the previous `readJsonOrEmpty` swallowed parse errors and
-     * cached an empty object for the process lifetime. The desktop then showed
-     * blank settings panes while the tools loaded from the same file at startup
-     * kept working — fixed only by restarting the sidecar. After the fix the
-     * handler must throw; the dispatch layer turns that into an `internal`
-     * error frame so the client at least sees that something is wrong rather
-     * than a silent empty view.
-     *
+     * Malformed taco.json RPC regression — settings and mcp throw instead of old readJsonOrEmpty caching {} for process life (blank settings UI while tools worked until restart); dispatch returns internal error frame.
      * Run: cd packages/sidecar && pnpm exec tsx --test tests/server/handlers/settings.corrupt.test.ts
      */
 

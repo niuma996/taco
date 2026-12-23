@@ -1,14 +1,7 @@
 /**
- * skill tool summary — which skill was loaded.
- *
- * The default summary would fall through to a JSON dump of `{ skill, args }`,
- * burying the name behind punctuation. `details.skillName` is the authoritative
- * source (the sidecar sets it on every branch, including not-found); `args.skill`
- * covers the window before the result lands, when the card is still running.
- *
- * `runAs: "subagent"` is worth surfacing: those skills execute in a child
- * session rather than injecting into this one, which is the difference between
- * "the model now knows this playbook" and "something else ran on its own".
+ * skill summary — name of loaded skill (avoids default JSON dump of { skill, args }).
+ * Prefers details.skillName (set on every branch incl not-found), falls back to args.skill while running before result lands.
+ * Surfaces runAs:'subagent' since those run in a child session instead of injecting into current one.
  */
 
 import type { UiToolCall } from "../../lib/chat/chatUtils";

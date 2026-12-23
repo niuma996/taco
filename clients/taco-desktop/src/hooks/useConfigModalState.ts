@@ -1,14 +1,7 @@
 /**
- * useConfigModalState — decoupled state machine for the unified Configuration
- * Center modal (DESIGN.md).
- *
- * Decoupling iron rule:
- *  - Opening the modal snapshots the outer chat's active mode & target (unless
- *    explicitly overridden by the caller).
- *  - Switching mode or target *inside* the modal mutates modal-local state ONLY
- *    and NEVER touches the outer chat mode, sidebar, or active conversation.
- *  - `isDiverged` flags when a scoped section (Group 1) drifts from the outer
- *    chat target, and `syncWithOuter()` snaps it back in one click.
+ * useConfigModalState — decoupled state machine for unified Configuration Center modal.
+ * Opening snapshots outer mode/target (unless overridden); switching mode/target inside modal mutates modal-local state only, never outer chat/sidebar/active conversation.
+ * isDiverged flags Group 1 drift from outer target; syncWithOuter() snaps back in one click.
  */
 
 import type { BotProfile, ImConversationEntry } from "@taco-ai/protocol";

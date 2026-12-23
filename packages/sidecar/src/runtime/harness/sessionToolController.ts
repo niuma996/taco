@@ -1,18 +1,6 @@
 /**
- * SessionToolController — per-session dynamic-tool loading state and orchestration.
- *
- * Responsibilities (one controller per AttachedSession):
- *   - tracks loaded dynamic tool names for this session;
- *   - lazily loads candidates from the registry and merges them into the harness
- *     (preserving the existing active set, so user-disabled tools stay disabled);
- *   - persists the full active-name list in the lane configuration (via
- *     setActiveTools), enabling recovery after detach/reattach, sidecar
- *     restart, or compaction;
- *   - provides the toolContext getter so AddTools.execute (5th param) receives
- *     the current controller.
- *
- * Concurrency: every merge runs inside `SessionToolState.update`, the queue
- * the per-turn refresh also writes through, so no merge reads a stale snapshot.
+ * SessionToolController — per-session dynamic tool loading state/orchestration: tracks loaded dynamic names, lazy-loads from registry merging into active set (preserving user-disabled tools), persists full active-name list via setActiveTools for recovery/reattach/compaction, provides toolContext getter for AddTools.
+ * Concurrency: all merges inside SessionToolState.update queue shared with per-turn refresh so no merge reads stale snapshot.
  */
 
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
@@ -227,23 +215,8 @@ export class DefaultSessionToolController implements SessionToolController {
     }
 
     /**
-     * Restores tools persisted in the session branch transcript. Candidates
-     * still in the registry are restored; vanished or failed candidates are
-     * skipped silently. The attach-time toolset reconciliation removes their
-     * names from the active allowlist so the harness can continue prompting,
-     * and records them on the session for a retry on the next attach.
-     * A file tool the session's policy denies is skipped too: loading it
-     * would install a tool whose every call refuses, so the attach-time
-     * prune (`pruneDeniedFsTools` in toolsetRefresh.ts) also drops its name —
-     * a name on the allowlist with no definition makes pi fail the
-     * generation (`configured_tools_unavailable`).
-     *
-     * Always-loaded candidates are owned by AttachedSession.create's always
-     * block; restoreTools must skip them or the constructor would see two
-     * tool objects with the same name (AgentHarness.validateUniqueNames
-     * throws "Duplicate tool name(s)"). Persisted activeToolNames includes
-     * always tools because setTools records the full active set, so the
-     * filter has to happen here rather than relying on the harness to drop them.
+     * restoreTools — restores persisted active names still in registry (vanishes/failures skipped; attach reconciliation prunes names + records for next-attach retry) and skips policy-denied fs tools (pruneDeniedFsTools drops names since pi fails generation with configured_tools_unavailable on allowlisted name lacking definition).
+     * Also skips always-loaded candidates (owned by AttachedSession.create) or duplicate tool objects throw validateUniqueNames; filter needed here because activeToolNames persisted full active set.
      */
     async restoreTools(activeToolNames: readonly string[]): Promise<TacoTool[]> {
         const persistedNames = activeToolNames;

@@ -126,14 +126,8 @@ export interface UseWorkspacesApi {
      */
     beginPendingNewSession: (cwd: string) => void;
     /**
-     * Send a prompt. Return value signals "did it actually reach the backend":
-     *  - true: sent (or new session created with initialPrompt); caller may clear the input.
-     *  - false: empty after trim with no attachments / sessionPrompt threw; input should stay.
-     *
-     * When the server reports `session_busy` (a run is already in flight), this
-     * degrades to steerPrompt once — the user's text is delivered as an in-run
-     * steer rather than rejected. See STEER_PROMPT_HANDOFF for why the handoff
-     * cannot bounce more than once.
+     * Send prompt → boolean reached backend (true sent/created, clears input; false empty/invalid/threw, keep input).
+     * On session_busy degrades once to steerPrompt; STEER_PROMPT_HANDOFF forbids a second hop.
      */
     sendPrompt: (
         text: string,

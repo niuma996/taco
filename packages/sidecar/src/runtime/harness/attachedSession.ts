@@ -1,14 +1,7 @@
 import type { MemoryContextSource } from "../../memory/types.ts";
 /**
- * AttachedSession — binds one session to an AgentHarness.
- * Forwards harness events/errors as "event"/"error", wraps prompt / steer /
- * abort / setModel, delegates compaction to CompactionController and context
- * usage to ContextInfoService. Hook wiring lives in `./hookWiring.ts`,
- * harness-event wiring + per-turn bookkeeping in `./turnBookkeeping.ts`,
- * crash recovery in `../session/sessionRecovery.ts`, toolset convergence in
- * `./toolsetRefresh.ts`; reply validation / request tagging live in
- * `./promptReply.ts` and `../models/requestHeaders.ts`.
- * dispose() aborts the harness and releases all listeners/subscriptions.
+ * AttachedSession — binds one session to AgentHarness: forwards event/error, wraps prompt/steer/abort/setModel, delegates compaction to CompactionController and usage to ContextInfoService.
+ * Hook wiring in hookWiring.ts, event/bookkeeping in turnBookkeeping.ts, recovery in sessionRecovery.ts, tool convergence in toolsetRefresh.ts, reply/header checks in promptReply.ts & requestHeaders.ts. dispose() aborts harness and releases listeners/subscriptions.
  */
 
 import { EventEmitter } from "node:events";
@@ -350,15 +343,8 @@ export interface AttachedSessionOptions {
 export class AttachedSession extends EventEmitter {
     readonly session: Session;
     /**
-     * Operations left in flight by a previous process, surfaced as `open[]`
-     * by pi's `AgentHarness.create()`. Empty when the session is fresh or
-     * already settled before attach.
-     *
-     * A snapshot of what attach *found*, not of what is still pending:
-     * `resumeOpenOperations` drives these immediately afterwards, so a non-empty
-     * array does NOT mean the lane is stuck. Read `recoveryOutcomes` for how
-     * each one actually ended. Nothing on the wire or in the desktop UI reads
-     * either field; both exist for structured logging and post-mortems.
+     * open[] — operations left in flight by prior process surfaced by AgentHarness.create (empty on fresh/settled session).
+     * Snapshot of what attach FOUND, not still pending (resumeOpenOperations drives immediately; outcomes in recoveryOutcomes). Logging/post-mortem only (nothing on wire/UI reads it).
      */
     resumableOperations: ReadonlyArray<OpenOperation>;
     /**
@@ -535,14 +521,8 @@ export class AttachedSession extends EventEmitter {
     }
 
     /**
-     * Replace the system prompt a resumed run's turns are assembled with.
-     *
-     * A resume that finds this session still mounted never re-runs
-     * `AttachedSession.create`, so a profile edited between runs would keep
-     * instructing the child with the old prompt — advertising tools the new
-     * load policy refuses, or hiding ones it now permits. Guarded by
-     * comparison: the prompt is the model's KV-cache prefix, so an unchanged
-     * profile must not pay a cache miss.
+     * setSystemPrompt — updates system prompt used to assemble turns (needed when resuming already-mounted session where AttachedSession.create didn't rerun after profile edit).
+     * Comparison-guarded: prompt is model KV-cache prefix, unchanged profile must not miss cache.
      */
     setSystemPrompt(prompt: string): void {
         if (this.systemPromptCell.current === prompt) return;
@@ -738,18 +718,8 @@ export class AttachedSession extends EventEmitter {
         // model when the persisted one is dead.
         const laneModel = await lane.getModel(harnessContext);
         if (laneModel === undefined) {
-            // Prefer a sibling of the dead model from the same provider: the
-            // common case is a model that was renamed or hidden, and that
-            // provider is still there — configured, and the one the session
-            // was talking to. Jumping to another provider would move the
-            // session off its endpoint for no reason.
-            //
-            // A provider that is gone entirely falls back to the catalog's
-            // first model — the same fallback the workspace uses when a
-            // configured default no longer resolves (see
-            // WorkspaceRuntime.lookupDefaultModel): a provider keyed through
-            // the environment is invisible to ProviderKeyStore, so "first
-            // provider with a key" would skip a usable one.
+            // Missing model fallback: prefer same-provider model (getModels(provider)[0]) before catalog first — renamed/hidden model usually keeps provider+endpoint; jumping provider unnecessarily moves endpoint.
+            // Provider fully gone falls back to catalog first (like WorkspaceRuntime.lookupDefaultModel) rather than first provider with key in ProviderKeyStore (env-keyed providers invisible to store and would be skipped).
             const live =
                 args.models.getModel(args.model.provider, args.model.id) ??
                 args.models.getModels(args.model.provider)[0] ??

@@ -1,16 +1,6 @@
 /**
- * Budget awareness for a running subagent.
- *
- * A subagent's turn cap and wall-clock budget are enforced by the runtime,
- * not by the model: the cap aborts the child mid-turn and whatever it had
- * written is what the parent gets. A model that knows it is near the end
- * behaves differently — it delivers its findings instead of opening one more
- * line of investigation — so the runtime tells it, once the run gets close.
- *
- * The reminder is injected as a context tag at the tail of the message list
- * (see `appendUserTag`), never into the system prompt: the system prompt is
- * the model's cache prefix, and a per-turn value there would miss the cache
- * on every turn. A tail tag leaves the prefix byte-identical.
+ * subagentBudget tag — warns running subagent approaching turn/time budget so it delivers findings instead of opening new work (cap itself enforced by runtime aborting child).
+ * Injected via appendUserTag at message tail, never system prompt (per-turn value in prompt would miss KV cache every turn).
  */
 
 import type { ContextEvent, ContextResult } from "@taco-ai/extension-api";
@@ -93,16 +83,8 @@ export function renderBudgetReminder(budget: SubagentBudgetState, now: number): 
 }
 
 /**
- * Build the context hook that injects `<subagent_budget>` near the run's end.
- *
- * Returns undefined from the hook — leaving the message list untouched — for
- * every turn that is not near a limit, so the steady state adds nothing to
- * the request and the cache prefix never moves.
- *
- * Once inside the margin the tag is re-injected at most once every three
- * turns (or once a minute, for the clock), not on every model call: a turn
- * can make many tool-call round trips, and repeating the same paragraph on
- * each one costs tokens without adding information.
+ * buildSubagentBudgetContextHook — returns undefined (no mutation) when not near limit so steady state adds nothing.
+ * Inside margin re-injects at most once per 3 turns (or once/minute for clock) rather than every tool-call round trip (repeating same paragraph each call wastes tokens without info).
  */
 export function buildSubagentBudgetContextHook(
     getBudget: () => SubagentBudgetState | undefined,

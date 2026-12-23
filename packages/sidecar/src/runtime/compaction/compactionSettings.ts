@@ -1,24 +1,7 @@
 /**
- * Translate taco's two user-facing knobs (`enabled` + `threshold`) into pi's
- * three-field `CompactionSettings`.
- *
- * pi couples two unrelated budgets into `reserveTokens`: `shouldCompact` reads
- * it as trigger headroom (`tokens > ctx - reserveTokens`), while
- * `generateSummaryWithRequest` reads it as the summary output budget
- * (`maxTokens = 0.8 * reserveTokens`, with no floor of its own). A single
- * number cannot express both "trigger at 10%" and "leave the summary ~3k
- * tokens", so the two are split by path:
- *
- *   - `reserveTokens` is sized for summary quality, and is additionally capped
- *     so pi's mid-run overflow net (every turn boundary) can never fire
- *     *earlier* than the user's threshold.
- *   - the user's threshold drives `CompactionController.maybeCompact` through
- *     `triggerTokens` directly, and drives how much is retained through
- *     `keepRecentTokens`.
- *
- * One shared instance feeds all three compaction paths (pi's turn-boundary
- * overflow check, taco's `run_end` check, and the pin-aware hook), which is why
- * this derivation lives in its own module rather than inside the controller.
+ * compactionSettings — maps taco knobs (enabled, threshold) to pi CompactionSettings.
+ * pi overloads reserveTokens as trigger headroom (tokens > ctx - reserve) AND summary budget (maxTokens = 0.8*reserve), so splits by path: reserveTokens sized for summary quality and capped so pi turn-boundary overflow never fires before user threshold; user threshold drives maybeCompact via triggerTokens and retention via keepRecentTokens.
+ * One derived instance shared by all three paths.
  */
 
 import type { CompactionSettings, Entry } from "../pi/types.ts";
@@ -99,16 +82,8 @@ export function deriveCompactionSettings(
 }
 
 /**
- * Retention budget for a user-triggered compact. Auto keep is
- * `0.5 * window * threshold` (367k on MiniMax-M3); applying that to a
- * 112k conversation retains everything. Manual keep is a fraction of the
- * compactable messages' own estimated tokens (matching `findCutPoint`'s
- * `chars / 4` scale rather than provider `usage.totalTokens`, which includes
- * system prompt, tool schemas, and gateway-specific cache accounting).
- *
- * The auto 4096 floor is omitted: on a 900-token session it would win
- * over 30% and keep 80% (the ceiling), which is the no-op we are
- * avoiding. `keep < estimatedTokens` holds for estimatedTokens > 1.
+ * manualKeepRecentTokens — manual compact keep = fraction of compactable messages' estimated tokens (chars/4 scale matching findCutPoint, not usage.totalTokens which includes prompt/tools/cache accounting).
+ * Omits auto 4096 floor (on 900-token session floor would keep 80% ceiling no-op); keep < estimatedTokens for estimatedTokens > 1.
  */
 export function manualKeepRecentTokens(estimatedTokens: number): number {
     if (estimatedTokens <= 1) return 1;

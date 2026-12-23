@@ -1,17 +1,7 @@
 /**
- * sessionSearch / sessionList / sessionRead — let the model answer questions about the
- * user's past conversations in this workspace ("have I asked about X lately?").
- *
- * All are deferred candidates: cross-session recall is rare, and their
- * schemas would otherwise cost tokens on every request. `sessionSearch` is the
- * intended entry point; `sessionList` exists for the few questions that cannot
- * be phrased as keywords, and its wording steers the model away from paging
- * through history by default — every page is the user's private text landing
- * in context.
- *
- * Sessions come from `session.list` over self-RPC, which already hides
- * subagent transcripts. The current session is excluded: it contains the very
- * question being asked, so it would always match.
+ * sessionSearch / sessionList / sessionRead — model recall over user's past workspace conversations (deferred candidates so rare schemas don't cost per-request tokens).
+ * sessionSearch is main entry; sessionList for non-keyword queries with wording discouraging default paging (every page of private text lands in context).
+ * Via session.list self-RPC (hides subagents); current session excluded (contains question itself so always matches).
  */
 
 import type { SessionListEntry } from "@taco-ai/protocol";

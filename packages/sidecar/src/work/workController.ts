@@ -1,18 +1,6 @@
 /**
- * WorkController: the one writer of Work records.
- *
- * It owns three things and nothing else:
- *
- *  - starting a Work (deduplicated by source event),
- *  - settling it — result and delivery intent committed in one snapshot, so a
- *    crash cannot leave a finished Work with no record that someone must be
- *    told,
- *  - the notice run: the parent model's own reply to a settled Work, captured
- *    and frozen as the message to send.
- *
- * It never drives an operation. The only thing the startup reconciler reads
- * from pi is a stored result; calling `resume` or `drive` from here would
- * race the attach-time recovery (see the Work plan, section 6).
+ * WorkController — sole writer of Work records: start (dedup by source event), settle (result + delivery intent in one snapshot so crash never leaves finished Work without notify record), and notice reply run (parent reply captured and frozen as message to send).
+ * Never drives operations (startup reconciler only reads stored result — resume/drive here would race attach recovery).
  */
 
 import { chunkText } from "@taco-ai/builtin-channels/reply";

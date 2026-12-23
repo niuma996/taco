@@ -1,15 +1,6 @@
 /**
- * Build the platform-aware system-prompt fragment from the host OS.
- *
- * Selects OS-specific constants from `templates/platform.ts` and appends
- * shell-specific guidance only when the `shell` tool is in the available set.
- * This keeps read-only agents like `explorer` from seeing shell instructions
- * they cannot act on.
- *
- * `readOnlyShell` says the session's shell is the read-only broker. The broker
- * checks the Unix-style read-only command set and never prompts for approval,
- * so those sessions get variants that do not name PowerShell cmdlets or tell
- * them to run builds and tests.
+ * buildPlatformPrompt — OS-specific fragment from templates/platform.ts, adding shell guidance only when shell tool available (read-only agents like explorer don't see shell prose).
+ * readOnlyShell selects variants matching read-only broker (no PowerShell cmdlets or build/test suggestions, broker never prompts).
  */
 
 import {

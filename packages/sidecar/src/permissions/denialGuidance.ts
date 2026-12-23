@@ -1,14 +1,6 @@
 /**
- * Denial guidance for a refused approval.
- *
- * Shared by every tool that goes through the permission broker, so the wording
- * is identical everywhere: a model that learns "a denial is final" from one
- * tool should not have to relearn it from another.
- *
- * The text widens "do not retry" to "do not attempt the same outcome by
- * another route" — a denial is about the intent, not the exact form. The
- * reason decides what happens next: whether re-asking is reasonable
- * (`timeout`), who to ask, or that nobody was asked at all.
+ * Shared denial guidance for all broker-refused tools (consistent model lesson across tools).
+ * Extends 'do not retry' to 'do not attempt same outcome by another route'; reason guides next step (timeout allows re-ask vs nobody asked / who to ask).
  */
 
 import type { CommandPermissionDenialReason } from "@taco-ai/protocol";

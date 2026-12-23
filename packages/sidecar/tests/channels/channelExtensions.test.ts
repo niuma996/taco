@@ -297,8 +297,12 @@ describe("channel extensions", () => {
             appId: "cli_123",
             appSecret: "sec_456",
         });
-        // bind() is fire-and-forget; wait a tick for login() to persist and setState("connected").
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        // bind() is fire-and-forget; poll until async login persists and sets connected.
+        const bindDeadline = Date.now() + 2000;
+        while (server.channelBindBroker.status("feishu-work").state !== "connected") {
+            assert.ok(Date.now() < bindDeadline, "bind did not reach connected");
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
         assert.equal(server.channelBindBroker.status("feishu-work").state, "connected");
 
         const route: ImRoute = { channelId: "feishu-work", peerId: "u-1", chatId: "c-1" };

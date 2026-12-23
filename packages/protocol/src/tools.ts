@@ -51,14 +51,7 @@ export interface ToolEntry {
     /** JSON Schema for the tool's params (TSchema-serialized as a plain object). */
     inputSchema?: unknown;
     /**
-     * Whether depth-1 subagents can reach this tool given the configured
-     * agent set:
-     *  - true  — allowlisted (including "all")
-     *  - false — explicitly excluded, or a recursion-guard target ("agent")
-     *  - undefined — no agent configuration in workspace
-     *
-     * A conservatively optimistic signal for the UI; treat as a hint, not a
-     * hard reachability guarantee.
+     * availableInSubagent — depth-1 subagent reachability hint given agent set: true allowlisted/all, false excluded or agent recursion target, undefined no agent config. UI hint only, not hard reachability guarantee.
      */
     availableInSubagent?: boolean;
     /** Origin of the tool. Set for tools registered via the deferred-tool
@@ -154,17 +147,7 @@ export interface SkillEntry {
 }
 
 /**
- * Why a skill file failed to load, or loaded but is malformed or shadowed.
- *
- * The first five mirror pi-agent-core's `SkillDiagnosticCode` exactly (it does
- * not export a wire-safe copy). The rest are taco-added:
- *  - `duplicate_name`: pi's loader does not dedupe, so same-name collisions
- *    across the five search dirs are detected by `dedupeSkillsByName` and have
- *    no pi counterpart.
- *  - the `runAs` / `inlineOnly` / `allowedTools` / `whenToUse` codes: pi
- *    ignores these taco-private frontmatter keys entirely, so a bad value
- *    loads cleanly and only surfaces at call time. taco re-parses frontmatter
- *    at load (see checkSkillFrontmatter) and reports them here.
+ * SkillDiagnosticCode — skill load failure/malformed/shadowed reason. First five mirror pi SkillDiagnosticCode (not exported wire-safe); taco-added: duplicate_name (cross-dir collision found by dedupeSkillsByName) and runAs/inlineOnly/allowedTools/whenToUse codes (taco-private frontmatter pi ignores, re-checked by checkSkillFrontmatter).
  */
 export type SkillDiagnosticCode =
     | "file_info_failed"
@@ -295,16 +278,8 @@ export interface CodexAgentConfig {
 }
 
 /**
- * taco's gate over an ACP agent's `session/request_permission` callbacks,
- * keyed by the tool-call kind the agent reports. Cooperative, not a sandbox:
- * an agent that never asks is never gated. Deliberately NOT named after the
- * Codex sandbox modes — there is no sandbox here.
- *
- * - `read-only` — allow read/search/fetch/think; deny edits, moves, deletes,
- *   shell execution and anything else.
- * - `workspace-write` — additionally allow edit/move/delete and unclassified
- *   tools (e.g. MCP-provided ones); still deny shell execution.
- * - `danger-full-access` — allow everything, including shell execution.
+ * AcpPermissionProfile — taco gate over ACP agent session/request_permission callbacks by tool kind (cooperative, not a sandbox — non-asking agents never gated).
+ * read-only (allow read/search/fetch/think only); workspace-write (+edit/move/delete/unclassified MCP tools, still no shell); danger-full-access (everything incl shell).
  */
 export type AcpPermissionProfile = "read-only" | "workspace-write" | "danger-full-access";
 
@@ -340,14 +315,7 @@ export interface AcpAgentConfig {
 }
 
 /**
- * Where an editable definition lives:
- *
- *  - `global`     — `$TACO_HOME/agents` / `$TACO_HOME/skills` (every workspace sees it)
- *  - `workspace`  — the workspace's own `.taco/agents` / `.taco/skills`
- *  - `associated` — an associated directory's `.taco/agents` / `.taco/skills`,
- *                   usable because the user granted that directory the layer
- *
- * Read-only sources (`~/.claude/agents`, builtins) have none.
+ * AgentScope — editable definition location: global ($TACO_HOME/agents|skills), workspace (.taco/agents|skills), associated (associated dir .taco/... granted layer). Read-only sources (~/.claude/agents, builtins) excluded.
  */
 export type AgentScope = Exclude<ConfigurationLayer, "builtin">;
 
@@ -558,22 +526,9 @@ export interface SubagentToolTiming {
 }
 
 /**
- * Shape of the `details` field on the `agent` tool's **final** result.
- *
- * Discriminated by `status`:
- *  - `"completed"` — the subagent ran to completion (or failed) synchronously,
- *    and `content` carries its final answer. `subSessionId` is absent when the
- *    spawn failed before a child session existed (e.g. unknown agentType) —
- *    consumers must treat it as optional rather than assuming a string is
- *    always present.
- *  - `"launched"` — `background: true` was requested; the child session was
- *    created and is running, but `content` is a receipt, not an answer. The
- *    real result arrives later as an injected message in the parent session
- *    (see `subagentDelivery.ts`), not through this tool result.
- *
- * A final result never carries `turns`: that field belongs to
- * {@link SubagentProgressDetails} and its absence here is what lets a consumer
- * tell a finished card from a running one.
+ * AgentToolDetails — agent tool FINAL result details discriminated by status.
+ * completed: child finished/failed synchronously, content = final answer; subSessionId absent if spawn failed before child session existed (consumers must treat optional). launched: background child running, content is receipt only, real answer arrives later as injected parent message (subagentDelivery.ts).
+ * Never carries `turns` (that belongs to SubagentProgressDetails — absence distinguishes finished card from running).
  */
 export type AgentToolDetails = SubagentToolTiming &
     (
@@ -590,14 +545,8 @@ export type AgentToolDetails = SubagentToolTiming &
     );
 
 /**
- * Shape of the `details` field on a subagent tool's **live progress** update
- * (`agent`, `chatToAgent`, and subagent-mode `skill` all publish this).
- *
- * Deliberately separate from {@link AgentToolDetails}: progress and final
- * results travel the same tool card but mean different things, and only
- * progress has a turn counter. Structural compatibility is intentional — the
- * desktop overwrites the card's details on each update, so a progress frame
- * must still satisfy whatever the final shape's consumers read.
+ * SubagentProgressDetails — live progress details for agent/chatToAgent/skill-subagent (has turn counter, unlike final AgentToolDetails).
+ * Structurally compatible with final shape because desktop overwrites card details per update and final consumers still read it.
  */
 export interface SubagentProgressDetails {
     subSessionId: SessionId;
@@ -608,17 +557,7 @@ export interface SubagentProgressDetails {
 }
 
 /**
- * A message receipt; only terminal statuses describe the run's outcome.
- *
- * `effectiveDelivery` reports what the runtime actually did with the message:
- *  - `steer` / `followUp` — the engine accepted the input mid-conversation /
- *    for the next run of the same conversation.
- *  - `nextTurn` — the engine cannot take input mid-run; the message applies
- *    after the current run (Claude Code).
- *  - `queued` — the message was admitted to the child's durable inbox and
- *    starts its own run only after the current one settles (Codex). A queued
- *    receipt omits `runId` until that run starts; `messageId` remains the
- *    durable admission identity either way.
+ * ChatToAgent receipt — only terminal statuses describe run outcome; effectiveDelivery is what runtime actually did: steer/followUp (accepted mid-run/next run), nextTurn (applies after current run, e.g. Claude Code), queued (admitted to durable inbox, starts after current run, e.g. Codex — omits runId until started, messageId always durable identity).
  */
 export interface ChatToAgentToolDetails extends SubagentToolTiming {
     subSessionId: SessionId;

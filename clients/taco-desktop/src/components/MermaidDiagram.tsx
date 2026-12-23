@@ -1,18 +1,7 @@
 /**
- * Renders a mermaid fenced block as an SVG diagram with Pele.
- *
- * Pele lives in a lazily loaded chunk (`lib/peleLoader`, preloaded while the
- * app is idle). Once it is in, the diagram renders synchronously during render
- * and its SVG is injected before paint, so the block appears at its final size
- * instead of showing the source first and then growing — which used to shove
- * the text below a diagram down after the message had already painted. The
- * code-block surface is always dark (`--terminal-bg`, fixed across light/dark
- * themes), so its CSS variables are set on the wrapper.
- *
- * Streaming: the source arrives token-by-token and is mid-edit most of the
- * time. Rendering is cheap (about 1ms), so every revision is tried; a failure
- * (incomplete or invalid source) keeps the last good SVG, falling back to the
- * code block when no render has succeeded yet.
+ * MermaidDiagram — renders a mermaid block to SVG with Pele (lazy chunk via lib/peleLoader, preloaded at idle).
+ * Once loaded, renders synchronously and injects SVG before paint (avoids source-first flash and height jumps); wrapper carries dark --terminal-bg variables.
+ * Streaming source is retried on every revision (~1ms); failure keeps last good SVG, falling back to the code block until a first success.
  */
 
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";

@@ -1,13 +1,6 @@
 /**
- * session_before_compact hook — pin-aware compression. Without this, `compression=pin`
- * / `pinOnce` tags are silently lost. Pipeline: extract+strip pin segments →
- * taco's `summarizeCompaction` (with pin instructions on `customInstructions`,
- * rolling chunking, parallel split-turn) → extended file ops + verbatim pin tail
- * + retired-skill reload index. Throws fall back to the harness default path.
- *
- * Retention is NOT decided here. It comes from the shared `CompactionSettings`
- * that `CompactionController.syncSettings()` pushes onto the harness, so this
- * hook cuts where pi's turn-boundary check cuts.
+ * pinAwareCompact hook (session_before_compact) — extract+strip pin segments → summarizeCompaction (pin directives in customInstructions, rolling chunks, parallel split-turn) → extended file ops + verbatim pin tail + retired-skill reload index. Throws fall back to harness default.
+ * Retention not decided here — uses shared CompactionSettings pushed by CompactionController.syncSettings() so cuts match pi turn-boundary check.
  */
 
 import { harnessContext } from "../../lib/harnessContext.ts";

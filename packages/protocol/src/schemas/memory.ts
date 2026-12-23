@@ -1,15 +1,6 @@
 /**
- * memory.* and checkpoints.* RPC param schemas.
- *
- * These schemas are the single definition of the request shape: the exported
- * `*Params` types are derived from them. The handlers keep the semantic
- * checks (topic id whitelist, content length, stale-hash conflicts) a
- * shape cannot express.
- *
- * The topic field schemas are exported individually because the sidecar's
- * model-facing memory tool reuses them verbatim. Guidance for the model
- * therefore lives here, as the schema's `description` — a second copy in the
- * tool layer is a copy that drifts.
+ * memory.* and checkpoints.* RPC param schemas — single source of request types (*Params derived from them); handlers keep semantic checks (topic whitelist, length, stale-hash).
+ * Topic field schemas exported verbatim for sidecar memory tool reuse: model guidance lives in schema `description` (no second drifting tool-layer copy).
  */
 import { Type } from "typebox";
 import { sessionIdSchema, workspaceIdSchema } from "./fields.js";

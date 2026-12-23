@@ -1,20 +1,7 @@
 /**
- * `session.event` payloads — the harness events the sidecar forwards on the
- * generic session stream.
- *
- * Tool-call events are deliberately absent: `workspacePush` splits pi's
- * `tool_start` / `tool_update` / `tool_end` into the named
- * `session.tool_call_*` pushes before they reach the wire, so a client never
- * sees them here.
- *
- * Clients must ignore a `type` they do not recognize. A later 3.x sidecar may
- * add event types without a major bump, and a client advertising a lower minor
- * is still allowed to connect.
- *
- * The shapes mirror pi's harness events. The sidecar applies two display
- * transforms before forwarding: hidden-tag stripping on user messages, and
- * mirroring pi's `message_update.event` into `assistantMessageEvent`. The
- * original `event` and `frame` fields are not forwarded.
+ * session.event payloads — harness events forwarded on generic session stream. tool_start/tool_update/tool_end are split by workspacePush into session.tool_call_* pushes and never appear here.
+ * Clients must ignore unknown `type` (3.x minor bumps can add event types).
+ * Mirrors pi harness events after two display transforms (hidden-tag stripping on user messages, mirroring message_update.event into assistantMessageEvent); raw event/frame fields omitted.
  */
 
 import type { AgentMessage, AssistantMessage, ToolResultMessage, Usage } from "./messages.js";

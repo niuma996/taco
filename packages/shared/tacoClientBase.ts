@@ -1,12 +1,6 @@
 /**
- * TacoClientBase — shared base class for the Tauri and Node TacoClient.
- *
- * Centralises invariant logic (dispatcher, typed RPC injection, onPush / onWarning,
- * rejectAllPending on dispose). Subclasses implement `makeDispatch()` and
- * `start` / `dispose`; their `call` / `callProcess` are optional.
- *
- * The typed methods are merged via namesake interface — removable if
- * methods are generated or inlined in the future.
+ * TacoClientBase — shared base for Tauri/Node TacoClient: dispatcher, typed RPC injection, onPush/onWarning, rejectAllPending on dispose.
+ * Subclasses implement makeDispatch() and start/dispose. Typed methods merged via namesake interface (removable if generated/inlined).
  */
 
 import {

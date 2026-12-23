@@ -1,16 +1,6 @@
 /**
- * File-backed job store. One JSON file per id under `<jobsDir>/<id>.json`.
- *
- * Writes go through `.tmp` + `rename` for atomicity (POSIX rename is
- * atomic; on Windows it fails across mount points, which is the same
- * tradeoff the desktop's `desktop_config_write` accepts — see lib.rs's
- * `desktop_config_write`). For the scheduler we don't expect cross-mount
- * layouts; TACO_HOME is a single directory tree by convention.
- *
- * Read paths tolerate missing files (returns []), malformed files (skip
- * with a warning), and unknown ids (returns null). The store is the
- * single source of truth; the in-memory `Scheduler.handles` map is a
- * cache rebuilt from disk on `start()`.
+ * JobStore — one JSON file per id at <jobsDir>/<id>.json. Atomic writes via .tmp+rename (POSIX atomic; cross-mount not expected since TACO_HOME single tree).
+ * Reads tolerate missing ([]) and malformed (skip + warn); unknown id → null. Disk is source of truth (Scheduler.handles in-memory map rebuilt on start()).
  */
 
 import type { Dirent } from "node:fs";

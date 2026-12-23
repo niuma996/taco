@@ -1,18 +1,7 @@
 /**
- * Built-in OfficeCLI extension. Owns the bundled `officecli` skill
- * (skills/officecli/, declared via `skillDirs`) and allow-lists shell
- * invocations of the `officecli` binary, so the Office-document workflow the
- * skill teaches does not stall on a permission prompt for every `add` / `set`
- * / `view` / `query`.
- *
- * Both contributions are gated by this one manifest: disabling the extension
- * stops the skill dir from being scanned AND drops the allow-rule. The rule
- * itself is in-memory only — it never lands in taco.json.
- *
- * Scope is the whole binary (`officecli *`), a deliberate trade-off: officecli
- * only reads/writes paths the caller names, so the blast radius is the
- * documents the workflow touches. Narrowing to read verbs would still prompt on
- * every `set`/`add` — the bulk of the workflow — so it would buy nothing.
+ * Built-in OfficeCLI extension: owns bundled officecli skill (skillDirs) and allow-lists shell invocations of officecli binary so taught workflow doesn't stall on add/set/view/query prompts.
+ * Both gated by one manifest (disable stops skill scan AND drops in-memory-only allow-rule, never written to taco.json).
+ * Scope is officecli * deliberately: officecli only touches named paths and narrowing to read verbs would still prompt on bulk set/add.
  */
 
 import type { WorkspaceActivator, WorkspaceContribution } from "@taco-ai/extension-api";

@@ -1,12 +1,5 @@
 /**
- * Memory plugin — public exports.
- *
- * Storage layout:
- *   ~/.taco/memory/
- *   ├── MEMORY.md                             ← user-level, append-only H2 sections
- *   └── projects/
- *       └── {workspaceKey(workspaceId)}/      ← sha256(cwd).slice(0,16), portable dir name
- *           └── *.md                          ← topic files with frontmatter
+ * Memory plugin exports. Layout: ~/.taco/memory/MEMORY.md (user append-only H2 sections) and projects/<workspaceKey>/*.md topic files with frontmatter (workspaceKey = sha256(cwd) 16-hex prefix).
  */
 
 export {

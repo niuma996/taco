@@ -1,12 +1,5 @@
 /**
- * XML-balanced tag parser.
- *
- * Scans a string for matching `<name>…</name>` open/close pairs using a linear,
- * non-recursive scan. When the same tag name re-opens before the previous one
- * closes, the outer frame is abandoned (innermost wins).
- *
- * The scanner uses `isBoundary()` to avoid false positives on partial matches
- * (e.g. `<requestFoo>` does not open a `<request>` tag).
+ * XML-balanced tag parser — linear non-recursive scan matching <name>…</name>; same tag re-opening before close abandons outer frame (innermost wins). isBoundary() prevents <requestFoo> matching <request>.
  */
 
 import type { BalancedTag } from "./types.ts";

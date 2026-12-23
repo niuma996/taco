@@ -1,12 +1,6 @@
 /**
- * PDF editing: merge, split, fill.
- *
- * Reading a PDF is code in `read` (see pdfRead.ts); these are the operations
- * that produce a new document, so they live here and get their own tools.
- *
- * `pdf-lib` writes the output. It cannot repaginate or reflow — a merged
- * document keeps each source page exactly as it was, and a filled form keeps
- * its layout — which is what "merge these files" and "fill this field" mean.
+ * PDF editing ops (merge, split, fill) producing new documents (reading lives in pdfRead.ts).
+ * Writes via pdf-lib without reflow: merged pages keep original layout, filled forms keep layout.
  */
 
 import { PDFDocument, type PDFField } from "pdf-lib";
@@ -148,14 +142,8 @@ export async function readFormFields(bytes: Uint8Array): Promise<PdfOpResult<For
 }
 
 /**
- * Fill a document's form fields.
- *
- * A text field takes a string; a checkbox takes a boolean. Fields the form
- * does not have are an error rather than a silent skip: a form that quietly
- * ignored a name would look filled and be wrong.
- *
- * `flatten` bakes the values into the page content, so the result no longer
- * needs the original form to be readable.
+ * fillPdf fills form fields (text field string, checkbox boolean); unknown field names are errors rather than silent skips so forms can't look filled yet be wrong.
+ * flatten bakes values into page content (independent of original form).
  */
 export async function fillPdf(
     bytes: Uint8Array,

@@ -1,12 +1,5 @@
 /**
- * Checkpoint unit tests — store CRUD + manager turn-boundary semantics.
- *
- * Two concerns in two describe blocks (each with its own store/manager
- * setup so a stub injected for one describe cannot leak across):
- *
- *  - CheckpointStore — capture / restore / list / dedup / corruption recovery.
- *  - CheckpointManager — turn indexing, parking on failure, mid-turn restore,
- *    post-restore retry after a previously-failed capture.
+ * Checkpoint tests — two describe blocks with isolated store/manager setup (store CRUD/dedup/corruption recovery; manager turn indexing, parking on failure, mid-turn/post-restore retry).
  */
 
 import { strict as assert } from "node:assert";

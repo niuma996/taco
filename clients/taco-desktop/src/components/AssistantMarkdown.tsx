@@ -187,18 +187,9 @@ const MarkdownChunk = memo(function MarkdownChunk({
 });
 
 /**
- * Renders an assistant message body as GFM markdown with shiki-powered fenced
- * code highlighting and a per-block copy button.
- *
- * Rendered synchronously so a message mounts at its final height: the async
- * variant mounted every message empty and filled them in one by one, which
- * made a freshly opened conversation flash and jump while stick-to-bottom
- * chased it. Highlighting comes from a preloaded highlighter
- * (`lib/shikiHighlighter`); a block whose grammar is still loading renders
- * plain and recolours in place once it arrives — same lines, same height.
- *
- * Overrides `components.pre` rather than `components.code` — inline code
- * never wraps in `<pre>`, so `pre` cleanly separates the two rendering paths.
+ * Assistant message body as GFM markdown with shiki fenced-code highlighting and per-block copy.
+ * Synchronous render mounts at final height (old async fill caused flash/jumps chased by stick-to-bottom); unloaded grammars render plain at equal height then recolor.
+ * Overrides components.pre (not components.code) because inline code never wraps in <pre>.
  */
 export function AssistantMarkdown({
     text,

@@ -1,15 +1,6 @@
 /**
- * PopoverPanel — the anchored panel the topbar's menus hang off: a title row
- * (with an optional trailing action) over a scrolling body.
- *
- * Owns the Radix Popover wiring *and* the surface chrome, so every topbar
- * panel lands on the same anchor, the same elevation and the same header
- * layout. Callers supply the trigger and the rows; the panel supplies the
- * frame.
- *
- * Pass `open`/`onOpenChange` to drive the panel from the outside — the
- * notification bell needs that, because "read" is tied to whether the panel
- * has been on screen. Leave them off for an uncontrolled panel.
+ * PopoverPanel — anchored panel for topbar menus: title row (optional trailing action) over scrolling body.
+ * Owns Radix Popover wiring + surface chrome; callers supply trigger and rows. Controlled via open/onOpenChange (needed when read state depends on visibility) or uncontrolled.
  */
 import * as Popover from "@radix-ui/react-popover";
 import type { ReactElement, ReactNode } from "react";

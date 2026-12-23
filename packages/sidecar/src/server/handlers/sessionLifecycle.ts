@@ -377,20 +377,8 @@ function validateEphemeralMcpServers(
 }
 
 /**
- * Undo `session.create` after its `initialPrompt` turn failed — but only while
- * there is nothing to lose.
- *
- * The create+prompt pair is not atomic from the user's side: the prompt writes
- * the user message (and tool calls, and any partial reply) to the transcript
- * before the turn can fail, and an abort or a provider error fails it just the
- * same. Deleting then would destroy a conversation the user watched happen —
- * and for a scheduled run, the only record of what it did. So the transcript is
- * removed only when no message was ever persisted (attach / model resolution
- * failed first), which is the case this rollback exists for.
- *
- * Uncertainty keeps the session: if the probe itself fails we cannot tell an
- * empty transcript from a full one, and a leftover empty session is cheap
- * while a deleted one is not recoverable.
+ * rollbackCreatedSession — undoes session.create only when initialPrompt failed before persisting ANY message (attach/model resolution failure).
+ * Once user message/tools/partial reply persisted (abort or provider error), deleting would destroy conversation user watched — keep it. Probe failure also keeps session (empty leftover cheap vs unrecoverable delete).
  */
 async function rollbackCreatedSession(
     workspace: WorkspaceRuntime,
@@ -411,24 +399,8 @@ async function rollbackCreatedSession(
 const STOP_CHILD_TIMEOUT_MS = 5_000;
 
 /**
- * Delete a session, everything spawned beneath it, and its sidecar-owned
- * auxiliary directory. Three stores have to go; no single call covers them:
- *
- *  - The transcript (`workspace.deleteSession` → `repo.delete`) — a `.jsonl`
- *    in pi's cwd directory for a subagent.
- *  - Its descendants' transcripts: pi records `parentSessionId` per session,
- *    so the tree is walkable from `listSessions()`. Nothing else removes
- *    them — the parent's delete does not cascade and `session.list` hides
- *    subagent sessions, so an orphan would be invisible and unreachable.
- *  - `<sessionsRoot>/<sid>/` — the `tasks/` and `subagent-results/`
- *    directories: `repo.delete` removes one file by path, and these are
- *    siblings of the cwd directory, not children of the transcript.
- *
- * Children go before the parent: a mid-way failure never orphans a transcript.
- *
- * A child that will not stop within `STOP_CHILD_TIMEOUT_MS` is skipped, not
- * fatal: a subagent stuck on a long tool call would make the session
- * undeletable — worse than the one leftover transcript the user never sees.
+ * deleteSessionTree — deletes transcript (repo.delete), descendants' transcripts (walked via parentSessionId from listSessions since pi doesn't cascade and session.list hides subagents), and <sessionsRoot>/<sid>/ (tasks/, subagent-results/ siblings of cwd dir outside repo.delete).
+ * Children before parent so mid-failure never orphans transcript. Child failing to stop within STOP_CHILD_TIMEOUT_MS is skipped rather than making session undeletable.
  */
 async function deleteSessionTree(
     workspace: WorkspaceRuntime,
@@ -485,14 +457,7 @@ async function deleteSessionTree(
 }
 
 /**
- * `<sessionsRoot>/<sid>` — the one place a path is built from an RPC parameter.
- *
- * `sessionDeleteSchema` only requires a non-empty id, and `asSessionId`
- * rejects nothing beyond the empty string, so `sessionId` is whatever the
- * caller sent. Every other delete path goes through metadata resolved from
- * the session list and never joins a raw input onto a root; this one does, so
- * the segment is checked to be a single path component before it can reach a
- * recursive delete. Without it a `../..` id would escape `sessionsRoot`.
+ * sessionAuxDir — builds <sessionsRoot>/<sid> path from raw RPC id (schema/asSessionId only reject empty string). Verifies resolved dir is single direct component under sessionsRoot so '../..' id cannot escape root in recursive delete.
  */
 function sessionAuxDir(sessionsRoot: string, sessionId: SessionId): string {
     const root = resolve(sessionsRoot);

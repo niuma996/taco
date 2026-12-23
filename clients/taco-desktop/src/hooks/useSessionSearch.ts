@@ -1,15 +1,6 @@
 /**
- * useSessionSearch — server-side session search for the sidebar.
- *
- * The sidebar list is paginated: the server hands out one page at a time
- * (10 of 128 rows in a busy workspace), so filtering the rows the client
- * already holds would only ever match that first page. The query therefore
- * goes to the server, which filters the whole workspace before slicing — and
- * the cursor it returns pages through the matches, not through the
- * workspace's whole list.
- *
- * Typing is debounced: a request per keystroke would re-scan the workspace
- * store for every character.
+ * useSessionSearch — server-side session search for paginated sidebar (client holds only first page, so local filtering misses matches).
+ * Server filters whole workspace before slicing; returned cursor pages through matches. Query debounced to avoid per-keystroke store scans.
  */
 
 import { asSessionId, asWorkspaceId } from "@taco-ai/protocol";

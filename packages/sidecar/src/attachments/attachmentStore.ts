@@ -1,19 +1,7 @@
 /**
- * Attachment storage: stage a file, then commit it into a session directory.
- *
- * Staging exists because the first message of a new session is sent before the
- * session does, so there is no session directory to copy into yet. Staging
- * also pins the content: the file is copied when the user picks it, so a later
- * edit to the original does not change what the message says it carried.
- *
- *   staging   <stagingBase>/<workspaceKey>/<id>/<safeName>
- *   committed <sessionsRoot>/<sid>/attachments/<id>-<safeName>
- *
- * Committed files live under `<sessionsRoot>/<sid>`, which `session.delete`
- * already removes recursively; nothing here needs its own delete path.
- *
- * The id is the only handle a client holds. A prompt names ids, never paths,
- * so a prompt cannot point the sidecar at an arbitrary file.
+ * Attachment storage: stage then commit into session dir (first message precedes session dir; staging copies at pick time pinning content against later edits).
+ * Paths: staging <stagingBase>/<workspaceKey>/<id>/<safeName> → committed <sessionsRoot>/<sid>/attachments/<id>-<safeName> (removed recursively by session.delete).
+ * Client only holds id, never paths, so prompt cannot point at arbitrary file.
  */
 
 import { createHash, randomUUID } from "node:crypto";
