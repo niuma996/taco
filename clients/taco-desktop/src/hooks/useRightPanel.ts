@@ -15,7 +15,7 @@ import {
 import { holdTransitionSuppressed } from "./primitives/resizeTransition";
 import { type DragHandleProps, useDragResize } from "./primitives/useDragResize";
 
-type RightPanelKind = "none" | "tasks" | "files" | "subagents" | "botConfig";
+type RightPanelKind = "none" | "tasks" | "files" | "subagents" | "botConfig" | "checkpoints";
 
 /** The view that owns the right panel. The other views bring their own panes. */
 const PANEL_OWNING_VIEW = "chat";

@@ -1,14 +1,6 @@
 /** Shared session rows for filesystem workspaces and flat IM conversations. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import {
-    Ellipsis,
-    EyeOff,
-    Link2,
-    Pencil,
-    RotateCcwClock,
-    SlidersHorizontal,
-    Trash,
-} from "lucide-react";
+import { Ellipsis, EyeOff, Link2, Pencil, SlidersHorizontal, Trash } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -83,7 +75,6 @@ export interface SessionListProps {
     className: string;
     onOpen: (item: SessionListItem) => void;
     onRename: (item: SessionListItem) => void;
-    onOpenCheckpoints?: (item: SessionListItem) => void;
     onDelete?: (item: SessionListItem) => void;
     onHide?: (item: SessionListItem) => void;
     deleteLabel?: string;
@@ -217,17 +208,6 @@ export function SessionList(props: SessionListProps) {
                                         sideOffset={4}
                                         collisionPadding={8}
                                     >
-                                        {props.onOpenCheckpoints && (
-                                            <DropdownMenu.Item
-                                                className="ui-menu-item"
-                                                onSelect={() => props.onOpenCheckpoints?.(item)}
-                                            >
-                                                <RotateCcwClock size={14} aria-hidden="true" />
-                                                <span className="ui-menu-label">
-                                                    {t("checkpoints.view")}
-                                                </span>
-                                            </DropdownMenu.Item>
-                                        )}
                                         <DropdownMenu.Item
                                             className="ui-menu-item"
                                             onSelect={() => props.onRename(item)}

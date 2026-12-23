@@ -1,12 +1,13 @@
 /**
  * SessionCheckpointsPanel — single-session checkpoint timeline hosted in the
- * sidebar primary tab. Collapses by default to one row per turn; expanding
+ * right-side RightPanel slot. Collapses by default to one row per turn; expanding
  * reveals per-file outcome semantics, anchor jump, and restore with an inline undo card.
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
 import { ChevronDown, ChevronRight, Crosshair, RefreshCw } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { DragHandleProps } from "../hooks/primitives/useDragResize";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -21,11 +22,11 @@ import {
     CheckpointRestoreResultCard,
     useCheckpointRestore,
 } from "./CheckpointRestoreFlow";
+import { RightPanel } from "./panels/RightPanel";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { IconButton } from "./ui/IconButton";
-import { Select } from "./ui/Select";
 import { Tooltip } from "./ui/Tooltip";
 
 export interface SessionCheckpointsPanelProps {
@@ -34,9 +35,10 @@ export interface SessionCheckpointsPanelProps {
     /** Active session has a turn in flight — restore waits for turn end. */
     runInFlight: boolean;
     checkpoints: UseCheckpointsPaneResult;
-    sessions: ReadonlyArray<{ id: string; name?: string }>;
-    onSelectSession: (sessionId: string) => void;
     onLocateMessage: (anchorId: string) => Promise<boolean>;
+    onClose: () => void;
+    resizeHandleProps?: DragHandleProps;
+    resizeLabel?: string;
 }
 
 export function SessionCheckpointsPanel(props: SessionCheckpointsPanelProps) {
@@ -45,9 +47,10 @@ export function SessionCheckpointsPanel(props: SessionCheckpointsPanelProps) {
         activeSessionId,
         runInFlight,
         checkpoints,
-        sessions,
-        onSelectSession,
         onLocateMessage,
+        onClose,
+        resizeHandleProps,
+        resizeLabel,
     } = props;
     const { t } = useT();
     const lng = useUiLanguage();
@@ -241,20 +244,9 @@ export function SessionCheckpointsPanel(props: SessionCheckpointsPanelProps) {
     };
 
     return (
-        <section className="session-checkpoints-panel" aria-label={t("checkpoints.title")}>
-            <div className="session-checkpoints-header">
-                {activeSessionId && (
-                    <Select
-                        value={activeSessionId}
-                        onValueChange={onSelectSession}
-                        options={sessions.map((session) => ({
-                            value: session.id,
-                            label: session.name || session.id,
-                        }))}
-                        label={t("checkpoints.selectSession")}
-                        className="session-checkpoints-session-select"
-                    />
-                )}
+        <RightPanel
+            title={t("checkpoints.title")}
+            actions={
                 <IconButton
                     onClick={checkpoints.refresh}
                     disabled={checkpoints.loading}
@@ -267,7 +259,13 @@ export function SessionCheckpointsPanel(props: SessionCheckpointsPanelProps) {
                         aria-hidden="true"
                     />
                 </IconButton>
-            </div>
+            }
+            onClose={onClose}
+            closeLabel={t("checkpoints.close")}
+            className="checkpoints-right-panel right-panel-shell"
+            resizeHandleProps={resizeHandleProps}
+            resizeLabel={resizeLabel}
+        >
             <div className="session-checkpoints-scroll" aria-busy={checkpoints.loading}>
                 {locateMissed && (
                     <p className="session-checkpoint-locate-hint" role="status">
@@ -344,6 +342,6 @@ export function SessionCheckpointsPanel(props: SessionCheckpointsPanelProps) {
                 runInFlight={runInFlight}
                 restoringId={checkpoints.restoringId}
             />
-        </section>
+        </RightPanel>
     );
 }

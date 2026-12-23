@@ -9,7 +9,7 @@
  */
 import { asWorkspaceId, BOT_CWD_PREFIX, IM_CWD_PREFIX, makeImCwd } from "@taco-ai/protocol";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import type { UseChatInputStateResult } from "../hooks/primitives/useChatInputState";
 import type { UseAppLifecycleResult } from "../hooks/useAppLifecycle";
 import { AskUserProvider } from "../hooks/useAskUser";
@@ -31,6 +31,7 @@ import { ChatWorkspaceContext } from "./ChatWorkspaceContext";
 import { LlmDumpDock } from "./LlmDumpPanel";
 import { SubagentPanel } from "./panels/SubagentPanel";
 import { TaskPanel } from "./panels/TaskPanel";
+import { SessionCheckpointsPanel } from "./SessionCheckpointsPanel";
 import type { ModelOption } from "./settings/ModelPicker";
 import { WorkspaceWorktreePicker } from "./WorkspaceWorktreePicker";
 
@@ -57,7 +58,6 @@ export interface AppChatStageProps {
     loadSubagentHistory: (subSessionId: string) => Promise<void>;
     openInPanel: (subSessionId: string) => void;
     checkpoints: UseCheckpointsPaneResult;
-    messageJumpRequest: ComponentProps<typeof ChatPane>["messageJumpRequest"];
     contextInfo: UseSessionContextInfoApi & { compacting: boolean };
     globalConfigState: UseAppLifecycleResult["globalConfigState"];
     onCompact: () => void;
@@ -101,7 +101,6 @@ export function AppChatStage(props: AppChatStageProps) {
         loadSubagentHistory,
         openInPanel,
         checkpoints,
-        messageJumpRequest,
         contextInfo,
         globalConfigState,
         onCompact,
@@ -120,6 +119,15 @@ export function AppChatStage(props: AppChatStageProps) {
         onCommandPermission,
         topSubBar,
     } = props;
+    const [checkpointJump, setCheckpointJump] =
+        useState<ComponentProps<typeof ChatPane>["messageJumpRequest"]>(null);
+    const locateCheckpointMessage = useCallback(
+        (anchorId: string) =>
+            new Promise<boolean>((resolve) => {
+                setCheckpointJump({ id: anchorId, onSettled: resolve });
+            }),
+        [],
+    );
     const holdSubagentSession = useCallback(
         (subSessionId: string) => {
             if (!activeCwd) return () => {};
@@ -178,7 +186,7 @@ export function AppChatStage(props: AppChatStageProps) {
                         )}
                         onRestoreCheckpoint={checkpoints.restore}
                         checkpointsRestoringId={checkpoints.restoringId}
-                        messageJumpRequest={messageJumpRequest}
+                        messageJumpRequest={checkpointJump}
                         input={drafts.input}
                         attachments={drafts.attachments}
                         quotes={drafts.quotes}
@@ -246,6 +254,13 @@ export function AppChatStage(props: AppChatStageProps) {
                         copiedSessionId={chatInput.copiedSessionId}
                         onToggleFiles={() => rightPanel.toggle("files")}
                         filesOpen={rightPanel.panel === "files"}
+                        onToggleCheckpoints={
+                            activeCwd.startsWith(IM_CWD_PREFIX) ||
+                            activeCwd.startsWith(BOT_CWD_PREFIX)
+                                ? undefined
+                                : () => rightPanel.toggle("checkpoints")
+                        }
+                        checkpointsOpen={rightPanel.panel === "checkpoints"}
                         onToggleTasks={() => rightPanel.toggle("tasks")}
                         tasksOpen={rightPanel.panel === "tasks"}
                         onToggleSubagents={() => rightPanel.toggle("subagents")}
@@ -322,6 +337,19 @@ export function AppChatStage(props: AppChatStageProps) {
                         resizeLabel={t("rightPanel.resizeHandle")}
                         sessionKey={`${activeCwd}:${activeSid ?? ""}`}
                     />
+                    {rightPanel.panel === "checkpoints" && (
+                        <SessionCheckpointsPanel
+                            key={`${activeCwd}:${activeSid ?? "none"}`}
+                            workspaceCwd={activeCwd}
+                            activeSessionId={activeSid}
+                            runInFlight={runInFlight}
+                            checkpoints={checkpoints}
+                            onLocateMessage={locateCheckpointMessage}
+                            onClose={rightPanel.close}
+                            resizeHandleProps={rightPanel.resizeHandleProps}
+                            resizeLabel={t("rightPanel.resizeHandle")}
+                        />
+                    )}
                 </AskUserProvider>
             </SubagentProvider>
         </FilePreviewOpenerProvider>

@@ -15,6 +15,7 @@ import {
     ListTodo,
     MessageSquarePlus,
     PanelRight,
+    RotateCcwClock,
     UsersRoundCollaboration,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -33,6 +34,8 @@ export function SessionInfo({
     copiedSessionId,
     onToggleFiles,
     filesOpen,
+    onToggleCheckpoints,
+    checkpointsOpen,
     onToggleTasks,
     tasksOpen,
     onToggleSubagents,
@@ -51,6 +54,9 @@ export function SessionInfo({
     /** Show / hide the file-tree drawer. */
     onToggleFiles?: () => void;
     filesOpen?: boolean;
+    /** Show / hide the session checkpoints drawer. */
+    onToggleCheckpoints?: () => void;
+    checkpointsOpen?: boolean;
     /** Show / hide the task panel. */
     onToggleTasks?: () => void;
     tasksOpen?: boolean;
@@ -105,6 +111,18 @@ export function SessionInfo({
             <FolderTree {...BAR_ICON} />
         </button>
     );
+    const checkpointsButton = onToggleCheckpoints && !isIm && (
+        <button
+            type="button"
+            className="session-info-files"
+            title={t("checkpoints.title")}
+            aria-label={t("checkpoints.title")}
+            aria-pressed={checkpointsOpen ?? false}
+            onClick={() => onToggleCheckpoints()}
+        >
+            <RotateCcwClock {...BAR_ICON} />
+        </button>
+    );
     const botConfigButton = onToggleBotConfig && (
         <button
             type="button"
@@ -121,6 +139,7 @@ export function SessionInfo({
         return (
             <div className="session-info empty">
                 {workspaceContext}
+                {checkpointsButton}
                 {filesButton}
                 {botConfigButton}
             </div>
@@ -255,9 +274,11 @@ export function SessionInfo({
                     </button>
                 </Tooltip>
             )}
-            {(onToggleSubagents || onToggleTasks || filesButton || botConfigButton) && (
-                <Divider orientation="vertical" />
-            )}
+            {(onToggleSubagents ||
+                onToggleTasks ||
+                checkpointsButton ||
+                filesButton ||
+                botConfigButton) && <Divider orientation="vertical" />}
             {onToggleSubagents && (
                 <button
                     type="button"
@@ -294,6 +315,7 @@ export function SessionInfo({
                     )}
                 </button>
             )}
+            {checkpointsButton}
             {filesButton}
             {botConfigButton}
         </div>

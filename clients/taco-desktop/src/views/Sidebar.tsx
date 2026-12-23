@@ -21,7 +21,6 @@ export interface SidebarProps {
     onAttach: (sid: string) => void;
     onDelete: (sid: string) => void;
     onRename: (sid: string) => void;
-    onOpenCheckpoints?: (sid: string) => void;
     onLoadMore?: () => void;
     isLoadingMore?: boolean;
     loadMoreError?: boolean;
@@ -111,11 +110,6 @@ export function Sidebar(props: SidebarProps) {
                 }))}
                 onOpen={(item) => onAttach(item.id)}
                 onRename={(item) => onRename(item.id)}
-                onOpenCheckpoints={
-                    props.onOpenCheckpoints
-                        ? (item) => props.onOpenCheckpoints?.(item.id)
-                        : undefined
-                }
                 onDelete={(item) => onDelete(item.id)}
             >
                 {searching && sessions.length === 0 && (

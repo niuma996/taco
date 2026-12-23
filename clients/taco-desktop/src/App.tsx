@@ -88,7 +88,6 @@ import { type AppNotification, toastsOnArrival } from "./lib/notifications";
 import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { resolveTopbarContext } from "./lib/topbarContext";
 import { getDefaultCwd, persistExpandedWorkspaces } from "./lib/workspaceStorage.js";
-import type { ChatPaneProps } from "./views/ChatPane";
 
 const EMPTY_MESSAGES: UiMessage[] = [];
 const EMPTY_BACKGROUND_SUBAGENTS: SessionState["backgroundSubagents"] = {};
@@ -488,7 +487,10 @@ export default function App() {
         canUseChannels: channelAvailability.canUseChannels,
     });
     useEffect(() => {
-        if (conversationMode !== "bot" && rightPanel.panel === "botConfig") {
+        if (
+            (conversationMode !== "bot" && rightPanel.panel === "botConfig") ||
+            (conversationMode !== "workspace" && rightPanel.panel === "checkpoints")
+        ) {
             rightPanel.close();
         }
     }, [conversationMode, rightPanel.panel, rightPanel.close]);
@@ -767,14 +769,6 @@ export default function App() {
         activeSid,
         pushNotification,
     );
-    const [checkpointJump, setCheckpointJump] = useState<ChatPaneProps["messageJumpRequest"]>(null);
-    const locateCheckpointMessage = useCallback(
-        (anchorId: string) =>
-            new Promise<boolean>((resolve) => {
-                setCheckpointJump({ id: anchorId, onSettled: resolve });
-            }),
-        [],
-    );
 
     useEffect(() => {
         if (conversationMode === "workspace" && activeSid && !runInFlight) checkpoints.refresh();
@@ -931,9 +925,6 @@ export default function App() {
                         <AppSidebar
                             conversationMode={conversationMode}
                             activeCwd={activeCwd}
-                            checkpoints={checkpoints}
-                            runInFlight={runInFlight}
-                            onLocateCheckpointMessage={locateCheckpointMessage}
                             botCluster={botCluster}
                             configModal={configModal}
                             wsApi={wsApi}
@@ -1001,7 +992,6 @@ export default function App() {
                                 loadSubagentHistory={stableLoadSubagentHistory}
                                 openInPanel={openInPanel}
                                 checkpoints={checkpoints}
-                                messageJumpRequest={checkpointJump}
                                 contextInfo={contextInfo}
                                 globalConfigState={globalConfigState}
                                 onCompact={compactSession}

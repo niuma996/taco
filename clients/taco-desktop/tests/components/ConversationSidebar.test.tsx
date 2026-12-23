@@ -2,7 +2,6 @@ import { makeImCwd } from "@taco-ai/protocol";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { UseCheckpointsPaneResult } from "../../src/hooks/useCheckpointsPane";
 import type {
     UseSessionSearchesResult,
     UseSessionSearchResult,
@@ -87,92 +86,11 @@ function props(overrides: Partial<SidebarProps> = {}): SidebarProps {
         onManageAssociations: vi.fn(),
         onRetryConversations: vi.fn(),
         onManageChannels: vi.fn(),
-        checkpoints: {
-            data: null,
-            loading: false,
-            error: null,
-            restoringId: null,
-            refresh: vi.fn(),
-            restore: vi.fn(),
-        } as UseCheckpointsPaneResult,
-        runInFlight: false,
-        onLocateCheckpointMessage: vi.fn(async () => true),
         ...overrides,
     };
 }
 
 describe("Sidebar conversation groups", () => {
-    it("shows primary conversation/checkpoint tabs and switches sessions without leaving checkpoints", async () => {
-        const input = props();
-        input.workspaces["/repo/one"]?.sessions.push({
-            id: "other-id",
-            name: "Other chat",
-            createdAt: "2026-01-02",
-        });
-        input.checkpoints.data = {
-            enabled: true,
-            checkpoints: [
-                {
-                    id: "cp-1",
-                    sessionId: "same-id",
-                    createdAt: "2026-01-01T00:00:00.000Z",
-                    label: "turn 1",
-                    files: [],
-                },
-            ],
-        };
-        render(<Sidebar {...input} />);
-        const user = userEvent.setup({ delay: null });
-
-        await user.click(screen.getByRole("tab", { name: "checkpoints.title" }));
-        expect(
-            screen.getByRole("tab", { name: "checkpoints.title" }).getAttribute("aria-selected"),
-        ).toBe("true");
-        expect(screen.getByRole("button", { name: /checkpoints\.turnLabel/ })).toBeTruthy();
-        await user.click(screen.getByRole("combobox", { name: "checkpoints.selectSession" }));
-        await user.click(screen.getByRole("option", { name: "Other chat" }));
-        expect(input.onOpenSession).toHaveBeenCalledWith({
-            workspace: "/repo/one",
-            sessionId: "other-id",
-        });
-        expect(screen.getByRole("tab", { name: "checkpoints.title" })).toBeTruthy();
-    });
-
-    it("opens checkpoints from a session row and expands the latest entry", async () => {
-        const input = props();
-        input.checkpoints.data = {
-            enabled: true,
-            checkpoints: [
-                {
-                    id: "cp-1",
-                    sessionId: "same-id",
-                    createdAt: "2026-01-01T00:00:00.000Z",
-                    label: "turn 1",
-                    files: [],
-                },
-            ],
-        };
-        render(<Sidebar {...input} />);
-        const user = userEvent.setup({ delay: null });
-        const one = screen.getByRole("region", { name: "one" });
-
-        await user.click(within(one).getByRole("button", { name: "session.moreActions" }));
-        await user.click(screen.getByRole("menuitem", { name: "checkpoints.view" }));
-
-        expect(input.onOpenSession).toHaveBeenCalledWith({
-            workspace: "/repo/one",
-            sessionId: "same-id",
-        });
-        expect(
-            screen.getByRole("tab", { name: "checkpoints.title" }).getAttribute("aria-selected"),
-        ).toBe("true");
-        expect(
-            screen
-                .getByRole("button", { name: /checkpoints\.turnLabel/ })
-                .getAttribute("aria-expanded"),
-        ).toBe("true");
-    });
-
     it("names the header after the mode and keeps only the open-folder action on top", async () => {
         const input = props();
         const { rerender } = render(<Sidebar {...input} />);

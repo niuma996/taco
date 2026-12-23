@@ -261,7 +261,6 @@
   },
   "conversationNav": {
     "title": "会话",
-    "primaryTabs": "侧栏分类",
     "loading": "加载中…",
     "loadFailed": "会话加载失败",
     "retry": "重试",
@@ -675,8 +674,6 @@
   },
   "checkpoints": {
     "title": "检查点",
-    "view": "查看检查点",
-    "selectSession": "检查点会话",
     "refresh": "刷新",
     "loading": "正在加载检查点…",
     "disabled": "此工作区暂未启用快照。",
@@ -707,6 +704,7 @@
     "undoRestore": "撤销这次恢复",
     "restoreUndone": "已撤回这次恢复",
     "dismissResult": "关闭结果提示",
+    "close": "关闭",
     "locateMissed": "该消息不在当前已加载的聊天内容中"
   },
   "work": {

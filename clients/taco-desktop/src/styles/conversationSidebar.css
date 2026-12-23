@@ -69,11 +69,6 @@ aside.conversation-sidebar {
     background: transparent;
 }
 
-.conversation-primary-tabs {
-    flex: 0 0 auto;
-    margin-inline: var(--space-2);
-}
-
 /* Search box revealed at the top of the expanded workspace group when its
    magnifier is toggled. */
 .conversation-sidebar-search {

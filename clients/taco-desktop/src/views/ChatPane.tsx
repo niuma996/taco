@@ -125,6 +125,8 @@ export interface ChatPaneProps {
      *  session-info bar. Suppressed for IM conversations by the caller. */
     onToggleFiles?: () => void;
     filesOpen?: boolean;
+    onToggleCheckpoints?: () => void;
+    checkpointsOpen?: boolean;
     /** Show / hide the task panel — surfaced as a button on the
      *  session-info bar. */
     onToggleTasks?: () => void;
@@ -252,6 +254,8 @@ export function ChatPane(props: ChatPaneProps) {
         onCommandPermission,
         onToggleFiles,
         filesOpen,
+        onToggleCheckpoints,
+        checkpointsOpen,
         onToggleTasks,
         tasksOpen,
         onToggleSubagents,
@@ -463,6 +467,8 @@ export function ChatPane(props: ChatPaneProps) {
                 copiedSessionId={copiedSessionId}
                 onToggleFiles={onToggleFiles}
                 filesOpen={filesOpen}
+                onToggleCheckpoints={onToggleCheckpoints}
+                checkpointsOpen={checkpointsOpen}
                 onToggleTasks={onToggleTasks}
                 tasksOpen={tasksOpen}
                 onToggleSubagents={onToggleSubagents}

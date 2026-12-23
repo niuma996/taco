@@ -261,7 +261,6 @@
   },
   "conversationNav": {
     "title": "Conversations",
-    "primaryTabs": "Sidebar category",
     "loading": "Loading…",
     "loadFailed": "Could not load conversations",
     "retry": "Retry",
@@ -675,8 +674,6 @@
   },
   "checkpoints": {
     "title": "Checkpoints",
-    "view": "View checkpoints",
-    "selectSession": "Checkpoint chat",
     "refresh": "Refresh",
     "loading": "Loading checkpoints…",
     "disabled": "Checkpoints are unavailable in this workspace.",
@@ -707,6 +704,7 @@
     "undoRestore": "Undo this restore",
     "restoreUndone": "Restore undone",
     "dismissResult": "Dismiss result",
+    "close": "Close",
     "locateMissed": "That message is not in the currently loaded chat content"
   },
   "work": {

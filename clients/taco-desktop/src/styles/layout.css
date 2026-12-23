@@ -1133,6 +1133,7 @@ body[data-panel-resizing="true"] .right-panel-resize::after {
    uses RightPanel and its topbar, but it mounts without an entrance fade. */
 .task-panel .right-panel-topbar ~ *,
 .files-drawer .right-panel-topbar ~ *,
+.checkpoints-right-panel .right-panel-topbar ~ *,
 .subagent-panel .right-panel-topbar ~ * {
     animation: ui-fade-in var(--duration-hover) var(--ease-out);
 }

@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageMeta } from "../../src/components/MessageMeta";
 import { SessionCheckpointsPanel } from "../../src/components/SessionCheckpointsPanel";
+import { SessionInfo } from "../../src/components/SessionInfo";
 import type { RestoreResult, UseCheckpointsPaneResult } from "../../src/hooks/useCheckpointsPane";
+import type { WorkspaceState } from "../../src/lib/chat/workspaceReducer";
 
 vi.mock("../../src/i18n/useI18n", () => ({
     useT: () => ({
@@ -70,9 +72,8 @@ function setup(
         activeSessionId: "s1",
         runInFlight: false,
         checkpoints,
-        sessions: [{ id: "s1", name: "Chat" }],
-        onSelectSession: vi.fn(),
         onLocateMessage: vi.fn(async () => true),
+        onClose: vi.fn(),
         ...panelProps,
     };
     const view = render(<SessionCheckpointsPanel {...props} />);
@@ -234,6 +235,45 @@ function setupCheckpointsOnly(): UseCheckpointsPaneResult {
         restore: vi.fn(async () => okResult()),
     };
 }
+
+describe("SessionInfo checkpoints toggle", () => {
+    const ws = {
+        activeSession: "s1",
+        sessions: [{ id: "s1", name: "Chat", createdAt: "2026-12-01" }],
+        sessionStatesById: {},
+    } as unknown as WorkspaceState;
+
+    it("opens the right-side checkpoints drawer and tracks its state", async () => {
+        const user = userEvent.setup({ delay: null });
+        const onToggleCheckpoints = vi.fn();
+        render(
+            <SessionInfo
+                ws={ws}
+                onCopy={vi.fn()}
+                copiedSessionId={null}
+                onToggleCheckpoints={onToggleCheckpoints}
+                checkpointsOpen={false}
+            />,
+        );
+        const button = screen.getByRole("button", { name: "checkpoints.title" });
+        expect(button.getAttribute("aria-pressed")).toBe("false");
+        await user.click(button);
+        expect(onToggleCheckpoints).toHaveBeenCalledOnce();
+    });
+
+    it("hides the toggle for IM conversations", () => {
+        render(
+            <SessionInfo
+                ws={ws}
+                onCopy={vi.fn()}
+                copiedSessionId={null}
+                onToggleCheckpoints={vi.fn()}
+                isIm
+            />,
+        );
+        expect(screen.queryByRole("button", { name: "checkpoints.title" })).toBeNull();
+    });
+});
 
 describe("MessageMeta checkpoint restore", () => {
     it("shares the checkpoint confirmation, inline result, and undo flow", async () => {
