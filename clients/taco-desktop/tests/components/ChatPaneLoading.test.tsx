@@ -79,7 +79,13 @@ function renderPane(
         ws,
         isIm,
         checkpoints: [],
-        onRestoreCheckpoint: async () => ({ ok: true }),
+        onRestoreCheckpoint: async () => ({
+            ok: true,
+            restored: [],
+            deleted: [],
+            failed: [],
+            conflicts: [],
+        }),
         input: "draft",
         attachments: [
             { id: "att-1", name: "shot.png", mimeType: "image/png", size: 1024, kind: "image" },

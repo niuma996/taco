@@ -88,6 +88,7 @@ import { type AppNotification, toastsOnArrival } from "./lib/notifications";
 import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { resolveTopbarContext } from "./lib/topbarContext";
 import { getDefaultCwd, persistExpandedWorkspaces } from "./lib/workspaceStorage.js";
+import type { ChatPaneProps } from "./views/ChatPane";
 
 const EMPTY_MESSAGES: UiMessage[] = [];
 const EMPTY_BACKGROUND_SUBAGENTS: SessionState["backgroundSubagents"] = {};
@@ -614,10 +615,8 @@ export default function App() {
         cwd: string;
         cleanup: boolean;
     } | null>(null);
-    const [checkpointsPopoverOpen, setCheckpointsPopoverOpen] = useState(false);
     const [workQueuePopoverOpen, setWorkQueuePopoverOpen] = useState(false);
     const closeTopbarPopovers = useCallback(() => {
-        setCheckpointsPopoverOpen(false);
         setWorkQueuePopoverOpen(false);
     }, []);
     const capabilityTargetCwd =
@@ -760,14 +759,21 @@ export default function App() {
         },
         [associationsTarget?.workspace, configModal.openModal],
     );
-    const checkpointsActive =
-        conversationMode === "workspace" && (checkpointsPopoverOpen || Boolean(activeSid));
+    const checkpointsActive = conversationMode === "workspace" && Boolean(activeSid);
     const checkpoints = useCheckpointsPane(
         client,
         checkpointsActive,
         activeCwd,
         activeSid,
         pushNotification,
+    );
+    const [checkpointJump, setCheckpointJump] = useState<ChatPaneProps["messageJumpRequest"]>(null);
+    const locateCheckpointMessage = useCallback(
+        (anchorId: string) =>
+            new Promise<boolean>((resolve) => {
+                setCheckpointJump({ id: anchorId, onSettled: resolve });
+            }),
+        [],
     );
 
     useEffect(() => {
@@ -905,16 +911,11 @@ export default function App() {
                     activeSid={activeSid}
                     workspaces={workspaces}
                     hiddenWorkspaceCwds={hiddenWorkspaceCwds}
-                    sessions={ws?.sessions ?? []}
                     notifications={notifications}
-                    checkpoints={checkpoints}
-                    checkpointsPopoverOpen={checkpointsPopoverOpen}
-                    onCheckpointsPopoverOpenChange={setCheckpointsPopoverOpen}
                     workOverview={workOverview}
                     workQueuePopoverOpen={workQueuePopoverOpen}
                     onWorkQueuePopoverOpenChange={setWorkQueuePopoverOpen}
                     onResolvePermission={resolveCommandPermissionIn}
-                    onOpenWorkSession={openWorkSession}
                     onOpenSessionTarget={openSessionTarget}
                     onDismissNotification={dismissNotification}
                     onClearNotifications={clearNotifications}
@@ -930,6 +931,9 @@ export default function App() {
                         <AppSidebar
                             conversationMode={conversationMode}
                             activeCwd={activeCwd}
+                            checkpoints={checkpoints}
+                            runInFlight={runInFlight}
+                            onLocateCheckpointMessage={locateCheckpointMessage}
                             botCluster={botCluster}
                             configModal={configModal}
                             wsApi={wsApi}
@@ -997,6 +1001,7 @@ export default function App() {
                                 loadSubagentHistory={stableLoadSubagentHistory}
                                 openInPanel={openInPanel}
                                 checkpoints={checkpoints}
+                                messageJumpRequest={checkpointJump}
                                 contextInfo={contextInfo}
                                 globalConfigState={globalConfigState}
                                 onCompact={compactSession}

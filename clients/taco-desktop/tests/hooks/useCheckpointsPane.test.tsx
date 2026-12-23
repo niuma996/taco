@@ -73,6 +73,10 @@ describe("Checkpoints queries", () => {
         const one = setup(h, options);
         const two = setup(h, options);
         await waitFor(() => expect(two.result.current.data).toEqual(list("/a")));
+        expect(h.checkpointsList).toHaveBeenCalledWith({
+            workspace: "/a",
+            sessionId: "session-a",
+        });
         expect(h.checkpointsList).toHaveBeenCalledTimes(1);
         h.checkpointsList.mockResolvedValue(list("refreshed"));
         act(() => one.result.current.refresh());
@@ -208,7 +212,14 @@ describe("Checkpoints restore", () => {
             expect(restored).toEqual(
                 fails
                     ? { ok: false, reason: "partially restored" }
-                    : { ok: true, protectionId: "protection" },
+                    : {
+                          ok: true,
+                          protectionId: "protection",
+                          restored: [],
+                          deleted: [],
+                          failed: [],
+                          conflicts: [],
+                      },
             );
             expect(one.result.current.restoringId).toBeNull();
             if (fails)
@@ -238,8 +249,9 @@ describe("Checkpoints restore", () => {
         expect(h.result.current.data).toEqual(list("/b"));
         expect(h.checkpointsList).toHaveBeenCalledTimes(readCount);
         expect(
-            h.queryClient.getQueryState(resourceQueryKey(h.client, "checkpoints", "/a"))
-                ?.isInvalidated,
+            h.queryClient.getQueryState(
+                resourceQueryKey(h.client, "checkpoints", "/a", "session-a"),
+            )?.isInvalidated,
         ).toBe(true);
         h.rerender({ cwd: "/a", active: true });
         await waitFor(() => expect(h.checkpointsList).toHaveBeenCalledTimes(readCount + 1));
@@ -261,8 +273,9 @@ describe("Checkpoints restore", () => {
         });
         expect(h.checkpointsList).toHaveBeenCalledTimes(1);
         expect(
-            h.queryClient.getQueryState(resourceQueryKey(h.client, "checkpoints", "/a"))
-                ?.isInvalidated,
+            h.queryClient.getQueryState(
+                resourceQueryKey(h.client, "checkpoints", "/a", "session-a"),
+            )?.isInvalidated,
         ).toBe(true);
         h.rerender({ cwd: "/a", active: true });
         await waitFor(() => expect(h.result.current.data).toEqual(list("protection")));
@@ -276,7 +289,14 @@ describe("Checkpoints restore", () => {
         await act(async () => {
             restored = await h.result.current.restore("cp-a");
         });
-        expect(restored).toEqual({ ok: true, protectionId: "protection" });
+        expect(restored).toEqual({
+            ok: true,
+            protectionId: "protection",
+            restored: [],
+            deleted: [],
+            failed: [],
+            conflicts: [],
+        });
         await waitFor(() => expect(h.result.current.error).toBe("refresh unavailable"));
         expect(h.result.current.data).toEqual(list("/a"));
         expect(h.checkpointsRestore).toHaveBeenCalledTimes(1);
@@ -311,7 +331,7 @@ describe("Checkpoints restore", () => {
         expect(h.result.current.restoringId).toBeNull();
     });
 
-    it("keeps per-file failure and conflict notifications and refreshes the protection list", async () => {
+    it("returns partial outcomes without sending them to the notification bell", async () => {
         const h = setup();
         await waitFor(() => expect(h.result.current.data).toEqual(list("/a")));
         h.checkpointsRestore.mockResolvedValue({
@@ -326,10 +346,49 @@ describe("Checkpoints restore", () => {
             await h.result.current.restore("cp-a");
         });
         await waitFor(() => expect(h.result.current.data).toEqual(list("protection")));
-        expect(h.notify.mock.calls).toEqual([
-            ["Restore incomplete: 1 file(s) not restored — /a/broken.ts"],
-            ["Restore skipped 1 changed file(s): /a/edited.ts"],
-        ]);
+        expect(h.notify).not.toHaveBeenCalled();
+    });
+
+    it("attributes the protection snapshot to the checkpoint's owning session", async () => {
+        const h = setup();
+        await waitFor(() => expect(h.result.current.data).not.toBeNull());
+        h.checkpointsList.mockResolvedValue({
+            enabled: true,
+            checkpoints: [
+                {
+                    id: "cp-b",
+                    sessionId: "session-b",
+                    createdAt: "2026-11-15T00:00:00.000Z",
+                    label: "turn 2",
+                    files: [],
+                },
+            ],
+        });
+        act(() => h.result.current.refresh());
+        await waitFor(() => expect(h.result.current.data?.checkpoints[0]?.id).toBe("cp-b"));
+        h.checkpointsRestore.mockResolvedValueOnce({
+            restored: [],
+            deleted: [],
+            protectionId: "protection-b",
+            failed: [{ path: "/a/broken.ts", reason: "permission denied" }],
+            conflicts: [{ path: "/a/edited.ts", reason: "changed" }],
+        });
+        let restored: unknown;
+        await act(async () => {
+            restored = await h.result.current.restore("cp-b");
+        });
+        expect(h.checkpointsRestore).toHaveBeenCalledWith({
+            workspace: "/a",
+            checkpointId: "cp-b",
+            sessionId: "session-b",
+        });
+        expect(restored).toMatchObject({
+            ok: true,
+            protectionId: "protection-b",
+            failed: [{ path: "/a/broken.ts", reason: "permission denied" }],
+            conflicts: [{ path: "/a/edited.ts", reason: "changed" }],
+        });
+        expect(h.notify).not.toHaveBeenCalled();
     });
 
     it("returns a failure without issuing a restore when no workspace exists", async () => {

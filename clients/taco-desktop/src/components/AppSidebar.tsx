@@ -14,6 +14,7 @@ import {
 } from "@taco-ai/protocol";
 import type { UseBotClusterResult } from "../hooks/useBotCluster";
 import type { ChannelAvailability } from "../hooks/useChannelAvailability";
+import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import type { ConfigModalSection, ConfigModalState } from "../hooks/useConfigModalState";
 import type { useConversationActivity } from "../hooks/useConversationActivity";
 import type { UseConversationsPaneResult } from "../hooks/useConversationsPane";
@@ -40,6 +41,9 @@ const DOCK_SECTIONS: readonly ConfigDockSection[] = [
 export interface AppSidebarProps {
     conversationMode: WorkspaceMode;
     activeCwd: string;
+    checkpoints: UseCheckpointsPaneResult;
+    runInFlight: boolean;
+    onLocateCheckpointMessage: (anchorId: string) => Promise<boolean>;
     botCluster: UseBotClusterResult;
     configModal: ConfigModalState;
     wsApi: UseWorkspacesApi;
@@ -144,6 +148,9 @@ export function AppSidebar(props: AppSidebarProps) {
                     expandedWorkspaces={expandedWorkspaces}
                     onExpandedWorkspacesChange={onExpandedWorkspacesChange}
                     activeCwd={activeCwd}
+                    checkpoints={props.checkpoints}
+                    runInFlight={props.runInFlight}
+                    onLocateCheckpointMessage={props.onLocateCheckpointMessage}
                     hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                     conversations={conversations}
                     conversationsLoading={loading}

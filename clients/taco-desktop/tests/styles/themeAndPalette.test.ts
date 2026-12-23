@@ -332,7 +332,7 @@ describe("themeLines", () => {
         it("puts the objects that sit on a panel on the tonal surface", () => {
             const cases: [string, string][] = [
                 ["paneShared.css", ".pane-card"],
-                ["checkpointsPane.css", ".checkpoint-item"],
+                ["checkpointsPane.css", ".checkpoint-detail"],
                 ["workPane.css", ".work-item"],
                 ["ui.css", ".ui-select-trigger {"],
             ];

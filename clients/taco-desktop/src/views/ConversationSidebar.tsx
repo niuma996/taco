@@ -19,8 +19,11 @@ import {
     Trash,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SessionCheckpointsPanel } from "../components/SessionCheckpointsPanel";
 import { SessionList } from "../components/SessionList";
 import { SearchInput } from "../components/ui/SearchInput";
+import { TabList } from "../components/ui/TabList";
+import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
 import { useT } from "../i18n/useI18n";
 import { summarizeConversationActivity } from "../lib/chat/conversationActivity";
@@ -62,10 +65,17 @@ export interface ConversationSidebarProps {
     onConfigureWorkspace?: (cwd: string) => void;
     onRetryConversations: () => void;
     onManageChannels: () => void;
+    checkpoints: UseCheckpointsPaneResult;
+    runInFlight: boolean;
+    onLocateCheckpointMessage: (anchorId: string) => Promise<boolean>;
 }
 
 export function ConversationSidebar(props: ConversationSidebarProps) {
     const { t } = useT();
+    const [primaryTab, setPrimaryTab] = useState<"conversations" | "checkpoints">("conversations");
+    useEffect(() => {
+        if (props.mode !== "workspace") setPrimaryTab("conversations");
+    }, [props.mode]);
     const [openSearches, setOpenSearches] = useState<Set<string>>(() => new Set());
     // Keyed by group cwd: several groups can keep a search open at once, and a
     // single shared ref would be nulled when any one of them unmounts.
@@ -352,6 +362,10 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                 onAttach={(sessionId) => props.onOpenSession({ workspace: group.cwd, sessionId })}
                 onDelete={(sessionId) => props.onDelete({ cwd: group.cwd, sessionId })}
                 onRename={(sessionId) => props.onRename({ cwd: group.cwd, sessionId })}
+                onOpenCheckpoints={(sessionId) => {
+                    setPrimaryTab("checkpoints");
+                    props.onOpenSession({ workspace: group.cwd, sessionId });
+                }}
                 onLoadMore={() => void loadMoreGroup(group)}
                 isLoadingMore={loadingMoreGroups.has(group.key)}
                 loadMoreError={failedMoreGroups.has(group.key)}
@@ -542,7 +556,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                             </DropdownMenu.Portal>
                         </DropdownMenu.Root>
                     )}
-                    {props.mode === "workspace" && (
+                    {props.mode === "workspace" && primaryTab === "conversations" && (
                         <button
                             type="button"
                             className="conversation-sidebar-action"
@@ -554,17 +568,19 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                             <ListCollapse size={14} aria-hidden="true" />
                         </button>
                     )}
-                    {props.mode === "workspace" && props.onOpenFolder && (
-                        <button
-                            type="button"
-                            className="conversation-sidebar-action"
-                            aria-label={t("conversationNav.openFolder")}
-                            title={t("conversationNav.openFolder")}
-                            onClick={props.onOpenFolder}
-                        >
-                            <FolderPlus size={14} aria-hidden="true" />
-                        </button>
-                    )}
+                    {props.mode === "workspace" &&
+                        primaryTab === "conversations" &&
+                        props.onOpenFolder && (
+                            <button
+                                type="button"
+                                className="conversation-sidebar-action"
+                                aria-label={t("conversationNav.openFolder")}
+                                title={t("conversationNav.openFolder")}
+                                onClick={props.onOpenFolder}
+                            >
+                                <FolderPlus size={14} aria-hidden="true" />
+                            </button>
+                        )}
                     {props.mode === "im" && (
                         <button
                             type="button"
@@ -578,7 +594,23 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                     )}
                 </div>
             </div>
-            <div className="conversation-sidebar-scroll">
+            {props.mode === "workspace" && (
+                <TabList
+                    label={t("conversationNav.primaryTabs")}
+                    value={primaryTab}
+                    onValueChange={setPrimaryTab}
+                    variant="underline"
+                    className="conversation-primary-tabs"
+                    items={[
+                        { value: "conversations", label: t("conversationNav.title") },
+                        { value: "checkpoints", label: t("checkpoints.title") },
+                    ]}
+                />
+            )}
+            <div
+                className="conversation-sidebar-scroll"
+                hidden={props.mode === "workspace" && primaryTab === "checkpoints"}
+            >
                 {props.mode === "im"
                     ? renderChannelList()
                     : workspaceGroups.map((group) => {
@@ -810,6 +842,20 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                     </div>
                 )}
             </div>
+            {props.mode === "workspace" && primaryTab === "checkpoints" && (
+                <SessionCheckpointsPanel
+                    key={`${props.activeCwd}:${props.workspaces[props.activeCwd]?.activeSession ?? "none"}`}
+                    workspaceCwd={props.activeCwd}
+                    activeSessionId={props.workspaces[props.activeCwd]?.activeSession}
+                    sessions={props.workspaces[props.activeCwd]?.sessions ?? []}
+                    onSelectSession={(sessionId) =>
+                        props.onOpenSession({ workspace: props.activeCwd, sessionId })
+                    }
+                    runInFlight={props.runInFlight}
+                    checkpoints={props.checkpoints}
+                    onLocateMessage={props.onLocateCheckpointMessage}
+                />
+            )}
         </aside>
     );
 }

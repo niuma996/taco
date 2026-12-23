@@ -355,11 +355,7 @@ header.topbar .topbar-drag-spacer {
     }
 }
 
-/* Runtime popovers hosting CheckpointsPane and WorkPane */
-.ui-popover-panel--checkpoints {
-    width: 420px;
-}
-
+/* Runtime popover hosting WorkPane */
 .ui-popover-panel--work-queue {
     width: 440px;
 }
@@ -368,7 +364,6 @@ header.topbar .topbar-drag-spacer {
     display: none;
 }
 
-.topbar-popover-embed .checkpoints-pane,
 .topbar-popover-embed .work-pane {
     height: auto;
     max-height: none;
@@ -785,7 +780,6 @@ header.topbar .topbar-drag-spacer {
 .channels-pane,
 .work-pane,
 .memory-pane,
-.checkpoints-pane,
 .skills-pane {
     animation: ui-enter var(--duration-hover) var(--ease-out);
 }

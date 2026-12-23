@@ -3,7 +3,6 @@ import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/r
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CheckpointsPopover } from "../../src/components/CheckpointsPopover";
 import { TopbarContextPill } from "../../src/components/TopbarContextPill";
 import { WorkQueuePopover } from "../../src/components/WorkQueuePopover";
 import { useTargetCapabilityCounts } from "../../src/hooks/useTargetCapabilityCounts";
@@ -65,53 +64,6 @@ describe("TopbarContextPill", () => {
 });
 
 describe("Topbar runtime popovers", () => {
-    it("CheckpointsPopover opens and closes itself when jumping to a checkpoint session", async () => {
-        const onOpenChange = vi.fn();
-        const onOpenSession = vi.fn();
-        const user = userEvent.setup({ delay: null });
-
-        render(
-            <CheckpointsPopover
-                open
-                onOpenChange={onOpenChange}
-                checkpoints={{
-                    data: {
-                        enabled: true,
-                        checkpoints: [
-                            {
-                                id: "cp-1",
-                                sessionId: "sess-other",
-                                label: "Before refactor",
-                                createdAt: new Date(Date.now() - 60_000).toISOString(),
-                                files: [{ path: "/repo/a.ts", existed: true }],
-                            },
-                        ],
-                    },
-                    loading: false,
-                    error: null,
-                    restoringId: null,
-                    refresh: vi.fn(),
-                    restore: vi.fn(async () => ({ ok: true as const })),
-                }}
-                hasActiveSession
-                activeSessionId="sess-current"
-                sessions={[
-                    {
-                        id: "sess-other",
-                        name: "Other session",
-                        createdAt: "2026-12-08T00:00:00.000Z",
-                        updatedAt: "2026-12-08T00:00:00.000Z",
-                    },
-                ]}
-                onOpenSession={onOpenSession}
-            />,
-        );
-
-        await user.click(screen.getByRole("button", { name: "checkpoints.openSession" }));
-        expect(onOpenChange).toHaveBeenCalledWith(false);
-        expect(onOpenSession).toHaveBeenCalledWith("sess-other");
-    });
-
     it("WorkQueuePopover aggregates pending approvals and active work counts in one badge", () => {
         const fakeWs = {
             cwd: "/repo/taco",

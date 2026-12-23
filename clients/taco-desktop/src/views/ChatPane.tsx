@@ -32,6 +32,7 @@ import { WorkspaceGitStatus } from "../components/WorkspaceGitStatus";
 import { useAttachments } from "../hooks/primitives/useAttachments";
 import { useDelayedFlag } from "../hooks/primitives/useDelayedFlag";
 import { useStickToBottom } from "../hooks/primitives/useStickToBottom";
+import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useMessageNavigation } from "../hooks/useMessageNavigation";
 import { useMessageWindow } from "../hooks/useMessageWindow";
 import { useStableUserMessageGuide } from "../hooks/useStableUserMessageGuide";
@@ -50,13 +51,14 @@ import type { TacoClient } from "../lib/clients/tacoClient";
 import { defaultThinkingLevelForNewSession, getGlobalConfig } from "../lib/globalConfig";
 
 export interface ChatPaneProps {
+    /** External request (e.g. checkpoint anchor) to jump to a message via native navigation. */
+    messageJumpRequest?: { id: string; onSettled: (found: boolean) => void } | null;
     client: TacoClient;
     notify?: (message: string) => void;
     ws: WorkspaceState | undefined;
     checkpoints: CheckpointEntry[];
-    onRestoreCheckpoint: (
-        checkpointId: string,
-    ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
+    onRestoreCheckpoint: UseCheckpointsPaneResult["restore"];
+    checkpointsRestoringId?: string | null;
     input: string;
     attachments: StagedAttachment[];
     quotes?: MessageQuoteInput[];
@@ -216,9 +218,11 @@ function ChatSkeleton({ turns, label }: { turns: number; label: string }) {
 
 export function ChatPane(props: ChatPaneProps) {
     const {
+        messageJumpRequest = null,
         ws,
         checkpoints = [],
         onRestoreCheckpoint,
+        checkpointsRestoringId = null,
         input,
         attachments,
         quotes = [],
@@ -432,16 +436,24 @@ export function ChatPane(props: ChatPaneProps) {
     messagesRef.current = messages;
 
     const handleJumpToMessage = useCallback(
-        (messageId: string) => {
+        (messageId: string): boolean => {
             const current = messagesRef.current;
             const messageIndex = findQuotedMessageIndex(current, messageId);
-            if (messageIndex < 0) return;
+            if (messageIndex < 0) return false;
             const target = current[messageIndex];
-            if (!target) return;
+            if (!target) return false;
             navigate({ id: target.id, messageIndex });
+            return true;
         },
         [navigate],
     );
+
+    const handledJumpRequestRef = useRef<ChatPaneProps["messageJumpRequest"]>(null);
+    useEffect(() => {
+        if (!messageJumpRequest || handledJumpRequestRef.current === messageJumpRequest) return;
+        handledJumpRequestRef.current = messageJumpRequest;
+        messageJumpRequest.onSettled(handleJumpToMessage(messageJumpRequest.id));
+    }, [messageJumpRequest, handleJumpToMessage]);
 
     return (
         <div className="main-col">
@@ -508,6 +520,9 @@ export function ChatPane(props: ChatPaneProps) {
                                                 : undefined
                                         }
                                         onRestoreCheckpoint={onRestoreCheckpoint}
+                                        checkpointRestoringId={checkpointsRestoringId}
+                                        runInFlight={runInFlight}
+                                        workspaceCwd={ws?.cwd}
                                         onQuote={
                                             onQuotesChange && !composerLocked
                                                 ? handleQuoteMessage

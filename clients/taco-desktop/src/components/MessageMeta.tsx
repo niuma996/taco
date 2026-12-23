@@ -5,24 +5,29 @@
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
 import { Quote, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import { formatRelativeTime } from "../lib/relativeTime";
-import { ConfirmModal } from "./ConfirmModal";
+import {
+    CheckpointRestoreDialog,
+    CheckpointRestoreResultCard,
+    useCheckpointRestore,
+} from "./CheckpointRestoreFlow";
 import { CopyButton } from "./ui/CopyButton";
 
 export interface MessageMetaProps {
     /** Epoch ms for the row's timestamp. */
     ts: number;
-    /** Text shipped to the clipboard on copy. */
+    /** Text shipped to the clipboard for assistant markdown and user plain text. */
     text: string;
     /** Quote this message into the composer. */
     onQuote?: () => void;
     checkpoint?: CheckpointEntry;
-    onRestoreCheckpoint?: (
-        checkpointId: string,
-    ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
+    onRestoreCheckpoint?: UseCheckpointsPaneResult["restore"];
+    checkpointRestoringId?: string | null;
+    runInFlight?: boolean;
+    workspaceCwd?: string;
 }
 
 export function MessageMeta({
@@ -31,13 +36,20 @@ export function MessageMeta({
     onQuote,
     checkpoint,
     onRestoreCheckpoint,
+    checkpointRestoringId = null,
+    runInFlight = false,
+    workspaceCwd = "",
 }: MessageMetaProps) {
     const { t } = useT();
     const lng = useUiLanguage();
     const nowMs = useNow();
-    const [confirmOpen, setConfirmOpen] = useState(false);
-    const [busy, setBusy] = useState(false);
+    const restoreFlow = useCheckpointRestore(
+        onRestoreCheckpoint,
+        checkpointRestoringId,
+        runInFlight,
+    );
     const canRestore = Boolean(checkpoint && onRestoreCheckpoint && checkpoint.files.length > 0);
+    const result = checkpoint ? restoreFlow.results[checkpoint.id] : undefined;
     return (
         <>
             <div className="message-meta">
@@ -68,28 +80,39 @@ export function MessageMeta({
                     <button
                         type="button"
                         className="message-meta__checkpoint"
-                        disabled={busy}
-                        onClick={() => setConfirmOpen(true)}
-                        title={t("message.undoEdits")}
+                        disabled={runInFlight || checkpointRestoringId !== null}
+                        onClick={() => restoreFlow.requestRestore(checkpoint)}
+                        title={
+                            runInFlight
+                                ? t("checkpoints.restoreWhileRunning")
+                                : t("message.undoEdits")
+                        }
                     >
                         <RotateCcw size={12} aria-hidden="true" />
                         {t("message.filesChanged", { count: checkpoint.files.length })}
                     </button>
                 )}
             </div>
-            <ConfirmModal
-                open={confirmOpen}
-                title={t("message.undoEditsTitle")}
-                message={t("message.undoEditsMessage", { count: checkpoint?.files.length ?? 0 })}
-                confirmLabel={t("message.confirmUndoEdits")}
-                cancelLabel={t("message.cancelUndoEdits")}
-                onCancel={() => setConfirmOpen(false)}
-                onConfirm={() => {
-                    if (!checkpoint || !onRestoreCheckpoint) return;
-                    setBusy(true);
-                    setConfirmOpen(false);
-                    void onRestoreCheckpoint(checkpoint.id).finally(() => setBusy(false));
-                }}
+            {checkpoint && result && (
+                <CheckpointRestoreResultCard
+                    record={result}
+                    workspaceCwd={workspaceCwd}
+                    runInFlight={runInFlight}
+                    restoringId={checkpointRestoringId}
+                    onUndo={() => restoreFlow.undoRestore(checkpoint.id)}
+                    onDismiss={() => restoreFlow.dismissResult(checkpoint.id)}
+                />
+            )}
+            {checkpoint && restoreFlow.errors[checkpoint.id] && (
+                <p className="session-checkpoint-error" role="alert">
+                    {restoreFlow.errors[checkpoint.id]}
+                </p>
+            )}
+            <CheckpointRestoreDialog
+                controller={restoreFlow}
+                workspaceCwd={workspaceCwd}
+                runInFlight={runInFlight}
+                restoringId={checkpointRestoringId}
             />
         </>
     );

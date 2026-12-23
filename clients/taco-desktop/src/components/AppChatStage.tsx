@@ -57,6 +57,7 @@ export interface AppChatStageProps {
     loadSubagentHistory: (subSessionId: string) => Promise<void>;
     openInPanel: (subSessionId: string) => void;
     checkpoints: UseCheckpointsPaneResult;
+    messageJumpRequest: ComponentProps<typeof ChatPane>["messageJumpRequest"];
     contextInfo: UseSessionContextInfoApi & { compacting: boolean };
     globalConfigState: UseAppLifecycleResult["globalConfigState"];
     onCompact: () => void;
@@ -100,6 +101,7 @@ export function AppChatStage(props: AppChatStageProps) {
         loadSubagentHistory,
         openInPanel,
         checkpoints,
+        messageJumpRequest,
         contextInfo,
         globalConfigState,
         onCompact,
@@ -175,6 +177,8 @@ export function AppChatStage(props: AppChatStageProps) {
                             (checkpoint) => checkpoint.sessionId === activeSid,
                         )}
                         onRestoreCheckpoint={checkpoints.restore}
+                        checkpointsRestoringId={checkpoints.restoringId}
+                        messageJumpRequest={messageJumpRequest}
                         input={drafts.input}
                         attachments={drafts.attachments}
                         quotes={drafts.quotes}

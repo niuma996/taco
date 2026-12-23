@@ -1,7 +1,7 @@
 /**
  * AppTopbar — persistent window header shell containing sidebar toggle,
  * mode switcher, centered context pill, plan mode indicator, and runtime
- * quick-action popovers (checkpoints, work queue, notifications).
+ * quick-action popovers (work queue, notifications).
  */
 
 import {
@@ -12,7 +12,6 @@ import {
 } from "@taco-ai/protocol";
 import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import type { ChannelAvailability } from "../hooks/useChannelAvailability";
-import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import type { ConfigModalSection } from "../hooks/useConfigModalState";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
@@ -21,7 +20,6 @@ import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import type { WorkspaceMode } from "../lib/conversationMode";
 import type { AppNotification } from "../lib/notifications";
 import type { TopbarContextModel } from "../lib/topbarContext";
-import { CheckpointsPopover } from "./CheckpointsPopover";
 import { PlanModeIndicator } from "./panels/PlanModeIndicator";
 import { TopbarContextPill } from "./TopbarContextPill";
 import { TopbarQuickActions } from "./TopbarQuickActions";
@@ -43,11 +41,7 @@ export interface AppTopbarProps {
     readonly activeSid: string | undefined;
     readonly workspaces: Readonly<Record<string, WorkspaceState>>;
     readonly hiddenWorkspaceCwds: ReadonlySet<string>;
-    readonly sessions: WorkspaceState["sessions"];
     readonly notifications: AppNotification[];
-    readonly checkpoints: UseCheckpointsPaneResult;
-    readonly checkpointsPopoverOpen: boolean;
-    readonly onCheckpointsPopoverOpenChange: (open: boolean) => void;
     readonly workOverview: UseWorkOverviewResult;
     readonly workQueuePopoverOpen: boolean;
     readonly onWorkQueuePopoverOpenChange: (open: boolean) => void;
@@ -57,7 +51,6 @@ export interface AppTopbarProps {
         approved: boolean,
         scope: CommandPermissionScope,
     ) => Promise<void>;
-    readonly onOpenWorkSession: (workspace: string, sessionId: string) => void;
     readonly onOpenSessionTarget: (target: SessionTarget) => void;
     readonly onDismissNotification: (id: number) => void;
     readonly onClearNotifications: () => void;
@@ -78,16 +71,11 @@ export function AppTopbar({
     activeSid,
     workspaces,
     hiddenWorkspaceCwds,
-    sessions,
     notifications,
-    checkpoints,
-    checkpointsPopoverOpen,
-    onCheckpointsPopoverOpenChange,
     workOverview,
     workQueuePopoverOpen,
     onWorkQueuePopoverOpenChange,
     onResolvePermission,
-    onOpenWorkSession,
     onOpenSessionTarget,
     onDismissNotification,
     onClearNotifications,
@@ -176,21 +164,6 @@ export function AppTopbar({
                 )}
                 <TopbarQuickActions
                     notifications={notifications}
-                    checkpoints={
-                        conversationMode === "workspace" ? (
-                            <CheckpointsPopover
-                                open={checkpointsPopoverOpen}
-                                onOpenChange={onCheckpointsPopoverOpenChange}
-                                checkpoints={checkpoints}
-                                hasActiveSession={Boolean(activeSid)}
-                                activeSessionId={activeSid}
-                                sessions={sessions}
-                                onOpenSession={(sessionId) => {
-                                    if (activeCwd) onOpenWorkSession(activeCwd, sessionId);
-                                }}
-                            />
-                        ) : undefined
-                    }
                     workQueue={
                         <WorkQueuePopover
                             open={workQueuePopoverOpen}

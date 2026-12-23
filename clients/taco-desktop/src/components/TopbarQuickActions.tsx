@@ -1,7 +1,6 @@
 /**
  * TopbarQuickActions — notification bell, language / theme shortcuts, and
- * optional runtime popover slots (`checkpoints`, `workQueue`)
- * in the title bar.
+ * optional runtime popover slot (`workQueue`) in the title bar.
  *
  * Uses shared ui/DropdownMenu and ui/IconButton (`size="xl"`) so every topbar
  * control shares the exact same DESIGN.md elevation, pill geometry, and motion.
@@ -80,8 +79,6 @@ function QuickMenu({
 
 export interface TopbarQuickActionsProps {
     notifications: AppNotification[];
-    /** Optional checkpoints popover (rendered only in workspace mode). */
-    checkpoints?: ReactNode;
     /** Unified work queue + pending approvals popover. */
     workQueue?: ReactNode;
     onOpenApproval?: (target: ApprovalNotificationTarget) => void;
@@ -96,7 +93,6 @@ export interface TopbarQuickActionsProps {
 
 export function TopbarQuickActions({
     notifications,
-    checkpoints,
     workQueue,
     onDismissNotification,
     onClearNotifications,
@@ -109,7 +105,6 @@ export function TopbarQuickActions({
 
     return (
         <div className="topbar-quick-actions">
-            {checkpoints}
             {workQueue}
             <NotificationBell
                 notifications={notifications}

@@ -18,6 +18,7 @@ import type {
 import { ChevronRight } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStickToBottom } from "../hooks/primitives/useStickToBottom";
+import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useT } from "../i18n/useI18n";
 import {
     isEmptyAssistant,
@@ -114,6 +115,9 @@ export const Message = memo(function Message({
     pendingPermissionRequests,
     checkpoint,
     onRestoreCheckpoint,
+    checkpointRestoringId,
+    runInFlight,
+    workspaceCwd,
     onQuote,
     onJumpToMessage,
 }: {
@@ -149,9 +153,10 @@ export const Message = memo(function Message({
      *  live reference rather than a lookup fn so `memo` stays effective. */
     pendingPermissionRequests?: Readonly<Record<string, CommandPermissionRequest>>;
     checkpoint?: CheckpointEntry;
-    onRestoreCheckpoint?: (
-        checkpointId: string,
-    ) => Promise<{ ok: true; protectionId?: string } | { ok: false; reason: string }>;
+    onRestoreCheckpoint?: UseCheckpointsPaneResult["restore"];
+    checkpointRestoringId?: string | null;
+    runInFlight?: boolean;
+    workspaceCwd?: string;
     onQuote?: (quote: MessageQuoteInput) => void;
     onJumpToMessage?: (messageId: string) => void;
 }) {
@@ -301,6 +306,9 @@ export const Message = memo(function Message({
                     }
                     checkpoint={checkpoint}
                     onRestoreCheckpoint={onRestoreCheckpoint}
+                    checkpointRestoringId={checkpointRestoringId}
+                    runInFlight={runInFlight}
+                    workspaceCwd={workspaceCwd}
                 />
             )}
         </div>
