@@ -15,9 +15,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
 #[cfg(windows)]
 use windows_sys::Win32::Security::{
-    CreateRestrictedToken, GetLengthSid, SetTokenInformation, TokenIntegrityLevel,
-    DISABLE_MAX_PRIVILEGE, PSID, TOKEN_ADJUST_DEFAULT,
-    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    CreateRestrictedToken, GetLengthSid, GetTokenInformation, SetTokenInformation, TokenIntegrityLevel,
+    TokenUser, DISABLE_MAX_PRIVILEGE, PSID, SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT,
+    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::Console::{
@@ -151,9 +151,29 @@ fn create_restricted_token(read_only: bool) -> Result<OwnedHandle, String> {
     }
     let current = OwnedHandle(raw_current);
 
-    let mut raw_restricted: HANDLE = null_mut();
     // Avoid LUA_TOKEN: it creates a filtered LSA logon session that fails CSRSS
     // registration (0xC0000142) when spawned via CreateProcessAsUserW.
+    // Restricting by the user's own SID keeps private ACL checks (e.g. user temp
+    // dirs without an Everyone ACE) consistent with the unrestricted user check.
+    let mut user_len: u32 = 0;
+    unsafe {
+        GetTokenInformation(current.0, TokenUser, null_mut(), 0, &mut user_len);
+    }
+    if (user_len as usize) < size_of::<TOKEN_USER>() {
+        return Err(win_err("GetTokenInformation(TokenUser size)"));
+    }
+    let mut user_buf = vec![0usize; (user_len as usize).div_ceil(size_of::<usize>())];
+    let buf_bytes = (user_buf.len() * size_of::<usize>()) as u32;
+    if unsafe {
+        GetTokenInformation(current.0, TokenUser, user_buf.as_mut_ptr().cast(), buf_bytes, &mut user_len)
+    } == FALSE
+    {
+        return Err(win_err("GetTokenInformation(TokenUser)"));
+    }
+    let user_sid = unsafe { (*(user_buf.as_ptr() as *const TOKEN_USER)).User.Sid };
+    let mut restrict_sids = [SID_AND_ATTRIBUTES { Sid: user_sid, Attributes: 0 }];
+
+    let mut raw_restricted: HANDLE = null_mut();
     let created = unsafe {
         CreateRestrictedToken(
             current.0,
@@ -162,8 +182,8 @@ fn create_restricted_token(read_only: bool) -> Result<OwnedHandle, String> {
             null(),
             0,
             null(),
-            0,
-            null(),
+            1,
+            restrict_sids.as_mut_ptr(),
             &mut raw_restricted,
         )
     };
