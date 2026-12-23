@@ -392,4 +392,110 @@ mod tests {
         assert!(target.exists());
         let _ = fs::remove_dir_all(&dir);
     }
+
+    fn spawn_rw_diag(
+        token_flags: u32,
+        restrict_everyone: bool,
+        read_only: bool,
+        use_file_stdio: bool,
+        relative: bool,
+    ) -> String {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+        use windows_sys::Win32::Security::SID_AND_ATTRIBUTES;
+        unsafe {
+            let dir = temp_dir("rw-diag");
+            let target = dir.join("target.txt");
+            let log_path = dir.join("child.log");
+            let log_file = fs::File::create(&log_path).unwrap();
+            let log_handle = log_file.as_raw_handle() as HANDLE;
+            SetHandleInformation(log_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+
+            let mut raw_current: HANDLE = null_mut();
+            OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &mut raw_current);
+            let current = OwnedHandle(raw_current);
+
+            let everyone_str = to_wide_null("S-1-1-0");
+            let mut everyone_sid: PSID = null_mut();
+            ConvertStringSidToSidW(everyone_str.as_ptr(), &mut everyone_sid);
+            let everyone_guard = LocalSid(everyone_sid);
+            let mut restrict_list = [SID_AND_ATTRIBUTES { Sid: everyone_guard.0, Attributes: 0 }];
+
+            let mut raw_token: HANDLE = null_mut();
+            if CreateRestrictedToken(
+                current.0, token_flags, 0, null(), 0, null(),
+                if restrict_everyone { 1 } else { 0 },
+                if restrict_everyone { restrict_list.as_mut_ptr() } else { null_mut() },
+                &mut raw_token,
+            ) == FALSE {
+                return format!("token err {}", GetLastError());
+            }
+            let token = OwnedHandle(raw_token);
+
+            if read_only {
+                let low_il = to_wide_null("S-1-16-4096");
+                let mut raw_sid: PSID = null_mut();
+                ConvertStringSidToSidW(low_il.as_ptr(), &mut raw_sid);
+                let sid = LocalSid(raw_sid);
+                let mut label: TOKEN_MANDATORY_LABEL = zeroed();
+                label.Label.Attributes = SE_GROUP_INTEGRITY as u32;
+                label.Label.Sid = sid.0;
+                let len = size_of::<TOKEN_MANDATORY_LABEL>() as u32 + GetLengthSid(sid.0);
+                SetTokenInformation(token.0, TokenIntegrityLevel, (&label as *const TOKEN_MANDATORY_LABEL).cast(), len);
+            }
+
+            let job = create_sandbox_job(32).ok();
+            let cmd_str = if relative {
+                "echo ok > target.txt".to_string()
+            } else {
+                format!("echo ok > \"{}\"", target.display())
+            };
+            let mut cmd_line = to_wide_null(&build_windows_command_line("cmd.exe", &["/d".into(), "/c".into(), cmd_str]));
+            let mut cwd_w = to_wide_null(&dir.to_string_lossy());
+            let mut startup: STARTUPINFOW = zeroed();
+            startup.cb = size_of::<STARTUPINFOW>() as u32;
+            startup.dwFlags = STARTF_USESTDHANDLES;
+            startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+            startup.hStdOutput = if use_file_stdio { log_handle } else { GetStdHandle(STD_OUTPUT_HANDLE) };
+            startup.hStdError = if use_file_stdio { log_handle } else { GetStdHandle(STD_ERROR_HANDLE) };
+
+            let mut pi: PROCESS_INFORMATION = zeroed();
+            let ok = CreateProcessAsUserW(
+                token.0, null(), cmd_line.as_mut_ptr(), null(), null(), TRUE,
+                CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                null(), cwd_w.as_mut_ptr(), &startup, &mut pi,
+            );
+            if ok == FALSE {
+                return format!("CreateProcessAsUserW err {}", GetLastError());
+            }
+            let cp = OwnedHandle(pi.hProcess);
+            let ct = OwnedHandle(pi.hThread);
+            if let Some(j) = &job { AssignProcessToJobObject(j.0, cp.0); }
+            ResumeThread(ct.0);
+            WaitForSingleObject(cp.0, 10_000);
+            let mut code: u32 = 9999;
+            GetExitCodeProcess(cp.0, &mut code);
+            let exists = target.exists();
+            drop(log_file);
+            let log_txt = fs::read_to_string(&log_path).unwrap_or_default();
+            let _ = fs::remove_dir_all(&dir);
+            format!("code={code} exists={exists} log={log_txt:?}")
+        }
+    }
+
+    #[test]
+    fn diag_rw_variants() {
+        let cases = [
+            ("current (DISABLE_MAX, GetStdHandle, abs)", DISABLE_MAX_PRIVILEGE, false, false, false, false),
+            ("DISABLE_MAX + file-stdio + abs", DISABLE_MAX_PRIVILEGE, false, false, true, false),
+            ("DISABLE_MAX + file-stdio + rel-cwd", DISABLE_MAX_PRIVILEGE, false, false, true, true),
+            ("flags=0 + file-stdio + rel-cwd", 0, false, false, true, true),
+            ("DISABLE_MAX + Everyone-restrict + file-stdio + rel-cwd", DISABLE_MAX_PRIVILEGE, true, false, true, true),
+        ];
+        let mut out = Vec::new();
+        for (name, f, re, ro, uf, rel) in cases {
+            out.push(format!("{name}: {}", spawn_rw_diag(f, re, ro, uf, rel)));
+        }
+        panic!("RWDIAG:\n{}", out.join("\n"));
+    }
 }
