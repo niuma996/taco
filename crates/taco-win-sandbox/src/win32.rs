@@ -378,7 +378,9 @@ mod tests {
     fn restricted_non_readonly_allows_temp_dir_writes() {
         let dir = temp_dir("rw");
         let target = dir.join("allowed.txt");
-        let cmd = format!("echo ok > \"{}\"", target.display());
+        // Unquoted path: build_windows_command_line wraps the whole script in
+        // quotes and escapes inner quotes as \" which cmd.exe /C keeps literally.
+        let cmd = format!("echo ok > {}", target.display());
         let write_code = run_sandboxed(
             &SandboxPolicy {
                 read_only: false,
