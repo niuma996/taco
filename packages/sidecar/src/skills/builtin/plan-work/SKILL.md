@@ -18,7 +18,7 @@ Skip this skill for trivial one-file fixes, simple questions, or fully specified
 
 1. **Enter plan mode** with `planEnter` when the task needs user sign-off on design or scope (available in local main sessions).
 2. **Map the codebase** before proposing anything: use `glob`/`grep`/`read`, or dispatch `explorer` subagents in parallel if the change spans multiple packages or layers.
-3. **Resolve genuine ambiguities** with the user (via `askUser` in desktop sessions, or plain text on IM channels) — only ask about real design/scope choices, not details you can infer from the code.
+3. **Resolve genuine ambiguities** with the user (via `askUser` where available — it also reaches IM chats as text — or plain text) — only ask about real design/scope choices, not details you can infer from the code.
 
 ## Phase 2 — Write an Implementable Plan
 

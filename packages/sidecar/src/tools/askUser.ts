@@ -110,10 +110,11 @@ export function createAskUserTool(): AskUserTool {
         name: "askUser",
         label: "askUser",
         description: [
-            "Present structured questions in the desktop question picker and end the turn until answers are submitted.",
+            "Present structured questions and end the turn until answers are submitted (non-blocking interrupt; the model is re-invoked with the answer).",
             "",
-            "Channel rule:",
-            "- Does NOT detect channel availability or fall back to text. In an IM session (<im_channel>), ask in your final assistant reply instead of calling this tool.",
+            "Channel delivery:",
+            "- Desktop sessions render a question card. IM text chats also receive the questions and options as a text message, and the user's plain-text reply returns via <ask_user_context>.",
+            "- First call ends the run with details.waiting=true; never loop or re-call in the same turn. Continue from <ask_user_context> (or call again with questions + answers for option selections).",
             "",
             "When to use:",
             "- Decisions the user must own: materially different approaches or preferences, destructive or hard-to-reverse actions requiring authorization, or genuine ambiguity about intent/scope that blocks progress.",
@@ -124,7 +125,7 @@ export function createAskUserTool(): AskUserTool {
         executionMode: "sequential",
         taco: {
             promptSummary:
-                "Ask a user-owned decision via the desktop picker and end the turn until answers are submitted (in `<im_channel>`, ask in your final reply instead).",
+                "Ask a user-owned decision via desktop card or IM text message and end the run until the answer arrives.",
             mutates: false,
             awaitsUser: true,
         },

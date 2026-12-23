@@ -134,7 +134,7 @@ export const SESSION_ROLE_MAIN =
  * final reply and the parent asks.
  */
 export const DECISION_RULE_MAIN =
-    "- When a decision is genuinely the user's — ambiguous scope, competing approaches that aren't equivalent, anything destructive or hard to reverse — choose the question route before asking. If an <im_channel> tag is present, state the decision and options in your final reply and end the turn; do not call `askUser`, because this channel delivers assistant text rather than the desktop question picker. Otherwise call the `askUser` tool and block for the answer. Its waiting response ends the run until an answer is submitted; it does not detect an unsupported channel or automatically fall back to text.";
+    "- When a decision is genuinely the user's — ambiguous scope, competing approaches that aren't equivalent, anything destructive or hard to reverse — choose the question route before asking. Call the `askUser` tool for it: its waiting response ends the run (without blocking a thread) until the user answers, whether on a desktop card or by replying in chat text. On an IM channel its questions are sent as chat text and text replies return via <ask_user_context>; do not block waiting for a same-turn tool return.";
 
 export const DECISION_RULE_SUBAGENT =
     "- When a decision is genuinely the user's — ambiguous scope, competing approaches that aren't equivalent, anything destructive or hard to reverse — do not guess and do not pick one yourself. Stop and state the decision and its options in your final reply; the parent agent asks the user.";

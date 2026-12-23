@@ -1,6 +1,10 @@
-import type { WorkWaitingSummary } from "@taco-ai/protocol";
+import type { AskUserQuestion, WorkWaitingSummary } from "@taco-ai/protocol";
 
-export type WaitingInteraction = WorkWaitingSummary & { toolName: "askUser" | "planExit" };
+export type WaitingInteraction = WorkWaitingSummary & {
+    toolName: "askUser" | "planExit";
+    /** Full option details for projecting the prompt outside desktop (e.g. IM text). */
+    questions?: AskUserQuestion[];
+};
 
 /** Normalize a successful terminating interaction without treating ordinary tool output as a wait. */
 export function resolveWaitingInteraction(
@@ -36,6 +40,7 @@ export function resolveWaitingInteraction(
         toolCallId: value.toolCallId,
         toolName: value.toolName,
         sessionId,
+        ...(questions.length > 0 ? { questions: questions as AskUserQuestion[] } : {}),
         ...(description ? { description } : {}),
     };
 }

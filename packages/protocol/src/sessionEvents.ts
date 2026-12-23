@@ -1,9 +1,10 @@
 /**
  * session.event payloads — harness events forwarded on generic session stream. tool_start/tool_update/tool_end are split by workspacePush into session.tool_call_* pushes and never appear here.
  * Clients must ignore unknown `type` (3.x minor bumps can add event types).
- * Mirrors pi harness events after two display transforms (hidden-tag stripping on user messages, mirroring message_update.event into assistantMessageEvent); raw event/frame fields omitted.
+ * Mirrors pi harness events after two display transforms (hidden-tag stripping on user messages, mirroring message_update.event into assistantMessageEvent), plus locally emitted interaction lifecycle events; raw event/frame fields omitted.
  */
 
+import type { ToolCallId } from "./frames.js";
 import type { AgentMessage, AssistantMessage, ToolResultMessage, Usage } from "./messages.js";
 
 /** Fields every lane-scoped harness event carries. */
@@ -182,6 +183,12 @@ export type SessionEventPayload =
           status: "completed" | "declined" | "aborted" | "failed";
           /** Present iff `status` is `"failed"`. */
           error?: SessionEventOperationError;
+      })
+    | (LaneEvent & {
+          /** An answer was accepted for a previously waiting askUser / planExit interaction. */
+          type: "ask_user_answer";
+          toolCallId: ToolCallId;
+          answers: Record<string, string | string[]>;
       })
     | {
           type: "usage";

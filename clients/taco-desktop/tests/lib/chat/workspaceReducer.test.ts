@@ -2738,3 +2738,52 @@ describe("patchSession message metadata preservation", () => {
         assert.ok(updated.subagentInputVersion > initialSession.subagentInputVersion);
     });
 });
+
+describe("workspacesReducer — live askUser answer sync", () => {
+    it("closes the original card on an accepted free-text answer without a second tool call", () => {
+        const messages: UiMessage[] = [
+            {
+                id: "m1",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                thinking: [],
+                tools: [
+                    {
+                        id: "tc-1",
+                        name: "askUser",
+                        args: { questions: [{ question: "q1" }] },
+                        status: "ok",
+                        details: { waiting: true, questions: [{ question: "q1" }] },
+                    },
+                ],
+            },
+        ];
+        const state = {
+            "/ws": baseWs({ activeSession: "s1" }, { messages, askUserPending: { "tc-1": true } }),
+        };
+        const next = workspacesReducer(state, {
+            type: "APPLY_EVENT",
+            cwd: "/ws",
+            sid: "s1",
+            suppressedThinking: false,
+            now: 2,
+            ev: {
+                type: "ask_user_answer",
+                toolCallId: asToolCallId("tc-1"),
+                answers: { q1: "custom words" },
+            },
+        });
+        const session = getSessionState(next["/ws"], "s1");
+        assert.ok(session);
+        assert.equal(session.messages.length, 1);
+        const first = session.messages[0];
+        assert.ok(first?.kind === "assistant");
+        assert.deepEqual(first.tools[0]?.details, {
+            waiting: true,
+            questions: [{ question: "q1" }],
+            answers: { q1: "custom words" },
+        });
+        assert.deepEqual(session.askUserPending, {});
+    });
+});

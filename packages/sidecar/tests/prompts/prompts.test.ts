@@ -267,12 +267,9 @@ describe("buildSystemPrompt", () => {
 
     it("routes user-owned decisions per role: askUser for main, the parent for a subagent", () => {
         const main = buildSystemPrompt({ tools: [stubTool("read"), stubTool("askUser")] });
-        assert.match(main, /call the `askUser` tool and block for the answer/);
-        assert.match(main, /If an <im_channel> tag is present/);
-        assert.match(
-            main,
-            /does not detect an unsupported channel or automatically fall back to text/,
-        );
+        assert.match(main, /Call the `askUser` tool for it/);
+        assert.match(main, /whether on a desktop card or by replying in chat text/);
+        assert.ok(!main.includes("do not call `askUser`"), "IM sessions must not forbid askUser");
         assert.match(main, /Stop and ask the user how to proceed instead of adjusting/);
 
         // Regression: a subagent has no askUser (filterToolsForAgent strips it at

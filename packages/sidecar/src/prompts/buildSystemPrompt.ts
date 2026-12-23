@@ -156,7 +156,7 @@ function buildSessionGuidanceSection(
     }
     if (tools.has("askUser")) {
         lines.push(
-            "- Follow the core question-routing rule: with an <im_channel> tag, ask in your final reply and end the turn; otherwise use `askUser` for a decision the user must own. Do not call it in IM and wait for an unavailable-channel error.",
+            "- Follow the core question-routing rule: use `askUser` for a decision the user must own, on both desktop and IM channels (IM chats receive the questions as text and answer by text reply). Its waiting response ends the run until an answer arrives.",
         );
     }
 

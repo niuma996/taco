@@ -14,6 +14,7 @@ import type {
     FollowUpResult,
     PromptResult,
     SteerResult,
+    SubmitAnswersParams,
 } from "@taco-ai/protocol";
 import { asSessionId, asWorkspaceId, ErrorCodes } from "@taco-ai/protocol";
 import {
@@ -31,7 +32,7 @@ import {
 } from "../../runtime/harness/messageText.ts";
 import { managedOperationId } from "../../runtime/harness/operationExecution.ts";
 import { AnswerReceiptConflict, withAnswerReceipt } from "../../runtime/session/answerReceipt.ts";
-import type { AttachOptions } from "../../runtime/workspace.ts";
+import type { AttachOptions, WorkspaceRuntime } from "../../runtime/workspace.ts";
 import { promptTitle } from "../../tags/policy/visibility.ts";
 import {
     formatAskUserContextBody,
@@ -96,6 +97,110 @@ function rethrowBusyAsSessionBusy(e: unknown): never {
         );
     }
     throw e;
+}
+
+export interface SubmitSessionAnswersInput {
+    server: MethodCtx<{ workspace: string; sessionId: string }>["server"];
+    workspace: WorkspaceRuntime;
+    sessionId: SubmitAnswersParams["sessionId"];
+    toolCallId: SubmitAnswersParams["toolCallId"];
+    answers: SubmitAnswersParams["answers"];
+    toolName?: string;
+    freeText?: boolean;
+    connectionId?: string;
+    /** Fires on operation acceptance, or immediately for an already-completed receipt. */
+    onAccepted?: () => void;
+}
+
+/** Shared by session.submitAnswers RPC and inbound IM text answers. */
+export async function submitSessionAnswers(input: SubmitSessionAnswersInput): Promise<void> {
+    const { workspace, server, connectionId } = input;
+    const attached = await ensureAttached(workspace, input.sessionId, undefined, connectionId);
+    await requireCompactionSettled(server, workspace.workspaceKey, input.sessionId);
+
+    const toolName = input.toolName ?? "askUser";
+    let accepted = false;
+    const notifyAccepted = () => {
+        if (accepted) return;
+        accepted = true;
+        input.onAccepted?.();
+        workspace.emit("session.event", {
+            sessionId: input.sessionId,
+            event: {
+                type: "ask_user_answer",
+                toolCallId: input.toolCallId,
+                answers: input.answers,
+            },
+        });
+    };
+    await withAnswerReceipt(
+        attached.session,
+        { toolName, toolCallId: input.toolCallId, answers: input.answers },
+        async (answers) => {
+            const questions = await resolveAskUserQuestions(attached, input.toolCallId, toolName);
+            if (questions === null) {
+                throw new RpcHandlerError(
+                    ErrorCodes.InvalidState,
+                    `no waiting ${toolName} tool result for toolCallId=${input.toolCallId}`,
+                );
+            }
+            return {
+                text: wrapAskUserContext(
+                    formatAskUserContextBody(toolName, questions, answers, {
+                        freeText: input.freeText === true && toolName === "askUser",
+                    }),
+                ),
+                ...(toolName === "planExit" &&
+                shouldExitPlanMode(answers) &&
+                attached.planState.currentSlug !== null
+                    ? { approvedPlanSlug: attached.planState.currentSlug }
+                    : {}),
+            };
+        },
+        async (receipt, bind) => {
+            const run = () =>
+                attached.prompt(receipt.text, undefined, undefined, undefined, {
+                    operationId: receipt.operationId,
+                    // Receipt persistence, Work validation and lane admission must
+                    // succeed before an approval can lift plan-mode restrictions.
+                    onAccepted: () => {
+                        notifyAccepted();
+                        if (
+                            receipt.approvedPlanSlug !== undefined &&
+                            receipt.approvedPlanSlug === attached.planState.currentSlug
+                        ) {
+                            exitPlanMode(attached.planState);
+                            workspace.publishCurrentPlanSnapshot(input.sessionId);
+                        }
+                    },
+                });
+            await (server.work
+                ? server.work.answerWaiting(
+                      { workspace: workspace.workspaceKey, sessionId: input.sessionId },
+                      input.toolCallId,
+                      run,
+                      {
+                          operationId: receipt.operationId,
+                          attempt: receipt.work,
+                          bind,
+                          readPartial: () => attached.getOperationText(receipt.operationId),
+                      },
+                  )
+                : run());
+        },
+    ).catch((error: unknown) => {
+        if (
+            error instanceof AnswerReceiptConflict ||
+            (error instanceof Error && "code" in error && error.code === ErrorCodes.InvalidState)
+        ) {
+            throw new RpcHandlerError(ErrorCodes.InvalidState, error.message);
+        }
+        rethrowBusyAsSessionBusy(error);
+    });
+    // A completed receipt returns without running the prompt again. It is already
+    // safe to acknowledge an ingress retry and refresh any live question cards.
+    notifyAccepted();
+    workspace.invalidateListCache();
 }
 
 export function registerSessionTurnHandlers(): void {
@@ -295,83 +400,16 @@ export function registerSessionTurnHandlers(): void {
         "sessionSubmitAnswers",
         true,
         async ({ workspace, server, params, connectionId }) => {
-            const attached = await ensureAttached(
+            await submitSessionAnswers({
+                server,
                 workspace,
-                params.sessionId,
-                undefined,
-                connectionId,
-            );
-            await requireCompactionSettled(server, params.workspace, params.sessionId);
-
-            const toolName = params.toolName ?? "askUser";
-            await withAnswerReceipt(
-                attached.session,
-                { toolName, toolCallId: params.toolCallId, answers: params.answers },
-                async (answers) => {
-                    const questions = await resolveAskUserQuestions(
-                        attached,
-                        params.toolCallId,
-                        toolName,
-                    );
-                    if (questions === null) {
-                        throw new RpcHandlerError(
-                            ErrorCodes.InvalidState,
-                            `no waiting ${toolName} tool result for toolCallId=${params.toolCallId}`,
-                        );
-                    }
-                    return {
-                        text: wrapAskUserContext(
-                            formatAskUserContextBody(toolName, questions, answers),
-                        ),
-                        ...(toolName === "planExit" &&
-                        shouldExitPlanMode(answers) &&
-                        attached.planState.currentSlug !== null
-                            ? { approvedPlanSlug: attached.planState.currentSlug }
-                            : {}),
-                    };
-                },
-                async (receipt, bind) => {
-                    const run = () =>
-                        attached.prompt(receipt.text, undefined, undefined, undefined, {
-                            operationId: receipt.operationId,
-                            // Receipt persistence, Work validation and lane admission must
-                            // succeed before an approval can lift plan-mode restrictions.
-                            onAccepted: () => {
-                                if (
-                                    receipt.approvedPlanSlug !== undefined &&
-                                    receipt.approvedPlanSlug === attached.planState.currentSlug
-                                ) {
-                                    exitPlanMode(attached.planState);
-                                    workspace.publishCurrentPlanSnapshot(params.sessionId);
-                                }
-                            },
-                        });
-                    await (server.work
-                        ? server.work.answerWaiting(
-                              { workspace: workspace.workspaceKey, sessionId: params.sessionId },
-                              params.toolCallId,
-                              run,
-                              {
-                                  operationId: receipt.operationId,
-                                  attempt: receipt.work,
-                                  bind,
-                                  readPartial: () => attached.getOperationText(receipt.operationId),
-                              },
-                          )
-                        : run());
-                },
-            ).catch((error: unknown) => {
-                if (
-                    error instanceof AnswerReceiptConflict ||
-                    (error instanceof Error &&
-                        "code" in error &&
-                        error.code === ErrorCodes.InvalidState)
-                ) {
-                    throw new RpcHandlerError(ErrorCodes.InvalidState, error.message);
-                }
-                rethrowBusyAsSessionBusy(error);
+                sessionId: params.sessionId,
+                toolCallId: params.toolCallId,
+                answers: params.answers,
+                ...(params.toolName !== undefined ? { toolName: params.toolName } : {}),
+                ...(params.freeText !== undefined ? { freeText: params.freeText } : {}),
+                ...(connectionId !== undefined ? { connectionId } : {}),
             });
-            workspace.invalidateListCache();
             return null;
         },
         { command: true, turnStart: true },

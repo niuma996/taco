@@ -46,7 +46,7 @@ export function buildImChannelContextHook(
             ...(ctx.sessionId ? [`session_id: ${ctx.sessionId}`] : []),
         ];
         const guidance = [
-            "This IM channel delivers assistant reply text, not desktop question pickers. Ask required user questions in your final assistant reply and end the turn; do not call askUser and wait for an unavailable-channel error.",
+            "This IM channel delivers assistant reply text and also delivers askUser questions as chat text. You may call askUser for user-owned decisions: it ends your turn until the user answers (by text reply or desktop card). When an <ask_user_context> answer arrives, follow its instruction and continue.",
             ...(ctx.chatType === "group"
                 ? [
                       "This is a group chat visible to multiple participants. Pay attention to each message's sender and avoid exposing private or unrelated user information.",

@@ -31,7 +31,7 @@ function dimensionNoteForTool(
 ): ToolEntry["dimensionNote"] {
     if (name === "worktreeStart") return "workspace-only";
     if (BOT_ONLY_TOOL_NAMES.has(name)) return "bot-only";
-    if (scopeKind === "im" && (name === "agent" || name === "askUser")) {
+    if (scopeKind === "im" && name === "agent") {
         return "im-unregistered";
     }
     return undefined;

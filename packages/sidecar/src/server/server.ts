@@ -78,6 +78,8 @@ import { ClientSinkRegistry } from "./clientSinkRegistry.ts";
 import { CommandIdempotencyGate } from "./commandIdempotency.ts";
 import { ConnectionServer } from "./connectionServer.ts";
 import type { DurablePushLog } from "./durablePushLog.ts";
+import { submitSessionAnswers } from "./handlers/sessionTurn.ts";
+import { ImAskUserBridge } from "./imAskUserBridge.ts";
 import { ImPolicyCoordinator, imToolsEnabledNotice } from "./imPolicyCoordinator.ts";
 import { listRegisteredMethods } from "./methodRegistry.ts";
 import { registerBuiltinMethods } from "./methods.ts";
@@ -228,6 +230,7 @@ export class SidecarServer implements ServerRpcSurface {
     readonly channelTypes: ChannelTypeRegistry;
     /** Process-level Work ledger and its delivery. */
     readonly work: WorkService;
+    private readonly imAskUserBridge: ImAskUserBridge;
     readonly inbox: InboxStore;
     private readonly workPush: WorkPushAdapter;
     readonly channelBindBroker: ChannelBindBroker;
@@ -397,7 +400,7 @@ export class SidecarServer implements ServerRpcSurface {
                 this.worktrees.remove(cwd, path, true).then(() => undefined),
             getWork: () => this.work,
             getJobs: () => this.jobs,
-            enqueueInboundWork: (req) => this.work.enqueueInbound(req),
+            enqueueInboundWork: (req) => this.imAskUserBridge.enqueueInbound(req),
             channels: this.channelRegistry,
             listKnownConversations: () => this.conversationRouter?.listAll() ?? [],
             getFallbackDefaults: () => this.configuration.workspaceDefaults,
@@ -488,6 +491,13 @@ export class SidecarServer implements ServerRpcSurface {
                 execute: (entry) => this.workQueueExecutor.execute(entry),
                 recover: (entry) => this.workQueueExecutor.recover(entry),
             },
+        });
+        this.imAskUserBridge = new ImAskUserBridge({
+            ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
+            enqueueInbound: (req) => this.work.enqueueInbound(req),
+            isInteractionInvalidated: (target, toolCallId) =>
+                this.work.store.isInteractionInvalidated(target, toolCallId),
+            submitAnswers: (input) => submitSessionAnswers({ server: this, ...input }),
         });
         this.inbox = new InboxStore(join(tacoHome(), "inbox"));
         this.channelFactory = new ChannelFactory(
@@ -814,7 +824,7 @@ export class SidecarServer implements ServerRpcSurface {
                         undefined,
                         { chatType: message.chatType },
                     );
-                    await this.work.enqueueInbound({
+                    await this.imAskUserBridge.enqueueInbound({
                         batchId: batch.batchId,
                         memberReceiptIds: batch.memberReceiptIds,
                         title: promptTitle(message.text) || "IM media",

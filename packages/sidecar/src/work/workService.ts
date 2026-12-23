@@ -113,6 +113,8 @@ export interface QueueInboundWork {
     readonly workspace: string;
     readonly sessionId: string;
     readonly text: string;
+    /** Unwrapped sender text used when matching a pending askUser answer (bot bridge wraps text). */
+    readonly rawText?: string;
     readonly media?: readonly import("../channels/types.ts").ChannelMediaRef[];
     readonly deliveryTarget: import("./workTypes.ts").DeliveryTarget;
 }
@@ -614,7 +616,8 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
                     (work) =>
                         work.workspace === target.workspace &&
                         work.parentSessionId === target.sessionId &&
-                        work.attempt.interaction?.toolCallId === toolCallId,
+                        (work.attempt.interaction?.toolCallId === toolCallId ||
+                            work.waiting?.toolCallId === toolCallId),
                 ),
             )
             // This read only cleans the IM single-outlet projection. The

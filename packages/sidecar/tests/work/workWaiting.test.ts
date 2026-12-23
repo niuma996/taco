@@ -349,3 +349,172 @@ it("expires a waiting Work after the stale interaction window", async (t) => {
     assert.equal(after?.expiredInteraction?.toolCallId, waiting.toolCallId);
     assert.match(after?.reason ?? "", /seven days/);
 });
+
+const questionDetails = {
+    waiting: true,
+    questions: [
+        {
+            question: "Pick a color",
+            header: "color",
+            multiSelect: false,
+            options: [
+                { label: "Red", description: "Warm" },
+                { label: "Blue", description: "Cool" },
+            ],
+        },
+    ],
+};
+
+function imQuestionMessage(toolName = "askUser"): AgentMessage {
+    return {
+        role: "toolResult",
+        toolName,
+        toolCallId: "tc-im-1",
+        content: [],
+        isError: false,
+        timestamp: 1,
+        details: questionDetails,
+    };
+}
+
+async function waitUntil(check: () => Promise<boolean>, label: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`timed out waiting for: ${label}`);
+}
+
+it("delivers formatted askUser questions to the IM target while Work stays waiting", async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "taco-work-im-question-"));
+    const sent: string[] = [];
+    const service = new WorkService({
+        root,
+        instanceId: "instance-1",
+        channels: {
+            sendText: async (_channel, _route, text) => {
+                sent.push(text);
+                return { kind: "confirmed" as const };
+            },
+            maxMessageLength: () => 4000,
+        },
+        resolveRoute: () => undefined,
+    });
+    t.after(async () => {
+        service.stop();
+        await rm(root, { recursive: true, force: true });
+    });
+
+    const work = await service.controller.startInbound({
+        sourceEventId: "inbound:q1",
+        title: "IM batch",
+        workspace: "im://wechat/peer/peer",
+        sessionId: "s-im",
+        sourceMemberIds: ["m1"],
+        deliverTo: { channelId: "wechat", peerId: "peer", chatId: "peer", bindingId: "bind-1" },
+        maxMessageLength: 4000,
+        queueId: `q-${"1".repeat(32)}`,
+        operation: {
+            workspace: "im://wechat/peer/peer",
+            sessionId: "s-im",
+            lane: "main",
+            operationId: "op-q1",
+        },
+    });
+    const waiting = resolveWaitingInteraction(imQuestionMessage(), "s-im");
+    assert.ok(waiting?.questions);
+
+    await service.controller.waitForInput(work.workId, waiting);
+    await waitUntil(async () => sent.length > 0, "question delivered to IM");
+    assert.match(sent.join("\n"), /Pick a color/);
+    assert.match(sent.join("\n"), /Red: Warm/);
+    const stored = await service.store.get(work.workId);
+    assert.equal(stored?.status, "waiting");
+    await waitUntil(
+        async () => (await service.store.get(work.workId))?.delivery?.status === "confirmed",
+        "question delivery confirmed",
+    );
+});
+
+it("does not attach question delivery for planExit and cancels unsent question delivery on resume", async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "taco-work-im-question-resume-"));
+    const sent: string[] = [];
+    let online = false;
+    const service = new WorkService({
+        root,
+        instanceId: "instance-1",
+        channels: {
+            sendText: async (_channel, _route, text) => {
+                if (!online) return { kind: "unavailable" as const, code: "offline" };
+                sent.push(text);
+                return { kind: "confirmed" as const };
+            },
+            maxMessageLength: () => 4000,
+        },
+        resolveRoute: () => undefined,
+    });
+    t.after(async () => {
+        service.stop();
+        await rm(root, { recursive: true, force: true });
+    });
+
+    const planWork = await service.controller.startInbound({
+        sourceEventId: "inbound:plan",
+        title: "IM plan",
+        workspace: "im://wechat/peer/peer",
+        sessionId: "s-plan",
+        sourceMemberIds: ["m1"],
+        deliverTo: { channelId: "wechat", peerId: "peer", chatId: "peer", bindingId: "bind-1" },
+        queueId: `q-${"2".repeat(32)}`,
+        operation: {
+            workspace: "im://wechat/peer/peer",
+            sessionId: "s-plan",
+            lane: "main",
+            operationId: "op-plan",
+        },
+    });
+    const planWaiting = resolveWaitingInteraction(imQuestionMessage("planExit"), "s-plan");
+    assert.ok(planWaiting);
+    await service.controller.waitForInput(planWork.workId, planWaiting);
+    assert.equal((await service.store.get(planWork.workId))?.delivery, undefined);
+
+    const work = await service.controller.startInbound({
+        sourceEventId: "inbound:q2",
+        title: "IM batch",
+        workspace: "im://wechat/peer/peer2",
+        sessionId: "s-im-2",
+        sourceMemberIds: ["m2"],
+        deliverTo: { channelId: "wechat", peerId: "peer2", chatId: "peer2", bindingId: "bind-1" },
+        queueId: `q-${"3".repeat(32)}`,
+        operation: {
+            workspace: "im://wechat/peer/peer2",
+            sessionId: "s-im-2",
+            lane: "main",
+            operationId: "op-q2",
+        },
+    });
+    const waiting = resolveWaitingInteraction(imQuestionMessage(), "s-im-2");
+    assert.ok(waiting);
+    await service.controller.waitForInput(work.workId, waiting);
+    await waitUntil(
+        async () => (await service.store.get(work.workId))?.delivery?.status === "pending",
+        "question delivery queued while offline",
+    );
+    assert.equal((await service.store.get(work.workId))?.delivery?.confirmedChunks, 0);
+
+    online = true;
+    await service.answerWaiting(
+        { workspace: "im://wechat/peer/peer2", sessionId: "s-im-2" },
+        "tc-im-1",
+        async () => answer,
+    );
+    await waitUntil(
+        async () => (await service.store.get(work.workId))?.status === "completed",
+        "answered Work completed",
+    );
+    await waitUntil(
+        async () => (await service.store.get(work.workId))?.delivery?.status === "confirmed",
+        "reply delivery confirmed",
+    );
+    assert.deepEqual(sent, ["Done"]);
+});

@@ -7,6 +7,7 @@ import { chunkText } from "@taco-ai/builtin-channels/reply";
 import type { SessionTarget } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
+import { formatAskUserImMessage } from "../tools/askUserTextAnswer.ts";
 import { PARENT_REPLY_GRACE_MS, type WorkDeliverer } from "./workDelivery.ts";
 import type { WorkOperationRef } from "./workOperationTypes.ts";
 import {
@@ -409,9 +410,35 @@ export class WorkController {
         const res = await this.store.mutate(workId, (current) => {
             if (attemptId !== undefined && current.attempt.attemptId !== attemptId)
                 return undefined;
-            return waitWorkForInput(current, { ...waiting, now: this.now() });
+            const now = this.now();
+            const next = waitWorkForInput(current, { ...waiting, now });
+            if (next?.status !== "waiting") return next;
+            // An askUser on an IM-bound turn otherwise parks silently: live assistant
+            // text is held for inbound Works and toolResult content is never pushed.
+            if (
+                next.waiting?.toolName === "askUser" &&
+                waiting.questions &&
+                waiting.questions.length > 0 &&
+                next.deliveryTarget?.bindingId
+            ) {
+                const text = formatAskUserImMessage(waiting.questions);
+                const delivery = buildDelivery({
+                    route: next.deliveryTarget,
+                    now,
+                    parentWillReply: false,
+                    template: text,
+                    directReply: text,
+                    maxMessageLength: next.maxMessageLength,
+                });
+                return { ...next, delivery };
+            }
+            return next;
         });
-        if (res?.changed) this.onChange(workId);
+        if (res?.changed) {
+            this.onChange(workId);
+            if (res.record.status === "waiting" && res.record.delivery?.status === "pending")
+                void this.deliverer.deliver(workId);
+        }
         return res?.record;
     }
 

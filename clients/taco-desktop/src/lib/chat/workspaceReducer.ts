@@ -635,6 +635,10 @@ function applySessionEvent(
     let askUserPending = session.askUserPending;
     let agentToolPending = session.agentToolPending;
     let backgroundSubagents = session.backgroundSubagents;
+    if (ev.type === "ask_user_answer") {
+        messages = attachAskUserAnswers(messages, ev.toolCallId, ev.answers);
+        askUserPending = omitKey(askUserPending, ev.toolCallId);
+    }
     if (ev.type === "tool_end") {
         const id = ev.toolCallId ?? "";
         if (!ev.isError && isAskUserStyleTool(ev.toolName)) {

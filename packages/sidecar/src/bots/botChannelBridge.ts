@@ -25,9 +25,11 @@ import type { ChannelInboundMessage, SendOutboundResult } from "../channels/type
 import type { InboxBatch } from "../inbox/inboxTypes.ts";
 import { createLogger } from "../lib/logger.ts";
 import { textBlocks } from "../lib/textBlocks.ts";
+import { resolveWaitingInteraction } from "../runtime/session/waitingInteraction.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import { KeyedQueue } from "../store/serial.ts";
 import { tagWrap } from "../tags/builder.ts";
+import { formatAskUserImMessage } from "../tools/askUserTextAnswer.ts";
 import type { QueueInboundWork } from "../work/workService.ts";
 import { BotChannelBindingStore, type BotChannelsControl } from "./botChannelBindingStore.ts";
 import { makeBotGroupCwd } from "./botGroupPaths.ts";
@@ -355,6 +357,7 @@ export class BotChannelBridge {
                     botProfile: bot,
                     workTracked: true,
                 }),
+                rawText: message.text,
                 ...(message.media ? { media: message.media } : {}),
                 deliveryTarget: {
                     channelId: message.channelId,
@@ -388,7 +391,17 @@ export class BotChannelBridge {
             );
             const replyText =
                 reply.role === "assistant" ? textBlocks(reply.content).join("\n").trim() : "";
-            if (!replyText) return { sessionId };
+            if (!replyText) {
+                const waiting = resolveWaitingInteraction(reply, sessionId);
+                if (waiting?.toolName === "askUser" && waiting.questions) {
+                    await this.sendChunkedText(
+                        route,
+                        formatAskUserImMessage(waiting.questions),
+                        message.bindingId,
+                    );
+                }
+                return { sessionId };
+            }
             const delivery = await this.sendChunkedText(route, replyText, message.bindingId);
             if (!delivery.delivered) {
                 log.warn(

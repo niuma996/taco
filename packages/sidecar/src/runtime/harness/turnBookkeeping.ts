@@ -49,7 +49,9 @@ type WireEventType = SessionEventPayload["type"];
 type RepublishedEventType = (typeof REPUBLISHED_EVENTS)[number];
 /** Split into `session.tool_call_*` before they reach `session.event`. */
 type SplitBeforeWire = "tool_start" | "tool_update" | "tool_end";
-type MissingFromRepublish = Exclude<WireEventType, RepublishedEventType>;
+/** Emitted by submitSessionAnswers rather than the harness event bus. */
+type LocallyEmittedWireEvent = "ask_user_answer";
+type MissingFromRepublish = Exclude<WireEventType, RepublishedEventType | LocallyEmittedWireEvent>;
 type UnexpectedOnWire = Exclude<Exclude<RepublishedEventType, SplitBeforeWire>, WireEventType>;
 /** Fails the build when the republish list and the wire union drift apart. */
 const _republishMatchesWire: [MissingFromRepublish, UnexpectedOnWire] extends [never, never]

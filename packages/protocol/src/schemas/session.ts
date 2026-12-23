@@ -197,6 +197,8 @@ export const sessionSubmitAnswersSchema = Type.Object({
     toolCallId: toolCallIdSchema,
     answers: Type.Record(Type.String(), Type.Union([Type.String(), Type.Array(Type.String())])),
     toolName: Type.Optional(Type.String()),
+    /** IM free-text answer mode: injects context without forcing a second askUser call. */
+    freeText: Type.Optional(Type.Boolean()),
 });
 
 /**

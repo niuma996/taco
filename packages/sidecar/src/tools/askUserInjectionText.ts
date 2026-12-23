@@ -14,7 +14,20 @@ export function formatAskUserContextBody(
     toolName: string,
     questions: readonly AskUserQuestion[],
     answers: Record<string, string | string[]>,
+    opts?: { freeText?: boolean },
 ): string {
+    if (opts?.freeText) {
+        // Escape "<" inside JSON so custom text cannot close the wrapping XML tag.
+        // questions/answers headers stay byte-identical for parseAskUserContext.
+        return [
+            `The user replied to your ${toolName} questions in an IM text chat (free text, not the desktop picker).`,
+            "Values in answers may be chosen option labels or the user's own words. Treat them as the user's conclusions or custom answers and continue directly; do not call the tool again just to replay this reply. Only ask again if a genuine decision is still unresolved.",
+            "questions (JSON):",
+            JSON.stringify(questions, null, 2).replace(/</g, "\\u003c"),
+            "answers (JSON):",
+            JSON.stringify(answers, null, 2).replace(/</g, "\\u003c"),
+        ].join("\n");
+    }
     return [
         `The user has answered your ${toolName} questions.`,
         `Please call the ${toolName} tool again with the questions and answers below.`,
@@ -62,6 +75,29 @@ export async function resolveAskUserQuestions(
         if (details?.waiting !== true) continue;
         if (!details.questions) continue;
         return details.questions;
+    }
+    return null;
+}
+
+/** Find the trailing unanswered askUser call on the current branch, if one is still open. */
+export async function resolveLatestWaitingAskUser(
+    attached: AttachedSession,
+): Promise<{ toolCallId: string; questions: AskUserQuestion[] } | null> {
+    const entries = await findBranchEntries(attached.session);
+    for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i];
+        if (entry?.type !== "message") continue;
+        const msg = entry.message as ToolResultMsgLike;
+        if (msg.role === "user") return null;
+        if (msg.role !== "toolResult") continue;
+        const details = msg.details as AskUserToolDetails | undefined;
+        if (
+            (msg.toolName === "askUser" || msg.toolName === "planExit") &&
+            details?.waiting === true
+        ) {
+            if (msg.toolName !== "askUser" || !msg.toolCallId || !details.questions) return null;
+            return { toolCallId: msg.toolCallId, questions: details.questions };
+        }
     }
     return null;
 }

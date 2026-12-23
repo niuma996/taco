@@ -84,7 +84,7 @@ Ask for the target with the same `scope` question used for local creation.
 ## The loop
 
 1. Read what is there — the config via `configGet`, the candidate skill/agent directories, any same-named entry that would be shadowed.
-2. Confirm scope and target when ambiguous — no narration (use `askUser` in desktop sessions; ask in plain text on IM channels).
+2. Confirm scope and target when ambiguous — no narration (use `askUser` where available; otherwise ask in plain text).
 3. Make the change. Skills/agents: write the file. Config: `configPatch`. Remote install: stage, validate, copy.
 4. Verify. The sidecar picks a config change up as soon as it is written, but a new default model applies to new sessions — not to the chat that asked for it. A new skill lands in `<available_skills>` after the reload; start a new session if the running one does not list it.
 5. If something does not load, read the sidecar log or ask what the SkillsPane diagnostics show. A missing or empty `description` is the one failure that drops a skill outright, and the pane names it.
