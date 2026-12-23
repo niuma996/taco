@@ -18,7 +18,7 @@ import type {
 /** Default contextWindow for custom models. */
 export const DEFAULT_CUSTOM_CONTEXT_WINDOW = 256_000;
 /** Default maxTokens for custom models. */
-export const DEFAULT_CUSTOM_MAX_TOKENS = 8_192;
+const DEFAULT_CUSTOM_MAX_TOKENS = 8_192;
 
 /** Maps `CustomProviderApi` to the pi api string. */
 export const PI_API_BY_CUSTOM_API = {
