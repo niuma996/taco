@@ -1,5 +1,5 @@
 /* configModal.css — unified Configuration Center modal, ModalScopeBar,
-   ScopeNatureBanner, ToolsDimensionPolicyBar, and MemoryBudgetBar (DESIGN.md). */
+   ToolsDimensionPolicyBar, and MemoryBudgetBar (DESIGN.md). */
 
 .config-modal__shell {
     display: flex;
@@ -377,16 +377,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: var(--weight-medium);
-}
-
-/* ── ScopeNatureBanner (Group 2 & 3) ── */
-.scope-nature-banner__title {
-    font-weight: var(--weight-semibold);
-    margin-bottom: var(--space-0-5);
-}
-
-.scope-nature-banner__desc {
-    opacity: 0.88;
 }
 
 /* ── ToolsDimensionPolicyBar (IM & Bot inline policy controls on Tools page) ── */

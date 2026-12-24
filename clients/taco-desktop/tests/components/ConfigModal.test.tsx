@@ -145,7 +145,7 @@ describe("ConfigModal & useConfigModalState", () => {
         expect(screen.queryByRole("button", { name: /configModal\.syncOuter/ })).toBeNull();
     });
 
-    it("hides the three-state scope bar on Group 2 and Group 3 sections and shows ScopeNatureBanner", async () => {
+    it("hides the three-state scope bar on Group 2 and Group 3 sections", async () => {
         const user = userEvent.setup({ delay: null });
         render(<ConfigModalHarness />);
 
@@ -155,12 +155,10 @@ describe("ConfigModal & useConfigModalState", () => {
         // Switch to Group 2 (MCP)
         await user.click(screen.getByRole("button", { name: "activity.mcp" }));
         expect(screen.queryByRole("radiogroup", { name: "workspaceMode.label" })).toBeNull();
-        expect(screen.getByText("configModal.natureEntitiesTitle")).toBeDefined();
 
         // Switch to Group 3 (Models)
         await user.click(screen.getByRole("button", { name: "configModal.navModels" }));
         expect(screen.queryByRole("radiogroup", { name: "workspaceMode.label" })).toBeNull();
-        expect(screen.getByText("configModal.natureGlobalTitle")).toBeDefined();
     });
 
     it("hides the target dropdown on tools + workspace and provides jump shortcuts", async () => {

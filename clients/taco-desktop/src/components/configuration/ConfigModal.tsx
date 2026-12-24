@@ -1,7 +1,7 @@
 /**
  * ConfigModal — unified Configuration Center shell (DESIGN.md) with dual panes.
  * Left nav (242px, --bg-modal-nav): 3 groups (Scoped Capabilities, Extensions & Entities, Global Preferences) + pinned Outer chat status card.
- * Right body (--bg-surface): header + ModalScopeBar (Group 1) or ScopeNatureBanner (Group 2/3) + section content; concrete panes delegated to renderSection.
+ * Right body (--bg-surface): header + ModalScopeBar (Group 1 only) + section content; concrete panes delegated to renderSection.
  */
 
 import {
@@ -31,7 +31,6 @@ import type { WorkspaceMode } from "../../lib/conversationMode";
 import { ConfirmModal } from "../ConfirmModal";
 import { Modal } from "../ui/Modal";
 import { ModalScopeBar } from "./ModalScopeBar";
-import { ScopeNatureBanner } from "./ScopeNatureBanner";
 
 interface NavItemDef {
     section: ConfigModalSection;
@@ -229,8 +228,8 @@ export function ConfigModal({
                         </button>
                     </div>
 
-                    <div className="config-modal-main__scope">
-                        {activeGroup === 1 ? (
+                    {activeGroup === 1 && (
+                        <div className="config-modal-main__scope">
                             <ModalScopeBar
                                 section={state.section}
                                 modalMode={state.modalMode}
@@ -253,10 +252,8 @@ export function ConfigModal({
                                     guardAction(() => state.setSection(nextSection))
                                 }
                             />
-                        ) : (
-                            <ScopeNatureBanner group={activeGroup} />
-                        )}
-                    </div>
+                        </div>
+                    )}
 
                     <div className="config-modal-main__content" key={state.section}>
                         {renderSection(state.section)}

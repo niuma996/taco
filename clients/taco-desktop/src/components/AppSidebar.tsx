@@ -199,11 +199,7 @@ export function AppSidebar(props: AppSidebarProps) {
                 hasUpdateBadge={hasUpdateBadge}
                 onOpenSection={(section) => {
                     const mapped: ConfigModalSection =
-                        section === "settings"
-                            ? hasUpdateBadge
-                                ? "debug"
-                                : "appearance"
-                            : section;
+                        section === "settings" ? (hasUpdateBadge ? "debug" : "models") : section;
                     configModal.openModal({ section: mapped });
                 }}
             />

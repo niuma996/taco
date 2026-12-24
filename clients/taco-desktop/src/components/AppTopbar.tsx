@@ -108,7 +108,7 @@ export function AppTopbar({
                         className="topbar-utility-btn topbar-settings-shortcut"
                         onClick={() =>
                             onOpenConfigModal({
-                                section: hasUpdateBadge ? "debug" : "appearance",
+                                section: hasUpdateBadge ? "debug" : "models",
                             })
                         }
                         aria-label={

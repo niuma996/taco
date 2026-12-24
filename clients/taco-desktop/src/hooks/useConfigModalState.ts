@@ -112,7 +112,7 @@ export function useConfigModalState({
 }: UseConfigModalStateInput): ConfigModalState {
     const [open, setOpen] = useState(false);
     const [closeRequestSeq, setCloseRequestSeq] = useState(0);
-    const [section, setSectionState] = useState<ConfigModalSection>("appearance");
+    const [section, setSectionState] = useState<ConfigModalSection>("models");
     const [modalMode, setModalModeState] = useState<WorkspaceMode>(outerMode);
     const [modalTargets, setModalTargets] = useState<Partial<Record<WorkspaceMode, string>>>(() =>
         outerTargetCwd ? { [outerMode]: outerTargetCwd } : {},
