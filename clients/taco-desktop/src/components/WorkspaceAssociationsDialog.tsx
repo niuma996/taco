@@ -12,7 +12,7 @@ import type {
 } from "@taco-ai/protocol";
 import { buildWorkspaceNameMap, makeImPeerAssociationId, parseImCwd } from "@taco-ai/protocol";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, FolderPlus, Trash } from "lucide-react";
+import { FolderOpen, FolderPlus, Link2Off } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspaceAssociations } from "../hooks/useWorkspaceAssociations";
 import { useT } from "../i18n/useI18n";
@@ -228,7 +228,7 @@ export function WorkspaceAssociationsDialog({
                                     aria-label={t("associations.remove")}
                                     onClick={() => removeRoot(entry.path)}
                                 >
-                                    <Trash size={12} aria-hidden="true" />
+                                    <Link2Off size={12} aria-hidden="true" />
                                 </IconButton>
                             </div>
                             <div className="workspace-associations-grants">

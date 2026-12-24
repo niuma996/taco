@@ -8,7 +8,7 @@ import {
     Folder,
     FolderOpen,
     FolderPlus,
-    Link2,
+    FolderSymlink,
     ListCollapse,
     LoaderCircle,
     Plus,
@@ -727,7 +727,7 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
                                                                       })
                                                                   }
                                                               >
-                                                                  <Link2
+                                                                  <FolderSymlink
                                                                       size={14}
                                                                       aria-hidden="true"
                                                                   />

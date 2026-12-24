@@ -5,9 +5,9 @@
  */
 
 import {
+    Bot,
     ChevronRight,
-    FolderKanban,
-    Globe2,
+    FolderSymlink,
     Layers3,
     Pencil,
     RefreshCw,
@@ -15,6 +15,7 @@ import {
     Save,
     Sparkles,
     Trash,
+    User,
 } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssistantMarkdown } from "../components/AssistantMarkdown";
@@ -582,11 +583,13 @@ export function MemoryPane(props: MemoryPaneProps) {
                 }}
                 items={memoryTabs.map((value) => {
                     const Icon =
-                        value === "human" || value === "managed-global"
-                            ? Globe2
-                            : value === "associated"
-                              ? FolderKanban
-                              : Layers3;
+                        value === "human"
+                            ? User
+                            : value === "managed-global"
+                              ? Bot
+                              : value === "associated"
+                                ? FolderSymlink
+                                : Layers3;
                     return {
                         value,
                         label: tabLabel(value),

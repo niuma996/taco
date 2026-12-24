@@ -8,8 +8,8 @@ import {
     Bot,
     Brain,
     CalendarClock,
+    ChevronsDownUp,
     Cpu,
-    FileText,
     MessagesCircle,
     Palette,
     Puzzle,
@@ -55,7 +55,7 @@ const GROUP_2_ITEMS: readonly NavItemDef[] = [
 
 const GROUP_3_ITEMS: readonly NavItemDef[] = [
     { section: "models", icon: Cpu, labelKey: "configModal.navModels" },
-    { section: "context", icon: FileText, labelKey: "configModal.navContext" },
+    { section: "context", icon: ChevronsDownUp, labelKey: "configModal.navContext" },
     { section: "permissions", icon: ShieldCheck, labelKey: "configModal.navPermissions" },
     { section: "appearance", icon: Palette, labelKey: "configModal.navAppearance" },
     { section: "debug", icon: Terminal, labelKey: "configModal.navDebug" },

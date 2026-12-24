@@ -1,4 +1,4 @@
-import { Box, Folder, FolderSymlink, Globe2, Layers3, Package } from "lucide-react";
+import { Box, Folder, FolderInput, FolderSymlink, Globe2, Layers3 } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import type { ConfigurationTargetOption } from "../hooks/useConfigurationScope";
 import { useT } from "../i18n/useI18n";
@@ -31,7 +31,7 @@ const ICONS = {
     associated: FolderSymlink,
     builtin: Box,
     effective: Layers3,
-    compat: Package,
+    compat: FolderInput,
 };
 
 /** The selected chat directory and its configuration layers are independent controls. */

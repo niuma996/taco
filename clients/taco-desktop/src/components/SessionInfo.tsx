@@ -7,6 +7,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
+    Bookmark,
     Check,
     Copy,
     FileText,
@@ -15,7 +16,6 @@ import {
     ListTodo,
     MessageSquarePlus,
     PanelRight,
-    RotateCcwClock,
     UsersRoundCollaboration,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -120,7 +120,7 @@ export function SessionInfo({
             aria-pressed={checkpointsOpen ?? false}
             onClick={() => onToggleCheckpoints()}
         >
-            <RotateCcwClock {...BAR_ICON} />
+            <Bookmark {...BAR_ICON} />
         </button>
     );
     const botConfigButton = onToggleBotConfig && (

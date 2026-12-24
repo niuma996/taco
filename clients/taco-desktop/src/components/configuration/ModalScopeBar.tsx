@@ -3,7 +3,7 @@
  * Hosts internal 3-state SegmentedControl (never mutates outer chat), target Select (replaced by note/jumps on tools+workspace), Granted dirs shortcut, and divergence indicator with Sync with outer.
  */
 
-import { Link2, RefreshCw } from "lucide-react";
+import { FolderSymlink, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ConfigModalSection } from "../../hooks/useConfigModalState";
 import type { ConfigurationTargetOption } from "../../hooks/useConfigurationScope";
@@ -165,7 +165,7 @@ export function ModalScopeBar({
                                 className="modal-scope-bar__assoc-btn"
                                 onClick={() => onManageAssociations(targetCwd)}
                             >
-                                <Link2 size={13} aria-hidden="true" />
+                                <FolderSymlink size={13} aria-hidden="true" />
                                 {t("configModal.manageAssociations")}
                             </Button>
                         )}

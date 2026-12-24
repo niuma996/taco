@@ -1,6 +1,6 @@
 /** Shared session rows for filesystem workspaces and flat IM conversations. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Ellipsis, EyeOff, Link2, Pencil, SlidersHorizontal, Trash } from "lucide-react";
+import { Ellipsis, EyeOff, FolderSymlink, Pencil, SlidersHorizontal, Trash } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -222,7 +222,7 @@ export function SessionList(props: SessionListProps) {
                                                 className="ui-menu-item"
                                                 onSelect={() => props.onManageAssociations?.(item)}
                                             >
-                                                <Link2 size={14} aria-hidden="true" />
+                                                <FolderSymlink size={14} aria-hidden="true" />
                                                 <span className="ui-menu-label">
                                                     {t("activity.manageAssociations")}
                                                 </span>

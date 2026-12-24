@@ -9,7 +9,7 @@ import type {
     CommandPermissionScope,
     PermissionRequestKind,
 } from "@taco-ai/protocol";
-import { Check, Clock, ShieldAlert, X } from "lucide-react";
+import { Check, MessageSquare, ShieldAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useT } from "../i18n/useI18n";
@@ -159,7 +159,7 @@ export function CommandPermissionPrompt({
                                 }
                                 onClick={() => void handle(true, "session")}
                             >
-                                <Clock size={13} aria-hidden="true" />
+                                <MessageSquare size={13} aria-hidden="true" />
                                 {submitting
                                     ? t("settings.permissionsSubmitting")
                                     : t("settings.permissionsAllowSession")}
