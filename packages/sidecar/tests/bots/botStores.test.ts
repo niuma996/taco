@@ -119,6 +119,53 @@ describe("botTemplateStore", () => {
             );
         });
 
+        it("aligns built-in template policies and keeps role boundaries in AGENTS.md", () => {
+            const byId = new Map(templateStore.list().map((t) => [t.id, t]));
+            assert.equal(byId.has("editor"), false);
+            for (const id of ["general-assistant", "engineer"]) {
+                assert.equal(byId.get(id)?.defaultToolsPolicy.unattendedPolicy, "allow-scoped");
+            }
+            assert.equal(byId.get("researcher")?.defaultToolsPolicy.unattendedPolicy, "read-only");
+            assert.deepEqual(byId.get("copy-editor")?.defaultToolsPolicy, {
+                fsTools: "read-only",
+                shell: "deny",
+                subagents: "deny",
+                unattendedPolicy: "read-only",
+            });
+            for (const t of templateStore.list()) {
+                if (t.source !== "builtin") continue;
+                const { agentsMd } = templateStore.resolve(t.id);
+                assert.equal(agentsMd.includes("groupNoReply"), false);
+                assert.equal(agentsMd.includes("@all"), false);
+            }
+        });
+
+        it("migrates a user template whose id collides with a built-in id", async () => {
+            const colliding = join(home, "bot-templates", "copy-editor");
+            mkdirSync(colliding, { recursive: true });
+            writeFileSync(
+                join(colliding, "template.json"),
+                JSON.stringify({
+                    id: "copy-editor",
+                    name: "My Copy Editor",
+                    description: "custom",
+                }),
+            );
+            writeFileSync(join(colliding, "AGENTS.md"), "# My Copy Editor\n");
+
+            const list = templateStore.list();
+            const builtin = list.filter((t) => t.id === "copy-editor");
+            assert.equal(builtin.length, 1);
+            assert.equal(builtin[0]?.source, "builtin");
+            const migrated = list.find((t) => t.source === "user" && t.name === "My Copy Editor");
+            assert.ok(migrated, "user template remains visible after migration");
+            assert.notEqual(migrated.id, "copy-editor");
+            assert.ok(migrated.id.startsWith("copy-editor-user"));
+            assert.equal(templateStore.resolve(migrated.id).agentsMd, "# My Copy Editor\n");
+            const del = await templateStore.delete(migrated.id);
+            assert.equal(del.deleted, true);
+        });
+
         it("saves a bot with skills as a reusable template and imports a directory bundle", async () => {
             const { bot } = await botStore.create({
                 name: "Security Reviewer",

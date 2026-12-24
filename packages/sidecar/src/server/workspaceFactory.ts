@@ -14,8 +14,10 @@ import {
 } from "@taco-ai/protocol";
 import { loadAgents } from "../agents/loadAgents.ts";
 import type { AgentDefinition } from "../agents/types.ts";
+import { botGroupWorkspaceSubdir } from "../bots/botGroupPaths.ts";
 import { botDir, botSessionsRoot, botWorkspaceSubdir } from "../bots/botPaths.ts";
 import { BotNotFoundError } from "../bots/botStore.ts";
+import { currentBotTurnGovernance } from "../bots/botTurnContext.ts";
 import { isMasterBot } from "../bots/masterAccessPolicy.ts";
 import type { ImWorkspacePolicy } from "../channels/imWorkspacePolicy.ts";
 import type { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.ts";
@@ -34,7 +36,7 @@ import { resolveGitProjectRoot } from "../git/gitService.ts";
 import { createLogger } from "../lib/logger.ts";
 import { createPrivateMcpLease, type McpScope } from "../mcp/mcpScope.ts";
 import { LocalMemoryStore, workspaceKey } from "../memory/local/store.ts";
-import { checkGrantRootSafety } from "../permissions/grantRootSafety.ts";
+import { checkGrantRootSafety, isSafeGroupWorkspaceRoot } from "../permissions/grantRootSafety.ts";
 import { PlanPushAdapter } from "../plan/planMode.ts";
 import { DefaultDeferredToolRegistry } from "../runtime/harness/deferredToolRegistry.ts";
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
@@ -42,6 +44,7 @@ import { resourceRoot } from "../runtime/runtimeResources.ts";
 import { WorkspaceRuntime, type WorkspaceRuntimeOptions } from "../runtime/workspace.ts";
 import { loadSkillCatalog } from "../skills/skillCatalog.ts";
 import type { TacoSkill } from "../skills/tacoSkill.ts";
+import { currentBotGroupTurnContext } from "../tags/botGroupContext.ts";
 import { TaskPushAdapter } from "../tasks/taskPushAdapter.ts";
 import { builtinToolCandidates } from "../tools/builtinCandidates.ts";
 import { resolveAssociatedConfigDirs } from "../workspace/associatedConfigSources.ts";
@@ -98,7 +101,10 @@ interface WorkspaceFactoryOptions {
     runtimeHooks?: RuntimeHooks;
     botSubsystems?: Pick<
         BotSubsystems,
-        "getProfileSync" | "createToolBridge" | "resolveMasterWorkspaceRoots"
+        | "getProfileSync"
+        | "createToolBridge"
+        | "resolveMasterWorkspaceRoots"
+        | "resolveBotGroupWorkspaceRoots"
     >;
     resolveAssociations?(key: WorkspaceId): WorkspaceAssociationResolution;
     isImArtifactDeliveryEnabled?(channelId: string): boolean;
@@ -378,20 +384,48 @@ export class WorkspaceFactory {
                         roots: [],
                         entries: [],
                     };
-                    if (
-                        scope.kind !== "bot" ||
-                        !isMasterBot(this.options.botSubsystems?.getProfileSync(scope.botId))
-                    ) {
-                        return base;
+                    if (scope.kind !== "bot") return base;
+                    // Group workspaces are scoped to the current group turn or,
+                    // for the bot's owner in a desktop DM, every group the bot
+                    // belongs to. IM, peer-DM and scheduled turns get none so a
+                    // group artifact cannot leak across sessions.
+                    const groupCtx = currentBotGroupTurnContext();
+                    const governance = currentBotTurnGovernance();
+                    let groupRoots: string[] = [];
+                    if (groupCtx) {
+                        if (groupCtx.botId === scope.botId) {
+                            groupRoots = [
+                                groupCtx.sharedWorkspace?.path ??
+                                    botGroupWorkspaceSubdir(groupCtx.groupId),
+                            ];
+                        }
+                    } else if (!governance || governance.origin === "desktop-dm") {
+                        groupRoots =
+                            this.options.botSubsystems?.resolveBotGroupWorkspaceRoots(
+                                scope.botId,
+                            ) ?? [];
                     }
-                    const extra = this.options.botSubsystems?.resolveMasterWorkspaceRoots() ?? [];
+                    const extra: Array<{ root: string; groupWorkspace: boolean }> = [
+                        ...groupRoots.map((root) => ({ root, groupWorkspace: true })),
+                        ...(isMasterBot(this.options.botSubsystems?.getProfileSync(scope.botId))
+                            ? (this.options.botSubsystems?.resolveMasterWorkspaceRoots() ?? []).map(
+                                  (root) => ({ root, groupWorkspace: false }),
+                              )
+                            : []),
+                    ];
                     if (extra.length === 0) return base;
                     const seen = new Set(base.roots.map((r) => resolve(r)));
                     const mergedRoots = [...base.roots];
                     const mergedEntries = [...base.entries];
-                    for (const root of extra) {
+                    for (const { root, groupWorkspace } of extra) {
                         const normalized = resolve(root);
-                        if (!checkGrantRootSafety(normalized).ok) continue;
+                        // Group workspaces live under $TACO_HOME by design and
+                        // pass the narrow group-leaf guard; all other extra
+                        // roots still go through the general safety check.
+                        const safe = groupWorkspace
+                            ? isSafeGroupWorkspaceRoot(normalized)
+                            : checkGrantRootSafety(normalized).ok;
+                        if (!safe) continue;
                         if (seen.has(normalized)) continue;
                         seen.add(normalized);
                         mergedRoots.push(normalized);

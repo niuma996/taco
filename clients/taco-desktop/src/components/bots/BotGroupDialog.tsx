@@ -10,6 +10,7 @@ import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
 import { Modal } from "../ui/Modal";
 import { Select } from "../ui/Select";
+import { Switch } from "../ui/Switch";
 import { Textarea } from "../ui/Textarea";
 import { TextInput } from "../ui/TextInput";
 
@@ -37,6 +38,7 @@ export function BotGroupDialog({
     const [description, setDescription] = useState("");
     const [memberIds, setMemberIds] = useState<string[]>([]);
     const [relayLimit, setRelayLimit] = useState("4");
+    const [allowExternalWrites, setAllowExternalWrites] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -50,11 +52,13 @@ export function BotGroupDialog({
             setDescription(editingGroup.description);
             setMemberIds([...editingGroup.memberBotIds]);
             setRelayLimit(String(editingGroup.relayLimit));
+            setAllowExternalWrites(Boolean(editingGroup.allowExternalWrites));
         } else {
             setName("");
             setDescription("");
             setMemberIds(botsRef.current.slice(0, 2).map((b) => b.id));
             setRelayLimit("4");
+            setAllowExternalWrites(false);
         }
         setError(null);
     }, [open, editingGroup]);
@@ -85,6 +89,7 @@ export function BotGroupDialog({
                     description: description.trim(),
                     memberBotIds: memberIds,
                     relayLimit: parsedRelay,
+                    allowExternalWrites,
                 });
             } else {
                 await onCreate({
@@ -92,6 +97,7 @@ export function BotGroupDialog({
                     description: description.trim(),
                     memberBotIds: memberIds,
                     relayLimit: parsedRelay,
+                    allowExternalWrites,
                 });
             }
             onClose();
@@ -168,6 +174,16 @@ export function BotGroupDialog({
                         onValueChange={setRelayLimit}
                         label={t("bots.relayLimitLabel")}
                         options={RELAY_OPTIONS.map((value) => ({ value, label: value }))}
+                    />
+                </FormField>
+                <FormField
+                    label={t("bots.groupAllowExternalWritesLabel")}
+                    hint={t("bots.groupAllowExternalWritesHint")}
+                >
+                    <Switch
+                        checked={allowExternalWrites}
+                        onChange={setAllowExternalWrites}
+                        label={t("bots.groupAllowExternalWritesLabel")}
                     />
                 </FormField>
                 {error && (

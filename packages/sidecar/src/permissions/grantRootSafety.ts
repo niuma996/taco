@@ -6,7 +6,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { BOT_CWD_PREFIX, IM_CWD_PREFIX } from "@taco-ai/protocol";
+import { BOT_CWD_PREFIX, IM_CWD_PREFIX, isValidBotId } from "@taco-ai/protocol";
+import { botGroupsRoot } from "../bots/botGroupPaths.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 
 export type GrantRootVerdict = { ok: true } | { ok: false; reason: string };
@@ -85,4 +86,33 @@ export function checkGrantRootSafety(root: string): GrantRootVerdict {
         return { ok: false, reason: `must not be the home directory: ${root}` };
     }
     return { ok: true };
+}
+
+/**
+ * Narrow exception for taco-owned group shared workspaces:
+ * `$TACO_HOME/bot-groups/<groupId>/workspace` is the only $TACO_HOME path that
+ * may enter a bot's associated roots. The path must be an existing, non-symlink
+ * directory leaf whose realpath equals the canonical group workspace, so a
+ * symlinked group dir cannot smuggle arbitrary directories past the guard.
+ */
+export function isSafeGroupWorkspaceRoot(root: string): boolean {
+    if (!path.isAbsolute(root)) return false;
+    const normalized = path.resolve(root);
+    const groupsRoot = path.resolve(botGroupsRoot());
+    const rel = path.relative(groupsRoot, normalized);
+    const parts = rel.split(path.sep);
+    if (parts.length !== 2 || parts[1] !== "workspace") return false;
+    const groupId = parts[0] as string;
+    if (!isValidBotId(groupId)) return false;
+    const groupDir = path.join(groupsRoot, groupId);
+    try {
+        const groupStat = fs.lstatSync(groupDir);
+        if (!groupStat.isDirectory() || groupStat.isSymbolicLink()) return false;
+        const workspaceStat = fs.lstatSync(normalized);
+        if (!workspaceStat.isDirectory() || workspaceStat.isSymbolicLink()) return false;
+    } catch {
+        return false;
+    }
+    const expected = path.join(realpathBestEffort(groupsRoot), groupId, "workspace");
+    return realpathBestEffort(normalized) === expected;
 }

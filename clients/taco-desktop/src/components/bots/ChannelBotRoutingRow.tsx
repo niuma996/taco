@@ -258,6 +258,7 @@ export function ChannelBotRoutingRow({
                             </Button>
                         </div>
                     </div>
+                    <p>{t("channels.botRoutingPolicyHint")}</p>
                 </div>
             )}
         </div>

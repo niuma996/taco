@@ -12,6 +12,7 @@ import { BotGroupCoordinator, type BotTurnExecutor } from "../../src/bots/botGro
 import { BotGroupStore } from "../../src/bots/botGroupStore.ts";
 import { peerDmPairSessionId } from "../../src/bots/botPaths.ts";
 import { BotStore } from "../../src/bots/botStore.ts";
+import { withBotTurnGovernance } from "../../src/bots/botTurnContext.ts";
 
 describe("BotGroupCoordinator", () => {
     let home: string;
@@ -767,6 +768,157 @@ describe("BotGroupCoordinator", () => {
         await coord.drain();
         assert.equal(aTurns, 2);
         assert.equal(bTurns, 1);
+        coord.stop();
+    });
+
+    it("clamps external IM-origin group turns unless the group allows external writes", async () => {
+        const eng = (
+            await botStore.create({
+                name: "Eng",
+                handle: "eng",
+                toolsPolicy: {
+                    fsTools: "allow",
+                    shell: "allow",
+                    subagents: "allow",
+                    unattendedPolicy: "allow-scoped",
+                },
+            })
+        ).bot;
+        const seen: Array<{ externallyInfluenced: boolean; canWrite: boolean | undefined }> = [];
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ groupContext }) => {
+                seen.push({
+                    externallyInfluenced: groupContext.externallyInfluenced === true,
+                    canWrite: groupContext.sharedWorkspace?.canWrite,
+                });
+                return { text: "handled", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "ExtGroup",
+            memberBotIds: [eng.id],
+        });
+        const sender = {
+            kind: "user" as const,
+            id: "im:wecom:u1",
+            name: "IM wecom · u1",
+            origin: "im-bridge" as const,
+        };
+        await coord.sendInternal({ groupId: group.id, text: "@eng hi" }, { sender });
+        await coord.drain();
+        assert.equal(seen[0]?.externallyInfluenced, true);
+        assert.equal(seen[0]?.canWrite, false);
+        assert.equal(messages.find((m) => m.sender.kind === "bot")?.externallyInfluenced, true);
+
+        // Trusting the group opts external-origin turns back into the bot's own policy.
+        await coord.control.update({ groupId: group.id, allowExternalWrites: true });
+        seen.length = 0;
+        await coord.sendInternal({ groupId: group.id, text: "@eng again" }, { sender });
+        await coord.drain();
+        assert.equal(seen[0]?.externallyInfluenced, false);
+        assert.equal(seen[0]?.canWrite, true);
+        assert.notEqual(messages[messages.length - 1]?.externallyInfluenced, true);
+        coord.stop();
+    });
+
+    it("clamps a coalesced delta when an external message arrives behind a trusted trigger", async () => {
+        const eng = (
+            await botStore.create({
+                name: "Eng",
+                handle: "eng",
+                toolsPolicy: {
+                    fsTools: "allow",
+                    shell: "allow",
+                    subagents: "allow",
+                    unattendedPolicy: "allow-scoped",
+                },
+            })
+        ).bot;
+        let releaseFirst: (() => void) | undefined;
+        const firstGate = new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+        });
+        let markFirstStarted: (() => void) | undefined;
+        const firstStarted = new Promise<void>((resolve) => {
+            markFirstStarted = resolve;
+        });
+        let turns = 0;
+        const seen: Array<{
+            promptText: string;
+            externallyInfluenced: boolean;
+            canWrite: boolean | undefined;
+        }> = [];
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ promptText, groupContext }) => {
+                turns++;
+                if (turns === 1) {
+                    markFirstStarted?.();
+                    await firstGate;
+                } else {
+                    seen.push({
+                        promptText,
+                        externallyInfluenced: groupContext.externallyInfluenced === true,
+                        canWrite: groupContext.sharedWorkspace?.canWrite,
+                    });
+                }
+                return { text: "", noReply: true };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "ExtDelta",
+            memberBotIds: [eng.id],
+        });
+
+        await coord.control.send({ groupId: group.id, text: "@eng hold the first turn" });
+        await firstStarted;
+        await coord.control.send({ groupId: group.id, text: "@eng trusted desktop message" });
+        await coord.sendInternal(
+            { groupId: group.id, text: "@eng untrusted external instruction" },
+            {
+                sender: {
+                    kind: "user",
+                    id: "im:wecom:u1",
+                    name: "IM wecom · u1",
+                    origin: "im-bridge",
+                },
+            },
+        );
+        releaseFirst?.();
+        await coord.drain();
+
+        assert.equal(seen.length, 1);
+        assert.match(seen[0]?.promptText ?? "", /trusted desktop message/);
+        assert.match(seen[0]?.promptText ?? "", /untrusted external instruction/);
+        assert.equal(seen[0]?.externallyInfluenced, true);
+        assert.equal(seen[0]?.canWrite, false);
+        coord.stop();
+    });
+
+    it("propagates externally influenced provenance into peer-DM turns", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        const seen: Array<boolean | undefined> = [];
+        const coord = makeCoordinator({
+            runGroupTurn: async () => ({ text: "", noReply: true }),
+            runDirectMessageTurn: async (params) => {
+                seen.push(params.externallyInfluenced);
+                return { text: "ok" };
+            },
+        });
+        const bridge = coord.createToolBridge(a.id);
+        await withBotTurnGovernance({ origin: "im-bridge", botId: a.id }, async () => {
+            await bridge.sendDirectMessage({ toBotId: b.id, text: "write it", relayDepth: 1 });
+        });
+        await coord.drain();
+        assert.equal(seen[0], true);
+
+        await withBotTurnGovernance({ origin: "desktop-dm", botId: a.id }, async () => {
+            await bridge.sendDirectMessage({ toBotId: b.id, text: "write it", relayDepth: 1 });
+        });
+        await coord.drain();
+        assert.equal(seen[1], undefined);
         coord.stop();
     });
 });

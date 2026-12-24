@@ -35,6 +35,11 @@ export function botGroupDir(groupId: string, home: string = tacoHome()): string 
     return join(botGroupsRoot(home), groupId);
 }
 
+export function botGroupWorkspaceSubdir(groupId: string, home: string = tacoHome()): string {
+    assertGroupId(groupId);
+    return join(botGroupDir(groupId, home), "workspace");
+}
+
 export function botGroupConfigPath(groupId: string, home: string = tacoHome()): string {
     return join(botGroupDir(groupId, home), "group.json");
 }

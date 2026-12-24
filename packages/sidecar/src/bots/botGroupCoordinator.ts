@@ -37,11 +37,18 @@ import { isModelImageMime } from "../attachments/mimeType.ts";
 import { createLogger } from "../lib/logger.ts";
 import type { ImageContent } from "../runtime/pi/types.ts";
 import { SerialChain } from "../store/serial.ts";
-import { currentBotGroupTurnContext } from "../tags/botGroupContext.ts";
+import {
+    canWriteGroupSharedWorkspace,
+    currentBotGroupTurnContext,
+} from "../tags/botGroupContext.ts";
 import { escapeTagText } from "../tags/builder.ts";
 import type { BotClusterToolBridge } from "../tools/botClusterTools.ts";
 import type { BotDelegationWorkAdapter } from "./botDelegationService.ts";
-import { botGroupAttachmentsDir, makeBotGroupCwd } from "./botGroupPaths.ts";
+import {
+    botGroupAttachmentsDir,
+    botGroupWorkspaceSubdir,
+    makeBotGroupCwd,
+} from "./botGroupPaths.ts";
 import {
     createDraftDeltaCoalescer,
     GroupRelayGate,
@@ -51,6 +58,7 @@ import { BotGroupStore, BotGroupValidationError } from "./botGroupStore.ts";
 import { botSessionsRoot } from "./botPaths.ts";
 import { type BotDirectMessageSettlement, BotPeerDmRouter } from "./botPeerDmRouter.ts";
 import { BotNotFoundError, type BotStore } from "./botStore.ts";
+import { isCurrentTurnExternallyInfluenced } from "./botTurnContext.ts";
 import type { BotTurnExecutor, BotTurnResult } from "./botTurnExecutor.ts";
 import { parseGroupMentions } from "./groupMentions.ts";
 
@@ -588,6 +596,7 @@ export class BotGroupCoordinator {
         if (!senderBot || senderBot.archived) throw new BotNotFoundError(fromBotId);
 
         const activeCtx = currentBotGroupTurnContext();
+        const sourceExternallyInfluenced = isCurrentTurnExternallyInfluenced();
         const isCrossGroup = sourceGroupId !== undefined && sourceGroupId !== group.id;
         const causalTag = !isCrossGroup ? activeCtx?.causalTag : undefined;
         const effectiveDepth = isCrossGroup ? 0 : relayDepth;
@@ -620,6 +629,9 @@ export class BotGroupCoordinator {
             mentions,
             relayDepth: effectiveDepth,
             ...(gate.relayTruncated ? { relayTruncated: true } : {}),
+            ...(sourceExternallyInfluenced && !group.allowExternalWrites
+                ? { externallyInfluenced: true }
+                : {}),
         });
         if (hasTargets && !gate.relayPaused && !gate.crossGroupTruncated && !gate.alreadyLatched) {
             this.relayGate.recordRelayTurn(group.id);
@@ -854,6 +866,20 @@ export class BotGroupCoordinator {
             );
             if (delta.length === 0) return;
 
+            // The trigger only schedules the turn; the model consumes every
+            // message that arrived while this turn waited for its lane or a
+            // concurrency slot. Derive trust from that complete input set so a
+            // trusted trigger cannot launder a later external instruction.
+            const turnGroup = this.store.getProfileSync(groupId) ?? group;
+            const untrustedInput =
+                trigger.externallyInfluenced === true ||
+                trigger.sender.origin === "im-bridge" ||
+                delta.some(
+                    (message) =>
+                        message.externallyInfluenced === true ||
+                        message.sender.origin === "im-bridge",
+                );
+            const externallyInfluenced = untrustedInput && turnGroup.allowExternalWrites !== true;
             const newest = delta[delta.length - 1];
             const effectiveTriggerDepth = resolveEffectiveTriggerDepth(trigger, delta);
             const members = this.activeMembersOf(group);
@@ -919,6 +945,13 @@ export class BotGroupCoordinator {
                         relayLimit: group.relayLimit,
                         crossGroupHops,
                         ...(causalTag ? { causalTag } : {}),
+                        ...(externallyInfluenced ? { externallyInfluenced: true } : {}),
+                        sharedWorkspace: {
+                            path: botGroupWorkspaceSubdir(group.id),
+                            canWrite:
+                                canWriteGroupSharedWorkspace(bot.toolsPolicy) &&
+                                !externallyInfluenced,
+                        },
                         members: members.map((m) => ({
                             id: m.id,
                             name: m.name,
@@ -977,6 +1010,7 @@ export class BotGroupCoordinator {
                 mentions: replyMentions,
                 relayDepth: nextRelayDepth,
                 ...(gate.relayTruncated ? { relayTruncated: true } : {}),
+                ...(externallyInfluenced ? { externallyInfluenced: true } : {}),
             });
             if (hasRelayTargets && !gate.relayPaused && !gate.alreadyLatched) {
                 this.relayGate.recordRelayTurn(groupId, scheduledRelayEpoch);

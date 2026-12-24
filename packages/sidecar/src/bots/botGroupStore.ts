@@ -29,6 +29,7 @@ import {
     botGroupMembersPath,
     botGroupMessagesPath,
     botGroupsRoot,
+    botGroupWorkspaceSubdir,
     makeBotGroupSessionId,
 } from "./botGroupPaths.ts";
 import { deriveBotSlug } from "./botPaths.ts";
@@ -149,6 +150,26 @@ export class BotGroupStore {
         return this.list().filter((g) => g.memberBotIds.includes(botId));
     }
 
+    /**
+     * Shared workspace directories of every group the bot currently belongs
+     * to, created on demand. Recomputed per call so joining a group grants
+     * its workspace and leaving (or deleting) it revokes access without any
+     * persisted per-bot grant to synchronize.
+     */
+    sharedWorkspaceRootsForBot(botId: string): string[] {
+        const roots: string[] = [];
+        for (const group of this.listForBot(botId)) {
+            const dir = botGroupWorkspaceSubdir(group.id, this.home());
+            try {
+                mkdirSync(dir, { recursive: true });
+                roots.push(dir);
+            } catch {
+                // A group whose directory cannot be created contributes no root.
+            }
+        }
+        return roots;
+    }
+
     get(groupId: string): BotGroupProfile {
         const group = this.getProfileSync(groupId);
         if (!group) throw new BotGroupNotFoundError(groupId);
@@ -176,6 +197,7 @@ export class BotGroupStore {
                 description: (params.description ?? "").trim(),
                 memberBotIds,
                 relayLimit,
+                ...(params.allowExternalWrites ? { allowExternalWrites: true } : {}),
                 createdAt: now,
                 updatedAt: now,
             };
@@ -206,6 +228,10 @@ export class BotGroupStore {
                 params.autoRelayPaused !== undefined
                     ? params.autoRelayPaused || undefined
                     : current.autoRelayPaused;
+            const nextAllowExternalWrites =
+                params.allowExternalWrites !== undefined
+                    ? params.allowExternalWrites || undefined
+                    : current.allowExternalWrites;
             const updated: BotGroupProfile = {
                 ...current,
                 name: nextName,
@@ -223,6 +249,7 @@ export class BotGroupStore {
                         ? clampRelayLimit(params.relayLimit)
                         : current.relayLimit,
                 ...(nextAutoRelayPaused ? { autoRelayPaused: true } : {}),
+                ...(nextAllowExternalWrites ? { allowExternalWrites: true } : {}),
                 updatedAt: Date.now(),
             };
             if (nextAvatar === undefined && "avatar" in updated) {
@@ -230,6 +257,9 @@ export class BotGroupStore {
             }
             if (!nextAutoRelayPaused && "autoRelayPaused" in updated) {
                 delete (updated as { autoRelayPaused?: boolean }).autoRelayPaused;
+            }
+            if (!nextAllowExternalWrites && "allowExternalWrites" in updated) {
+                delete (updated as { allowExternalWrites?: boolean }).allowExternalWrites;
             }
             await writeJsonAtomic(botGroupConfigPath(current.id, this.home()), updated, {
                 indent: 2,

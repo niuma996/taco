@@ -11,8 +11,10 @@ import {
     mkdirSync,
     readdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     statSync,
+    writeFileSync,
 } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import type {
@@ -257,7 +259,60 @@ export class BotTemplateStore {
         }
     }
 
+    /**
+     * Rename user template directories whose id now collides with a built-in
+     * (e.g. an old user template exported as `copy-editor` before the built-in
+     * took that id). Keeps user templates selectable and deletable instead of
+     * being shadowed by builtin resolution.
+     */
+    private migrateCollidingUserTemplateIds(): void {
+        const root = templatesRoot(this.home());
+        if (!existsSync(root)) return;
+        const builtinIds = new Set(BUILTIN_BOT_TEMPLATES.map((t) => t.summary.id));
+        for (const entry of readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !isValidBotId(entry.name) || !builtinIds.has(entry.name)) {
+                continue;
+            }
+            const oldDir = join(root, entry.name);
+            if (
+                !existsSync(join(oldDir, "template.json")) ||
+                !existsSync(join(oldDir, "AGENTS.md"))
+            ) {
+                continue;
+            }
+            let nextId = `${entry.name}-user`;
+            while (builtinIds.has(nextId) || existsSync(join(root, nextId))) {
+                nextId = `${entry.name}-user-${randomBytes(3).toString("hex")}`;
+            }
+            try {
+                renameSync(oldDir, join(root, nextId));
+                try {
+                    const manifestPath = join(root, nextId, "template.json");
+                    const raw = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<
+                        string,
+                        unknown
+                    >;
+                    writeFileSync(
+                        manifestPath,
+                        `${JSON.stringify({ ...raw, id: nextId }, null, 2)}\n`,
+                        "utf8",
+                    );
+                } catch {
+                    // Directory name is authoritative for user template ids.
+                }
+                log.warn(
+                    `migrated user bot template id "${entry.name}" -> "${nextId}" to avoid built-in collision`,
+                );
+            } catch (err) {
+                log.warn(
+                    `failed to migrate colliding user bot template "${entry.name}": ${String(err)}`,
+                );
+            }
+        }
+    }
+
     list(): BotTemplateSummary[] {
+        this.migrateCollidingUserTemplateIds();
         const out: BotTemplateSummary[] = BUILTIN_BOT_TEMPLATES.map((t) => t.summary);
         const root = templatesRoot(this.home());
         if (existsSync(root)) {
@@ -271,6 +326,7 @@ export class BotTemplateStore {
     }
 
     resolve(templateId: string): ResolvedBotTemplate {
+        this.migrateCollidingUserTemplateIds();
         const builtin = BUILTIN_BOT_TEMPLATES.find((t) => t.summary.id === templateId);
         if (builtin) {
             return { summary: builtin.summary, agentsMd: builtin.agentsMd };
@@ -314,6 +370,7 @@ export class BotTemplateStore {
         listBotJobs?: (botCwd: string) => Promise<readonly Job[]>,
     ): Promise<BotTemplateSummary> {
         return this.mutations.run(async () => {
+            this.migrateCollidingUserTemplateIds();
             const { bot, agentsMd } = botStore.get(params.botId);
             const name = (params.name ?? bot.name).trim();
             if (name.length === 0) {
@@ -377,6 +434,7 @@ export class BotTemplateStore {
      */
     importDir(params: BotTemplatesImportDirParams): Promise<BotTemplateSummary> {
         return this.mutations.run(async () => {
+            this.migrateCollidingUserTemplateIds();
             const srcPath = resolve(params.dirPath);
             if (!existsSync(srcPath)) {
                 throw new BotTemplateValidationError(`template path does not exist: ${srcPath}`);
@@ -491,6 +549,7 @@ export class BotTemplateStore {
 
     delete(templateId: string): Promise<BotTemplatesDeleteResult> {
         return this.mutations.run(async () => {
+            this.migrateCollidingUserTemplateIds();
             if (BUILTIN_BOT_TEMPLATES.some((t) => t.summary.id === templateId)) {
                 throw new BotTemplateValidationError(
                     `cannot delete built-in template "${templateId}"`,

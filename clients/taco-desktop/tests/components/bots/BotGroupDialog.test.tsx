@@ -69,6 +69,24 @@ describe("BotGroupDialog", () => {
             description: "",
             memberBotIds: ["bot-a", "bot-b"],
             relayLimit: 4,
+            allowExternalWrites: false,
+        });
+    });
+
+    it("submits allowExternalWrites when the switch is toggled on", async () => {
+        const { onCreate, user } = setup();
+        await user.type(screen.getByPlaceholderText("bots.groupNamePlaceholder"), "Trusted");
+        await user.click(
+            screen.getByRole("switch", { name: "bots.groupAllowExternalWritesLabel" }),
+        );
+        await user.click(screen.getByRole("button", { name: "bots.createGroupAction" }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
+        expect(onCreate).toHaveBeenCalledWith({
+            name: "Trusted",
+            description: "",
+            memberBotIds: ["bot-a", "bot-b"],
+            relayLimit: 4,
+            allowExternalWrites: true,
         });
     });
 

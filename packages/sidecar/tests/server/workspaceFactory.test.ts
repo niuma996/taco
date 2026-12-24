@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { asWorkspaceId } from "@taco-ai/protocol";
+import { asWorkspaceId, makeBotCwd } from "@taco-ai/protocol";
+import { botGroupWorkspaceSubdir } from "../../src/bots/botGroupPaths.ts";
+import { BotGroupStore } from "../../src/bots/botGroupStore.ts";
+import { BotStore } from "../../src/bots/botStore.ts";
+import { withBotTurnGovernance } from "../../src/bots/botTurnContext.ts";
 import { ImWorkspacePolicyStore } from "../../src/channels/imWorkspacePolicyStore.ts";
 import { ExtensionRegistry } from "../../src/extensions/registry.ts";
 import { McpScope } from "../../src/mcp/mcpScope.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { WorkspaceFactory } from "../../src/server/workspaceFactory.ts";
+import { withBotGroupTurnContext } from "../../src/tags/botGroupContext.ts";
+import { useTempTacoHome } from "../_helpers/tempTacoHome.ts";
+
+const tempHome = useTempTacoHome("workspace-factory");
 
 test("a failed workspace wiring releases its MCP lease and extensions before retry", async (t) => {
     const cwd = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-workspace-factory-")));
@@ -84,4 +92,79 @@ test("an MCP lease acquisition failure still disposes already-activated extensio
     });
     await assert.rejects(factory.build(cwd), /mcp lease failed/);
     assert.equal(disposals, 1);
+});
+
+test("bot associated roots include group shared workspaces scoped by turn, with live membership", async () => {
+    const botStore = new BotStore();
+    const bot = (
+        await botStore.create({
+            name: "A",
+            handle: "a",
+            toolsPolicy: {
+                fsTools: "allow",
+                shell: "allow",
+                subagents: "allow",
+                unattendedPolicy: "allow-scoped",
+            },
+        })
+    ).bot;
+    const groupStore = new BotGroupStore();
+    const g1 = await groupStore.create({ name: "G1", memberBotIds: [bot.id] });
+    const g2 = await groupStore.create({ name: "G2", memberBotIds: [bot.id] });
+    const factory = new WorkspaceFactory({
+        getDefaults: () => ({ memoryEnabled: false, mcpServers: [] }),
+        providerKeyStore: new ProviderKeyStore({}),
+        imPolicyStore: new ImWorkspacePolicyStore(),
+        mcpScope: new McpScope(),
+        wirePush: () => {},
+        botSubsystems: {
+            getProfileSync: (id) => (id === bot.id ? bot : undefined),
+            createToolBridge: () => undefined as never,
+            resolveMasterWorkspaceRoots: () => [],
+            resolveBotGroupWorkspaceRoots: (botId) => groupStore.sharedWorkspaceRootsForBot(botId),
+        },
+    });
+    const runtime = await factory.build(asWorkspaceId(makeBotCwd(bot.id)));
+    const rootOf = (groupId: string) => resolve(botGroupWorkspaceSubdir(groupId, tempHome));
+    try {
+        // Desktop owner (no turn context) sees every group the bot belongs to.
+        assert.deepEqual(
+            [...runtime.associatedRoots()].sort(),
+            [rootOf(g1.id), rootOf(g2.id)].sort(),
+        );
+
+        await withBotTurnGovernance(
+            { origin: "bot-group", botId: bot.id, workTracked: false },
+            () =>
+                withBotGroupTurnContext(
+                    {
+                        groupId: g1.id,
+                        groupName: "G1",
+                        botId: bot.id,
+                        attention: "mentioned",
+                        relayDepth: 0,
+                        relayLimit: 6,
+                        members: [],
+                    },
+                    async () => {
+                        assert.deepEqual(runtime.associatedRoots(), [rootOf(g1.id)]);
+                    },
+                ),
+        );
+
+        await withBotTurnGovernance(
+            { origin: "im-bridge", botId: bot.id, workTracked: false },
+            async () => {
+                assert.deepEqual(runtime.associatedRoots(), []);
+            },
+        );
+
+        // Membership changes apply on the next resolution without rebuilding.
+        await groupStore.update({ groupId: g1.id, memberBotIds: ["bot-other"] });
+        assert.deepEqual(runtime.associatedRoots(), [rootOf(g2.id)]);
+        await groupStore.delete(g2.id);
+        assert.deepEqual(runtime.associatedRoots(), []);
+    } finally {
+        await runtime.dispose();
+    }
 });

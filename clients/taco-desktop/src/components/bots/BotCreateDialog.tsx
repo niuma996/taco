@@ -1,4 +1,9 @@
-import type { BotsCreateParams, BotTemplateSummary, BotUnattendedPolicy } from "@taco-ai/protocol";
+import type {
+    BotsCreateParams,
+    BotTemplateSummary,
+    BotToolsPolicy,
+    BotUnattendedPolicy,
+} from "@taco-ai/protocol";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n/useI18n";
 import { pickDefaultBotAvatar } from "../../lib/botAvatar";
@@ -20,6 +25,20 @@ export interface BotCreateDialogProps {
 }
 
 const BLANK_TEMPLATE = "__blank__";
+
+function summarizeToolsPolicy(policy: BotToolsPolicy, t: (key: string) => string): string {
+    const fsKey =
+        policy.fsTools === "allow"
+            ? "bots.fsAllow"
+            : policy.fsTools === "read-only"
+              ? "bots.fsReadOnly"
+              : "bots.fsDeny";
+    return [
+        t(fsKey),
+        t(policy.shell === "deny" ? "bots.shellDenyShort" : "bots.shellAllowShort"),
+        t(policy.subagents === "deny" ? "bots.subagentsDenyShort" : "bots.subagentsAllowShort"),
+    ].join(" · ");
+}
 
 export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreateDialogProps) {
     const { t } = useT();
@@ -53,13 +72,21 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
 
     const handleTemplateChange = (next: string) => {
         setTemplateId(next);
-        if (next === BLANK_TEMPLATE) return;
+        if (next === BLANK_TEMPLATE) {
+            setUnattendedPolicy("read-only");
+            return;
+        }
         const tpl = templates.find((item) => item.id === next);
         if (!tpl) return;
         if (!name.trim()) setName(tpl.name);
         if (!description.trim()) setDescription(tpl.description);
         if (tpl.avatar) setAvatar(tpl.avatar);
+        setUnattendedPolicy(tpl.defaultToolsPolicy?.unattendedPolicy ?? "read-only");
     };
+
+    const templateToolsSummary = selectedTemplate
+        ? summarizeToolsPolicy(selectedTemplate.defaultToolsPolicy, t)
+        : "";
 
     const submit = async () => {
         if (!name.trim()) {
@@ -126,6 +153,11 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                         ]}
                     />
                 </FormField>
+                {selectedTemplate && (
+                    <p className="bot-modal-hint" role="note">
+                        {templateToolsSummary}
+                    </p>
+                )}
                 <FormField label={t("bots.avatarLabel")}>
                     <BotAvatarPicker
                         value={avatar}
@@ -175,6 +207,11 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                         ]}
                     />
                 </FormField>
+                {unattendedPolicy === "queue-approval" && (
+                    <p className="bot-modal-hint" role="note">
+                        {t("bots.unattendedQueueApprovalHonestHint")}
+                    </p>
+                )}
                 {templateJobs.length > 0 && (
                     <div className="bot-template-jobs-preview">
                         <div className="bot-template-jobs-preview__header">

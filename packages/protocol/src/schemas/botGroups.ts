@@ -24,6 +24,7 @@ export const botGroupsCreateSchema = Type.Object({
     description: Type.Optional(Type.String()),
     memberBotIds: Type.Array(botIdSchema, { minItems: 1, maxItems: 64 }),
     relayLimit: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
+    allowExternalWrites: Type.Optional(Type.Boolean()),
 });
 
 export const botGroupsUpdateSchema = Type.Object({
@@ -34,6 +35,7 @@ export const botGroupsUpdateSchema = Type.Object({
     memberBotIds: Type.Optional(Type.Array(botIdSchema, { minItems: 1, maxItems: 64 })),
     relayLimit: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
     autoRelayPaused: Type.Optional(Type.Boolean()),
+    allowExternalWrites: Type.Optional(Type.Boolean()),
 });
 
 export const botGroupsDeleteSchema = Type.Object({

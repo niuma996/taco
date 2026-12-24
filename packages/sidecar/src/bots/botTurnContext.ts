@@ -3,9 +3,11 @@
  * bot-delegated local workspace executions.
  *
  * Interactive desktop DMs (`origin === "desktop-dm"`) keep normal approval UI.
- * Non-interactive triggers (`bot-group`, `scheduled-job`, `delegation`) resolve
- * against the governing bot's `unattendedPolicy` (`"read-only"` by default,
- * `"queue-approval"`, or `"allow-scoped"`).
+ * Every other trigger (`bot-group`, `bot-dm`, `im-bridge`, `scheduled-job`,
+ * `delegation`) resolves against the bot's own `unattendedPolicy` (`"read-only"`
+ * by default, `"queue-approval"`, or `"allow-scoped"`). Only `queue-approval`
+ * without a Work record still runs read-only in practice, because untracked
+ * turns have no approval channel to wait on.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -35,6 +37,12 @@ export interface BotTurnGovernanceContext {
     readonly subagents?: "allow" | "deny";
     /** True when this execution is tracked by a Work record capable of waiting-approval projection. */
     readonly workTracked?: boolean;
+    /**
+     * True when the turn's input chain originates from an untrusted external
+     * source (external IM or an untrusted relay). Such turns are clamped to
+     * read-only unless a trusted group explicitly opted into external writes.
+     */
+    readonly externallyInfluenced?: boolean;
 }
 
 export interface EffectiveBotGovernance {
@@ -59,30 +67,6 @@ export function currentBotTurnGovernance(): BotTurnGovernanceContext | undefined
     return governanceStore.getStore();
 }
 
-const POLICY_RANK: Record<BotUnattendedPolicy, number> = {
-    "read-only": 0,
-    "queue-approval": 1,
-    "allow-scoped": 2,
-};
-
-/**
- * originPolicyCeiling — hard policy ceiling by turn origin trust tier (configured unattendedPolicy never exceeds it): desktop-dm → interactive (owner session); im-bridge → read-only (untrusted external prompt-injection text); bot-group/bot-dm → queue-approval (indirectly injectable peer-bot output); scheduled-job/delegation → unchanged (host-initiated).
- */
-export function originPolicyCeiling(origin: BotTurnOrigin): BotUnattendedPolicy | "interactive" {
-    switch (origin) {
-        case "desktop-dm":
-            return "interactive";
-        case "im-bridge":
-            return "read-only";
-        case "bot-group":
-        case "bot-dm":
-            return "queue-approval";
-        case "scheduled-job":
-        case "delegation":
-            return "allow-scoped";
-    }
-}
-
 /**
  * Resolve governance for an explicit origin and optional bot profile without
  * requiring an active `AsyncLocalStorage` context.
@@ -97,15 +81,15 @@ export function resolveGovernanceForOrigin(
     options?: {
         readonly workTracked?: boolean;
         readonly unattendedPolicy?: BotUnattendedPolicy;
+        readonly externallyInfluenced?: boolean;
     },
 ): EffectiveBotGovernance {
     const configured: BotUnattendedPolicy =
         options?.unattendedPolicy ?? botProfile?.toolsPolicy.unattendedPolicy ?? "read-only";
-    const ceiling = originPolicyCeiling(origin);
     const policy: BotUnattendedPolicy =
-        ceiling === "interactive" || POLICY_RANK[configured] <= POLICY_RANK[ceiling]
-            ? configured
-            : ceiling;
+        origin !== "desktop-dm" && options?.externallyInfluenced === true
+            ? "read-only"
+            : configured;
     const mode: EffectiveUnattendedMode = origin !== "desktop-dm" ? policy : "interactive";
     return {
         origin,
@@ -117,7 +101,7 @@ export function resolveGovernanceForOrigin(
 
 /**
  * resolveEffectiveBotGovernance — effective governance for turn, works on bot:// runtimes (botProfile) and local runtimes executing delegated bot tasks (context unattendedPolicy).
- * Clamps configured policy to origin trust ceiling so permissive profile cannot unlock writes/approvals on untrusted/unattended surface.
+ * Resolves the bot's configured policy uniformly across non-desktop origins.
  */
 export function resolveEffectiveBotGovernance(
     botProfile?: Pick<BotProfile, "toolsPolicy">,
@@ -128,5 +112,19 @@ export function resolveEffectiveBotGovernance(
     return resolveGovernanceForOrigin(origin, botProfile, {
         workTracked: explicit?.workTracked,
         unattendedPolicy: explicit?.unattendedPolicy,
+        externallyInfluenced: explicit?.externallyInfluenced,
     });
+}
+
+/**
+ * True when the active turn is driven by an untrusted external source: a
+ * direct IM-bridge turn, or a turn/group message chain already marked
+ * externally influenced. Outbound bot-to-bot relays consult this to propagate
+ * provenance to downstream turns.
+ */
+export function isCurrentTurnExternallyInfluenced(): boolean {
+    const governance = governanceStore.getStore();
+    if (governance?.origin === "im-bridge") return true;
+    if (governance?.externallyInfluenced === true) return true;
+    return currentBotGroupTurnContext()?.externallyInfluenced === true;
 }

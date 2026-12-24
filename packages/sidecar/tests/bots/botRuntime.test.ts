@@ -185,6 +185,9 @@ describe("bot runtime assembly", () => {
             assert.match(wsA.systemPrompt, /Spec Auditor/);
             assert.match(wsA.systemPrompt, /<bot_identity>/);
             assert.match(wsA.systemPrompt, /handle: @auditor/);
+            assert.match(wsA.systemPrompt, /unattended_policy: /);
+            assert.match(wsA.systemPrompt, /<group_conduct>/);
+            assert.match(wsA.systemPrompt, /visible to all members/);
             assert.ok(!wsA.systemPrompt.includes("GlobalTaco"));
             assert.ok(wsA.parentInstructionsBlock.includes("Audit carefully."));
             assert.ok(!wsA.parentInstructionsBlock.includes("GLOBAL DO NOT INHERIT"));

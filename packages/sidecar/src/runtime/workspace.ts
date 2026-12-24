@@ -753,6 +753,7 @@ export class WorkspaceRuntime extends EventEmitter {
                           handle: bot.handle,
                           description: bot.description,
                           isMaster: bot.isMaster,
+                          unattendedPolicy: bot.toolsPolicy.unattendedPolicy ?? "read-only",
                       }
                     : undefined;
             },

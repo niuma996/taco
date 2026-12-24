@@ -546,6 +546,11 @@ export function BotGroupPane({
                 </div>
 
                 <footer className="input bot-group-pane__footer">
+                    {group.allowExternalWrites && (
+                        <div className="bot-group-pane__relay-bar" role="status">
+                            <span>{t("bots.groupAllowExternalWritesNotice")}</span>
+                        </div>
+                    )}
                     {group.autoRelayPaused && (
                         <div className="bot-group-pane__relay-bar" role="status">
                             <span>{t("bots.autoRelayPausedNotice")}</span>

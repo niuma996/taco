@@ -46,6 +46,7 @@ export interface BotTurnExecutor {
         readonly senderLabel: string;
         readonly sentAt: number;
         readonly relayDepth: number;
+        readonly externallyInfluenced?: boolean;
         readonly signal?: AbortSignal;
     }): Promise<BotDirectMessageTurnResult | undefined>;
 }
@@ -126,7 +127,14 @@ export function createRuntimeBotTurnExecutor(
                 if (params.signal.aborted) return { text: "", noReply: true };
                 let noReply = false;
                 await withBotTurnGovernance(
-                    { origin: "bot-group", botId: params.botId, workTracked: false },
+                    {
+                        origin: "bot-group",
+                        botId: params.botId,
+                        workTracked: false,
+                        ...(params.groupContext.externallyInfluenced
+                            ? { externallyInfluenced: true }
+                            : {}),
+                    },
                     async () => {
                         await withBotGroupTurnContext(params.groupContext, async (handle) => {
                             await withInboundMessageMeta(
@@ -168,7 +176,12 @@ export function createRuntimeBotTurnExecutor(
             try {
                 if (params.signal?.aborted) return { text: "" };
                 await withBotTurnGovernance(
-                    { origin: "bot-dm", botId: params.toBotId, workTracked: false },
+                    {
+                        origin: "bot-dm",
+                        botId: params.toBotId,
+                        workTracked: false,
+                        ...(params.externallyInfluenced ? { externallyInfluenced: true } : {}),
+                    },
                     () =>
                         withBotDirectRelayDepth(params.relayDepth, async () => {
                             await withInboundMessageMeta(

@@ -422,6 +422,7 @@ describe("subagentRunner", () => {
                 toolCallId: "ask-1",
                 toolName: "askUser",
                 sessionId: "waiting-child",
+                questions: [{ question: "Continue?" }],
                 description: "Continue?",
             });
         });

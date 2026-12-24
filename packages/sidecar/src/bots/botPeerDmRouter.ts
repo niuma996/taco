@@ -8,6 +8,7 @@ import { withBotDirectReplyTracker } from "../tools/botClusterTools.ts";
 import type { BotDelegationWorkAdapter } from "./botDelegationService.ts";
 import { peerDmPairSessionId } from "./botPaths.ts";
 import { BotNotFoundError, type BotStore } from "./botStore.ts";
+import { isCurrentTurnExternallyInfluenced } from "./botTurnContext.ts";
 import type { BotTurnExecutor } from "./botTurnExecutor.ts";
 
 const log = createLogger("bots:peerDmRouter");
@@ -26,6 +27,7 @@ export interface BotDirectMessageSettlement {
     readonly replyText?: string;
     readonly error?: string;
     readonly relayDepth: number;
+    readonly externallyInfluenced?: boolean;
 }
 
 export interface BotPeerDmRouterDeps {
@@ -53,6 +55,7 @@ export class BotPeerDmRouter {
             readonly waitForReply?: boolean;
             readonly sourceSessionId?: SessionId;
             readonly signal?: AbortSignal;
+            readonly externallyInfluenced?: boolean;
         } = {},
     ): Promise<{
         readonly delivered: boolean;
@@ -74,8 +77,13 @@ export class BotPeerDmRouter {
         // context. Delivery is serialized per session so two concurrent
         // dispatches to one pair cannot raise LaneBusy.
         const sessionId = peerDmPairSessionId(target.id, fromBotId);
+        const externallyInfluenced =
+            options.externallyInfluenced ?? isCurrentTurnExternallyInfluenced();
         return await this.peerDmQueue(sessionId).run(() =>
-            this.doSend(fromBotId, target, text, relayDepth, sessionId, options),
+            this.doSend(fromBotId, target, text, relayDepth, sessionId, {
+                ...options,
+                externallyInfluenced,
+            }),
         );
     }
 
@@ -99,6 +107,7 @@ export class BotPeerDmRouter {
             readonly waitForReply?: boolean;
             readonly sourceSessionId?: SessionId;
             readonly signal?: AbortSignal;
+            readonly externallyInfluenced?: boolean;
         },
     ): Promise<{
         readonly delivered: boolean;
@@ -166,6 +175,7 @@ export class BotPeerDmRouter {
                             senderLabel: `${sender.name} (@${sender.handle})`,
                             sentAt,
                             relayDepth,
+                            ...(options.externallyInfluenced ? { externallyInfluenced: true } : {}),
                             ...(signal ? { signal } : {}),
                         }),
                     );
@@ -240,6 +250,7 @@ export class BotPeerDmRouter {
                             : {}),
                         ...(outcome.error !== undefined ? { error: outcome.error } : {}),
                         relayDepth: relayDepth + 1,
+                        ...(options.externallyInfluenced ? { externallyInfluenced: true } : {}),
                     });
                 }
             })

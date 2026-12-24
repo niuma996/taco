@@ -233,7 +233,7 @@ describe("BotChannelBridge inbound & outbound", () => {
         assert.match(deniedPrompt, /short names only/i);
         assert.ok(!deniedPrompt.includes("full `path` values"));
 
-        // Even with allow-scoped profile, im-bridge origin ceiling clamps to read-only today.
+        // Configured policy applies uniformly outside desktop DMs, including im-bridge and bot-dm.
         const allowBot = makeBot({
             toolsPolicy: {
                 fsTools: "allow",
@@ -244,7 +244,7 @@ describe("BotChannelBridge inbound & outbound", () => {
         });
         assert.equal(
             resolveGovernanceForOrigin("im-bridge", allowBot, { workTracked: true }).mode,
-            "read-only",
+            "allow-scoped",
         );
         assert.equal(
             resolveGovernanceForOrigin("delegation", allowBot, { workTracked: true }).mode,
@@ -252,17 +252,19 @@ describe("BotChannelBridge inbound & outbound", () => {
         );
         assert.equal(
             resolveGovernanceForOrigin("bot-dm", allowBot, { workTracked: true }).mode,
-            "queue-approval",
+            "allow-scoped",
         );
         assert.equal(
             resolveGovernanceForOrigin("desktop-dm", allowBot, { workTracked: false }).mode,
             "interactive",
         );
-        const clampedPrompt = buildBotInboundPrompt(message, "hi", {
+        const allowScopedPrompt = buildBotInboundPrompt(message, "hi", {
             botProfile: allowBot,
             workTracked: true,
         });
-        assert.match(clampedPrompt, /read-only/i);
+        assert.doesNotMatch(allowScopedPrompt, /read-only/i);
+        assert.match(allowScopedPrompt, /untrusted input/i);
+        assert.match(allowScopedPrompt, /full `path` values/);
     });
 
     it("prevents ghost im:// sessions in InboxIngress when a channel is bound to a bot", async () => {

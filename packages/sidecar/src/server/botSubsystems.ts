@@ -39,6 +39,7 @@ import {
     createRuntimeBotTurnExecutor,
 } from "../bots/botGroupCoordinator.ts";
 import { botGroupsRoot, isBotGroupSessionId } from "../bots/botGroupPaths.ts";
+import { BotGroupStore } from "../bots/botGroupStore.ts";
 import { botsRoot, isImBridgeSessionId } from "../bots/botPaths.ts";
 import type { BotTemplateControl } from "../bots/botTemplateStore.ts";
 import { withBotTurnGovernance } from "../bots/botTurnContext.ts";
@@ -105,6 +106,8 @@ export interface BotSubsystems {
     createToolBridge(botId: string): BotClusterToolBridge;
     /** Effective directory roots for the global Master Bot (all local workspaces + bots + groups + IM). */
     resolveMasterWorkspaceRoots(): string[];
+    /** Shared workspace directories of every group the bot currently belongs to (live: membership changes apply on next use). */
+    resolveBotGroupWorkspaceRoots(botId: string): string[];
     /** Update the sidecar-owned opened local workspaces inventory (`workspace.reportOpened`). */
     reportOpenedWorkspaces(roots: readonly string[]): Promise<string[]>;
     /** Pre-resolve destination `{ workspace, sessionId }` for bound IM channels to avoid ghost `im://` sessions. */
@@ -298,6 +301,12 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
         getLiveStates: () => activityTracker.snapshot(),
     });
 
+    const groupStoreForRoots = new BotGroupStore();
+    // Live membership: joining a group grants its shared workspace, leaving or
+    // deleting the group revokes it — no persisted per-bot grant to synchronize.
+    const resolveBotGroupWorkspaceRoots = (botId: string): string[] =>
+        groupStoreForRoots.sharedWorkspaceRootsForBot(botId);
+
     const delegationService = new BotDelegationService({
         getBotProfile: (botId) => botCoordinator.getProfileSync(botId),
         resolveBotAssociatedRoots: (botId) => deps.associations.resolve(makeBotCwd(botId)).roots,
@@ -439,7 +448,11 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
                 const botRuntime = await deps.ensureWorkspace(makeBotCwd(settlement.sourceBotId));
                 const attached = await botRuntime.attach(settlement.sourceSessionId);
                 await withBotTurnGovernance(
-                    { origin: "bot-dm", botId: settlement.sourceBotId },
+                    {
+                        origin: "bot-dm",
+                        botId: settlement.sourceBotId,
+                        ...(settlement.externallyInfluenced ? { externallyInfluenced: true } : {}),
+                    },
                     () =>
                         withBotDirectRelayDepth(settlement.relayDepth, () =>
                             attached.prompt(lines.join("\n")),
@@ -573,6 +586,7 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
             };
         },
         resolveMasterWorkspaceRoots,
+        resolveBotGroupWorkspaceRoots,
         reportOpenedWorkspaces: (roots) => openedWorkspaces.report(roots),
         resolveInboundChannelRoute: (message) => bridge.resolveInboundRoute(message),
         handleInboundChannelMessage: (message, batch) => bridge.handleInbound(message, batch),

@@ -33,6 +33,12 @@ export interface BotGroupProfile {
     readonly relayLimit: number;
     /** When true, bot-to-bot automatic relays are paused while human messages still wake bots once. */
     readonly autoRelayPaused?: boolean;
+    /**
+     * When true, messages from untrusted external sources in this group (and
+     * relays originating from them) are treated as owner-authorized and follow
+     * each member bot's own unattendedPolicy instead of being clamped read-only.
+     */
+    readonly allowExternalWrites?: boolean;
     readonly createdAt: number;
     readonly updatedAt: number;
 }
@@ -61,6 +67,8 @@ export interface BotGroupMessage {
     readonly mentions: BotGroupMentions;
     readonly relayDepth: number;
     readonly relayTruncated?: boolean;
+    /** True when this message chain originated from an untrusted external source (clamped turns stay read-only unless the group trusts external writes). */
+    readonly externallyInfluenced?: boolean;
     readonly createdAt: number;
 }
 
