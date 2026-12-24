@@ -1,7 +1,4 @@
-/**
- * BotCreateDialog — template policy sync, tool-policy summary visibility, and
- * user override precedence when creating a bot from a template.
- */
+/** BotCreateDialog — editable tool-policy presets and user override precedence. */
 
 import type { BotTemplateSummary } from "@taco-ai/protocol";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -49,8 +46,23 @@ const templates: BotTemplateSummary[] = [
 function setup() {
     const onCreate = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
-    render(<BotCreateDialog open templates={templates} onClose={onClose} onCreate={onCreate} />);
-    return { onCreate, onClose, user: userEvent.setup({ delay: null }) };
+    const view = render(
+        <BotCreateDialog open templates={templates} onClose={onClose} onCreate={onCreate} />,
+    );
+    return {
+        onCreate,
+        onClose,
+        user: userEvent.setup({ delay: null }),
+        setOpen: (open: boolean) =>
+            view.rerender(
+                <BotCreateDialog
+                    open={open}
+                    templates={templates}
+                    onClose={onClose}
+                    onCreate={onCreate}
+                />,
+            ),
+    };
 }
 
 async function pickOption(
@@ -66,25 +78,37 @@ async function pickOption(
 }
 
 describe("BotCreateDialog", () => {
-    it("syncs template unattendedPolicy and shows the template tool summary", async () => {
+    it("fills every editable policy control from the selected template", async () => {
         const { user } = setup();
         const policyTrigger = screen.getByRole("combobox", { name: "bots.unattendedPolicyLabel" });
         expect(policyTrigger.textContent).toContain("bots.unattendedReadOnly");
 
         await pickOption(user, "bots.templateLabel", "Software Engineer");
         expect(policyTrigger.textContent).toContain("bots.unattendedAllowScoped");
-        expect(
-            screen.getByText("bots.fsAllow · bots.shellAllowShort · bots.subagentsAllowShort"),
-        ).toBeTruthy();
+        expect(screen.getByRole("combobox", { name: "bots.fsToolsLabel" }).textContent).toContain(
+            "bots.fsAllow",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.shellLabel" }).textContent).toContain(
+            "bots.shellAllowShort",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.subagentsLabel" }).textContent).toContain(
+            "bots.subagentsAllowShort",
+        );
 
         await pickOption(user, "bots.templateLabel", "Copy Editor");
         expect(policyTrigger.textContent).toContain("bots.unattendedReadOnly");
-        expect(
-            screen.getByText("bots.fsReadOnly · bots.shellDenyShort · bots.subagentsDenyShort"),
-        ).toBeTruthy();
+        expect(screen.getByRole("combobox", { name: "bots.fsToolsLabel" }).textContent).toContain(
+            "bots.fsReadOnly",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.shellLabel" }).textContent).toContain(
+            "bots.shellDenyShort",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.subagentsLabel" }).textContent).toContain(
+            "bots.subagentsDenyShort",
+        );
     });
 
-    it("submits the template policy by default, the user's override when changed, and resets on switch", async () => {
+    it("submits the complete template policy and then the user's complete overrides", async () => {
         const { user, onCreate } = setup();
 
         await pickOption(user, "bots.templateLabel", "Software Engineer");
@@ -92,16 +116,29 @@ describe("BotCreateDialog", () => {
         await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
         expect(onCreate.mock.calls[0]?.[0]).toMatchObject({
             templateId: "engineer",
-            toolsPolicy: { unattendedPolicy: "allow-scoped" },
+            toolsPolicy: {
+                fsTools: "allow",
+                shell: "allow",
+                subagents: "allow",
+                unattendedPolicy: "allow-scoped",
+            },
         });
 
         await pickOption(user, "bots.templateLabel", "Software Engineer");
+        await pickOption(user, "bots.fsToolsLabel", "bots.fsReadOnly");
+        await pickOption(user, "bots.shellLabel", "bots.shellDenyShort");
+        await pickOption(user, "bots.subagentsLabel", "bots.subagentsDenyShort");
         await pickOption(user, "bots.unattendedPolicyLabel", "bots.unattendedQueueApproval");
         expect(screen.getByText("bots.unattendedQueueApprovalHonestHint")).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "bots.createAction" }));
         await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
         expect(onCreate.mock.calls[1]?.[0]).toMatchObject({
-            toolsPolicy: { unattendedPolicy: "queue-approval" },
+            toolsPolicy: {
+                fsTools: "read-only",
+                shell: "deny",
+                subagents: "deny",
+                unattendedPolicy: "queue-approval",
+            },
         });
 
         // Switching templates again re-syncs to the template default.
@@ -109,17 +146,33 @@ describe("BotCreateDialog", () => {
         expect(
             screen.getByRole("combobox", { name: "bots.unattendedPolicyLabel" }).textContent,
         ).toContain("bots.unattendedReadOnly");
+        expect(screen.getByRole("combobox", { name: "bots.fsToolsLabel" }).textContent).toContain(
+            "bots.fsReadOnly",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.shellLabel" }).textContent).toContain(
+            "bots.shellDenyShort",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.subagentsLabel" }).textContent).toContain(
+            "bots.subagentsDenyShort",
+        );
         expect(screen.queryByText("bots.unattendedQueueApprovalHonestHint")).toBeNull();
     });
 
-    it("resets the unattended policy when switching back to the blank template", async () => {
+    it("restores every system default when switching back to the blank template", async () => {
         const { user, onCreate } = setup();
         await pickOption(user, "bots.templateLabel", "Software Engineer");
-        expect(
-            screen.getByRole("combobox", { name: "bots.unattendedPolicyLabel" }).textContent,
-        ).toContain("bots.unattendedAllowScoped");
+        await pickOption(user, "bots.fsToolsLabel", "bots.fsDeny");
 
         await pickOption(user, "bots.templateLabel", "bots.templateBlank");
+        expect(screen.getByRole("combobox", { name: "bots.fsToolsLabel" }).textContent).toContain(
+            "bots.fsAllow",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.shellLabel" }).textContent).toContain(
+            "bots.shellAllowShort",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.subagentsLabel" }).textContent).toContain(
+            "bots.subagentsAllowShort",
+        );
         expect(
             screen.getByRole("combobox", { name: "bots.unattendedPolicyLabel" }).textContent,
         ).toContain("bots.unattendedReadOnly");
@@ -127,8 +180,34 @@ describe("BotCreateDialog", () => {
         await user.click(screen.getByRole("button", { name: "bots.createAction" }));
         await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
         expect(onCreate.mock.calls[0]?.[0]).toMatchObject({
-            toolsPolicy: { unattendedPolicy: "read-only" },
+            toolsPolicy: {
+                fsTools: "allow",
+                shell: "allow",
+                subagents: "allow",
+                unattendedPolicy: "read-only",
+            },
         });
         expect(onCreate.mock.calls[0]?.[0]).not.toHaveProperty("templateId");
+    });
+
+    it("resets every policy control when the dialog is reopened", async () => {
+        const { user, setOpen } = setup();
+        await pickOption(user, "bots.templateLabel", "Copy Editor");
+
+        setOpen(false);
+        setOpen(true);
+
+        expect(screen.getByRole("combobox", { name: "bots.fsToolsLabel" }).textContent).toContain(
+            "bots.fsAllow",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.shellLabel" }).textContent).toContain(
+            "bots.shellAllowShort",
+        );
+        expect(screen.getByRole("combobox", { name: "bots.subagentsLabel" }).textContent).toContain(
+            "bots.subagentsAllowShort",
+        );
+        expect(
+            screen.getByRole("combobox", { name: "bots.unattendedPolicyLabel" }).textContent,
+        ).toContain("bots.unattendedReadOnly");
     });
 });

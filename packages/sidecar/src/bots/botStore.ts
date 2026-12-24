@@ -21,6 +21,7 @@ import type {
 import {
     BOT_CHANNEL_OUTBOUND_MODES,
     BOT_UNATTENDED_POLICIES,
+    DEFAULT_BOT_TOOLS_POLICY,
     ErrorCodes,
     isValidBotAvatar,
     isValidBotId,
@@ -51,13 +52,6 @@ import {
 import { isMasterBot } from "./masterAccessPolicy.ts";
 
 const log = createLogger("bots:store");
-
-const DEFAULT_BOT_TOOLS_POLICY: BotToolsPolicy = {
-    fsTools: "allow",
-    shell: "allow",
-    subagents: "allow",
-    unattendedPolicy: "read-only",
-};
 
 const MASTER_DEFAULT_TOOLS_POLICY: BotToolsPolicy = {
     fsTools: "allow",

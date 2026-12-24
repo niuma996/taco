@@ -1644,6 +1644,7 @@
     "fsAllow": "Read & write",
     "fsReadOnly": "Read-only",
     "fsDeny": "Disabled",
+    "createToolsPolicyHint": "File tools, shell, subagents, and unattended policy have editable template defaults. File tools and shell are independent; unattended policy governs writes and commands outside desktop DMs.",
     "unattendedPolicyLabel": "Unattended / group policy",
     "unattendedPolicyHint": "Governs writes and shell during group chats, scheduled jobs, and delegations.",
     "unattendedReadOnly": "Read-only (recommended)",

@@ -108,6 +108,7 @@ export {
     BOT_LIVE_STATES,
     BOT_STATUS_ORIGINS,
     BOT_UNATTENDED_POLICIES,
+    DEFAULT_BOT_TOOLS_POLICY,
     isBotCwd,
     isValidBotAvatar,
     isValidBotId,

@@ -1,8 +1,9 @@
-import type {
-    BotsCreateParams,
-    BotTemplateSummary,
-    BotToolsPolicy,
-    BotUnattendedPolicy,
+import {
+    type BotsCreateParams,
+    type BotTemplateSummary,
+    type BotToolsPolicy,
+    type BotUnattendedPolicy,
+    DEFAULT_BOT_TOOLS_POLICY,
 } from "@taco-ai/protocol";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n/useI18n";
@@ -26,20 +27,6 @@ export interface BotCreateDialogProps {
 
 const BLANK_TEMPLATE = "__blank__";
 
-function summarizeToolsPolicy(policy: BotToolsPolicy, t: (key: string) => string): string {
-    const fsKey =
-        policy.fsTools === "allow"
-            ? "bots.fsAllow"
-            : policy.fsTools === "read-only"
-              ? "bots.fsReadOnly"
-              : "bots.fsDeny";
-    return [
-        t(fsKey),
-        t(policy.shell === "deny" ? "bots.shellDenyShort" : "bots.shellAllowShort"),
-        t(policy.subagents === "deny" ? "bots.subagentsDenyShort" : "bots.subagentsAllowShort"),
-    ].join(" · ");
-}
-
 export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreateDialogProps) {
     const { t } = useT();
     const [templateId, setTemplateId] = useState(BLANK_TEMPLATE);
@@ -47,7 +34,16 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
     const [handle, setHandle] = useState("");
     const [avatar, setAvatar] = useState("");
     const [description, setDescription] = useState("");
-    const [unattendedPolicy, setUnattendedPolicy] = useState<BotUnattendedPolicy>("read-only");
+    const [fsTools, setFsTools] = useState<BotToolsPolicy["fsTools"]>(
+        DEFAULT_BOT_TOOLS_POLICY.fsTools,
+    );
+    const [shell, setShell] = useState<BotToolsPolicy["shell"]>(DEFAULT_BOT_TOOLS_POLICY.shell);
+    const [subagents, setSubagents] = useState<BotToolsPolicy["subagents"]>(
+        DEFAULT_BOT_TOOLS_POLICY.subagents,
+    );
+    const [unattendedPolicy, setUnattendedPolicy] = useState<BotUnattendedPolicy>(
+        DEFAULT_BOT_TOOLS_POLICY.unattendedPolicy,
+    );
     const [includeDefaultJobs, setIncludeDefaultJobs] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -65,7 +61,10 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
         setHandle("");
         setAvatar(pickDefaultBotAvatar());
         setDescription("");
-        setUnattendedPolicy("read-only");
+        setFsTools(DEFAULT_BOT_TOOLS_POLICY.fsTools);
+        setShell(DEFAULT_BOT_TOOLS_POLICY.shell);
+        setSubagents(DEFAULT_BOT_TOOLS_POLICY.subagents);
+        setUnattendedPolicy(DEFAULT_BOT_TOOLS_POLICY.unattendedPolicy);
         setIncludeDefaultJobs(true);
         setError(null);
     }, [open]);
@@ -73,7 +72,10 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
     const handleTemplateChange = (next: string) => {
         setTemplateId(next);
         if (next === BLANK_TEMPLATE) {
-            setUnattendedPolicy("read-only");
+            setFsTools(DEFAULT_BOT_TOOLS_POLICY.fsTools);
+            setShell(DEFAULT_BOT_TOOLS_POLICY.shell);
+            setSubagents(DEFAULT_BOT_TOOLS_POLICY.subagents);
+            setUnattendedPolicy(DEFAULT_BOT_TOOLS_POLICY.unattendedPolicy);
             return;
         }
         const tpl = templates.find((item) => item.id === next);
@@ -81,12 +83,13 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
         if (!name.trim()) setName(tpl.name);
         if (!description.trim()) setDescription(tpl.description);
         if (tpl.avatar) setAvatar(tpl.avatar);
-        setUnattendedPolicy(tpl.defaultToolsPolicy?.unattendedPolicy ?? "read-only");
+        setFsTools(tpl.defaultToolsPolicy.fsTools);
+        setShell(tpl.defaultToolsPolicy.shell);
+        setSubagents(tpl.defaultToolsPolicy.subagents);
+        setUnattendedPolicy(
+            tpl.defaultToolsPolicy.unattendedPolicy ?? DEFAULT_BOT_TOOLS_POLICY.unattendedPolicy,
+        );
     };
-
-    const templateToolsSummary = selectedTemplate
-        ? summarizeToolsPolicy(selectedTemplate.defaultToolsPolicy, t)
-        : "";
 
     const submit = async () => {
         if (!name.trim()) {
@@ -105,7 +108,7 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                 ...(handle.trim() ? { handle: handle.trim().toLowerCase() } : {}),
                 ...(avatar ? { avatar } : {}),
                 ...(description.trim() ? { description: description.trim() } : {}),
-                toolsPolicy: { unattendedPolicy },
+                toolsPolicy: { fsTools, shell, subagents, unattendedPolicy },
             });
             onClose();
         } catch (err) {
@@ -122,7 +125,7 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
             dismissible={!saving}
             title={t("bots.createTitle")}
             description={t("bots.createDesc")}
-            size="md"
+            size="lg"
             actions={
                 <>
                     <Button variant="ghost" onClick={onClose} disabled={saving}>
@@ -153,11 +156,6 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                         ]}
                     />
                 </FormField>
-                {selectedTemplate && (
-                    <p className="bot-modal-hint" role="note">
-                        {templateToolsSummary}
-                    </p>
-                )}
                 <FormField label={t("bots.avatarLabel")}>
                     <BotAvatarPicker
                         value={avatar}
@@ -189,24 +187,65 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
                         placeholder={t("bots.descPlaceholder")}
                     />
                 </FormField>
-                <FormField
-                    label={t("bots.unattendedPolicyLabel")}
-                    hint={t("bots.unattendedPolicyHint")}
-                >
-                    <Select
-                        value={unattendedPolicy}
-                        onValueChange={(v) => setUnattendedPolicy(v as BotUnattendedPolicy)}
+                <p className="bot-modal-hint" role="note">
+                    {t("bots.createToolsPolicyHint")}
+                </p>
+                <div className="bot-modal-row">
+                    <FormField label={t("bots.fsToolsLabel")}>
+                        <Select
+                            value={fsTools}
+                            onValueChange={(v) => setFsTools(v as BotToolsPolicy["fsTools"])}
+                            label={t("bots.fsToolsLabel")}
+                            options={[
+                                { value: "allow", label: t("bots.fsAllow") },
+                                { value: "read-only", label: t("bots.fsReadOnly") },
+                                { value: "deny", label: t("bots.fsDeny") },
+                            ]}
+                        />
+                    </FormField>
+                    <FormField
                         label={t("bots.unattendedPolicyLabel")}
-                        options={[
-                            { value: "read-only", label: t("bots.unattendedReadOnly") },
-                            {
-                                value: "queue-approval",
-                                label: t("bots.unattendedQueueApproval"),
-                            },
-                            { value: "allow-scoped", label: t("bots.unattendedAllowScoped") },
-                        ]}
-                    />
-                </FormField>
+                        hint={t("bots.unattendedPolicyHint")}
+                    >
+                        <Select
+                            value={unattendedPolicy}
+                            onValueChange={(v) => setUnattendedPolicy(v as BotUnattendedPolicy)}
+                            label={t("bots.unattendedPolicyLabel")}
+                            options={[
+                                { value: "read-only", label: t("bots.unattendedReadOnly") },
+                                {
+                                    value: "queue-approval",
+                                    label: t("bots.unattendedQueueApproval"),
+                                },
+                                { value: "allow-scoped", label: t("bots.unattendedAllowScoped") },
+                            ]}
+                        />
+                    </FormField>
+                </div>
+                <div className="bot-modal-row">
+                    <FormField label={t("bots.shellLabel")}>
+                        <Select
+                            value={shell}
+                            onValueChange={(v) => setShell(v as BotToolsPolicy["shell"])}
+                            label={t("bots.shellLabel")}
+                            options={[
+                                { value: "allow", label: t("bots.shellAllowShort") },
+                                { value: "deny", label: t("bots.shellDenyShort") },
+                            ]}
+                        />
+                    </FormField>
+                    <FormField label={t("bots.subagentsLabel")}>
+                        <Select
+                            value={subagents}
+                            onValueChange={(v) => setSubagents(v as BotToolsPolicy["subagents"])}
+                            label={t("bots.subagentsLabel")}
+                            options={[
+                                { value: "allow", label: t("bots.subagentsAllowShort") },
+                                { value: "deny", label: t("bots.subagentsDenyShort") },
+                            ]}
+                        />
+                    </FormField>
+                </div>
                 {unattendedPolicy === "queue-approval" && (
                     <p className="bot-modal-hint" role="note">
                         {t("bots.unattendedQueueApprovalHonestHint")}

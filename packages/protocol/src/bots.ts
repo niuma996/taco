@@ -116,6 +116,14 @@ export interface BotToolsPolicy {
     readonly channels?: BotChannelOutboundPolicy;
 }
 
+/** Default capabilities for a newly created non-master bot. */
+export const DEFAULT_BOT_TOOLS_POLICY = {
+    fsTools: "allow",
+    shell: "allow",
+    subagents: "allow",
+    unattendedPolicy: "read-only",
+} satisfies BotToolsPolicy;
+
 /** Optional per-bot model override; absent inherits the global default. */
 export interface BotModelOverride {
     readonly provider: string;

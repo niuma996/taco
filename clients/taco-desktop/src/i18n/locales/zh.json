@@ -1644,6 +1644,7 @@
     "fsAllow": "可读写",
     "fsReadOnly": "只读",
     "fsDeny": "禁用",
+    "createToolsPolicyHint": "文件工具、Shell、子代理与无人值守策略的模板默认值均可修改。文件工具与 Shell 独立授权；无人值守策略控制桌面私聊之外的写操作与命令。",
     "unattendedPolicyLabel": "无人值守 / 群聊策略",
     "unattendedPolicyHint": "控制群聊、定时任务与工作区委托中的写文件与命令审批行为。",
     "unattendedReadOnly": "只读拒绝（推荐）",
