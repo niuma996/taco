@@ -406,3 +406,31 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
         assert.equal(ca.inlineOnly, undefined, "create-agent should not be inlineOnly");
     });
 });
+
+describe("builtin agents — prompt budget & context contracts", () => {
+    const agentFiles = readdirSync(BUILTIN_AGENT_DIR)
+        .filter((f) => f.endsWith(".md"))
+        .sort();
+
+    it("keeps every builtin agent whenToUse <= 160 chars", () => {
+        assert.ok(agentFiles.length > 0, "expected builtin agent files");
+        for (const file of agentFiles) {
+            const fm = parseYamlFrontmatter(readFileSync(join(BUILTIN_AGENT_DIR, file), "utf-8"));
+            assert.ok(
+                typeof fm.whenToUse === "string" && fm.whenToUse.length > 0,
+                `${file}: whenToUse must be a non-empty string`,
+            );
+            assert.ok(
+                fm.whenToUse.length <= 160,
+                `${file}: whenToUse (${fm.whenToUse.length} chars) exceeds 160-char prompt budget`,
+            );
+        }
+    });
+
+    it("pins verification to explicit independent context", async () => {
+        const agents = await loadAgents({ builtinDir: BUILTIN_AGENT_DIR, userDirs: [] });
+        const verification = agents.find((a) => a.agentType === "verification");
+        assert.ok(verification, "verification builtin must exist");
+        assert.equal(verification.context, "independent");
+    });
+});

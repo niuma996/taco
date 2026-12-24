@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Scoped implementation specialist — edits assigned files and runs targeted checks without touching unrelated code.
-whenToUse: "Use to implement a self-contained code change or parallel disjoint module edit in an isolated session. Specify the exact files/scope, requirements, and expected checks; never run two implementers concurrently on overlapping files."
+whenToUse: "Use to implement a self-contained change and run targeted checks; pass exact files and requirements; never run concurrent implementers on overlapping files."
 tools: [read, write, edit, grep, glob, shell, chatToAgent, listAgentSessions]
 maxTurns: 150
 timeoutMinutes: 90

@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Code review specialist — reviews a specified change against the stated or conversation intent, flagging correctness, security, and style issues. Cannot modify files.
-whenToUse: "Use after substantial work is done to get an independent review against the original intent. Good for multi-file changes, refactors, or security/permissions work. Pass context: \"independent\" for a clean-room review without conversation framing. Read-only: do NOT modify files."
+whenToUse: "Use after substantial work for independent review against original intent; returns ranked P0-P3 findings with file:line and a verdict."
 tools: [read, grep, glob, shell, chatToAgent, listAgentSessions]
 maxTurns: 200
 timeoutMinutes: 120

@@ -1,6 +1,6 @@
 ---
 name: taco-configure
-description: Use when changing the application's setup — installing a skill from a URL, or editing global config (default model, thinking level, system prompt, instructions, command permissions).
+description: Use when changing the application's setup — installing a skill from a URL, editing global config (default model, thinking level, system prompt, instructions, command permissions), or deciding where skills and agents live.
 whenToUse: For authoring a new skill use create-skill; for authoring a custom agent use create-agent.
 metadata:
   version: "1.3.0"
@@ -45,7 +45,7 @@ Accepted fields — this is the whole list:
 
 The `userAgent` is the identity every provider request presents, so only the user changes it (Providers & Models → Request identity). If the ask is "make the provider stop seeing this product", point them there.
 
-The `productName` field sets the assistant’s name in its prompts. Ask the user to edit `$TACO_HOME/taco.json` and restart the sidecar. There is no desktop setting for this field, and `configPatch` cannot change it.
+The `productName` field sets the assistant’s name in its prompts. Ask the user to edit `$TACO_HOME/taco.json` and restart the sidecar. There is no desktop setting for this field, and `configPatch` cannot change it. The `sandbox` field is likewise not settable through `configPatch` — direct the user to the desktop settings (Sandbox) instead.
 
 ## Skills: where to put one
 
@@ -59,19 +59,11 @@ For body composition, frontmatter keys, scripts-vs-body tradeoffs, and `runAs` /
 
 ## Agents: where to put one
 
-Agents are `*.md` files, one agent per file, in one of four user directories: `~/.claude/agents/`, `~/.pi/agents/`, `$TACO_HOME/agents/` (default `~/.taco/agents/`), and `<workspace>/.taco/agents/`. Agent resolution is last-wins, the opposite of skills: a project-local agent overrides a global one of the same name for that workspace. Name the file after the `name` frontmatter so it is greppable.
+Agents are `*.md` files in four user directories: `~/.claude/agents/`, `~/.pi/agents/`, `$TACO_HOME/agents/` (default `~/.taco/agents/`), and `<workspace>/.taco/agents/`. Resolution is last-wins, the opposite of skills: a project-local agent overrides a global or built-in one of the same name. Name the file after its `name` frontmatter.
 
-Default to the global directory (`$TACO_HOME/agents/`) for personal agents in a local desktop main session; use `<workspace>/.taco/agents/` when the agent is bound to this repo's conventions. IM and subagent sessions do **not** receive the global authoring grant (`$TACO_HOME/agents/` is not writable there) — in an IM session, ask the user to create global agents from the desktop app, or write to `<workspace>/.taco/agents/` only when a project directory is bound and writable. Before writing a global agent, check whether a project-local one of the same name exists — it would shadow the new copy in that workspace.
+Default to `$TACO_HOME/agents/` for personal agents in a local desktop main session, and `<workspace>/.taco/agents/` for repo-bound agents. IM and subagent sessions do not have the global authoring grant. Before writing a global agent, check for a project-local copy that would shadow it. `whenToUse` is the routing hint shown in `<available_agents>`.
 
-Frontmatter the runtime reads: `name` (the only required key), `description`, `whenToUse`, `tools` (a whitelist of tool names), `maxTurns`, `timeoutMinutes`, `context` (`independent`, or `fork` to hand the subagent this conversation's transcript), `runtime` (`standard`, `claude-code`, `codex`), `permissionMode`, `cwd`, `fewShots` (a YAML list of `{ user, assistant }` pairs injected ahead of the body), and a `codex` block of codex-runtime options.
-
-`whenToUse` is a one-line hint shown in the system prompt's `<available_agents>` listing — prefer it over `description`, which is only metadata.
-
-**Read-only shell caveat:** Only the built-in `explorer` and `reviewer` agent types get the read-only shell broker. A user-defined agent that includes `shell` in `tools` receives a **writable** shell — if you are writing a read-only custom agent, omit `shell` from `tools`.
-
-A `runtime: claude-code` agent takes `cwd`: the absolute directory it always runs in, fixed when the definition is written. Pick the workspace directory or one of its associated directories, and ask the user which one when it is not obvious. Omitted = the calling workspace's directory. The path applies from every workspace that calls the agent, so a global agent with a `cwd` sends every caller — IM conversations included — into that directory; say so before writing one.
-
-For designing a custom agent's prompt, runtime choice, and tool whitelist in depth, defer to the `create-agent` skill.
+For frontmatter, runtimes, tool whitelists (including MCP/deferred rules), the read-only shell caveat, `cwd`, and other agent design details, follow the `create-agent` skill.
 
 ## Installing a skill from a URL
 

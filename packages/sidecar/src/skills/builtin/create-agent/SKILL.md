@@ -30,7 +30,7 @@ Only `name` is required; all other keys are optional:
 - `name` *(required)*: agent identifier used as `subagent_type` in the `agent` tool.
 - `description`: metadata summary (fallback if `whenToUse` is omitted).
 - `whenToUse`: one-line routing hint shown to the **parent** model in `<available_agents>`. Write it from the caller's perspective (when to dispatch this agent, what it can/cannot do, and what it returns).
-- `tools`: YAML list of allowed tool names (e.g. `[read, grep, glob, write, edit, shell]`). Omit to inherit the parent's tools. Always use `shell` (not `bash` / `powershell`). Note that main-session-only tools (`agent`, `askUser`, `planEnter`, `planExit`, `worktreeStart`, `publishArtifact`) are always stripped from subagents.
+- `tools`: YAML list of allowed tool names (e.g. `[read, grep, glob, write, edit, shell]`). Omit to inherit the parent's tools. Always use `shell` (not `bash` / `powershell`). Note that main-session-only tools (`agent`, `askUser`, `planEnter`, `planExit`, `worktreeStart`, `publishArtifact`) are always stripped from subagents. A whitelist also constrains deferred/tool loading: `addTools` may load only names on the list, and MCP tools (`mcp__<server>__<tool>`) are deferred by default unless always-loaded — an agent that should use one must list its full name, or omit `tools` (which inherits everything, including writers).
 - `maxTurns`: integer cap (clamped to 500).
 - `timeoutMinutes`: wall-clock timeout in minutes (clamped to 600).
 - `context`: `"independent"` (default — starts blank, sees only the caller's prompt) or `"fork"` (also receives the parent conversation transcript; costs more context and only applies to `runtime: standard`).

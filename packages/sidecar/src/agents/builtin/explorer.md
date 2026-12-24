@@ -1,7 +1,7 @@
 ---
 name: explorer
 description: Read-only codebase search specialist — fast scoped lookup and thorough code tracing, cannot modify anything.
-whenToUse: "Use when the task is to find, search, locate, or trace code — understanding structure, finding symbols, tracing call chains, mapping dependencies, identifying all occurrences of a pattern. Read-only: do NOT modify files."
+whenToUse: "Use to find, locate, or trace code — symbols, call chains, dependencies, and pattern occurrences. Returns file:line evidence and gaps."
 tools: [read, grep, glob, shell, chatToAgent, listAgentSessions]
 maxTurns: 150
 timeoutMinutes: 60
