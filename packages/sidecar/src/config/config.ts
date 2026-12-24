@@ -374,7 +374,12 @@ function mergeGlobalConfigPatch(
         }
     }
     if (patch.apiKeys) {
-        next.apiKeys = { ...(current.apiKeys ?? {}), ...patch.apiKeys };
+        const merged = { ...(current.apiKeys ?? {}), ...patch.apiKeys };
+        // Empty string is the wire sentinel for key removal — don't persist it.
+        for (const [key, value] of Object.entries(patch.apiKeys)) {
+            if (value === "") delete merged[key];
+        }
+        next.apiKeys = merged;
     }
     if ("extensions" in patch) next.extensions = patch.extensions;
     if ("disabledExtensions" in patch) next.disabledExtensions = patch.disabledExtensions;

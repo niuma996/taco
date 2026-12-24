@@ -81,7 +81,7 @@ export function ProviderSection(props: ProviderSectionProps) {
 
     const saveBuiltin = async (
         providerId: string,
-        apiKey: string | undefined,
+        apiKey: string | null | undefined,
         extras: CustomModelEntry[],
         hidden: string[],
     ): Promise<void> => {
@@ -90,7 +90,8 @@ export function ProviderSection(props: ProviderSectionProps) {
             providerExtraModels?: Record<string, CustomModelEntry[]>;
             providerHiddenModels?: Record<string, string[]>;
         } = {};
-        if (apiKey) patch.apiKeys = { [providerId]: apiKey };
+        // undefined = keep current key; null = clear (sent as "" for server-side removal).
+        if (apiKey !== undefined) patch.apiKeys = { [providerId]: apiKey ?? "" };
         // Both maps are whole-object replaces on the server. Merge this
         // provider's entry into the current map, dropping the key when its
         // list empties (the validator rejects empty arrays). Extras and hides

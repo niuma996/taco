@@ -549,6 +549,45 @@ describe("providers.listModels", () => {
             assert.deepEqual(result.models, ["m-1"]);
         });
 
+        it("fetches Gemini native catalog via gemini discovery api and strips models/ prefix", async () => {
+            let capturedUrl = "";
+            let capturedApi = "";
+            currentStub = async (url, _apiKey, api) => {
+                capturedUrl = url;
+                capturedApi = api;
+                return fakeResponse({
+                    models: [
+                        {
+                            name: "models/gemini-3.1-pro",
+                            supportedGenerationMethods: ["generateContent"],
+                        },
+                        {
+                            name: "models/text-embedding-004",
+                            supportedGenerationMethods: ["embedContent"],
+                        },
+                        { name: "models/gemini-3-flash" },
+                    ],
+                });
+            };
+            const result = (await invoke(
+                { providerId: "google" },
+                fakeServer(
+                    {
+                        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+                        api: "gemini",
+                    },
+                    "gemini-key",
+                ),
+            )) as { ok: true; models: string[] };
+            assert.equal(result.ok, true);
+            assert.equal(
+                capturedUrl,
+                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+            );
+            assert.equal(capturedApi, "gemini");
+            assert.deepEqual(result.models, ["gemini-3.1-pro", "gemini-3-flash"]);
+        });
+
         it("rejects an unknown provider id with invalid_params", async () => {
             await assert.rejects(
                 () => invoke({ providerId: "nope" }, fakeServer(undefined, "k")),
@@ -634,6 +673,32 @@ describe("providers.listModels", () => {
                 const headers = captured?.headers as Record<string, string>;
                 assert.equal(headers["x-api-key"], "sk-ant-test");
                 assert.equal(headers["anthropic-version"], "2023-06-01");
+                assert.equal(headers.Authorization, undefined);
+            } finally {
+                restore.mock.restore();
+            }
+        });
+
+        it("sends x-goog-api-key instead of Bearer for api=gemini", async () => {
+            let captured: RequestInit | undefined;
+            const restore = mock.method(
+                globalThis,
+                "fetch",
+                async (_url: unknown, init?: RequestInit) => {
+                    captured = init;
+                    return new Response(JSON.stringify({ models: [] }), { status: 200 });
+                },
+            );
+
+            try {
+                await performModelsRequest(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    "gemini-key",
+                    "gemini",
+                    AbortSignal.timeout(1000),
+                );
+                const headers = captured?.headers as Record<string, string>;
+                assert.equal(headers["x-goog-api-key"], "gemini-key");
                 assert.equal(headers.Authorization, undefined);
             } finally {
                 restore.mock.restore();

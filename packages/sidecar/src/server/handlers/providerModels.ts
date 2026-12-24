@@ -1,6 +1,6 @@
 /**
  * providers.listModels — fetches remote model catalog for settings suggestions. Params: {baseUrl, api, apiKey} (custom form key never persisted/logged/echoed) or {providerId} (resolves baseUrl/api from registered provider and key from ProviderKeyStore so keys never cross wire).
- * All protocols support catalog discovery (OpenAI {baseUrl}/models Bearer, Anthropic {baseUrl}/v1/models x-api-key honoring trailing /v1); api only selects auth/path, response parsed tolerantly by extractModelIds.
+ * Catalog discovery (OpenAI {baseUrl}/models Bearer, Anthropic {baseUrl}/v1/models x-api-key honoring trailing /v1, Gemini {baseUrl}/models x-goog-api-key); api selects auth/path and parser.
  */
 
 import type {
@@ -9,6 +9,7 @@ import type {
     ProviderListModelsResult,
 } from "@taco-ai/protocol";
 import { CUSTOM_PROVIDER_APIS, ErrorCodes } from "@taco-ai/protocol";
+import type { ProviderDiscoveryApi } from "../../runtime/models/modelRegistry.ts";
 import { buildRequestHeaders } from "../../runtime/requestIdentity.ts";
 import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
@@ -62,7 +63,7 @@ export function registerProviderModelsHandlers(
             } catch {
                 return { ok: false, reason: "invalid-response", message: "response is not JSON" };
             }
-            const models = extractModelIds(body);
+            const models = api === "gemini" ? extractGeminiModelIds(body) : extractModelIds(body);
             if (models === null) {
                 return {
                     ok: false,
@@ -75,7 +76,7 @@ export function registerProviderModelsHandlers(
     );
 }
 
-type ResolvedEndpoint = { baseUrl: string; api: CustomProviderApi; apiKey: string };
+type ResolvedEndpoint = { baseUrl: string; api: ProviderDiscoveryApi; apiKey: string };
 
 /** Normalize the two param shapes into one endpoint triple, or an error message. */
 function resolveEndpoint(
@@ -113,13 +114,15 @@ function resolveEndpoint(
 export async function performModelsRequest(
     url: string,
     apiKey: string,
-    api: CustomProviderApi,
+    api: ProviderDiscoveryApi,
     signal: AbortSignal,
 ): Promise<Response> {
     const authHeaders: Record<string, string> =
         api === "anthropic"
             ? { "x-api-key": apiKey, "anthropic-version": ANTHROPIC_VERSION }
-            : { Authorization: `Bearer ${apiKey}` };
+            : api === "gemini"
+              ? { "x-goog-api-key": apiKey }
+              : { Authorization: `Bearer ${apiKey}` };
     try {
         return await fetch(url, {
             method: "GET",
@@ -154,12 +157,41 @@ function isApi(value: unknown): value is CustomProviderApi {
  * Anthropic's catalog lives at `/v1/models`; a baseUrl already ending in
  * `/v1` (e.g. an Anthropic-compatible gateway) only needs `/models`.
  */
-function buildModelsUrl(baseUrl: string, api: CustomProviderApi): string {
+function buildModelsUrl(baseUrl: string, api: ProviderDiscoveryApi): string {
     const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+    if (api === "gemini") {
+        // Default page size can truncate the catalog; max page size is 1000.
+        return `${trimmed}/models?pageSize=1000`;
+    }
     if (api === "anthropic" && !trimmed.endsWith("/v1")) {
         return `${trimmed}/v1/models`;
     }
     return `${trimmed}/models`;
+}
+
+/**
+ * Gemini ListModels returns `{ models: [{ name: "models/<id>", supportedGenerationMethods }] }`.
+ * Strip the `models/` path prefix so ids match pi's catalog and drop entries
+ * (embeddings, tts, etc.) that cannot run generateContent.
+ */
+function extractGeminiModelIds(body: unknown): string[] | null {
+    if (!body || typeof body !== "object") return null;
+    const list = (body as Record<string, unknown>).models;
+    if (!Array.isArray(list)) return null;
+    const out: string[] = [];
+    for (const entry of list) {
+        if (!entry || typeof entry !== "object") continue;
+        const e = entry as Record<string, unknown>;
+        if (typeof e.name !== "string" || e.name === "") continue;
+        if (
+            Array.isArray(e.supportedGenerationMethods) &&
+            !e.supportedGenerationMethods.includes("generateContent")
+        ) {
+            continue;
+        }
+        out.push(e.name.replace(/^models\//, ""));
+    }
+    return out;
 }
 
 /**

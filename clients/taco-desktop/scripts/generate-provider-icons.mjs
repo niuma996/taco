@@ -29,6 +29,7 @@ const FILES = [
     "vercel.svg",
     "workersai.svg",
     "xai.svg",
+    "xiaomimimo.svg",
     "zai.svg",
 ];
 

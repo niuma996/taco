@@ -8,6 +8,7 @@ import { basetenProvider } from "@earendil-works/pi-ai/providers/baseten";
 import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
+import { kimiCodingProvider } from "@earendil-works/pi-ai/providers/kimi-coding";
 import { minimaxProvider } from "@earendil-works/pi-ai/providers/minimax";
 import { minimaxCnProvider } from "@earendil-works/pi-ai/providers/minimax-cn";
 import { moonshotaiProvider } from "@earendil-works/pi-ai/providers/moonshotai";
@@ -17,6 +18,7 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { typesafeProvider } from "@earendil-works/pi-ai/providers/typesafe";
 import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-ai-gateway";
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai";
+import { xiaomiProvider } from "@earendil-works/pi-ai/providers/xiaomi";
 import { zaiProvider } from "@earendil-works/pi-ai/providers/zai";
 import { zaiCodingCnProvider } from "@earendil-works/pi-ai/providers/zai-coding-cn";
 import type { ThinkingLevel } from "@taco-ai/pi-harness";
@@ -95,10 +97,12 @@ const BUILTIN_PROVIDER_FACTORIES: ReadonlyArray<BuiltinProviderEntry> = [
     { id: "deepseek", name: "DeepSeek", factory: () => deepseekProvider() },
     { id: "moonshotai", name: "Moonshot (Kimi)", factory: () => moonshotaiProvider() },
     { id: "moonshotai-cn", name: "Moonshot CN (Kimi)", factory: () => moonshotaiCnProvider() },
+    { id: "kimi-coding", name: "Kimi For Coding", factory: () => kimiCodingProvider() },
     { id: "zai", name: "Z.AI (GLM)", factory: () => zaiProvider() },
     { id: "zai-coding-cn", name: "Z.AI Coding CN (GLM)", factory: () => zaiCodingCnProvider() },
     { id: "minimax", name: "MiniMax", factory: () => minimaxProvider() },
     { id: "minimax-cn", name: "MiniMax CN", factory: () => minimaxCnProvider() },
+    { id: "xiaomi", name: "Xiaomi (MiMo)", factory: () => xiaomiProvider() },
     { id: "openrouter", name: "OpenRouter", factory: () => openrouterProvider() },
     { id: "typesafe", name: "TypeSafe", factory: () => typesafeProvider() },
     {
@@ -228,6 +232,9 @@ function fromPiApi(api: Api): CustomProviderApi | undefined {
     return CUSTOM_PROVIDER_APIS.find((family) => PI_API_BY_CUSTOM_API[family] === api);
 }
 
+/** Catalog-discovery protocol: custom families plus Gemini's native /models API (built-ins only). */
+export type ProviderDiscoveryApi = CustomProviderApi | "gemini";
+
 /**
  * Resolve a registered provider's `{ baseUrl, api }` for model discovery
  * (providers.listModels). Custom providers carry both on their config;
@@ -238,7 +245,7 @@ export function resolveProviderEndpoint(
     providerId: string,
     customProviders: readonly CustomProviderConfig[],
     builtinProviders: ReadonlyArray<BuiltinProviderEntry> = BUILTIN_PROVIDER_FACTORIES,
-): { baseUrl: string; api: CustomProviderApi } | undefined {
+): { baseUrl: string; api: ProviderDiscoveryApi } | undefined {
     const custom = customProviders.find((c) => c.id === providerId);
     if (custom) return { baseUrl: custom.baseUrl, api: custom.api };
     const builtin = builtinProviders.find((b) => b.id === providerId);
@@ -246,7 +253,12 @@ export function resolveProviderEndpoint(
     const provider = builtin.factory();
     const template = provider.getModels()[0];
     const baseUrl = provider.baseUrl ?? template?.baseUrl;
-    const api = template ? fromPiApi(template.api) : undefined;
+    const api =
+        template?.api === "google-generative-ai"
+            ? "gemini"
+            : template
+              ? fromPiApi(template.api)
+              : undefined;
     if (!baseUrl || !api) return undefined;
     return { baseUrl, api };
 }

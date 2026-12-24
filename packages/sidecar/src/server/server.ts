@@ -8,7 +8,6 @@ import {
     asWorkspaceId,
     type ChannelStatusEntry,
     type ClientCapabilities,
-    type CustomProviderApi,
     IM_CWD_PREFIX,
     makeImCwd,
     PushMethods,
@@ -56,6 +55,7 @@ import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
 import { McpScope } from "../mcp/mcpScope.ts";
 import { createQueuedWatch, type QueuedWatch } from "../runtime/harness/queuedWatch.ts";
+import type { ProviderDiscoveryApi } from "../runtime/models/modelRegistry.ts";
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
 import type {
@@ -983,7 +983,7 @@ export class SidecarServer implements ServerRpcSurface {
     /** Resolve a registered provider's endpoint for model discovery (providers.listModels "saved" branch). */
     getProviderEndpoint(
         providerId: string,
-    ): { baseUrl: string; api: CustomProviderApi } | undefined {
+    ): { baseUrl: string; api: ProviderDiscoveryApi } | undefined {
         return this.configuration.getProviderEndpoint(providerId);
     }
 

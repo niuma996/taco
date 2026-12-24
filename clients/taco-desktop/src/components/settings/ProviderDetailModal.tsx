@@ -56,11 +56,11 @@ export interface ProviderDetailModalProps {
     /** Save error from the caller's save hook — shown inside the modal. */
     saveError?: string | null;
     /**
-     * Built-in save: optional new key (undefined = keep), the full extras list,
-     * and the full hidden-static list (empty = nothing hidden).
+     * Built-in save: new key (undefined = keep, null = clear), the full extras
+     * list, and the full hidden-static list (empty = nothing hidden).
      */
     onSaveBuiltin?: (
-        apiKey: string | undefined,
+        apiKey: string | null | undefined,
         extras: CustomModelEntry[],
         hidden: string[],
     ) => void | Promise<void>;
@@ -240,6 +240,19 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
         }
     };
 
+    const clearKey = async () => {
+        if (saving || submitLock.current) return;
+        submitLock.current = true;
+        try {
+            const draft = form.getValues();
+            await props.onSaveBuiltin?.(null, draft.models.map(modelPayload), draft.hidden);
+        } catch {
+            // The caller supplies saveError.
+        } finally {
+            submitLock.current = false;
+        }
+    };
+
     const title = isCreate ? t("settings.customProviderAdd") : (provider?.name ?? "");
 
     /**
@@ -251,6 +264,7 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
     const isDefaultProvider =
         !isCreate && provider !== undefined && props.defaultProvider === provider.id;
     const [confirmingDelete, setConfirmingDelete] = useState(false);
+    const [confirmingClearKey, setConfirmingClearKey] = useState(false);
 
     return (
         <Modal
@@ -328,6 +342,15 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
                         >
                             {t("settings.providerReplaceKey")}
                         </Button>
+                        {!isCustom && (
+                            <Button
+                                variant="ghost"
+                                disabled={saving}
+                                onClick={() => setConfirmingClearKey(true)}
+                            >
+                                {t("settings.providerClearKey")}
+                            </Button>
+                        )}
                     </div>
                 ) : (
                     <SecretInput
@@ -591,6 +614,23 @@ export function ProviderDetailModal(props: ProviderDetailModalProps) {
             )}
 
             {props.saveError && <Callout tone="danger">{props.saveError}</Callout>}
+
+            {!isCustom && (
+                <ConfirmModal
+                    open={confirmingClearKey}
+                    title={t("settings.providerClearKeyConfirmTitle")}
+                    message={t("settings.providerClearKeyConfirmMessage")}
+                    confirmLabel={t("settings.providerClearKeyConfirmBtn")}
+                    cancelLabel={t("settings.providerCancel")}
+                    tone="danger"
+                    busy={saving}
+                    onConfirm={() => {
+                        setConfirmingClearKey(false);
+                        void clearKey();
+                    }}
+                    onCancel={() => setConfirmingClearKey(false)}
+                />
+            )}
 
             {isCustom && !isCreate && (
                 <ConfirmModal

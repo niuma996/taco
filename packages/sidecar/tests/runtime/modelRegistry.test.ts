@@ -19,6 +19,8 @@ import { buildCustomProvider } from "../../src/runtime/models/customProvider.ts"
 import {
     type BuiltinProviderEntry,
     ModelRegistry,
+    resolveProvider,
+    resolveProviderEndpoint,
 } from "../../src/runtime/models/modelRegistry.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
@@ -112,6 +114,33 @@ const STUBS: BuiltinProviderEntry[] = [
     { id: "stub-a", name: "Stub A", factory: () => stubProvider("stub-a", "model-a") },
     { id: "stub-b", name: "Stub B", factory: () => stubProvider("stub-b", "model-b") },
 ];
+
+describe("BUILTIN_PROVIDER_FACTORIES additions", () => {
+    it("registers kimi-coding and xiaomi with chatcomplete endpoints", () => {
+        const kimi = resolveProvider("kimi-coding", []);
+        assert.equal(kimi?.id, "kimi-coding");
+        assert.ok(kimi?.getModels().some((m) => m.id === "k3.1-pro"));
+        assert.deepEqual(resolveProviderEndpoint("kimi-coding", []), {
+            baseUrl: "https://api.kimi.com/coding/v1",
+            api: "chatcomplete",
+        });
+
+        const xiaomi = resolveProvider("xiaomi", []);
+        assert.equal(xiaomi?.id, "xiaomi");
+        assert.ok(xiaomi?.getModels().some((m) => m.id === "mimo-v2.6-flash"));
+        assert.deepEqual(resolveProviderEndpoint("xiaomi", []), {
+            baseUrl: "https://api.xiaomimimo.com/v1",
+            api: "chatcomplete",
+        });
+    });
+
+    it("resolves google to the gemini catalog discovery api", () => {
+        assert.deepEqual(resolveProviderEndpoint("google", []), {
+            baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+            api: "gemini",
+        });
+    });
+});
 
 describe("ModelRegistry — pi-native all-resident catalog", () => {
     it("registers ALL providers regardless of key presence", () => {

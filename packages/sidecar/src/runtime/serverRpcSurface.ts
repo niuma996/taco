@@ -15,7 +15,6 @@ import type {
     ChannelsListConversationsResult,
     ChannelsListResult,
     ChannelsRetryResult,
-    CustomProviderApi,
     ImPolicyGetParams,
     ImPolicyGetResult,
     ImRoute,
@@ -48,6 +47,7 @@ import type {
     WorkspaceAssociationWrite,
 } from "../workspace/associationStore.ts";
 import type { QueuedWatch } from "./harness/queuedWatch.ts";
+import type { ProviderDiscoveryApi } from "./models/modelRegistry.ts";
 import type { ProviderKeyStore } from "./models/providerKeyStore.ts";
 import type { WorkspaceRuntime } from "./workspace.ts";
 
@@ -187,7 +187,7 @@ export interface ServerRpcSurface {
      */
     getProviderEndpoint?(
         providerId: string,
-    ): { baseUrl: string; api: CustomProviderApi } | undefined;
+    ): { baseUrl: string; api: ProviderDiscoveryApi } | undefined;
     /**
      * Build the pi Provider for a registered id (providers.testConnection
      * "saved" branch), with the user's model-list edits applied so a test can

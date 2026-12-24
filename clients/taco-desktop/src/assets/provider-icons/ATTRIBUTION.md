@@ -19,7 +19,7 @@ icons stay legible in both dark and light mode.
 | `gemini.svg` | `google` |
 | `xai.svg` | `xai` |
 | `deepseek.svg` | `deepseek` |
-| `moonshot.svg` | `moonshotai`, `moonshotai-cn` |
+| `moonshot.svg` | `moonshotai`, `moonshotai-cn`, `kimi-coding` |
 | `zai.svg` | `zai`, `zai-coding-cn` |
 | `minimax.svg` | `minimax`, `minimax-cn` |
 | `openrouter.svg` | `openrouter` |
@@ -27,6 +27,7 @@ icons stay legible in both dark and light mode.
 | `workersai.svg` | `cloudflare-workers-ai` |
 | `baseten.svg` | `baseten` |
 | `vercel.svg` | `vercel-ai-gateway` |
+| `xiaomimimo.svg` | `xiaomi` |
 
 ## Trademarks
 

@@ -316,6 +316,33 @@ describe("ProviderDetailModal — built-in provider", () => {
         return { onSaveBuiltin };
     }
 
+    it("asks for confirmation before clearing the stored key via onSaveBuiltin(null)", async () => {
+        const user = userEvent.setup({ delay: null });
+        const { onSaveBuiltin } = renderBuiltin();
+        const group = screen.getByRole("group", { name: "settings.providerDetailKey" });
+        await user.click(within(group).getByRole("button", { name: "settings.providerClearKey" }));
+        expect(onSaveBuiltin).not.toHaveBeenCalled();
+        expect(screen.getByText("settings.providerClearKeyConfirmMessage")).toBeTruthy();
+        await user.click(
+            screen.getByRole("button", { name: "settings.providerClearKeyConfirmBtn" }),
+        );
+        await waitFor(() => expect(onSaveBuiltin).toHaveBeenCalledTimes(1));
+        expect(onSaveBuiltin.mock.calls[0]?.[0]).toBeNull();
+    });
+
+    it("keeps the stored key when the clear confirmation is cancelled", async () => {
+        const user = userEvent.setup({ delay: null });
+        const { onSaveBuiltin } = renderBuiltin();
+        const group = screen.getByRole("group", { name: "settings.providerDetailKey" });
+        await user.click(within(group).getByRole("button", { name: "settings.providerClearKey" }));
+        const dialog = screen.getByRole("dialog", {
+            name: "settings.providerClearKeyConfirmTitle",
+        });
+        await user.click(within(dialog).getByRole("button", { name: "settings.providerCancel" }));
+        expect(onSaveBuiltin).not.toHaveBeenCalled();
+        expect(screen.queryByText("settings.providerClearKeyConfirmMessage")).toBeNull();
+    });
+
     it("switches the saved key group to a labelled input when replacing the key", async () => {
         const user = userEvent.setup({ delay: null });
         renderBuiltin();
@@ -952,6 +979,11 @@ describe("ProviderDetailModal — save contracts", () => {
             />,
         );
     }
+
+    it("does not offer the built-in-only clear-key action on custom providers", () => {
+        renderCustom();
+        expect(screen.queryByRole("button", { name: "settings.providerClearKey" })).toBeNull();
+    });
 
     it("preserves frozen custom fields and all model metadata without sending a revealed key", async () => {
         const user = userEvent.setup({ delay: null });

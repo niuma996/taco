@@ -271,3 +271,26 @@ describe("ProviderSection — provider card grid", () => {
         expect(container.querySelectorAll(".provider-card")).toHaveLength(2);
     });
 });
+
+describe("ProviderSection — clearing a built-in provider key", () => {
+    it("writes the empty-string removal sentinel for the provider's key", async () => {
+        const settingsWrite = vi.fn().mockResolvedValue({ global: {} });
+        const client = {
+            settingsWrite,
+            providersList: () => Promise.resolve({ providers: [BUILTIN_VIEW] }),
+        } as unknown as TacoClient;
+        applyGlobalConfig({ apiKeys: { anthropic: { mask: "sk-ant-…AbCd" } } } as never);
+        render(<ProviderSection client={client} workspace={WS} />);
+        const user = userEvent.setup({ delay: null });
+        await user.click(await screen.findByLabelText("Anthropic — settings.providerConfigured"));
+        await user.click(await screen.findByRole("button", { name: "settings.providerClearKey" }));
+        await user.click(
+            await screen.findByRole("button", { name: "settings.providerClearKeyConfirmBtn" }),
+        );
+
+        await waitFor(() => expect(settingsWrite).toHaveBeenCalled());
+        const patch = (settingsWrite.mock.calls[0] as [{ global: Record<string, unknown> }])[0]
+            .global;
+        expect(patch.apiKeys).toEqual({ anthropic: "" });
+    });
+});

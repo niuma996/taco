@@ -105,6 +105,14 @@ describe("saveGlobalConfig round-trip", () => {
         assert.deepEqual(readGlobalConfig().apiKeys, { a: "1", b: "3", c: "4" });
     });
 
+    it("apiKeys empty string removes the key from persisted config", () => {
+        saveGlobalConfig({ apiKeys: { "del-keep": "1", "del-target": "2" } });
+        saveGlobalConfig({ apiKeys: { "del-target": "" } });
+        const keys = readGlobalConfig().apiKeys;
+        assert.equal(keys?.["del-keep"], "1");
+        assert.equal("del-target" in (keys ?? {}), false);
+    });
+
     it("compaction is shallow-merged, not replaced", () => {
         // Write enabled=true / threshold=0.5, then patch threshold=0.6 alone — enabled must be preserved.
         saveGlobalConfig({ compaction: { enabled: true, threshold: 0.5 } });
