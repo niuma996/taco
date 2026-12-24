@@ -26,7 +26,7 @@
     "e2e": "node tests/e2e/acpServerFlow.mjs && node tests/e2e/acpSubagentFlow.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.13.2",
+    "@agentclientprotocol/sdk": "2.16.0",
     "@taco-ai/protocol": "workspace:*",
     "@taco-ai/shared": "workspace:*",
     "zod": "^4.0.0"

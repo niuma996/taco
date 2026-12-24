@@ -25,19 +25,12 @@ minimumReleaseAgeExclude:
   # @taco-ai/pi-harness is published alongside this change, so it is inside the
   # 24h gate on the day it lands. Drop this entry once that version is older.
   - '@taco-ai/pi-harness@0.1.0'
-  # lucide-react 1.78.0 was published less than 24h before the upgrade landed.
-  # Drop this entry once that version is older.
-  - lucide-react@1.78.0
-  # @tanstack/react-query 5.108.4 was published less than 24h before the upgrade
-  # landed. Drop this entry once that version is older.
-  - '@tanstack/react-query@5.108.4'
   # pele 1.13.0 was published less than 24h before the upgrade landed.
   # Drop this entry once that version is older.
   - pele@1.13.0
   - '@taco-ai/pi-harness'
   - '@taco-ai/pi-harness@0.2.0'
   - '@taco-ai/pi-harness@0.2.1'
-  - '@tanstack/query-core@5.108.4'
   # The Pi 1.8.0 peer set and pi-harness 0.3.0 were published less than 24h
   # before this upgrade landed. Drop these entries once those versions are older.
   - '@earendil-works/chord@1.8.0'
@@ -65,3 +58,12 @@ peerDependencyRules:
     # madge declares typescript ^5.4.4 but works fine on 7.x; the warning is
     # noise on every install. Revisit when madge widens its own range.
     madge>typescript: ">=5"
+# Security floor pins for transitive deps that pnpm update keeps locked;
+# values stay caret-compatible with upstream ranges and can move higher.
+overrides:
+  ws: "^8.23.4"
+  axios: "^1.22.0"
+  follow-redirects: "^1.16.3"
+  semver: "^7.8.6"
+  protobufjs: "7.6.6"
+  brace-expansion: "^5.1.6"

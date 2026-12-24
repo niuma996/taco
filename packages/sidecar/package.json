@@ -50,11 +50,11 @@
     "test:memory": "tsx --import ./tests/_helpers/testSetup.ts --test tests/memory/memory.test.ts tests/server/handlers/handlers.workspace.test.ts tests/runtime/attachedSession.state.test.ts tests/tools/tools.builtin.test.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.13.2",
+    "@agentclientprotocol/sdk": "2.16.0",
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-telemetry": "1.10.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@taco-ai/pi-harness": "0.4.1",
     "@taco-ai/protocol": "workspace:*",
     "@taco-ai/shared": "workspace:*",
@@ -66,7 +66,7 @@
     "typebox": "^1.4.7",
     "unpdf": "1.9.1",
     "web-tree-sitter": "0.25.10",
-    "yaml": "2.9.0",
+    "yaml": "2.9.1",
     "yazl": "3.3.1"
   },
   "devDependencies": {
