@@ -48,6 +48,20 @@ describe("next_run_at projection", () => {
         assert.equal(second, first);
     });
 
+    test("interval handles longer than 32-bit timer max do not overflow or fire immediately", async () => {
+        const thirtyDaysMs = 30 * 86_400_000;
+        let fired = 0;
+        const before = Date.now();
+        const handle = scheduleNext({ kind: "interval", ms: thirtyDaysMs }, () => {
+            fired += 1;
+        });
+        cleanups.push(() => handle.stop());
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(fired, 0);
+        const next = handle.nextRun()?.getTime();
+        assert.ok(next && next >= before + thirtyDaysMs - 1_000);
+    });
+
     test("Scheduler.nextRunAt reflects attached timers and returns undefined when detached", async () => {
         const dir = await tmp();
         const store = new JobStore(dir);
@@ -88,7 +102,7 @@ describe("next_run_at projection", () => {
         const firstJob = listed[0];
         assert.ok(firstJob);
         const updated = await controller.update({ ...firstJob, name: "Renamed" });
-        assert.equal(updated.next_run_at, undefined);
+        assert.equal(updated.next_run_at, "2026-12-26T04:17:00.000Z");
         assert.equal((await controller.list())[0]?.next_run_at, "2026-12-26T04:17:00.000Z");
 
         const raw = JSON.parse(await readFile(join(dir, "job-a.json"), "utf8")) as Record<

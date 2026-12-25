@@ -41,6 +41,9 @@ export function DreamOptionsFields({ value, onChange, disabled = false }: DreamO
                 </FormField>
             ))}
             <div className="memory-dream-settings-check">
+                <label id={`${cleanupId}-label`} htmlFor={cleanupId}>
+                    {t("memory.dream.archiveCleanup")}
+                </label>
                 <Switch
                     id={cleanupId}
                     labelledBy={`${cleanupId}-label`}
@@ -48,9 +51,6 @@ export function DreamOptionsFields({ value, onChange, disabled = false }: DreamO
                     disabled={disabled}
                     onChange={(checked) => onChange({ ...value, archiveCleanupEnabled: checked })}
                 />
-                <label id={`${cleanupId}-label`} htmlFor={cleanupId}>
-                    {t("memory.dream.archiveCleanup")}
-                </label>
             </div>
             <FormField label={t("memory.dream.archiveRetention")}>
                 <Select

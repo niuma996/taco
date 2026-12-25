@@ -431,6 +431,7 @@
     display: flex;
     grid-column: 1 / -1;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
     color: var(--text-muted);
     font-size: var(--text-sm);

@@ -5,6 +5,7 @@ import {
     type IntervalUnit,
     type ScheduleEditorState,
     type SchedulePresetKind,
+    switchScheduleEditorMode,
 } from "../../lib/scheduleSpecDraft";
 import { FormField } from "../ui/FormField";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -44,7 +45,7 @@ export function ScheduleSpecFields({ value, onChange, disabled = false }: Schedu
             <SegmentedControl
                 label={t("schedules.fieldSchedule")}
                 value={value.mode}
-                onValueChange={(mode) => patch({ mode })}
+                onValueChange={(mode) => onChange(switchScheduleEditorMode(value, mode))}
                 options={(["preset", "interval", "cron"] as const).map((mode) => ({
                     value: mode,
                     label: t(`schedules.scheduleMode.${mode}`),
@@ -57,7 +58,9 @@ export function ScheduleSpecFields({ value, onChange, disabled = false }: Schedu
                     <SegmentedControl
                         label={t("schedules.presetKind")}
                         value={value.preset}
-                        onValueChange={(preset: SchedulePresetKind) => patch({ preset })}
+                        onValueChange={(preset: SchedulePresetKind) =>
+                            patch({ preset, presetTouched: true })
+                        }
                         options={(["hourly", "daily", "weekly"] as const).map((preset) => ({
                             value: preset,
                             label: t(`schedules.preset.${preset}`),
@@ -73,7 +76,7 @@ export function ScheduleSpecFields({ value, onChange, disabled = false }: Schedu
                                 onChange={(event) => {
                                     const [h, m] = event.target.value.split(":").map(Number);
                                     if (Number.isInteger(h) && Number.isInteger(m)) {
-                                        patch({ hour: h, minute: m });
+                                        patch({ hour: h, minute: m, presetTouched: true });
                                     }
                                 }}
                             />
@@ -85,13 +88,24 @@ export function ScheduleSpecFields({ value, onChange, disabled = false }: Schedu
                                 label={t("schedules.presetWeekday")}
                                 value={String(value.weekday)}
                                 disabled={disabled}
-                                onValueChange={(next) => patch({ weekday: Number(next) })}
+                                onValueChange={(next) =>
+                                    patch({ weekday: Number(next), presetTouched: true })
+                                }
                                 options={[0, 1, 2, 3, 4, 5, 6].map((day) => ({
                                     value: String(day),
                                     label: weekdayFormatter.format(
                                         new Date(Date.UTC(2024, 0, 7 + day)),
                                     ),
                                 }))}
+                            />
+                        </FormField>
+                    ) : null}
+                    {value.cronTz.trim() !== "" ? (
+                        <FormField label={t("schedules.fieldCronTz")}>
+                            <TextInput
+                                value={value.cronTz}
+                                disabled={disabled}
+                                onChange={(event) => patch({ cronTz: event.target.value })}
                             />
                         </FormField>
                     ) : null}

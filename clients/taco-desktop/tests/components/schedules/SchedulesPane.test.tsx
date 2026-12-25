@@ -276,4 +276,101 @@ describe("SchedulesPane", () => {
             (screen.getByLabelText("schedules.fieldMaxRunsCustom") as HTMLInputElement).value,
         ).toBe("2");
     });
+
+    it("confirms disabling memory-dream from the edit dialog and surfaces DreamOptions + jump action", async () => {
+        const h = fixture();
+        const onJumpSection = vi.fn();
+        renderPane(h.client, { focusJobId: "memory-dream", onJumpSection });
+
+        expect(await screen.findByText("schedules.detailDreamOptions")).toBeTruthy();
+        expect(screen.queryByText("schedules.detailSession")).toBeNull();
+        expect(screen.queryByText("schedules.columnCommand")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "schedules.openMemoryConsolidation" }));
+        expect(onJumpSection).toHaveBeenCalledWith("memory");
+
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionEdit" }));
+        const enabledSwitch = await screen.findByRole("switch", { name: "schedules.fieldEnabled" });
+        fireEvent.click(enabledSwitch);
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionSave" }));
+
+        expect(await screen.findByText("schedules.disableGlobalTitle")).toBeTruthy();
+        expect(h.jobs.find((job) => job.id === "memory-dream")?.enabled).toBe(true);
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionDisable" }));
+        await waitFor(() =>
+            expect(h.jobs.find((job) => job.id === "memory-dream")?.enabled).toBe(false),
+        );
+    });
+
+    it("renders natural-language cron with raw title, pinned session shortcut, and execution options", async () => {
+        const h = fixture();
+        h.jobs.push(
+            makeJob("job-pinned", "Pinned daily", {
+                pinnedSessionId: "sess-123",
+                run_on_startup: true,
+                max_runs: 10,
+                run_count: 3,
+            }),
+        );
+        const onOpenSession = vi.fn();
+        renderPane(h.client, { focusJobId: "job-pinned", onOpenSession });
+
+        const scheduleEls = await screen.findAllByText("Daily at 09:00");
+        expect(scheduleEls.length).toBeGreaterThan(0);
+        expect(scheduleEls[0]?.getAttribute("title")).toBe("0 9 * * *");
+        expect(screen.queryByText("schedules.columnCommand")).toBeNull();
+        expect(screen.getByText("schedules.detailOptions")).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "schedules.openPinnedSession" }));
+        expect(onOpenSession).toHaveBeenCalledWith("/repo/a", "sess-123");
+    });
+
+    it("does not disable the open form dialog during a background list refetch", async () => {
+        let resolveRefetch!: (value: { jobs: Job[] }) => void;
+        let listCount = 0;
+        const h = fixture();
+        const originalCallProcess = h.client.callProcess;
+        h.client.callProcess = vi.fn(async (method: string, params: Record<string, unknown>) => {
+            if (method === "jobs.list") {
+                listCount += 1;
+                if (listCount === 2) {
+                    return new Promise((resolve) => {
+                        resolveRefetch = resolve;
+                    });
+                }
+            }
+            return originalCallProcess(method, params);
+        }) as unknown as TacoClient["callProcess"];
+        const env = queryWrapper();
+        render(
+            <SchedulesPane
+                client={h.client}
+                mode="workspace"
+                targetCwd="/repo/a"
+                targetLabel="repo-a"
+                targets={targets}
+                focusJobId="job-a"
+                canLocateJob={() => true}
+                onOpenSession={() => {}}
+                onLocateJob={() => {}}
+                onJumpSection={() => {}}
+            />,
+            { wrapper: env.wrapper },
+        );
+
+        await screen.findByRole("button", { name: /Workspace daily/ });
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionEdit" }));
+        const saveBtn = (await screen.findByRole("button", {
+            name: "schedules.actionSave",
+        })) as HTMLButtonElement;
+        await waitFor(() => expect(saveBtn.disabled).toBe(false));
+
+        // Trigger a background list refresh while editing.
+        void env.queryClient.invalidateQueries();
+        await waitFor(() => expect(listCount).toBe(2));
+        expect(saveBtn.disabled).toBe(false);
+        expect((screen.getByLabelText("schedules.fieldName") as HTMLInputElement).disabled).toBe(
+            false,
+        );
+        resolveRefetch({ jobs: h.jobs.map((job) => ({ ...job })) });
+    });
 });

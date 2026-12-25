@@ -156,6 +156,11 @@
     box-shadow: none;
 }
 
+/* The toggle button on the right already renders the magnifier icon. */
+.pane-search .ui-search__icon {
+    display: none;
+}
+
 .pane-search-toggle {
     display: inline-flex;
     align-items: center;

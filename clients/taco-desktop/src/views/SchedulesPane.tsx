@@ -31,6 +31,9 @@ type DialogMode =
     | { kind: "closed" }
     | { kind: "create"; lastError: string | null }
     | { kind: "edit"; job: Job; lastError: string | null };
+type PendingGlobalDisable =
+    | { kind: "toggle"; job: Job }
+    | { kind: "edit"; job: Job; submit: ScheduleSubmit; generation: number };
 
 const EMPTY_DIALOG: DialogMode = { kind: "closed" };
 
@@ -78,7 +81,9 @@ export function SchedulesPane({
     const [dialog, setDialog] = useState<DialogMode>(EMPTY_DIALOG);
     const [runningId, setRunningId] = useState<string | null>(null);
     const [pendingDelete, setPendingDelete] = useState<Job | null>(null);
-    const [pendingGlobalDisable, setPendingGlobalDisable] = useState<Job | null>(null);
+    const [pendingGlobalDisable, setPendingGlobalDisable] = useState<PendingGlobalDisable | null>(
+        null,
+    );
     const [overviewOpen, setOverviewOpen] = useState(focusOpenOverview ?? false);
     const [actionError, setActionError] = useState<string | null>(null);
     const dialogGeneration = useRef(0);
@@ -156,6 +161,15 @@ export function SchedulesPane({
         (mode: DialogMode, submit: ScheduleSubmit) => {
             if (mode.kind === "closed") return;
             const generation = dialogGeneration.current;
+            if (
+                mode.kind === "edit" &&
+                mode.job.builtin === true &&
+                mode.job.enabled &&
+                !submit.enabled
+            ) {
+                setPendingGlobalDisable({ kind: "edit", job: mode.job, submit, generation });
+                return;
+            }
             setDialog((prev) => (prev.kind === "closed" ? prev : { ...prev, lastError: null }));
             const rpc =
                 mode.kind === "edit"
@@ -193,7 +207,7 @@ export function SchedulesPane({
     const requestToggle = useCallback(
         (job: Job, enabled: boolean) => {
             if (job.builtin && !enabled) {
-                setPendingGlobalDisable(job);
+                setPendingGlobalDisable({ kind: "toggle", job });
                 return;
             }
             void performToggle(job, enabled);
@@ -344,6 +358,7 @@ export function SchedulesPane({
                         onReenable={(job) => void performToggle(job, true)}
                         onDelete={setPendingDelete}
                         onOpenSession={onOpenSession}
+                        onJumpSection={onJumpSection}
                     />
                 </div>
             </div>
@@ -351,7 +366,6 @@ export function SchedulesPane({
                 open={dialog.kind !== "closed"}
                 existing={dialog.kind === "edit" ? dialog.job : undefined}
                 defaultWorkspace={targetCwd}
-                saving={listQuery.isFetching}
                 errorMessage={dialog.kind === "closed" ? null : dialog.lastError}
                 onSave={(submit) => handleSave(dialog, submit)}
                 onCancel={closeDialog}
@@ -374,9 +388,30 @@ export function SchedulesPane({
                 cancelLabel={t("schedules.actionCancel")}
                 tone="danger"
                 onConfirm={() => {
-                    const job = pendingGlobalDisable;
+                    const pending = pendingGlobalDisable;
                     setPendingGlobalDisable(null);
-                    if (job) void performToggle(job, false);
+                    if (!pending) return;
+                    if (pending.kind === "toggle") {
+                        void performToggle(pending.job, false);
+                        return;
+                    }
+                    setDialog((prev) =>
+                        prev.kind === "closed" ? prev : { ...prev, lastError: null },
+                    );
+                    void mutations
+                        .update({ id: pending.job.id, ...pending.submit, builtin: true })
+                        .then(() => {
+                            if (dialogGeneration.current === pending.generation) {
+                                setDialog(EMPTY_DIALOG);
+                            }
+                        })
+                        .catch((error: unknown) => {
+                            if (dialogGeneration.current !== pending.generation) return;
+                            const message = error instanceof Error ? error.message : String(error);
+                            setDialog((prev) =>
+                                prev.kind === "closed" ? prev : { ...prev, lastError: message },
+                            );
+                        });
                 }}
                 onCancel={() => setPendingGlobalDisable(null)}
             />

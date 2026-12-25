@@ -1,10 +1,10 @@
-import type { JobScheduleSpec } from "@taco-ai/protocol";
+import { type JobScheduleSpec, MAX_JOB_INTERVAL_MS } from "@taco-ai/protocol";
 import { isValidCron, parseCronInt, splitCronFields } from "./cronFormat.ts";
 
 export const DEFAULT_CRON_EXPR = "0 9 * * *";
 
 export type IntervalUnit = "second" | "minute" | "hour" | "day" | "ms";
-type ScheduleEditorMode = "preset" | "interval" | "cron";
+export type ScheduleEditorMode = "preset" | "interval" | "cron";
 export type SchedulePresetKind = "hourly" | "daily" | "weekly";
 
 export interface ScheduleEditorState {
@@ -17,6 +17,8 @@ export interface ScheduleEditorState {
     intervalUnit: IntervalUnit;
     cronExpr: string;
     cronTz: string;
+    /** True once the user edits preset controls during this visit to preset mode. */
+    presetTouched: boolean;
 }
 
 const UNIT_MS: Record<IntervalUnit, number> = {
@@ -26,6 +28,16 @@ const UNIT_MS: Record<IntervalUnit, number> = {
     hour: 3_600_000,
     day: 86_400_000,
 };
+
+export function decomposeIntervalMs(ms: number): { value: number; unit: IntervalUnit } {
+    const unitOrder: IntervalUnit[] = ["day", "hour", "minute", "second"];
+    for (const unit of unitOrder) {
+        if (ms > 0 && ms % UNIT_MS[unit] === 0) {
+            return { value: ms / UNIT_MS[unit], unit };
+        }
+    }
+    return { value: ms, unit: "ms" };
+}
 
 function baseEditorState(expr: string, tz?: string): ScheduleEditorState {
     return {
@@ -38,6 +50,7 @@ function baseEditorState(expr: string, tz?: string): ScheduleEditorState {
         intervalUnit: "hour",
         cronExpr: expr,
         cronTz: tz ?? "",
+        presetTouched: false,
     };
 }
 
@@ -73,24 +86,50 @@ function presetOrCron(expr: string, tz: string | undefined): ScheduleEditorState
 
 export function scheduleToEditor(schedule: JobScheduleSpec): ScheduleEditorState {
     if (schedule.kind === "cron") return presetOrCron(schedule.expr, schedule.tz);
-    const ms = schedule.ms;
-    const unitOrder: IntervalUnit[] = ["day", "hour", "minute", "second"];
-    for (const unit of unitOrder) {
-        if (ms > 0 && ms % UNIT_MS[unit] === 0) {
-            return {
-                ...baseEditorState(DEFAULT_CRON_EXPR),
-                mode: "interval",
-                intervalValue: String(ms / UNIT_MS[unit]),
-                intervalUnit: unit,
-            };
-        }
-    }
+    const { value, unit } = decomposeIntervalMs(schedule.ms);
     return {
         ...baseEditorState(DEFAULT_CRON_EXPR),
         mode: "interval",
-        intervalValue: String(ms),
-        intervalUnit: "ms",
+        intervalValue: String(value),
+        intervalUnit: unit,
     };
+}
+
+/** Synchronize cron/preset fields when switching editor modes so edits are never dropped. */
+export function switchScheduleEditorMode(
+    draft: ScheduleEditorState,
+    nextMode: ScheduleEditorMode,
+): ScheduleEditorState {
+    if (nextMode === draft.mode) return draft;
+    if (draft.mode === "preset" && nextMode === "cron") {
+        const cron = draft.cronExpr.trim();
+        const originalIsPreset =
+            cron === "" ||
+            presetOrCron(draft.cronExpr, draft.cronTz.trim() || undefined).mode === "preset";
+        // Preserve an unparseable custom cron unless the user actually edited the preset.
+        if (!draft.presetTouched && !originalIsPreset) {
+            return { ...draft, mode: "cron", presetTouched: false };
+        }
+        const spec = editorToSchedule(draft);
+        return spec?.kind === "cron"
+            ? { ...draft, mode: "cron", cronExpr: spec.expr, presetTouched: false }
+            : { ...draft, mode: "cron", presetTouched: false };
+    }
+    if (draft.mode === "cron" && nextMode === "preset") {
+        const parsed = presetOrCron(draft.cronExpr, draft.cronTz.trim() || undefined);
+        return parsed.mode === "preset"
+            ? {
+                  ...draft,
+                  mode: "preset",
+                  preset: parsed.preset,
+                  hour: parsed.hour,
+                  minute: parsed.minute,
+                  weekday: parsed.weekday,
+                  presetTouched: false,
+              }
+            : { ...draft, mode: "preset", presetTouched: false };
+    }
+    return { ...draft, mode: nextMode };
 }
 
 export function editorToSchedule(draft: ScheduleEditorState): JobScheduleSpec | null {
@@ -99,7 +138,13 @@ export function editorToSchedule(draft: ScheduleEditorState): JobScheduleSpec | 
         if (!/^\d+$/.test(raw)) return null;
         const value = Number(raw);
         const ms = value * UNIT_MS[draft.intervalUnit];
-        if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(ms) || ms < 1) {
+        if (
+            !Number.isSafeInteger(value) ||
+            value < 1 ||
+            !Number.isSafeInteger(ms) ||
+            ms < 1 ||
+            ms > MAX_JOB_INTERVAL_MS
+        ) {
             return null;
         }
         return { kind: "interval", ms };

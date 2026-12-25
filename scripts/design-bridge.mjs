@@ -5,7 +5,7 @@
  * Usage: node design-bridge.mjs [--dev] [--port 1430] [--upstream http://localhost:1420] [--socket <daemon.sock>]
  */
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -160,6 +160,9 @@ const SHIM = `
 })();
 `;
 
+/** In-memory overlay for desktop.json so browser previews persist edits without mutating disk. */
+let desktopConfigOverlay;
+
 /**
  * Answer the filesystem-backed commands. These need real path access, which
  * the browser does not have, so they run on the bridge side.
@@ -177,10 +180,13 @@ function runBridgeCommand(cmd, args) {
                 }
             });
         case "desktop_config_read": {
+            if (desktopConfigOverlay !== undefined) return desktopConfigOverlay;
             const path = join(TACO_HOME, "desktop.json");
-            return existsSync(path) ? path : null;
+            return existsSync(path) ? readFileSync(path, "utf8") : "{}";
         }
         case "desktop_config_write":
+            if (typeof args.contents === "string") desktopConfigOverlay = args.contents;
+            return null;
         case "set_fs_scope":
         case "allow_fs_file":
             return null;

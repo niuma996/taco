@@ -67,7 +67,7 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
         control,
         handleSubmit,
         trigger,
-        formState: { errors, isValid, isSubmitting },
+        formState: { errors, isValid, isSubmitting, dirtyFields, touchedFields, isSubmitted },
     } = useForm<ScheduleDraft>({
         defaultValues: scheduleDefaults(existing),
         mode: "onChange",
@@ -143,7 +143,11 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
                 <>
                     <FormField
                         label={t("schedules.fieldName")}
-                        error={errors.name ? t("schedules.errorNameRequired") : undefined}
+                        error={
+                            errors.name && (dirtyFields.name || touchedFields.name || isSubmitted)
+                                ? t("schedules.errorNameRequired")
+                                : undefined
+                        }
                     >
                         <TextInput
                             id="schedules-form-name"
@@ -163,7 +167,10 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
                                 label={t("schedules.detailPrompt")}
                                 hint={t("schedules.fieldPromptHint")}
                                 error={
-                                    errors.prompt ? t("schedules.errorPromptRequired") : undefined
+                                    errors.prompt &&
+                                    (dirtyFields.prompt || touchedFields.prompt || isSubmitted)
+                                        ? t("schedules.errorPromptRequired")
+                                        : undefined
                                 }
                             >
                                 <Textarea

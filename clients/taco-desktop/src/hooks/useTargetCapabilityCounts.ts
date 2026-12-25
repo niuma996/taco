@@ -126,7 +126,8 @@ export function useTargetCapabilityCounts(
         agentsQuery.isPending ||
         skillsQuery.isPending ||
         memoryQuery.isPending ||
-        toolsQuery.isPending;
+        toolsQuery.isPending ||
+        jobsQuery.isPending;
 
     return { agents, skills, memory, tools, schedules, schedulesHasAlert, loading };
 }

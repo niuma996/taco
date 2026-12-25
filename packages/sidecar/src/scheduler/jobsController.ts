@@ -101,7 +101,7 @@ export class JobsController implements JobsControl {
         }
         // Re-load picks up the new copy; if `enabled`, the timer attaches.
         await this.scheduler.reload(normalized.id);
-        return normalized;
+        return this.withNextRun(normalized);
     }
 
     async update(job: Job, actor?: Actor): Promise<Job> {
@@ -162,7 +162,7 @@ export class JobsController implements JobsControl {
         });
         if (!saved) throw new JobsScopeError("not_found", `job not found: ${job.id}`);
         await this.scheduler.reload(saved.id);
-        return saved;
+        return this.withNextRun(saved);
     }
 
     /**
@@ -211,7 +211,7 @@ export class JobsController implements JobsControl {
         });
         if (!saved) throw new JobsScopeError("not_found", `job not found: ${job.id}`);
         await this.scheduler.reload(saved.id);
-        return saved;
+        return this.withNextRun(saved);
     }
 
     async delete(id: string, actor?: Actor): Promise<void> {

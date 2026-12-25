@@ -746,12 +746,13 @@ header.topbar .topbar-drag-spacer {
 
 .sidebar-dock-settings__kbd {
     flex-shrink: 0;
-    padding: var(--space-px) 5px;
+    padding: var(--space-0-5) 5px;
     border-radius: 5px;
     background: var(--bg-surface);
     color: var(--text-faint);
     font-family: var(--font-mono);
     font-size: var(--text-micro-xs);
+    line-height: 1.1;
 }
 
 .sidebar-dock-update-dot {

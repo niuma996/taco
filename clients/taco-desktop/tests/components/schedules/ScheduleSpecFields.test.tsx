@@ -49,6 +49,19 @@ describe("ScheduleSpecFields", () => {
         ).toBe("45");
     });
 
+    it("carries preset edits into custom cron and exposes an existing timezone in preset mode", () => {
+        render(<Harness initial={{ kind: "cron", expr: "0 9 * * *", tz: "Asia/Shanghai" }} />);
+        expect((screen.getByLabelText("schedules.fieldCronTz") as HTMLInputElement).value).toBe(
+            "Asia/Shanghai",
+        );
+        const time = screen.getByLabelText("schedules.presetTime") as HTMLInputElement;
+        fireEvent.change(time, { target: { value: "14:30" } });
+        fireEvent.click(screen.getByRole("radio", { name: "schedules.scheduleMode.cron" }));
+        expect((screen.getByLabelText("schedules.fieldCronExpr") as HTMLInputElement).value).toBe(
+            "30 14 * * *",
+        );
+    });
+
     it("offers custom cron editing with live preview and invalid feedback", () => {
         render(<Harness initial={{ kind: "cron", expr: "0 9 * * *" }} />);
         fireEvent.click(screen.getByRole("radio", { name: "schedules.scheduleMode.cron" }));

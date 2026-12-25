@@ -1,9 +1,15 @@
-import type { Job } from "@taco-ai/protocol";
-import { LoaderCircle, Pencil, Play, Trash } from "lucide-react";
+import {
+    DEFAULT_MAX_CONSECUTIVE_FAILURES,
+    DEFAULT_MEMORY_DREAM_ARGS,
+    type Job,
+    parseMemoryDreamArgs,
+} from "@taco-ai/protocol";
+import { ExternalLink, LoaderCircle, Pencil, Play, Trash } from "lucide-react";
+import type { ConfigModalSection } from "../../hooks/useConfigModalState";
 import { useNow } from "../../hooks/useNow";
 import { useT, useUiLanguage } from "../../i18n/useI18n";
 import type { TacoClient } from "../../lib/clients/tacoClient";
-import { formatJobSchedule } from "../../lib/formatJobSchedule";
+import { formatScheduleDisplay } from "../../lib/formatJobSchedule";
 import { formatRelativeTime } from "../../lib/relativeTime";
 import { autoDisabled, sessionStrategyKey } from "../../lib/scheduleModel";
 import { Badge } from "../ui/Badge";
@@ -24,6 +30,7 @@ interface SchedulesDetailProps {
     onReenable: (job: Job) => void;
     onDelete: (job: Job) => void;
     onOpenSession: (workspace: string, sessionId: string) => void;
+    onJumpSection: (section: ConfigModalSection) => void;
 }
 
 export function SchedulesDetail({
@@ -36,6 +43,7 @@ export function SchedulesDetail({
     onReenable,
     onDelete,
     onOpenSession,
+    onJumpSection,
 }: SchedulesDetailProps) {
     const { t } = useT();
     const lng = useUiLanguage();
@@ -49,19 +57,45 @@ export function SchedulesDetail({
               ? t("schedules.autoDisabledFailures", { count: alert.count })
               : alert.reason
         : null;
-    const schedule = formatJobSchedule(job.schedule, (mins) =>
-        t("bots.scheduleEveryMinutes", { count: mins }),
+    const schedule = formatScheduleDisplay(job.schedule, lng, (value, unit) =>
+        t("schedules.intervalEvery", { value, unit: t(`schedules.intervalUnit.${unit}`) }),
     );
+    const isBuiltin = job.builtin === true;
+    const isAgent = !isBuiltin && job.command === "agent.invoke";
+    const isLegacy = !isBuiltin && !isAgent;
     const workspace = typeof job.args.workspace === "string" ? job.args.workspace : undefined;
     const prompt = typeof job.args.prompt === "string" ? job.args.prompt : undefined;
     const strategy = job.sessionStrategy ?? (workspace?.startsWith("im://") ? "reuse" : "pin");
+    const parsedDream = isBuiltin ? parseMemoryDreamArgs(job.args) : undefined;
+    const dreamArgs = {
+        ...DEFAULT_MEMORY_DREAM_ARGS,
+        ...(parsedDream?.ok ? parsedDream.args : {}),
+    };
+    const breakerLimit = job.max_consecutive_failures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES;
+    const executionOptions = [
+        t(
+            job.run_on_startup
+                ? "schedules.optionRunOnStartupOn"
+                : "schedules.optionRunOnStartupOff",
+        ),
+        job.max_runs !== undefined
+            ? t("schedules.optionRuns", { count: job.run_count ?? 0, max: job.max_runs })
+            : t("schedules.optionRunsUnlimited", { count: job.run_count ?? 0 }),
+        breakerLimit === 0
+            ? t("schedules.optionBreakerOff")
+            : t("schedules.optionBreaker", {
+                  count: job.consecutive_failures ?? 0,
+                  limit: breakerLimit,
+              }),
+    ].join(" · ");
+
     return (
         <div className="schedules-detail">
             <div className="schedules-detail-header">
                 <div>
                     <h2>{job.name}</h2>
                     <div className="schedules-detail-badges">
-                        {job.builtin ? (
+                        {isBuiltin ? (
                             <>
                                 <Badge size="xs">{t("schedules.builtin")}</Badge>
                                 <Badge size="xs" tone="info">
@@ -69,7 +103,7 @@ export function SchedulesDetail({
                                 </Badge>
                             </>
                         ) : null}
-                        {!job.builtin && job.command !== "agent.invoke" ? (
+                        {isLegacy ? (
                             <Badge size="xs" tone="warn">
                                 {t("schedules.legacy")}
                             </Badge>
@@ -96,13 +130,11 @@ export function SchedulesDetail({
                     />
                     <ScheduleIconAction
                         label={
-                            job.builtin
-                                ? t("schedules.deleteDisabled")
-                                : t("schedules.actionDelete")
+                            isBuiltin ? t("schedules.deleteDisabled") : t("schedules.actionDelete")
                         }
                         icon={<Trash size={14} aria-hidden="true" />}
                         danger
-                        disabled={job.builtin === true}
+                        disabled={isBuiltin}
                         onClick={() => onDelete(job)}
                     />
                 </div>
@@ -125,18 +157,32 @@ export function SchedulesDetail({
                     {alertLabel}
                 </Callout>
             ) : null}
-            {job.builtin ? <Callout tone="info">{t("schedules.builtinNote")}</Callout> : null}
+            {isBuiltin ? (
+                <Callout
+                    tone="info"
+                    action={
+                        <Button size="sm" variant="ghost" onClick={() => onJumpSection("memory")}>
+                            {t("schedules.openMemoryConsolidation")}
+                        </Button>
+                    }
+                >
+                    {t("schedules.builtinNote")}
+                </Callout>
+            ) : null}
             <dl className="ui-detail-card schedules-detail-card">
                 <div className="ui-detail-kv">
                     <dt className="ui-detail-kv__key">{t("schedules.detailTarget")}</dt>
                     <dd className="ui-detail-kv__val" title={target?.detail ?? workspace}>
-                        {job.builtin ? t("schedules.targetGlobal") : (target?.label ?? workspace)}
+                        {isBuiltin ? t("schedules.targetGlobal") : (target?.label ?? workspace)}
                     </dd>
                 </div>
                 <div className="ui-detail-kv">
                     <dt className="ui-detail-kv__key">{t("schedules.detailSchedule")}</dt>
-                    <dd className="ui-detail-kv__val">
-                        <code>{schedule}</code>
+                    <dd className="ui-detail-kv__val schedules-detail-schedule-val">
+                        <span>{schedule.label}</span>
+                        {job.schedule.kind === "cron" && schedule.label !== schedule.raw ? (
+                            <code className="schedules-detail-cron">{schedule.raw}</code>
+                        ) : null}
                     </dd>
                 </div>
                 <div className="ui-detail-kv">
@@ -147,23 +193,81 @@ export function SchedulesDetail({
                             : t("schedules.nextRunNever")}
                     </dd>
                 </div>
-                <div className="ui-detail-kv">
-                    <dt className="ui-detail-kv__key">{t("schedules.detailSession")}</dt>
-                    <dd className="ui-detail-kv__val">{t(sessionStrategyKey(strategy))}</dd>
-                </div>
-                <div className="ui-detail-kv">
-                    <dt className="ui-detail-kv__key">{t("schedules.columnCommand")}</dt>
-                    <dd className="ui-detail-kv__val">
-                        <code>{job.command}</code>
-                    </dd>
-                </div>
+                {!isBuiltin ? (
+                    <div className="ui-detail-kv">
+                        <dt className="ui-detail-kv__key">{t("schedules.detailSession")}</dt>
+                        <dd className="ui-detail-kv__val schedules-detail-session-val">
+                            <span>{t(sessionStrategyKey(strategy))}</span>
+                            {isAgent && job.pinnedSessionId && workspace ? (
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                        onOpenSession(workspace, job.pinnedSessionId as string)
+                                    }
+                                >
+                                    <ExternalLink size={12} aria-hidden="true" />
+                                    {t("schedules.openPinnedSession")}
+                                </Button>
+                            ) : null}
+                        </dd>
+                    </div>
+                ) : null}
+                {isAgent ? (
+                    <div className="ui-detail-kv">
+                        <dt className="ui-detail-kv__key">{t("schedules.detailOptions")}</dt>
+                        <dd className="ui-detail-kv__val ui-tabular">{executionOptions}</dd>
+                    </div>
+                ) : null}
+                {isLegacy ? (
+                    <div className="ui-detail-kv">
+                        <dt className="ui-detail-kv__key">{t("schedules.columnCommand")}</dt>
+                        <dd className="ui-detail-kv__val">
+                            <code>{job.command}</code>
+                        </dd>
+                    </div>
+                ) : null}
             </dl>
             {job.history?.[0]?.summary ? (
                 <div className="schedule-detail-latest" title={job.history[0].summary}>
                     {job.history[0].summary}
                 </div>
             ) : null}
-            {prompt ? (
+            {isBuiltin ? (
+                <section className="schedules-prompt">
+                    <h3>{t("schedules.detailDreamOptions")}</h3>
+                    <dl className="ui-detail-card schedules-detail-card schedules-dream-card">
+                        <div className="ui-detail-kv">
+                            <dt className="ui-detail-kv__key">{t("memory.dream.minHours")}</dt>
+                            <dd className="ui-detail-kv__val ui-tabular">{dreamArgs.minHours}</dd>
+                        </div>
+                        <div className="ui-detail-kv">
+                            <dt className="ui-detail-kv__key">{t("memory.dream.staleDays")}</dt>
+                            <dd className="ui-detail-kv__val ui-tabular">{dreamArgs.staleDays}</dd>
+                        </div>
+                        <div className="ui-detail-kv">
+                            <dt className="ui-detail-kv__key">
+                                {t("memory.dream.staleDaysDurable")}
+                            </dt>
+                            <dd className="ui-detail-kv__val ui-tabular">
+                                {dreamArgs.staleDaysDurable}
+                            </dd>
+                        </div>
+                        <div className="ui-detail-kv">
+                            <dt className="ui-detail-kv__key">
+                                {t("memory.dream.archiveCleanup")}
+                            </dt>
+                            <dd className="ui-detail-kv__val">
+                                {dreamArgs.archiveCleanupEnabled
+                                    ? t(
+                                          `memory.dream.archiveRetention${dreamArgs.archiveRetentionDays}`,
+                                      )
+                                    : t("schedules.archiveCleanupOff")}
+                            </dd>
+                        </div>
+                    </dl>
+                </section>
+            ) : prompt ? (
                 <section className="schedules-prompt">
                     <h3>{t("schedules.detailPrompt")}</h3>
                     <pre className="ui-code-preview">{prompt}</pre>

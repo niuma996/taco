@@ -131,4 +131,14 @@ describe("AllSchedulesDrawer", () => {
             within(builtinRow).getByRole("button", { name: "schedules.deleteDisabled" }),
         ).toHaveProperty("disabled", true);
     });
+
+    it("filters rows immediately from the always-visible search box and updates the count badge", () => {
+        renderDrawer();
+        expect(screen.getByText("6")).toBeTruthy();
+        const search = screen.getByRole("textbox", { name: "pane.searchLabel" });
+        fireEvent.change(search, { target: { value: "Orphan" } });
+        expect(screen.getByText("1/6")).toBeTruthy();
+        expect(screen.getByText("Orphan task")).toBeTruthy();
+        expect(screen.queryByText("Workspace A")).toBeNull();
+    });
 });

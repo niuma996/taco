@@ -1,5 +1,5 @@
 import type { Job } from "@taco-ai/protocol";
-import { LayoutList, Trash } from "lucide-react";
+import { LocateFixed, Trash } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNow } from "../../hooks/useNow";
 import { useT, useUiLanguage } from "../../i18n/useI18n";
@@ -11,11 +11,11 @@ import {
     type ScheduleDimension,
     type ScheduleStatusFilter,
 } from "../../lib/scheduleModel";
-import { PaneSearch } from "../PaneSearch";
 import { Badge } from "../ui/Badge";
 import { EmptyState } from "../ui/EmptyState";
 import { FilterChips } from "../ui/FilterChips";
 import { Modal } from "../ui/Modal";
+import { SearchInput } from "../ui/SearchInput";
 import { Switch } from "../ui/Switch";
 import { ScheduleIconAction } from "./ScheduleIconAction";
 import { ScheduleSummary } from "./ScheduleSummary";
@@ -81,7 +81,15 @@ export function AllSchedulesDrawer({
         >
             <div className="all-schedules-content">
                 <div className="all-schedules-toolbar">
-                    <PaneSearch query={query} onQueryChange={setQuery} />
+                    <SearchInput
+                        size="sm"
+                        value={query}
+                        onValueChange={setQuery}
+                        placeholder={t("pane.searchPlaceholder")}
+                        aria-label={t("pane.searchLabel")}
+                        clearLabel={t("pane.clearSearch")}
+                        className="all-schedules-search"
+                    />
                     <Badge size="xs" tone="accent" tabular>
                         {query.trim() ? `${filtered.length}/${jobs.length}` : jobs.length}
                     </Badge>
@@ -142,7 +150,7 @@ export function AllSchedulesDrawer({
                                                     ? t("schedules.locate")
                                                     : t("schedules.orphanTarget")
                                             }
-                                            icon={<LayoutList size={13} aria-hidden="true" />}
+                                            icon={<LocateFixed size={13} aria-hidden="true" />}
                                             disabled={!canLocateJob(job)}
                                             onClick={() => onLocateJob(job)}
                                         />

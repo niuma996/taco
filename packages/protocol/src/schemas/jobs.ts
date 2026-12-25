@@ -32,6 +32,9 @@ export const actorSchema = Type.Union([
     }),
 ]);
 
+/** Maximum interval accepted by Node's signed 32-bit timers (~24.85 days). */
+export const MAX_JOB_INTERVAL_MS = 2_147_483_647;
+
 /** A job's schedule — either a cron expression or a fixed interval. */
 export const jobScheduleSchema = Type.Union([
     Type.Object({
@@ -41,7 +44,7 @@ export const jobScheduleSchema = Type.Union([
     }),
     Type.Object({
         kind: Type.Literal("interval"),
-        ms: Type.Integer({ minimum: 1 }),
+        ms: Type.Integer({ minimum: 1, maximum: MAX_JOB_INTERVAL_MS }),
     }),
 ]);
 
