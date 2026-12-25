@@ -3,12 +3,7 @@
  * Answer text fetched only when row opened; both sources re-read on every work.changed while open.
  */
 
-import {
-    type Job,
-    type JobHistoryEntry,
-    WORK_REASON_MERGED,
-    type WorkSummary,
-} from "@taco-ai/protocol";
+import { type Job, type JobHistoryEntry, WORK_REASON_MERGED } from "@taco-ai/protocol";
 import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { useJobHistory } from "../../hooks/useJobHistory";
@@ -17,6 +12,7 @@ import { useWorkDetail } from "../../hooks/useWorkDetail";
 import { useT, useUiLanguage } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
 import { formatRelativeTime } from "../../lib/relativeTime";
+import { formatDreamFailureReason, type RunState, runState } from "../../lib/scheduleHistory";
 import { Badge, type BadgeTone } from "../ui/Badge.tsx";
 import { Callout } from "../ui/Callout.tsx";
 import { EmptyState } from "../ui/EmptyState.tsx";
@@ -33,18 +29,6 @@ export interface ScheduleHistoryDialogProps {
     onOpenSession: (workspace: string, sessionId: string) => void;
 }
 
-/** What a row shows, after joining the history entry with its Work. */
-export type RunState =
-    | "waiting"
-    | "running"
-    | "completed"
-    | "merged"
-    | "failed"
-    | "interrupted"
-    | "cancelled"
-    /** The fire stopped waiting, but its turn is still going. */
-    | "timedOutRunning";
-
 const RUN_TONE: Record<RunState, BadgeTone> = {
     running: "neutral",
     waiting: "warn",
@@ -55,40 +39,6 @@ const RUN_TONE: Record<RunState, BadgeTone> = {
     cancelled: "neutral",
     timedOutRunning: "warn",
 };
-
-/**
- * The Work is the better witness when there is one: a fire that timed out
- * still has a turn that may complete, and an accepted fire may have failed.
- */
-export function runState(entry: JobHistoryEntry, work: WorkSummary | undefined): RunState {
-    if (work) {
-        if (work.status === "running") {
-            return entry.status === "err" ? "timedOutRunning" : "running";
-        }
-        if (work.status === "completed") {
-            return work.reason === WORK_REASON_MERGED ? "merged" : "completed";
-        }
-        return work.status;
-    }
-    if (entry.status === "running") return "running";
-    return entry.status === "ok" ? "completed" : "failed";
-}
-
-export function formatDreamFailureReason(
-    reason: string | undefined,
-    t: (key: string) => string,
-): string {
-    if (!reason) return t("schedules.history.unknownFailure");
-    if (reason.includes("fire timeout"))
-        return `${t("schedules.history.failure.fireTimeout")}: ${reason}`;
-    if (reason.includes("model call timed out"))
-        return `${t("schedules.history.failure.modelTimeout")}: ${reason}`;
-    if (reason.includes("rejected plan") && reason.includes("does not exist"))
-        return `${t("schedules.history.failure.invalidReference")}: ${reason}`;
-    if (reason.includes("no parseable plan"))
-        return `${t("schedules.history.failure.invalidOutput")}: ${reason}`;
-    return reason;
-}
 
 /** Wall-clock length of a finished entry, or undefined while it runs. */
 function entryDurationMs(entry: JobHistoryEntry): number | undefined {

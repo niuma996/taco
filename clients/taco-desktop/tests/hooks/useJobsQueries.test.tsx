@@ -1,4 +1,4 @@
-import type { Job } from "@taco-ai/protocol";
+import type { BotProfile, Job } from "@taco-ai/protocol";
 import { useQuery } from "@tanstack/react-query";
 import {
     act,
@@ -8,8 +8,10 @@ import {
     renderHook,
     screen,
     waitFor,
+    within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BotConfigDrawer } from "../../src/components/bots/BotConfigDrawer";
 import { SchedulesTab } from "../../src/components/settings/SchedulesTab";
 import { useMemoryPane } from "../../src/hooks/useMemoryPane";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
@@ -347,5 +349,142 @@ describe("shared jobs queries", () => {
         await act(async () => resolveJob({ job }));
         await waitFor(() => expect(memory.result.current.dreamConfig?.minHours).toBe(24));
         expect(memory.result.current.memoryData?.dreamScheduled).toBe(false);
+    });
+});
+
+describe("BotConfigDrawer shared jobs cache", () => {
+    const botProfile: BotProfile = {
+        id: "eng",
+        name: "Engineer",
+        handle: "eng",
+        description: "",
+        toolsPolicy: { fsTools: "allow", shell: "allow", subagents: "allow" },
+        inheritGlobalInstructions: false,
+        inheritGlobalMemory: false,
+        archived: false,
+        createdAt: 1,
+        updatedAt: 1,
+    };
+
+    function fixture() {
+        const jobs: Job[] = [
+            {
+                id: "eng-daily",
+                name: "Eng daily",
+                schedule: { kind: "cron", expr: "0 9 * * *" },
+                command: "agent.invoke",
+                args: { workspace: "bot://eng", prompt: "report" },
+                enabled: true,
+                run_on_startup: false,
+                history: [],
+            },
+            {
+                id: "rev-daily",
+                name: "Rev daily",
+                schedule: { kind: "cron", expr: "0 10 * * *" },
+                command: "agent.invoke",
+                args: { workspace: "bot://rev", prompt: "review" },
+                enabled: true,
+                run_on_startup: false,
+                history: [],
+            },
+            job,
+        ];
+        let listCalls = 0;
+        const callProcess = vi.fn(async (method: string, params: Record<string, unknown>) => {
+            if (method === "jobs.list") {
+                listCalls += 1;
+                return { jobs: jobs.map((j) => ({ ...j })) };
+            }
+            if (method === "jobs.update") {
+                const next = params.job as Job;
+                const idx = jobs.findIndex((j) => j.id === next.id);
+                if (idx >= 0) jobs[idx] = { ...next };
+                return { job: jobs[idx] };
+            }
+            if (method === "jobs.runNow") return { status: "ok" };
+            throw new Error(`unexpected ${method}`);
+        });
+        const client = {
+            callProcess,
+            workspaceAssociationsGet: vi.fn(async () => ({ entries: [] })),
+        } as unknown as TacoClient;
+        return { client, callProcess, jobs, listCalls: () => listCalls };
+    }
+
+    function renderDrawerAndTable(client: TacoClient, options: ReturnType<typeof queryWrapper>) {
+        render(
+            <>
+                <BotConfigDrawer
+                    open
+                    client={client}
+                    bot={botProfile}
+                    bots={[botProfile]}
+                    onClose={() => {}}
+                    onEditBot={() => {}}
+                    onEditGroup={() => {}}
+                    onOpenBot={() => {}}
+                    onManageAssociations={() => {}}
+                    onOpenConfigView={() => {}}
+                />
+                <SchedulesTab client={client} onOpenSession={() => {}} />
+            </>,
+            options,
+        );
+    }
+
+    it("shares one jobs.list read with the schedules table and shows only the bot's agent jobs", async () => {
+        const h = fixture();
+        const options = queryWrapper();
+        renderDrawerAndTable(h.client, options);
+
+        const drawerSwitch = await screen.findByRole("switch", { name: "Eng daily" });
+        expect(drawerSwitch.getAttribute("aria-checked")).toBe("true");
+        const drawer = document.querySelector(".bot-config-drawer") as HTMLElement;
+        expect(within(drawer).queryByText("Rev daily")).toBeNull();
+        expect(within(drawer).queryByText("Memory consolidation")).toBeNull();
+        const table = document.querySelector(".schedules-table") as HTMLElement;
+        expect(within(table).getByText("Rev daily")).toBeTruthy();
+        await waitFor(() => expect(h.listCalls()).toBe(1));
+    });
+
+    it("reflects drawer toggles in SchedulesTab and table toggles in the drawer", async () => {
+        const h = fixture();
+        const options = queryWrapper();
+        renderDrawerAndTable(h.client, options);
+
+        const drawerSwitch = await screen.findByRole("switch", { name: "Eng daily" });
+        const table = document.querySelector(".schedules-table") as HTMLElement;
+        await waitFor(() => expect(within(table).getByText("Eng daily")).toBeTruthy());
+        const tableRow = within(table).getByText("Eng daily").closest("tr") as HTMLElement;
+        const tableSwitch = within(tableRow).getByRole("switch");
+
+        fireEvent.click(drawerSwitch);
+        await waitFor(() => expect(drawerSwitch.getAttribute("aria-checked")).toBe("false"));
+        await waitFor(() => expect(tableSwitch.getAttribute("aria-checked")).toBe("false"));
+        expect(h.jobs.find((j) => j.id === "eng-daily")?.enabled).toBe(false);
+
+        fireEvent.click(tableSwitch);
+        await waitFor(() => expect(tableSwitch.getAttribute("aria-checked")).toBe("true"));
+        await waitFor(() => expect(drawerSwitch.getAttribute("aria-checked")).toBe("true"));
+    });
+
+    it("clears the drawer run spinner even when the post-run refresh fails", async () => {
+        const h = fixture();
+        const options = queryWrapper();
+        renderDrawerAndTable(h.client, options);
+        const drawer = document.querySelector(".bot-config-drawer") as HTMLElement;
+        const runButton = await within(drawer).findByRole("button", {
+            name: "bots.drawerRunJobNow",
+        });
+        const originalCancel = options.queryClient.cancelQueries.bind(options.queryClient);
+        options.queryClient.cancelQueries = vi.fn(async (filters) => {
+            await originalCancel(filters);
+            throw new Error("refresh cancelled");
+        });
+
+        fireEvent.click(runButton);
+        await waitFor(() => expect(runButton).toHaveProperty("disabled", true));
+        await waitFor(() => expect(runButton).toHaveProperty("disabled", false));
     });
 });

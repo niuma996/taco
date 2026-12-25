@@ -36,12 +36,12 @@ describe("ToolsPane", () => {
         );
 
         assert.ok(container.querySelector(".tools-list > .pane-header .pane-search"));
-        assert.equal(container.querySelectorAll(".tools-filter-chips").length, 3);
+        assert.equal(container.querySelectorAll(".ui-filter-chips").length, 3);
         assert.equal(
-            container.querySelector(".tools-filter-label")?.textContent,
+            container.querySelector(".ui-filter-label")?.textContent,
             "tools.filterSource",
         );
-        assert.equal(container.querySelectorAll(".tools-filter .ui-select-trigger").length, 0);
+        assert.equal(container.querySelectorAll(".ui-filter .ui-select-trigger").length, 0);
         assert.ok(container.querySelector(".tools-row__desc"));
         assert.ok(container.querySelector(".tools-detail-schema--fill"));
         assert.equal(

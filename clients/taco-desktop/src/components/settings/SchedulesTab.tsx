@@ -4,16 +4,17 @@
  */
 
 import type { Job } from "@taco-ai/protocol";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { History, LoaderCircle, Pencil, Play, Plus, Trash, TriangleAlert } from "lucide-react";
 import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
+import { useJobMutations } from "../../hooks/useJobMutations";
 import { useNow } from "../../hooks/useNow.ts";
 import { useT, useUiLanguage } from "../../i18n/useI18n.ts";
-import { createJobsClient } from "../../lib/clients/jobsClient.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
-import { jobsListQuery, publishJob, refreshJobs } from "../../lib/queries/jobsQueries";
+import { jobsListQuery } from "../../lib/queries/jobsQueries";
 import { queryError } from "../../lib/queries/queryClient";
 import { formatRelativeTime } from "../../lib/relativeTime.ts";
+import { autoDisabled } from "../../lib/scheduleModel.ts";
 import { ConfirmModal } from "../ConfirmModal.tsx";
 import { Badge } from "../ui/Badge.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -44,26 +45,16 @@ const EMPTY_DIALOG_MODE: DialogMode = { kind: "closed" };
 
 /** Query state stays separate from sticky action failures and dialog drafts. */
 function useJobsClient(client: TacoClient) {
-    const queryClient = useQueryClient();
-    const jobsClient = useMemo(() => createJobsClient(client), [client]);
     const list = useQuery(jobsListQuery(client));
+    const mutations = useJobMutations(client);
     const [actionError, setActionError] = useState<string | null>(null);
-    const refresh = useCallback(() => refreshJobs(queryClient, client), [queryClient, client]);
     return {
         list: list.data ?? [],
         busy: list.isFetching,
         listError: queryError(list.error)?.message ?? null,
         actionError,
         setActionError,
-        refresh,
-        create: jobsClient.create,
-        update: async (job: Job) => {
-            const updated = await jobsClient.update(job);
-            await publishJob(queryClient, client, updated);
-            return updated;
-        },
-        delete: jobsClient.delete,
-        runNow: jobsClient.runNow,
+        ...mutations,
     };
 }
 
@@ -145,7 +136,6 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
             return rpc
                 .then(() => {
                     if (dialogGeneration.current === generation) setDialog(EMPTY_DIALOG_MODE);
-                    void jobs.refresh();
                 })
                 .catch((err: unknown) => {
                     if (dialogGeneration.current !== generation) return;
@@ -243,7 +233,6 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
                                 onToggle={(enabled) => {
                                     void jobs
                                         .update({ ...job, enabled })
-                                        .then(() => jobs.refresh())
                                         .catch((err: unknown) =>
                                             jobs.setActionError(
                                                 err instanceof Error ? err.message : String(err),
@@ -275,7 +264,6 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
                                             err instanceof Error ? err.message : String(err),
                                         );
                                     } finally {
-                                        await jobs.refresh();
                                         setRunningId((prev) => (prev === job.id ? null : prev));
                                     }
                                 }}
@@ -310,7 +298,6 @@ export function SchedulesTab({ client, onOpenSession }: SchedulesTabProps) {
                     if (job === null) return;
                     void jobs
                         .delete(job.id)
-                        .then(() => jobs.refresh())
                         .catch((err: unknown) =>
                             jobs.setActionError(err instanceof Error ? err.message : String(err)),
                         );
@@ -354,27 +341,6 @@ function RowAction({ label, icon, disabled = false, tone = "default", onClick }:
             </span>
         </Tooltip>
     );
-}
-
-/** Why the scheduler switched this job off on its own. */
-type AutoDisabled =
-    | { kind: "maxRuns"; count: number; max: number }
-    | { kind: "failures"; count: number }
-    | { kind: "raw"; reason: string };
-
-/** The daemon writes a free-form English sentence into `disabled_reason`;
- *  the job's own counters say the same thing in a form this UI can
- *  localize, so prefer them and keep the raw text as the fallback. */
-function autoDisabled(job: Job): AutoDisabled | null {
-    if (!job.disabled_reason) return null;
-    const runCount = job.run_count ?? 0;
-    const maxRuns = job.max_runs;
-    if (maxRuns !== undefined && runCount >= maxRuns) {
-        return { kind: "maxRuns", count: runCount, max: maxRuns };
-    }
-    const failures = job.consecutive_failures ?? 0;
-    if (failures > 0) return { kind: "failures", count: failures };
-    return { kind: "raw", reason: job.disabled_reason };
 }
 
 interface ScheduleRowProps {

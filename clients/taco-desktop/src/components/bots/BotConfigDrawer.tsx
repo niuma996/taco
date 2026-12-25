@@ -13,6 +13,7 @@ import {
     PushMethods,
     RPC,
 } from "@taco-ai/protocol";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     Brain,
     CalendarClock,
@@ -28,11 +29,13 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DragHandleProps } from "../../hooks/primitives/useDragResize";
 import type { BotGroupMemberLiveState } from "../../hooks/useBotCluster";
+import { useJobMutations } from "../../hooks/useJobMutations";
 import { useWorkspaceAssociations } from "../../hooks/useWorkspaceAssociations";
 import { useT } from "../../i18n/useI18n";
-import { createJobsClient } from "../../lib/clients/jobsClient";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import { formatJobSchedule } from "../../lib/formatJobSchedule";
+import { jobsListQuery, refreshJobs } from "../../lib/queries/jobsQueries";
+import { isAgentJobForTarget } from "../../lib/scheduleModel";
 import { RightPanel } from "../panels/RightPanel";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
@@ -115,12 +118,12 @@ export function BotConfigDrawer({
     onOpenConfigView,
 }: BotConfigDrawerProps) {
     const { t } = useT();
-    const [botJobs, setBotJobs] = useState<readonly Job[]>([]);
+    const queryClient = useQueryClient();
     const [bindings, setBindings] = useState<readonly BotChannelBinding[]>([]);
     const [runningJobId, setRunningJobId] = useState<string | null>(null);
     const [togglingJobId, setTogglingJobId] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
-    const jobsClient = useMemo(() => createJobsClient(client), [client]);
+    const jobMutations = useJobMutations(client);
 
     const botId = !group ? bot?.id : undefined;
     const groupId = group?.id;
@@ -128,54 +131,49 @@ export function BotConfigDrawer({
     const supportsBindings =
         client.getServerCapabilities?.()?.methods.includes(RPC.botChannelsListBindings) === true;
 
-    const refreshData = useCallback(() => {
-        if (!open) return;
-        if (botId) {
-            const cwd = makeBotCwd(botId);
-            void jobsClient
-                .list()
-                .then((list) => {
-                    setBotJobs(
-                        list.filter(
-                            (j) => j.command === "agent.invoke" && j.args.workspace === cwd,
-                        ),
-                    );
-                })
-                .catch(() => setBotJobs([]));
-        } else {
-            setBotJobs([]);
-        }
-        if (supportsBindings && (botId || groupId)) {
-            void client
-                .botChannelsListBindings({})
-                .then((res) => {
-                    setBindings(
-                        res.bindings.filter((b) =>
-                            botId
-                                ? b.target.kind === "bot" && b.target.botId === botId
-                                : b.target.kind === "group" && b.target.groupId === groupId,
-                        ),
-                    );
-                })
-                .catch(() => setBindings([]));
-        } else {
+    const botJobsQuery = useQuery({
+        ...jobsListQuery(client),
+        enabled: open && botId !== undefined,
+    });
+    const botJobs = useMemo(() => {
+        if (!botId) return [];
+        const cwd = makeBotCwd(botId);
+        return (botJobsQuery.data ?? []).filter((job) => isAgentJobForTarget(job, cwd));
+    }, [botJobsQuery.data, botId]);
+
+    const refreshBindings = useCallback(() => {
+        if (!open || !supportsBindings || (!botId && !groupId)) {
             setBindings([]);
+            return;
         }
-    }, [open, botId, groupId, client, jobsClient, supportsBindings]);
+        void client
+            .botChannelsListBindings({})
+            .then((res) => {
+                setBindings(
+                    res.bindings.filter((b) =>
+                        botId
+                            ? b.target.kind === "bot" && b.target.botId === botId
+                            : b.target.kind === "group" && b.target.groupId === groupId,
+                    ),
+                );
+            })
+            .catch(() => setBindings([]));
+    }, [open, botId, groupId, client, supportsBindings]);
 
     useEffect(() => {
         setNotice(null);
-        refreshData();
-    }, [refreshData]);
+        refreshBindings();
+    }, [refreshBindings]);
 
     useEffect(() => {
         if (!open || !client.onPush) return;
         return client.onPush((push) => {
             if (push.method === PushMethods.BotChannelBindingsUpdated) {
-                refreshData();
+                refreshBindings();
+                void refreshJobs(queryClient, client);
             }
         });
-    }, [open, client, refreshData]);
+    }, [open, client, refreshBindings, queryClient]);
 
     if (!open || (!bot && !group)) return null;
 
@@ -183,8 +181,7 @@ export function BotConfigDrawer({
         setTogglingJobId(job.id);
         setNotice(null);
         try {
-            const updated = await jobsClient.update({ ...job, enabled });
-            setBotJobs((prev) => prev.map((item) => (item.id === job.id ? updated : item)));
+            await jobMutations.update({ ...job, enabled });
         } catch (err) {
             setNotice(err instanceof Error ? err.message : String(err));
         } finally {
@@ -196,12 +193,12 @@ export function BotConfigDrawer({
         setRunningJobId(job.id);
         setNotice(null);
         try {
-            await jobsClient.runNow(job.id);
+            await jobMutations.runNow(job.id);
             setNotice(t("bots.drawerJobTriggered", { name: job.name }));
         } catch (err) {
             setNotice(err instanceof Error ? err.message : String(err));
         } finally {
-            setRunningJobId(null);
+            setRunningJobId((prev) => (prev === job.id ? null : prev));
         }
     };
 

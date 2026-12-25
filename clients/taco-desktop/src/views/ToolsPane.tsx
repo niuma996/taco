@@ -7,13 +7,14 @@
  */
 
 import type { ToolEntry } from "@taco-ai/protocol";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { HighlightedCode } from "../components/HighlightedCode";
 import { PaneHeader } from "../components/PaneHeader";
 import { Badge } from "../components/ui/Badge";
 import { Callout } from "../components/ui/Callout";
 import { EmptyState } from "../components/ui/EmptyState";
+import { FilterChips } from "../components/ui/FilterChips";
 import { useT } from "../i18n/useI18n";
 
 export interface ToolsPaneProps {
@@ -121,69 +122,6 @@ function CategoryTag({ category, label }: CategoryTagProps) {
 type SourceFilter = "all" | ToolEntry["category"];
 type TriFilter = "all" | "yes" | "no";
 type LoadingFilter = "all" | "always" | "deferred";
-
-function FilterChips<T extends string>({
-    label,
-    value,
-    onChange,
-    options,
-}: {
-    label: string;
-    value: T;
-    onChange: (value: T) => void;
-    options: ReadonlyArray<{ value: T; label: string }>;
-}) {
-    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        const step =
-            event.key === "ArrowRight" || event.key === "ArrowDown"
-                ? 1
-                : event.key === "ArrowLeft" || event.key === "ArrowUp"
-                  ? -1
-                  : 0;
-        const currentIndex = options.findIndex((option) => option.value === value);
-        const index =
-            event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? options.length - 1
-                  : step === 0
-                    ? -1
-                    : (currentIndex + step + options.length) % options.length;
-        if (index < 0) return;
-        event.preventDefault();
-        const next = options[index];
-        if (!next) return;
-        onChange(next.value);
-        event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]")[index]?.focus();
-    };
-
-    return (
-        <div className="tools-filter">
-            <span className="tools-filter-label">{label}</span>
-            <div
-                className="tools-filter-chips"
-                role="radiogroup"
-                aria-label={label}
-                onKeyDown={handleKeyDown}
-            >
-                {options.map((option) => (
-                    // biome-ignore lint/a11y/useSemanticElements: pill buttons follow the memory pane's radio-group pattern with roving focus and arrow navigation
-                    <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={value === option.value}
-                        tabIndex={value === option.value ? 0 : -1}
-                        className="tools-filter-chip"
-                        onClick={() => onChange(option.value)}
-                    >
-                        {option.label}
-                    </button>
-                ))}
-            </div>
-        </div>
-    );
-}
 
 export function ToolsPane({ tools, error, onSelect }: ToolsPaneProps) {
     const { t } = useT();

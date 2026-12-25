@@ -22,65 +22,6 @@
     gap: var(--space-1-5);
 }
 
-.tools-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-}
-
-.tools-filter-label {
-    flex: 0 0 4.5rem;
-    color: var(--text-muted);
-    font-size: var(--text-2xs);
-    text-align: left;
-    line-height: var(--leading-normal);
-    overflow-wrap: anywhere;
-}
-
-.tools-filter-chips {
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    min-width: 0;
-}
-
-.tools-filter-chip {
-    flex: 0 0 auto;
-    min-height: var(--control-height-filter-chip);
-    padding: 0 var(--space-2-5);
-    border: none;
-    border-radius: var(--r-pill);
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: var(--text-label);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-    transition:
-        background-color var(--duration-hover) var(--ease-out),
-        color var(--duration-hover) var(--ease-out),
-        box-shadow var(--duration-hover) var(--ease-out);
-}
-
-.tools-filter-chip:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-}
-
-.tools-filter-chip[aria-checked="true"] {
-    background: var(--selection-bg);
-    color: var(--text-primary);
-    box-shadow: var(--shadow-pill);
-    font-weight: var(--weight-semibold);
-}
-
-.tools-filter-chip:focus-visible {
-    outline: var(--focus-outline-width) solid var(--focus-ring-strong);
-    outline-offset: var(--space-px);
-}
-
 /* ── Tools Data Table (DESIGN.md: table-layout: fixed, border-spacing: 0 5px) ── */
 .tools-table {
     width: 100%;
