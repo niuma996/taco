@@ -926,10 +926,12 @@ describe("session.turnBusy", () => {
             },
         };
         const workspace = {
+            workspaceKey: "/tmp/ws",
             assertExecutionAvailable: async () => {},
             getAttached: () => attached,
             attach: async () => attached,
             invalidateListCache: () => undefined,
+            emit: () => {},
         };
         const ctx = {
             id: "test-id",

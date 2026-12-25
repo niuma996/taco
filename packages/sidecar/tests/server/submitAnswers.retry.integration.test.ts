@@ -95,6 +95,7 @@ async function fixture(toolName: "askUser" | "planExit" = "askUser") {
                 assertExecutionAvailable: async () => {},
                 getAttached: () => attached,
                 invalidateListCache: () => {},
+                emit: () => {},
                 publishCurrentPlanSnapshot: () => {},
             }) as never;
         return server;

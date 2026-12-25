@@ -432,6 +432,7 @@ it("parks a scheduled fire for user input instead of marking its question comple
             toolCallId: "q",
             toolName: "planExit",
             sessionId,
+            questions: [{ question: "Approve?" }],
             description: "Approve?",
         },
     });
