@@ -8,6 +8,46 @@ Taco 所有值得注意的变更都记录在此文件中。
 
 ## [未发布]
 
+## \[0.5.4] — 2026-12-25
+
+这次发布支持在 IM 中回答 askUser 提问，新增会话检查点面板、工作区 / IM / 机器人
+统一导航、受治理的机器人协作，以及服务商模型发现。
+
+### 新增
+
+- IM 回答 askUser 提问：用选项标签/序号或自由文本直接回复，无需另起一轮；答案
+  被接受时发出 `session.event` `ask_user_answer`。— `sidecar` + `desktop` +
+  `protocol`
+- 会话检查点：右侧面板展示检查点时间线，支持逐文件恢复结果、跳转消息、恢复确认
+  与内联撤销。— `desktop`
+- 统一导航与机器人私聊活动：三种模式共用一套切换流程；进入机器人模式时自动打开
+  最近有主私聊活动的机器人。— `desktop` + `sidecar` + `protocol`
+- 受治理的机器人协作：机器人小组可共享工作区；外部 IM 消息默认只读，除非小组
+  开启外部自动写入；创建机器人时可配置文件工具、shell、子代理与无人值守策略。—
+  `desktop` + `sidecar` + `protocol`
+- 服务商模型发现与密钥清除：新增 Kimi For Coding 与小米（MiMo）服务商、Gemini
+  模型发现，以及经确认后清除密钥的操作。— `desktop` + `sidecar`
+
+### 变更
+
+- 定时任务与机器人任务在设置页和机器人抽屉之间共享调度状态与筛选控件。— `desktop`
+- 设置中心默认打开「模型」页，移除作用域横幅。— `desktop`
+- 收紧内置代理提示词与机器人模板指引；升级 ACP/MCP SDK、React Query、`tar` 与
+  `yaml`。— `sidecar` + `all`
+
+### 升级说明
+
+- 线路协议保持 `3.0`（兼容 `0.5.3`）；新增可选字段：`session.submitAnswers` 的
+  `freeText`、`session.event` 的 `ask_user_answer`、`bots.list` 的
+  `dmActivityByBotId`，以及机器人小组的 `allowExternalWrites` /
+  `externallyInfluenced`。— `all`
+- 「通用助手」与「工程师」模板新建的机器人默认使用 `allow-scoped` 无人值守策略；
+  其他模板仍为只读。— `sidecar` + `desktop`
+- 机器人小组中的外部 IM 消息默认只读，需开启「允许外部来源自动写入」后才会按各自
+  策略执行。— `sidecar` + `desktop`
+- 内置「文案编辑」模板 id 由 `editor` 改为 `copy-editor`；重名的本地用户模板会
+  自动加上 `-user` 后缀。— `sidecar`
+
 ## \[0.5.3] — 2026-12-23
 
 这次发布引入 OS 级命令沙箱，为文件抽屉新增关联目录切换与 Git 行数统计，并提升

@@ -8,6 +8,52 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.4] — 2026-12-25
+
+This release adds answering askUser prompts over IM, a session checkpoint panel,
+unified workspace / IM / bot navigation, governed bot collaboration, and provider
+model discovery.
+
+### Added
+
+- IM answers for askUser prompts: reply with an option label/number or free text
+  instead of starting a new turn; accepted answers emit `session.event`
+  `ask_user_answer`. — `sidecar` + `desktop` + `protocol`
+- Session checkpoints: a right-panel timeline with per-file restore results,
+  jump-to-message, confirmation, and inline undo. — `desktop`
+- Unified navigation and bot DM activity: one flow across workspace / IM / bot;
+  bot mode opens the bot with the most recent main-DM activity. — `desktop` +
+  `sidecar` + `protocol`
+- Governed bot collaboration: bot groups can share a workspace; external IM
+  messages run read-only unless the group enables external auto-writes; bot
+  creation configures fs tools, shell, subagents, and unattended policy. —
+  `desktop` + `sidecar` + `protocol`
+- Provider model discovery and key clearing: new Kimi For Coding and Xiaomi
+  (MiMo) providers, Gemini model discovery, and a confirmed clear-key action. —
+  `desktop` + `sidecar`
+
+### Changed
+
+- Schedules and bot jobs share schedule state and filter controls across settings
+  and bot drawers. — `desktop`
+- The Configuration Center opens on Models by default without scope banners. —
+  `desktop`
+- Built-in agent prompts and bot template guidance were tightened; ACP/MCP SDKs,
+  React Query, `tar`, and `yaml` were upgraded. — `sidecar` + `all`
+
+### Upgrade notes
+
+- Wire protocol stays `3.0` (compatible with `0.5.3`); additive fields:
+  `session.submitAnswers` `freeText`, `session.event` `ask_user_answer`,
+  `bots.list` `dmActivityByBotId`, and bot group `allowExternalWrites` /
+  `externallyInfluenced`. — `all`
+- New General Assistant and Engineer bots default to `allow-scoped` unattended
+  policy; other templates stay read-only. — `sidecar` + `desktop`
+- External IM messages in bot groups run read-only unless the group enables
+  "Allow external sources to auto-write". — `sidecar` + `desktop`
+- Built-in Copy Editor template id changed from `editor` to `copy-editor`;
+  colliding user templates are renamed with a `-user` suffix. — `sidecar`
+
 ## [0.5.3] — 2026-12-23
 
 This release introduces OS-level command sandboxing, adds associated-directory
