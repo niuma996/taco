@@ -29,7 +29,7 @@ import {
 import { AppBotGroupStage } from "./components/AppBotGroupStage";
 import { AppChatStage } from "./components/AppChatStage";
 import { AppConfigModal } from "./components/AppConfigModal";
-import { AppDialogs } from "./components/AppDialogs";
+import { AppDialogs, type AppDialogsHandle } from "./components/AppDialogs";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppTopbar } from "./components/AppTopbar";
 import { BotConfigDrawer } from "./components/bots/BotConfigDrawer";
@@ -198,9 +198,28 @@ export default function App() {
 
     const activeSid = ws?.activeSession;
     const owningWorkspaceCwd = useOwningWorkspaceCwd(client, activeCwd);
-    // Worktree management is repository-scoped, so it opens as a dialog over
-    // the chat instead of holding a permanent activity-rail slot.
-    const [worktreesOpen, setWorktreesOpen] = useState(false);
+    const dialogsRef = useRef<AppDialogsHandle>(null);
+    const openWorktrees = useCallback(() => dialogsRef.current?.openWorktrees(), []);
+    const openBotCreate = useCallback(() => dialogsRef.current?.openBotCreate(), []);
+    const openBotGroupCreate = useCallback(() => dialogsRef.current?.openBotGroupCreate(), []);
+    const openBotGroupEdit = useCallback(
+        (group: BotGroupProfile) => dialogsRef.current?.openBotGroupEdit(group),
+        [],
+    );
+    const openBotEdit = useCallback((botId: string) => dialogsRef.current?.openBotEdit(botId), []);
+    const openAssociations = useCallback(
+        (target: { workspace: string }) => dialogsRef.current?.openAssociations(target),
+        [],
+    );
+    const openAssociationsForCwd = useCallback(
+        (cwd: string) => dialogsRef.current?.openAssociations({ workspace: cwd }),
+        [],
+    );
+    const openWorkspaceRemoval = useCallback(
+        (target: { cwd: string; cleanup: boolean }) =>
+            dialogsRef.current?.openWorkspaceRemoval(target),
+        [],
+    );
     const worktreeTriggerRef = useRef<HTMLButtonElement | null>(null);
     const activeRuntime = activeSid ? getSessionState(ws, activeSid) : undefined;
     const messages = activeRuntime?.messages ?? EMPTY_MESSAGES;
@@ -475,12 +494,6 @@ export default function App() {
     const transportCwd = defaultCwdSettled ? getDefaultCwd() : undefined;
     const channelAvailability = useChannelAvailability(client, activeCwd || transportCwd);
     const botCluster = useBotCluster(client, activeCwd || transportCwd);
-    const [botCreateOpen, setBotCreateOpen] = useState(false);
-    const [botGroupDialog, setBotGroupDialog] = useState<{
-        open: boolean;
-        editing: BotGroupProfile | null;
-    }>({ open: false, editing: null });
-    const [editingBotId, setEditingBotId] = useState<string | null>(null);
     const { mode: conversationMode, selectMode: setConversationMode } = useConversationMode({
         activeCwd,
         startupMode: lifecycle.desktopConfig?.startupMode,
@@ -615,10 +628,6 @@ export default function App() {
             document.removeEventListener("visibilitychange", markRead);
         };
     }, [activeCwd, activeSid, ws?.loadingSessionId, restoredUnread, markConversationRead]);
-    const [pendingWorkspaceRemoval, setPendingWorkspaceRemoval] = useState<{
-        cwd: string;
-        cleanup: boolean;
-    } | null>(null);
     const [workQueuePopoverOpen, setWorkQueuePopoverOpen] = useState(false);
     const closeTopbarPopovers = useCallback(() => {
         setWorkQueuePopoverOpen(false);
@@ -805,27 +814,6 @@ export default function App() {
                 .catch(() => []),
         [client],
     );
-    /** Filesystem workspace or exact IM chat whose associations dialog is open. */
-    const [associationsTarget, setAssociationsTarget] = useState<{
-        workspace: string;
-    } | null>(null);
-    const openAssociatedConfiguration = useCallback(
-        (target: { view: "skills" | "agents"; dir: string }) => {
-            const targetWorkspace = associationsTarget?.workspace;
-            configModal.openModal({
-                section: target.view,
-                mode: targetWorkspace ? modeForCwd(targetWorkspace) : undefined,
-                targetCwd: targetWorkspace,
-                focus: {
-                    section: target.view,
-                    scope: "associated",
-                    dir: target.dir,
-                },
-            });
-            setAssociationsTarget(null);
-        },
-        [associationsTarget?.workspace, configModal.openModal],
-    );
     const checkpointsActive =
         conversationMode === "workspace" && Boolean(effectiveCwd && effectiveSid);
     const checkpoints = useCheckpointsPane(
@@ -929,7 +917,7 @@ export default function App() {
                 activeGroupId: botCluster.activeGroupId,
                 t,
                 openConfigModal: configModal.openModal,
-                openBotGroupDialog: (group) => setBotGroupDialog({ open: true, editing: group }),
+                openBotGroupDialog: openBotGroupEdit,
             }),
         [
             botCluster.activeGroupId,
@@ -940,6 +928,7 @@ export default function App() {
             conversations,
             effectiveCwd,
             effectiveOwningWorkspaceCwd,
+            openBotGroupEdit,
             t,
             visibleWorkspaceCwds,
         ],
@@ -1012,18 +1001,16 @@ export default function App() {
                             }}
                             openSessionTarget={openSessionTarget}
                             requestNewSession={requestNewSession}
-                            onNewBot={() => setBotCreateOpen(true)}
-                            onNewGroup={() => setBotGroupDialog({ open: true, editing: null })}
-                            onEditBot={(botId) => setEditingBotId(botId)}
-                            onEditGroup={(group) =>
-                                setBotGroupDialog({ open: true, editing: group })
-                            }
-                            onRemoveWorkspace={setPendingWorkspaceRemoval}
+                            onNewBot={openBotCreate}
+                            onNewGroup={openBotGroupCreate}
+                            onEditBot={openBotEdit}
+                            onEditGroup={openBotGroupEdit}
+                            onRemoveWorkspace={openWorkspaceRemoval}
                             onDeleteSession={({ cwd, sessionId }) =>
                                 setPendingDeleteSession({ cwd, sessionId })
                             }
                             onRenameSession={setPendingRenameSession}
-                            onManageAssociations={setAssociationsTarget}
+                            onManageAssociations={openAssociations}
                         />
                     </div>
                     <div className="main-stage">
@@ -1035,9 +1022,7 @@ export default function App() {
                                 uiLanguage={uiLanguage}
                                 configOpen={rightPanel.panel === "botConfig"}
                                 onToggleConfig={() => rightPanel.toggle("botConfig")}
-                                onEditGroup={(group) =>
-                                    setBotGroupDialog({ open: true, editing: group })
-                                }
+                                onEditGroup={openBotGroupEdit}
                                 openBotDm={openBotDm}
                             />
                         ) : targetMatchesMode ? (
@@ -1079,7 +1064,7 @@ export default function App() {
                                 onCopySessionId={(sid) => void copySessionId(sid)}
                                 onNewSession={requestNewSession}
                                 worktreeTriggerRef={worktreeTriggerRef}
-                                onManageWorktrees={() => setWorktreesOpen(true)}
+                                onManageWorktrees={openWorktrees}
                                 llmDump={llmDump}
                                 llmDumpEpoch={llmDumpEpoch}
                                 onCommandPermission={resolveCommandPermission}
@@ -1111,7 +1096,7 @@ export default function App() {
                                 onManageChannels={() =>
                                     configModal.openModal({ section: "channels" })
                                 }
-                                onNewBot={() => setBotCreateOpen(true)}
+                                onNewBot={openBotCreate}
                             />
                         )}
                         {/* Inline right-side panel (same layer as TaskPanel). Renders nothing while closed. */}
@@ -1152,10 +1137,8 @@ export default function App() {
                             onClose={rightPanel.close}
                             resizeHandleProps={rightPanel.resizeHandleProps}
                             resizeLabel={t("rightPanel.resizeHandle")}
-                            onEditBot={(botId) => setEditingBotId(botId)}
-                            onEditGroup={(group) =>
-                                setBotGroupDialog({ open: true, editing: group })
-                            }
+                            onEditBot={openBotEdit}
+                            onEditGroup={openBotGroupEdit}
                             onOpenBot={(botId) => {
                                 const target = botCluster.bots.find((b) => b.id === botId);
                                 if (target) openBotDm(target);
@@ -1168,9 +1151,7 @@ export default function App() {
                                       }
                                     : undefined
                             }
-                            onManageAssociations={(cwd) =>
-                                setAssociationsTarget({ workspace: cwd })
-                            }
+                            onManageAssociations={openAssociationsForCwd}
                             onOpenConfigView={(view) =>
                                 configModal.openModal({
                                     section: view,
@@ -1192,7 +1173,7 @@ export default function App() {
                 hasUpdateBadge={lifecycle.updateStatus.available !== null}
                 hasUnsavedChanges={memoryEdits.dirty}
                 onDiscardUnsaved={memoryEdits.discard}
-                onManageAssociations={(cwd) => setAssociationsTarget({ workspace: cwd })}
+                onManageAssociations={openAssociationsForCwd}
                 activeCwd={activeCwd}
                 workspaces={workspaces}
                 conversations={conversations}
@@ -1220,6 +1201,7 @@ export default function App() {
                 onDirtyChange={setMemoryEdits}
             />
             <AppDialogs
+                ref={dialogsRef}
                 client={client}
                 wsApi={wsApi}
                 botCluster={botCluster}
@@ -1239,25 +1221,12 @@ export default function App() {
                 workspaces={workspaces}
                 modelOptions={filteredOptions}
                 defaultCwdSettled={defaultCwdSettled}
-                worktreesOpen={worktreesOpen}
-                setWorktreesOpen={setWorktreesOpen}
                 worktreeTriggerRef={worktreeTriggerRef}
                 requestNewSession={requestNewSession}
                 startNewSession={startNewSession}
                 pendingNewDraft={pendingNewDraft}
-                botCreateOpen={botCreateOpen}
-                setBotCreateOpen={setBotCreateOpen}
-                botGroupDialog={botGroupDialog}
-                setBotGroupDialog={setBotGroupDialog}
-                editingBotId={editingBotId}
-                setEditingBotId={setEditingBotId}
                 openBotDm={openBotDm}
                 loadAvailableChannels={loadAvailableChannels}
-                associationsTarget={associationsTarget}
-                setAssociationsTarget={setAssociationsTarget}
-                openAssociatedConfiguration={openAssociatedConfiguration}
-                pendingWorkspaceRemoval={pendingWorkspaceRemoval}
-                setPendingWorkspaceRemoval={setPendingWorkspaceRemoval}
                 setExpandedWorkspaces={setExpandedWorkspaces}
                 sessionOpenRequestGuardRef={sessionOpenRequestGuardRef}
             />

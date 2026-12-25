@@ -253,22 +253,22 @@ importers:
       '@taco-ai/acp':
         specifier: workspace:*
         version: link:../acp
-      '@taco-ai/shared':
-        specifier: workspace:*
-        version: link:../shared
       '@taco-ai/sidecar':
         specifier: workspace:*
         version: link:../sidecar
-      tar:
-        specifier: ^8.1.12
-        version: 8.1.12
     devDependencies:
+      '@taco-ai/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@types/node':
         specifier: ^22.7.0
         version: 22.20.8
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      tar:
+        specifier: ^8.1.12
+        version: 8.1.12
       tsx:
         specifier: ^4.23.15
         version: 4.23.16
@@ -328,7 +328,7 @@ importers:
         version: 7.0.2
 
   packages/sidecar:
-    dependencies:
+    devDependencies:
       '@agentclientprotocol/sdk':
         specifier: 2.16.0
         version: 2.16.0(zod@4.6.7)
@@ -344,6 +344,15 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)
+      '@taco-ai/builtin-channels':
+        specifier: workspace:*
+        version: link:../builtin-channels
+      '@taco-ai/builtin-extensions':
+        specifier: workspace:*
+        version: link:../builtin-extensions
+      '@taco-ai/extension-api':
+        specifier: workspace:*
+        version: link:../extension-api
       '@taco-ai/pi-harness':
         specifier: 0.4.1
         version: 0.4.1(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.1)(ws@8.23.4))(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.0)(ws@8.23.4)(zod@4.6.7))(@earendil-works/pi-telemetry@1.10.0)
@@ -353,24 +362,45 @@ importers:
       '@taco-ai/shared':
         specifier: workspace:*
         version: link:../shared
+      '@types/node':
+        specifier: ^22.7.0
+        version: 22.20.8
+      '@types/yazl':
+        specifier: ^3.3.1
+        version: 3.3.1
       chokidar:
         specifier: 4.0.3
         version: 4.0.3
       croner:
         specifier: ^9.0.0
         version: 9.1.0
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       fast-glob:
         specifier: ^3.3.3
         version: 3.3.3
       ignore:
         specifier: ^7.0.16
         version: 7.0.18
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.16
       typebox:
         specifier: ^1.4.7
         version: 1.4.7
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
       unpdf:
         specifier: 1.9.1
         version: 1.9.1(@napi-rs/canvas@1.2.0)
@@ -383,37 +413,6 @@ importers:
       yazl:
         specifier: 3.3.1
         version: 3.3.1
-    devDependencies:
-      '@taco-ai/builtin-channels':
-        specifier: workspace:*
-        version: link:../builtin-channels
-      '@taco-ai/builtin-extensions':
-        specifier: workspace:*
-        version: link:../builtin-extensions
-      '@taco-ai/extension-api':
-        specifier: workspace:*
-        version: link:../extension-api
-      '@types/node':
-        specifier: ^22.7.0
-        version: 22.20.8
-      '@types/yazl':
-        specifier: ^3.3.1
-        version: 3.3.1
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
-      pdf-lib:
-        specifier: 1.17.1
-        version: 1.17.1
-      pdfjs-dist:
-        specifier: 6.5.438
-        version: 6.5.438
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.16
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
     optionalDependencies:
       '@napi-rs/canvas':
         specifier: 1.2.0

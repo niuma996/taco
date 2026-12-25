@@ -21,6 +21,7 @@ import { Switch } from "../ui/Switch";
 import { Textarea } from "../ui/Textarea";
 import { TextInput } from "../ui/TextInput";
 import { BotAvatarPicker } from "./BotAvatarPicker";
+import { BotPolicyFields } from "./BotPolicyFields";
 
 const INHERIT_VALUE = "__inherit__";
 
@@ -415,51 +416,12 @@ export function BotProfileModal({
                                 </button>
                             ))}
                         </div>
-                        <div className="bot-modal-row">
-                            <FormField label={t("bots.fsToolsLabel")}>
-                                <Select
-                                    value={fsTools}
-                                    onValueChange={(v) => setFsTools(v as ImFsToolsVerdict)}
-                                    label={t("bots.fsToolsLabel")}
-                                    options={[
-                                        { value: "allow", label: t("bots.fsAllow") },
-                                        { value: "read-only", label: t("bots.fsReadOnly") },
-                                        { value: "deny", label: t("bots.fsDeny") },
-                                    ]}
-                                />
-                            </FormField>
-                            <FormField
-                                label={t("bots.unattendedPolicyLabel")}
-                                hint={t("bots.unattendedPolicyHint")}
-                            >
-                                <Select
-                                    value={unattendedPolicy}
-                                    onValueChange={(v) =>
-                                        setUnattendedPolicy(v as BotUnattendedPolicy)
-                                    }
-                                    label={t("bots.unattendedPolicyLabel")}
-                                    options={[
-                                        {
-                                            value: "read-only",
-                                            label: t("bots.unattendedReadOnly"),
-                                        },
-                                        {
-                                            value: "queue-approval",
-                                            label: t("bots.unattendedQueueApproval"),
-                                        },
-                                        {
-                                            value: "allow-scoped",
-                                            label: t("bots.unattendedAllowScoped"),
-                                        },
-                                    ]}
-                                />
-                            </FormField>
-                        </div>
-                        {unattendedPolicy === "queue-approval" && (
-                            <p className="bot-modal-hint" role="note">
-                                {t("bots.unattendedQueueApprovalHonestHint")}
-                            </p>
-                        )}
+                        <BotPolicyFields
+                            fsTools={fsTools}
+                            onFsToolsChange={setFsTools}
+                            unattendedPolicy={unattendedPolicy}
+                            onUnattendedPolicyChange={setUnattendedPolicy}
+                        />
                         <div className="bot-switch-grid">
                             <div className="bot-switch-row">
                                 <span>{t("bots.shellLabel")}</span>

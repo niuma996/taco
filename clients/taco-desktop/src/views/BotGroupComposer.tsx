@@ -7,7 +7,7 @@
  */
 
 import type { BotProfile, MessageQuoteInput } from "@taco-ai/protocol";
-import { ArrowUp, AtSign, Paperclip, Square, X } from "lucide-react";
+import { AtSign, Paperclip } from "lucide-react";
 import {
     forwardRef,
     type KeyboardEvent,
@@ -19,7 +19,9 @@ import {
     useRef,
     useState,
 } from "react";
-import { AttachmentChip } from "../components/AttachmentChip";
+import { ComposerAttachments, ComposerDropHint } from "../components/composer/ComposerAttachments";
+import { ComposerSendButton } from "../components/composer/ComposerSendButton";
+import { QuoteBar } from "../components/composer/QuoteBar";
 import { useAttachments } from "../hooks/primitives/useAttachments";
 import { useToast } from "../hooks/primitives/useToast";
 import { useT } from "../i18n/useI18n";
@@ -285,62 +287,19 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
                         </div>
                     )}
                     <div className="input-card">
-                        {dragging && (
-                            <div className="attachment-drop-hint" aria-hidden="true">
-                                {t("input.dropFiles")}
-                            </div>
-                        )}
-                        {quotes.length > 0 && (
-                            <div className="quote-bar">
-                                {quotes.map((q, i) => (
-                                    <div
-                                        key={`${q.messageId ?? "quote"}-${i}`}
-                                        className="quote-bar__item"
-                                    >
-                                        <div className="quote-bar__body">
-                                            <div className="quote-bar__label">
-                                                {q.role
-                                                    ? t(`message.quote.${q.role}`)
-                                                    : t("message.quote.text")}
-                                            </div>
-                                            <div className="quote-bar__text">
-                                                {q.text.replace(/\s+/g, " ").trim()}
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="quote-bar__remove"
-                                            aria-label={t("message.removeQuote")}
-                                            title={t("message.removeQuote")}
-                                            disabled={sending}
-                                            onClick={() =>
-                                                setQuotes((prev) =>
-                                                    prev.filter((_, idx) => idx !== i),
-                                                )
-                                            }
-                                        >
-                                            <X size={12} aria-hidden="true" />
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                        {attachments.length > 0 && (
-                            <div className="attachment-bar">
-                                {attachments.map((a, i) => (
-                                    <AttachmentChip
-                                        key={a.id}
-                                        name={a.name}
-                                        size={a.size}
-                                        kind={a.kind}
-                                        previewUrl={a.previewUrl}
-                                        removeLabel={t("input.removeAttachment")}
-                                        removeDisabled={sending}
-                                        onRemove={() => removeAttachment(i)}
-                                    />
-                                ))}
-                            </div>
-                        )}
+                        <ComposerDropHint dragging={dragging} />
+                        <QuoteBar
+                            quotes={quotes}
+                            disabled={sending}
+                            onRemove={(i) =>
+                                setQuotes((prev) => prev.filter((_, idx) => idx !== i))
+                            }
+                        />
+                        <ComposerAttachments
+                            attachments={attachments}
+                            disabled={sending}
+                            onRemove={removeAttachment}
+                        />
                         <textarea
                             ref={textareaRef}
                             rows={1}
@@ -396,35 +355,16 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
                                 </button>
                             )}
                             <div className="input-right">
-                                <button
-                                    type="button"
-                                    className={`prompt-button send-toggle ${showComposerStop ? "stop" : "send"}`}
-                                    aria-label={
-                                        showComposerStop ? t("bots.stopGroup") : t("bots.send")
-                                    }
-                                    title={showComposerStop ? t("bots.stopGroup") : t("bots.send")}
+                                <ComposerSendButton
+                                    mode={showComposerStop ? "stop" : "send"}
+                                    label={showComposerStop ? t("bots.stopGroup") : t("bots.send")}
                                     onClick={
                                         showComposerStop
                                             ? () => void onAbort()
                                             : () => void submit()
                                     }
                                     disabled={!showComposerStop && !canSend}
-                                >
-                                    <span
-                                        key={showComposerStop ? "stop" : "send"}
-                                        className="send-toggle-icon"
-                                    >
-                                        {showComposerStop ? (
-                                            <Square
-                                                size={16}
-                                                fill="currentColor"
-                                                aria-hidden="true"
-                                            />
-                                        ) : (
-                                            <ArrowUp size={16} aria-hidden="true" />
-                                        )}
-                                    </span>
-                                </button>
+                                />
                             </div>
                         </div>
                     </div>

@@ -49,36 +49,34 @@
     "test:smoke": "tsx --import ./tests/_helpers/testSetup.ts --test tests/packaging/bundles.test.ts",
     "test:memory": "tsx --import ./tests/_helpers/testSetup.ts --test tests/memory/memory.test.ts tests/server/handlers/handlers.workspace.test.ts tests/runtime/attachedSession.state.test.ts tests/tools/tools.builtin.test.ts"
   },
-  "dependencies": {
+  "devDependencies": {
     "@agentclientprotocol/sdk": "2.16.0",
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-telemetry": "1.10.0",
     "@modelcontextprotocol/sdk": "1.32.3",
+    "@taco-ai/builtin-channels": "workspace:*",
+    "@taco-ai/builtin-extensions": "workspace:*",
+    "@taco-ai/extension-api": "workspace:*",
     "@taco-ai/pi-harness": "0.4.1",
     "@taco-ai/protocol": "workspace:*",
     "@taco-ai/shared": "workspace:*",
+    "@types/node": "^22.7.0",
+    "@types/yazl": "^3.3.1",
     "chokidar": "4.0.3",
     "croner": "^9.0.0",
+    "esbuild": "^0.28.2",
     "fast-glob": "^3.3.3",
     "ignore": "^7.0.16",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
     "smol-toml": "1.9.1",
+    "tsx": "^4.23.15",
     "typebox": "^1.4.7",
+    "typescript": "^7.0.2",
     "unpdf": "1.9.1",
     "web-tree-sitter": "0.25.10",
     "yaml": "2.9.1",
     "yazl": "3.3.1"
-  },
-  "devDependencies": {
-    "@taco-ai/builtin-channels": "workspace:*",
-    "@taco-ai/builtin-extensions": "workspace:*",
-    "@taco-ai/extension-api": "workspace:*",
-    "@types/node": "^22.7.0",
-    "@types/yazl": "^3.3.1",
-    "esbuild": "^0.28.2",
-    "pdf-lib": "1.17.1",
-    "pdfjs-dist": "6.5.438",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
   }
 }

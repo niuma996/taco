@@ -28,6 +28,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
 import { Modal } from "../components/ui/Modal";
 import { SourceTabsBar } from "../components/ui/SourceTabsBar";
+import { useRovingListFocus } from "../hooks/primitives/useRovingListFocus";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import type {
@@ -299,6 +300,38 @@ export function MemoryPane(props: MemoryPaneProps) {
 
     const isDirty = isEditing && data !== null && draft !== data.memoryContent;
 
+    const guardUnsaved = (action: () => void) => {
+        if (isDirty) {
+            setPendingDiscardAction(() => action);
+            setConfirmDiscard(true);
+            return;
+        }
+        action();
+    };
+
+    const handleSelect = (id: string) => {
+        if (id === selectedId) {
+            setDreamOpen(false);
+            onSelect(id);
+            return;
+        }
+        guardUnsaved(() => {
+            setIsEditing(false);
+            setDreamOpen(false);
+            onSelect(id);
+        });
+    };
+
+    // Up / Down / Home / End move between rows and open the row reached, so
+    // a long list can be read without the mouse.
+    const handleListKeyDown = useRovingListFocus(listRef, {
+        selector: "[data-memory-row]",
+        onFocusRow: (row) => {
+            const id = row.dataset.memoryRow;
+            if (id) handleSelect(id);
+        },
+    });
+
     // The pane owns the draft, so dropping it is the pane's job: the host
     // asks for it instead of clearing a mirror of the dirty flag and hoping
     // the draft follows.
@@ -400,28 +433,6 @@ export function MemoryPane(props: MemoryPaneProps) {
     const showArchived =
         archivedExpanded || terms.length > 0 || selectedArchivedTopic !== undefined;
 
-    const guardUnsaved = (action: () => void) => {
-        if (isDirty) {
-            setPendingDiscardAction(() => action);
-            setConfirmDiscard(true);
-            return;
-        }
-        action();
-    };
-
-    const handleSelect = (id: string) => {
-        if (id === selectedId) {
-            setDreamOpen(false);
-            onSelect(id);
-            return;
-        }
-        guardUnsaved(() => {
-            setIsEditing(false);
-            setDreamOpen(false);
-            onSelect(id);
-        });
-    };
-
     const handleStartEdit = () => {
         setDraft(data.memoryContent);
         setIsEditing(true);
@@ -501,35 +512,6 @@ export function MemoryPane(props: MemoryPaneProps) {
         setTypeFilter(next);
         const chips = event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]");
         chips[FILTERS.indexOf(next)]?.focus();
-    };
-
-    // Up / Down / Home / End move between rows and open the row reached, so
-    // a long list can be read without the mouse.
-    const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        const rows = Array.from(
-            listRef.current?.querySelectorAll<HTMLButtonElement>("[data-memory-row]") ?? [],
-        );
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const current = rows.indexOf(document.activeElement as HTMLButtonElement);
-        const index =
-            event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? rows.length - 1
-                  : Math.min(
-                        rows.length - 1,
-                        Math.max(
-                            0,
-                            (current < 0 ? -1 : current) + (event.key === "ArrowDown" ? 1 : -1),
-                        ),
-                    );
-        const row = rows[index];
-        if (!row) return;
-        row.focus();
-        const id = row.dataset.memoryRow;
-        if (id) handleSelect(id);
     };
 
     const renderTopicRow = (topic: MemoryTopicEntry, archived: boolean) => {

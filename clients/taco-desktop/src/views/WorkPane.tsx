@@ -19,11 +19,12 @@ import {
     Square,
     Trash2,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, type BadgeTone } from "../components/ui/Badge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { IconButton } from "../components/ui/IconButton";
 import { useAutoClearError } from "../hooks/primitives/useAutoClearError";
+import { useRovingListFocus } from "../hooks/primitives/useRovingListFocus";
 import { useNow } from "../hooks/useNow";
 import { useWorkDetail } from "../hooks/useWorkDetail";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
@@ -123,28 +124,9 @@ export function WorkPane({ client, overview, onOpenSession }: WorkPaneProps) {
         setExpanded((current) => (current === workId ? null : workId));
     };
 
-    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        const rows = Array.from(
-            listRef.current?.querySelectorAll<HTMLButtonElement>("[data-work-row]") ?? [],
-        );
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const current = rows.indexOf(document.activeElement as HTMLButtonElement);
-        const index =
-            event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? rows.length - 1
-                  : Math.min(
-                        rows.length - 1,
-                        Math.max(
-                            0,
-                            (current < 0 ? -1 : current) + (event.key === "ArrowDown" ? 1 : -1),
-                        ),
-                    );
-        rows[index]?.focus();
-    };
+    const handleKeyDown = useRovingListFocus(listRef, {
+        selector: "[data-work-row]",
+    });
 
     const renderRow = (work: WorkSummary) => {
         const target: SessionTarget | undefined =

@@ -9,7 +9,6 @@
   },
   "files": [
     "bin",
-    "lib",
     "dist"
   ],
   "license": "MIT",
@@ -28,13 +27,13 @@
   },
   "dependencies": {
     "@taco-ai/acp": "workspace:*",
-    "@taco-ai/shared": "workspace:*",
-    "@taco-ai/sidecar": "workspace:*",
-    "tar": "^8.1.12"
+    "@taco-ai/sidecar": "workspace:*"
   },
   "devDependencies": {
+    "@taco-ai/shared": "workspace:*",
     "@types/node": "^22.7.0",
     "esbuild": "^0.28.2",
+    "tar": "^8.1.12",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

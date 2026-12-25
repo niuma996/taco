@@ -1,7 +1,8 @@
 /** Shared session rows for filesystem workspaces and flat IM conversations. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Ellipsis, EyeOff, FolderSymlink, Pencil, SlidersHorizontal, Trash } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
+import { useRovingListFocus } from "../hooks/primitives/useRovingListFocus";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
 import { formatRelativeTime } from "../lib/relativeTime";
@@ -92,32 +93,11 @@ export function SessionList(props: SessionListProps) {
     const nowMs = useNow();
     const statusId = useId();
     const listRef = useRef<HTMLUListElement>(null);
-
-    const handleListKeyDown = (event: KeyboardEvent<HTMLUListElement>): void => {
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const handleListKeyDown = useRovingListFocus(listRef, {
+        selector: "[data-session-row]",
         // Let the row's menu button keep its own Home/End/arrow behavior.
-        if (!(event.target instanceof HTMLElement) || !event.target.closest("[data-session-row]"))
-            return;
-        const rows = Array.from(
-            listRef.current?.querySelectorAll<HTMLButtonElement>("[data-session-row]") ?? [],
-        );
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const current = rows.indexOf(document.activeElement as HTMLButtonElement);
-        const index =
-            event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? rows.length - 1
-                  : Math.min(
-                        rows.length - 1,
-                        Math.max(
-                            0,
-                            (current < 0 ? -1 : current) + (event.key === "ArrowDown" ? 1 : -1),
-                        ),
-                    );
-        rows[index]?.focus();
-    };
+        requireTargetMatch: true,
+    });
 
     return (
         <ul className={props.className} ref={listRef} onKeyDown={handleListKeyDown}>
