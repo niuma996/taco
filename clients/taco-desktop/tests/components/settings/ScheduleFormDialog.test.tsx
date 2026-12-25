@@ -181,10 +181,10 @@ describe("ScheduleFormDialog contract", () => {
         const onSave = vi.fn();
         render(<ScheduleFormDialog open existing={job()} onSave={onSave} onCancel={vi.fn()} />);
         await ready();
-        await choose("SessionStrategy", "new — fresh session per fire");
+        await choose("SessionStrategy", "schedules.strategyNew");
         change("Args", '{"workspace":"im://channel"}');
         await waitFor(() => expect(input("SessionStrategy")).toHaveProperty("disabled", true));
-        expect(input("SessionStrategy").textContent).toContain("reuse");
+        expect(input("SessionStrategy").textContent).toContain("schedules.strategyReuse");
         fireEvent.click(saveButton());
         await waitFor(() =>
             expect(onSave).toHaveBeenCalledWith(
@@ -193,7 +193,7 @@ describe("ScheduleFormDialog contract", () => {
         );
         change("Args", '{"workspace":"/tmp/repo"}');
         await waitFor(() => expect(input("SessionStrategy")).toHaveProperty("disabled", false));
-        expect(input("SessionStrategy").textContent).toContain("new — fresh session per fire");
+        expect(input("SessionStrategy").textContent).toContain("schedules.strategyNew");
         fireEvent.click(saveButton());
         await waitFor(() =>
             expect(onSave).toHaveBeenLastCalledWith(

@@ -12,16 +12,37 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BotConfigDrawer } from "../../src/components/bots/BotConfigDrawer";
-import { SchedulesTab } from "../../src/components/settings/SchedulesTab";
 import { useMemoryPane } from "../../src/hooks/useMemoryPane";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { jobQuery, jobsListQuery } from "../../src/lib/queries/jobsQueries";
+import { SchedulesPane } from "../../src/views/SchedulesPane";
 import { queryWrapper } from "../helpers/queryWrapper";
 
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 afterEach(cleanup);
+
+function schedulesView(client: TacoClient, botTarget = false) {
+    return (
+        <SchedulesPane
+            client={client}
+            mode={botTarget ? "bot" : "workspace"}
+            targetCwd={botTarget ? "bot://eng" : "/a"}
+            targetLabel={botTarget ? "Engineer" : "a"}
+            targets={
+                botTarget
+                    ? { "bot://eng": { label: "Engineer", detail: "@eng" } }
+                    : { "/a": { label: "a", detail: "/a" } }
+            }
+            onOpenSession={() => {}}
+            onLocateJob={() => {}}
+            onJumpSection={() => {}}
+            canLocateJob={() => true}
+        />
+    );
+}
+
 const job: Job = {
     id: "memory-dream",
     name: "Memory consolidation",
@@ -79,7 +100,7 @@ describe("shared jobs queries", () => {
     it("Memory updates the Schedules list and every mounted dream configuration", async () => {
         const h = fixture();
         const options = queryWrapper();
-        render(<SchedulesTab client={h.client} onOpenSession={() => {}} />, options);
+        render(schedulesView(h.client), options);
         const one = renderHook(
             () => useMemoryPane(h.client, true, "/a", (key) => key, vi.fn()),
             options,
@@ -114,12 +135,13 @@ describe("shared jobs queries", () => {
             () => useMemoryPane(h.client, true, "/a", (key) => key, vi.fn()),
             options,
         );
-        render(<SchedulesTab client={h.client} onOpenSession={() => {}} />, options);
+        render(schedulesView(h.client), options);
         await waitFor(() => expect(memory.result.current.memoryData?.dreamScheduled).toBe(true));
         await waitFor(() =>
             expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true"),
         );
         fireEvent.click(screen.getByRole("switch"));
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionDisable" }));
         await waitFor(() => expect(memory.result.current.memoryData?.dreamScheduled).toBe(false));
     });
 
@@ -209,7 +231,7 @@ describe("shared jobs queries", () => {
             () => useMemoryPane(h.client, true, "/a", (key) => key, vi.fn()),
             options,
         );
-        render(<SchedulesTab client={h.client} onOpenSession={() => {}} />, options);
+        render(schedulesView(h.client), options);
         await waitFor(() => expect(memory.result.current.memoryData?.dreamScheduled).toBe(true));
         let resolve!: (value: {
             enabled: boolean;
@@ -240,6 +262,7 @@ describe("shared jobs queries", () => {
             expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true"),
         );
         fireEvent.click(screen.getByRole("switch"));
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionDisable" }));
         await waitFor(() => expect(memory.result.current.memoryData?.dreamScheduled).toBe(false));
         await act(async () =>
             resolve({
@@ -299,11 +322,12 @@ describe("shared jobs queries", () => {
             () => useMemoryPane(h.client, true, "/a", (key) => key, vi.fn()),
             options,
         );
-        render(<SchedulesTab client={h.client} onOpenSession={() => {}} />, options);
+        render(schedulesView(h.client), options);
         await waitFor(() =>
             expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true"),
         );
         fireEvent.click(screen.getByRole("switch"));
+        fireEvent.click(screen.getByRole("button", { name: "schedules.actionDisable" }));
         await waitFor(() =>
             expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false"),
         );
@@ -427,7 +451,7 @@ describe("BotConfigDrawer shared jobs cache", () => {
                     onManageAssociations={() => {}}
                     onOpenConfigView={() => {}}
                 />
-                <SchedulesTab client={client} onOpenSession={() => {}} />
+                {schedulesView(client, true)}
             </>,
             options,
         );
@@ -443,20 +467,23 @@ describe("BotConfigDrawer shared jobs cache", () => {
         const drawer = document.querySelector(".bot-config-drawer") as HTMLElement;
         expect(within(drawer).queryByText("Rev daily")).toBeNull();
         expect(within(drawer).queryByText("Memory consolidation")).toBeNull();
-        const table = document.querySelector(".schedules-table") as HTMLElement;
-        expect(within(table).getByText("Rev daily")).toBeTruthy();
+        const table = document.querySelector(".schedules-list-body") as HTMLElement;
+        expect(within(table).getByText("Eng daily")).toBeTruthy();
+        expect(within(table).queryByText("Rev daily")).toBeNull();
         await waitFor(() => expect(h.listCalls()).toBe(1));
     });
 
-    it("reflects drawer toggles in SchedulesTab and table toggles in the drawer", async () => {
+    it("reflects drawer toggles in SchedulesPane and overview toggles in the drawer", async () => {
         const h = fixture();
         const options = queryWrapper();
         renderDrawerAndTable(h.client, options);
 
         const drawerSwitch = await screen.findByRole("switch", { name: "Eng daily" });
-        const table = document.querySelector(".schedules-table") as HTMLElement;
+        const table = document.querySelector(".schedules-list-body") as HTMLElement;
         await waitFor(() => expect(within(table).getByText("Eng daily")).toBeTruthy());
-        const tableRow = within(table).getByText("Eng daily").closest("tr") as HTMLElement;
+        const tableRow = within(table)
+            .getByText("Eng daily")
+            .closest(".schedule-row") as HTMLElement;
         const tableSwitch = within(tableRow).getByRole("switch");
 
         fireEvent.click(drawerSwitch);

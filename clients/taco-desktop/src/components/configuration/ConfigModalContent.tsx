@@ -21,7 +21,6 @@ import { McpSection } from "../settings/McpSection";
 import type { ModelOption } from "../settings/ModelPicker";
 import { ModelTab } from "../settings/ModelTab";
 import { PermissionsTab } from "../settings/PermissionsTab";
-import { SchedulesTab } from "../settings/SchedulesTab";
 import { UpdatesTab } from "../settings/UpdatesTab";
 import {
     ConfigurationAgentsController,
@@ -31,6 +30,7 @@ import {
     ConfigurationSkillsController,
     ConfigurationToolsController,
 } from "./ConfigurationControllers";
+import { ConfigurationSchedulesController } from "./ConfigurationSchedulesController";
 
 export interface ConfigModalContentProps {
     section: ConfigModalSection;
@@ -186,11 +186,31 @@ export function ConfigModalContent({
             );
         case "schedules":
             return (
-                <div className="config-modal-scroll-section">
-                    <div className="config-modal-scroll-section__inner">
-                        <SchedulesTab client={client} onOpenSession={onOpenWorkSession} />
-                    </div>
-                </div>
+                <ConfigurationSchedulesController
+                    client={client}
+                    mode={modalState.modalMode}
+                    targetCwd={modalState.effectiveTargetCwd}
+                    workspaces={workspaces}
+                    conversations={conversations}
+                    bots={bots}
+                    focusJobId={
+                        modalState.focus?.section === "schedules"
+                            ? modalState.focus.jobId
+                            : undefined
+                    }
+                    focusSeq={
+                        modalState.focus?.section === "schedules" ? modalState.focus.seq : undefined
+                    }
+                    focusOpenOverview={
+                        modalState.focus?.section === "schedules"
+                            ? modalState.focus.openOverview
+                            : undefined
+                    }
+                    openModal={modalState.openModal}
+                    canLocateTarget={modalState.canLocateTarget}
+                    onOpenSession={onOpenWorkSession}
+                    onJumpSection={modalState.setSection}
+                />
             );
         case "models":
             return (

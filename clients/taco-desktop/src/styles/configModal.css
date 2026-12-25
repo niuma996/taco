@@ -236,6 +236,7 @@
 .config-modal-main__content .memory-pane,
 .config-modal-main__content .plugins-pane,
 .config-modal-main__content .channels-pane,
+.config-modal-main__content .schedules-pane,
 .config-modal-main__content .permission-rule-list,
 .config-modal-main__content .memory-detail {
     animation: none;

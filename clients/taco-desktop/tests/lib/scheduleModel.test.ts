@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Job } from "@taco-ai/protocol";
-import { autoDisabled, isAgentJobForTarget } from "../../src/lib/scheduleModel.ts";
+import {
+    autoDisabled,
+    isAgentJobForTarget,
+    isJobForTarget,
+    jobDimension,
+    matchesScheduleQuery,
+    matchesScheduleStatus,
+    sessionStrategyKey,
+} from "../../src/lib/scheduleModel.ts";
 
 function job(over: Partial<Job> = {}): Job {
     return {
@@ -91,5 +99,61 @@ describe("isAgentJobForTarget", () => {
         assert.equal(isAgentJobForTarget(job({ args: {} }), "/repo/a"), false);
         assert.equal(isAgentJobForTarget(job(), "/repo"), false);
         assert.equal(isAgentJobForTarget(job(), "/repo/a/"), false);
+    });
+});
+
+describe("schedule projection", () => {
+    it("classifies builtin, workspace, IM and bot jobs by their actual routing identity", () => {
+        assert.equal(
+            jobDimension(job({ builtin: true, command: "memory.dream", args: {} })),
+            "builtin",
+        );
+        assert.equal(jobDimension(job()), "workspace");
+        assert.equal(jobDimension(job({ args: { workspace: "im://slack/U1/C1" } })), "im");
+        assert.equal(jobDimension(job({ args: { workspace: "bot://eng" } })), "bot");
+        assert.equal(jobDimension(job({ command: "legacy.command", args: {} })), "workspace");
+    });
+
+    it("matches non-builtin target jobs exactly, including legacy commands", () => {
+        assert.equal(isJobForTarget(job({ command: "legacy.command" }), "/repo/a"), true);
+        assert.equal(isJobForTarget(job({ builtin: true }), "/repo/a"), false);
+        assert.equal(isJobForTarget(job({ args: {} }), "/repo/a"), false);
+        assert.equal(isJobForTarget(job(), "/repo"), false);
+    });
+
+    it("filters enabled, disabled and auto-disabled states", () => {
+        assert.equal(matchesScheduleStatus(job(), "all"), true);
+        assert.equal(matchesScheduleStatus(job(), "enabled"), true);
+        assert.equal(matchesScheduleStatus(job({ enabled: false }), "disabled"), true);
+        assert.equal(
+            matchesScheduleStatus(
+                job({ enabled: false, disabled_reason: "disabled after 5 consecutive failure(s)" }),
+                "alert",
+            ),
+            true,
+        );
+        assert.equal(matchesScheduleStatus(job({ enabled: false }), "alert"), false);
+        assert.equal(matchesScheduleStatus(job(), "disabled"), false);
+    });
+
+    it("searches names, prompt, target, command and cron expression case-insensitively", () => {
+        const candidate = job({
+            name: "Daily Research",
+            args: { workspace: "bot://eng", prompt: "Compile Digest" },
+        });
+        for (const query of ["research", "digest", "BOT://ENG", "agent.invoke", "0 9 * * *"]) {
+            assert.equal(matchesScheduleQuery(candidate, query), true, query);
+        }
+        assert.equal(matchesScheduleQuery(candidate, "weekly"), false);
+        assert.equal(matchesScheduleQuery(candidate, "  daily  "), true);
+        assert.equal(matchesScheduleQuery(candidate, ""), true);
+    });
+});
+
+describe("sessionStrategyKey", () => {
+    it("maps pin, new and reuse to shared localized label keys", () => {
+        assert.equal(sessionStrategyKey("pin"), "schedules.strategyPin");
+        assert.equal(sessionStrategyKey("new"), "schedules.strategyNew");
+        assert.equal(sessionStrategyKey("reuse"), "schedules.strategyReuse");
     });
 });

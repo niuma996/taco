@@ -10,7 +10,7 @@ export const BAR_ICON = { size: 16, strokeWidth: 1.7, "aria-hidden": true } as c
 
 type IconButtonSize = "sm" | "md" | "lg" | "xl";
 type IconButtonVariant = "ghost" | "outline";
-export type IconButtonTone = "default" | "danger";
+type IconButtonTone = "default" | "danger";
 
 export interface IconButtonProps extends ComponentPropsWithRef<"button"> {
     /** Accessible name — icon-only buttons have no text, so this is required. */

@@ -10,13 +10,29 @@ import {
     waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScheduleHistoryDialog } from "../../src/components/settings/ScheduleHistoryDialog";
+import { SchedulesHistoryList } from "../../src/components/schedules/SchedulesHistoryList";
 import { useJobHistory } from "../../src/hooks/useJobHistory";
 import { useManagementQuerySync } from "../../src/hooks/useManagementQuerySync";
 import { useWorkDetail } from "../../src/hooks/useWorkDetail";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { invalidateWorkQueries } from "../../src/lib/queries/queryClient";
 import { queryWrapper } from "../helpers/queryWrapper";
+
+function HistoryListHarness(props: {
+    client: TacoClient;
+    job: Job | null;
+    onClose: () => void;
+    onOpenSession: (workspace: string, sessionId: string) => void;
+}) {
+    if (!props.job) return null;
+    return (
+        <SchedulesHistoryList
+            client={props.client}
+            job={props.job}
+            onOpenSession={props.onOpenSession}
+        />
+    );
+}
 
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
@@ -54,13 +70,13 @@ describe("shared job history", () => {
         const h = fixture();
         render(
             <>
-                <ScheduleHistoryDialog
+                <HistoryListHarness
                     client={h.client}
                     job={job}
                     onClose={() => {}}
                     onOpenSession={() => {}}
                 />
-                <ScheduleHistoryDialog
+                <HistoryListHarness
                     client={h.client}
                     job={job}
                     onClose={() => {}}
@@ -181,7 +197,7 @@ describe("shared job history", () => {
         );
         await waitFor(() => expect(reader.result.current?.resultText).toBe("Shared saved answer"));
         render(
-            <ScheduleHistoryDialog
+            <HistoryListHarness
                 client={h.client}
                 job={job}
                 onClose={() => {}}
@@ -245,12 +261,12 @@ describe("shared job history", () => {
         h.workList.mockResolvedValue({ instanceId: "one", active: [], terminal: [work] });
         Object.assign(h.client, { workGet: vi.fn(async () => ({ work, resultText: "Answer" })) });
         const props = { client: h.client, onClose: () => {}, onOpenSession: () => {} };
-        const view = render(<ScheduleHistoryDialog {...props} job={job} />, queryWrapper());
+        const view = render(<HistoryListHarness {...props} job={job} />, queryWrapper());
         await waitFor(() => expect(document.querySelector(".work-item-toggle")).toBeTruthy());
         fireEvent.click(document.querySelector(".work-item-toggle") as HTMLButtonElement);
         expect(await screen.findByText("Answer")).toBeTruthy();
-        view.rerender(<ScheduleHistoryDialog {...props} job={null} />);
-        view.rerender(<ScheduleHistoryDialog {...props} job={job} />);
+        view.rerender(<HistoryListHarness {...props} job={null} />);
+        view.rerender(<HistoryListHarness {...props} job={job} />);
         await waitFor(() => expect(document.querySelector(".work-item-toggle")).toBeTruthy());
         expect(document.querySelector(".work-item-toggle")?.getAttribute("aria-expanded")).toBe(
             "false",

@@ -205,6 +205,9 @@
     --catalog-list-min-width: 20rem;
     --catalog-list-max-width: 30rem;
     --catalog-card-min-width: 12rem;
+    --drawer-width: min(580px, 92vw);
+    --schedules-tabs-min-width: 18rem;
+    --schedule-prompt-max-height: 16rem;
     --list-row-padding: 13px 15px;
     --detail-card-padding: 16px 18px;
     --detail-kv-key-width: 88px;

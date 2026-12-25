@@ -3,6 +3,7 @@ import type { Job, JobScheduleSpec } from "@taco-ai/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useT } from "../../i18n/useI18n.ts";
+import { sessionStrategyKey } from "../../lib/scheduleModel.ts";
 import { Button } from "../ui/Button.tsx";
 import { Callout } from "../ui/Callout.tsx";
 import { FormField } from "../ui/FormField.tsx";
@@ -38,11 +39,7 @@ const SCHEDULE_KIND_OPTIONS = [
     { value: "cron", label: "cron" },
 ] as const;
 
-const SESSION_STRATEGY_OPTIONS = [
-    { value: "pin", label: "pin — fixed dedicated session" },
-    { value: "new", label: "new — fresh session per fire" },
-    { value: "reuse", label: "reuse — continue an existing session" },
-] as const;
+const SESSION_STRATEGY_VALUES = ["pin", "new", "reuse"] as const;
 
 const ARGS_PLACEHOLDER = '{\n  "workspace": "/path/to/repo",\n  "prompt": "…"\n}';
 
@@ -284,7 +281,10 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
                             <Select
                                 value={isImWorkspace ? "reuse" : field.value}
                                 onValueChange={field.onChange}
-                                options={SESSION_STRATEGY_OPTIONS}
+                                options={SESSION_STRATEGY_VALUES.map((value) => ({
+                                    value,
+                                    label: t(sessionStrategyKey(value)),
+                                }))}
                                 disabled={isImWorkspace}
                                 label={t("schedules.fieldSessionStrategy", "Session strategy")}
                             />

@@ -56,15 +56,13 @@ describe("configModalLayout", () => {
             );
         });
 
-        it("separates settings content without overriding schedules or section titles", () => {
+        it("separates settings content without overriding section titles", () => {
             const css = stylesheet("settings.css");
             const tab = ruleBody(css, ".settings-tab");
-            const schedules = ruleBody(css, ".settings-tab.schedules-tab");
 
             assert.match(tab, /display:\s*flex;/);
             assert.match(tab, /flex-direction:\s*column;/);
             assert.match(tab, /gap:\s*var\(--section-gap\);/);
-            assert.match(schedules, /gap:\s*var\(--space-5\);/);
             assert.match(
                 ruleBody(css, ".settings-tab > .settings-tab-desc"),
                 /margin-bottom:\s*0;/,
@@ -79,9 +77,6 @@ describe("configModalLayout", () => {
             );
             assert.equal(ruleBody(css, ".settings-tab h3"), "");
             assert.notEqual(ruleBody(css, ".settings-tab > h3"), "");
-            const scheduleTitle = ruleBody(css, ".schedules-tab-header h3");
-            assert.match(scheduleTitle, /margin:\s*0;/);
-            assert.match(scheduleTitle, /font-weight:\s*var\(--weight-title\);/);
         });
     });
 });
@@ -166,14 +161,24 @@ describe("configStyleAudit", () => {
             );
         });
 
-        it("contains the schedules table in its own horizontal scroller", () => {
-            const css = stylesheet("settings.css");
-            const scroller = ruleBody(css, ".schedules-table-scroll");
+        it("uses tokenized schedule cards inside the responsive catalog layout", () => {
+            const css = stylesheet("schedulesPane.css");
+            const row = ruleBody(css, ".schedule-row");
 
-            assert.match(scroller, /width:\s*100%;/);
-            assert.match(scroller, /min-width:\s*0;/);
-            assert.match(scroller, /overflow-x:\s*auto;/);
-            assert.match(ruleBody(css, ".schedules-table"), /min-width:\s*940px;/);
+            assert.match(row, /border-radius:\s*var\(--r-md\);/);
+            assert.match(row, /background:\s*var\(--bg-tonal\);/);
+            assert.match(ruleBody(css, ".schedule-row.is-selected"), /var\(--selection-bg\)/);
+            assert.doesNotMatch(ruleBody(css, ".schedule-row.is-selected"), /box-shadow/);
+            assert.doesNotMatch(ruleBody(css, ".schedule-status-dot.is-running"), /animation/);
+            assert.doesNotMatch(row, /border-left:/);
+            assert.match(css, /\.schedules-policy-bar\s*\{/);
+            assert.match(css, /\.all-schedules-toolbar\s*\{/);
+            assert.doesNotMatch(css, /\.schedule-group-title/);
+            assert.match(css, /@container configuration \(max-width: 44rem\)/);
+            assert.match(
+                stylesheet("catalogLayout.css"),
+                /@container configuration \(max-width: 44rem\)/,
+            );
         });
 
         it("aligns policy strips and modal scope tabs with the content gutter", () => {

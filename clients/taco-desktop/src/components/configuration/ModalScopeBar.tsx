@@ -158,7 +158,7 @@ export function ModalScopeBar({
                             </Button>
                         )}
 
-                        {targetCwd && onManageAssociations && (
+                        {section !== "schedules" && targetCwd && onManageAssociations && (
                             <Button
                                 size="sm"
                                 variant="default"

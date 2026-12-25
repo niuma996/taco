@@ -1,10 +1,3 @@
-import type { ReactElement } from "react";
-import { queryWrapper } from "../../helpers/queryWrapper";
-/**
- * SchedulesTab — list vs action error separation: a successful list refresh
- * must not clear a sticky action error, and the two banners stay independent.
- */
-
 import type { Job } from "@taco-ai/protocol";
 import {
     act,
@@ -13,12 +6,37 @@ import {
     render as renderWithoutQueries,
     screen,
     waitFor,
-    within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SchedulesTab } from "../../../src/components/settings/SchedulesTab";
 import type { TacoClient } from "../../../src/lib/clients/tacoClient";
+import { SchedulesPane } from "../../../src/views/SchedulesPane";
+import { queryWrapper } from "../../helpers/queryWrapper";
+
+/** SchedulesPane — list vs action error separation: a successful list refresh must not clear a sticky action error. */
+
+function SchedulesPaneHarness({
+    client,
+    onOpenSession,
+}: {
+    client: TacoClient;
+    onOpenSession: (workspace: string, sessionId: string) => void;
+}) {
+    return (
+        <SchedulesPane
+            client={client}
+            mode="workspace"
+            targetCwd="/tmp/repo"
+            targetLabel="repo"
+            targets={{ "/tmp/repo": { label: "repo", detail: "/tmp/repo" } }}
+            canLocateJob={() => true}
+            onOpenSession={onOpenSession}
+            onLocateJob={noop}
+            onJumpSection={noop}
+        />
+    );
+}
 
 function render(ui: ReactElement) {
     return renderWithoutQueries(ui, queryWrapper());
@@ -113,7 +131,7 @@ async function fillValidCreateDraft(user: ReturnType<typeof userEvent.setup>, na
     });
 }
 
-describe("SchedulesTab — listError vs actionError separation", () => {
+describe("SchedulesPane — listError vs actionError separation", () => {
     it("renders listError when initial list fails, and clears it after a successful refresh", async () => {
         let attempts = 0;
         const listJobs = () => {
@@ -122,7 +140,7 @@ describe("SchedulesTab — listError vs actionError separation", () => {
             return Promise.resolve({ jobs: [sampleJob("seeded")] });
         };
         const client = makeClient({ list: listJobs });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
         // First effect run fails; the banner shows the daemon error.
         await waitFor(() => {
             expect(screen.getByText("daemon unreachable")).toBeTruthy();
@@ -137,7 +155,7 @@ describe("SchedulesTab — listError vs actionError separation", () => {
         // the React refresh by re-rendering with the same client and
         // waiting for the effect to fire again.
         cleanup();
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
         await waitFor(() => {
             expect(screen.queryByText("daemon unreachable")).toBeNull();
         });
@@ -155,7 +173,7 @@ describe("SchedulesTab — listError vs actionError separation", () => {
             list: () => Promise.resolve({ jobs: [] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
             expect(screen.getByText("schedules.empty")).toBeTruthy();
@@ -187,14 +205,14 @@ describe("SchedulesTab — listError vs actionError separation", () => {
             update: () => Promise.reject(new Error("boom")),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-1")).toBeTruthy();
+            expect(screen.getAllByText("row-1").length).toBeGreaterThan(0);
         });
         // Toggle the row's enabled switch → triggers jobs.update →
         // rejection lands in the global actionError bucket.
-        const toggle = screen.getByLabelText("schedules.toggleAria");
+        const toggle = screen.getByRole("switch", { name: /schedules.toggleAria/ });
         await user.click(toggle);
 
         await waitFor(() => {
@@ -218,7 +236,7 @@ describe("SchedulesTab — listError vs actionError separation", () => {
             create: () => Promise.reject(new Error("bad schedule")),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         // listError surfaces immediately on mount.
         await waitFor(() => {
@@ -248,10 +266,10 @@ describe("SchedulesTab — listError vs actionError separation", () => {
             list: () => Promise.resolve({ jobs: [sampleJob("row-x")] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-x")).toBeTruthy();
+            expect(screen.getAllByText("row-x").length).toBeGreaterThan(0);
         });
 
         // 1. Open the create dialog, submit, fail. Error shows.
@@ -278,7 +296,7 @@ describe("SchedulesTab — listError vs actionError separation", () => {
     });
 });
 
-describe("SchedulesTab — modal add / edit flow", () => {
+describe("SchedulesPane — modal add / edit flow", () => {
     it("opens the create dialog and submits the form to jobs.create", async () => {
         const createSpy = vi.fn(({ job }: Record<string, unknown>) =>
             Promise.resolve({ job: { id: "new", ...(job as object) } }),
@@ -288,7 +306,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
             list: () => Promise.resolve({ jobs: [] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
             expect(screen.getByText("schedules.empty")).toBeTruthy();
@@ -347,7 +365,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
             list: () => Promise.resolve({ jobs: [] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
         await waitFor(() => {
             expect(screen.getByText("schedules.empty")).toBeTruthy();
         });
@@ -374,10 +392,10 @@ describe("SchedulesTab — modal add / edit flow", () => {
             update: updateSpy,
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-x")).toBeTruthy();
+            expect(screen.getAllByText("row-x").length).toBeGreaterThan(0);
         });
 
         // Click the row's Edit button — labelled with the i18n key —
@@ -426,7 +444,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
                 [method]: saveSpy,
             });
             const user = userEvent.setup({ delay: null });
-            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
             if (method === "create") {
                 await openAddDialog(user);
                 await fillValidCreateDraft(user, "Retry draft");
@@ -483,7 +501,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
             );
             const client = makeClient({ create });
             const user = userEvent.setup({ delay: null });
-            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
             await openAddDialog(user);
             await fillValidCreateDraft(user, "Old draft");
             await user.click(screen.getByRole("button", { name: "schedules.actionCreate" }));
@@ -512,7 +530,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
             list: () => Promise.resolve({ jobs: [] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await openAddDialog(user);
         // Fill a valid draft so cancel still preserves the form's
@@ -538,7 +556,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
             list: () => Promise.resolve({ jobs: [] }),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await openAddDialog(user);
         await user.type(screen.getByLabelText("schedules.fieldName"), "scratch");
@@ -576,10 +594,10 @@ describe("SchedulesTab — modal add / edit flow", () => {
             runNow: () => Promise.reject(new Error("daemon crash")),
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-1")).toBeTruthy();
+            expect(screen.getAllByText("row-1").length).toBeGreaterThan(0);
         });
 
         // Click the row's Run now button. The catch block in the
@@ -592,7 +610,7 @@ describe("SchedulesTab — modal add / edit flow", () => {
     });
 });
 
-describe("SchedulesTab — delete confirmation", () => {
+describe("SchedulesPane — delete confirmation", () => {
     it("deletes the job only after confirming in the shared dialog", async () => {
         const deleteSpy = vi.fn(() => Promise.resolve({ deleted: true }));
         const client = makeClient({
@@ -600,10 +618,10 @@ describe("SchedulesTab — delete confirmation", () => {
             delete: deleteSpy,
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-1")).toBeTruthy();
+            expect(screen.getAllByText("row-1").length).toBeGreaterThan(0);
         });
 
         // Deleting a schedule discards its run history, so the row button
@@ -627,10 +645,10 @@ describe("SchedulesTab — delete confirmation", () => {
             delete: deleteSpy,
         });
         const user = userEvent.setup({ delay: null });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
         await waitFor(() => {
-            expect(screen.getByText("row-1")).toBeTruthy();
+            expect(screen.getAllByText("row-1").length).toBeGreaterThan(0);
         });
 
         await user.click(screen.getByRole("button", { name: "schedules.actionDelete" }));
@@ -642,11 +660,11 @@ describe("SchedulesTab — delete confirmation", () => {
                 screen.queryByRole("button", { name: "schedules.actionDeleteConfirm" }),
             ).toBeNull();
         });
-        expect(screen.getByText("row-1")).toBeTruthy();
+        expect(screen.getAllByText("row-1").length).toBeGreaterThan(0);
     });
 });
 
-describe("SchedulesTab — built-in jobs", () => {
+describe("SchedulesPane — built-in jobs", () => {
     function builtinJob(overrides: Partial<Job> = {}): Job {
         return {
             id: "memory-dream",
@@ -671,9 +689,11 @@ describe("SchedulesTab — built-in jobs", () => {
 
     it("shows the built-in badge and summary, and a disabled delete action", async () => {
         const client = makeClient({ list: () => Promise.resolve({ jobs: [builtinJob()] }) });
-        render(<SchedulesTab client={client} onOpenSession={noop} />);
+        render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
 
-        await waitFor(() => expect(screen.getByText("schedules.builtin")).toBeTruthy());
+        await waitFor(() =>
+            expect(screen.getAllByText("schedules.builtin").length).toBeGreaterThan(0),
+        );
         expect(screen.getByText(/1 consolidated/)).toBeTruthy();
 
         // The delete control stays on the row so every row carries the
@@ -687,7 +707,7 @@ describe("SchedulesTab — built-in jobs", () => {
     it("shows the hover label for a row action, including the disabled one", async () => {
         const user = userEvent.setup({ delay: null });
         render(
-            <SchedulesTab
+            <SchedulesPaneHarness
                 client={makeClient({
                     list: () =>
                         Promise.resolve({
@@ -701,13 +721,11 @@ describe("SchedulesTab — built-in jobs", () => {
             />,
         );
 
-        await waitFor(() => expect(screen.getByText("row-1")).toBeTruthy());
+        await waitFor(() => expect(screen.getAllByText("row-1").length).toBeGreaterThan(0));
 
-        const row = screen.getByText("row-1").closest("tr");
+        const row = screen.getByRole("button", { name: /row-1/ }).closest(".schedule-row");
         expect(row).toBeTruthy();
-        await user.hover(
-            within(row as HTMLElement).getByRole("button", { name: "schedules.actionEdit" }),
-        );
+        await user.hover(screen.getByRole("button", { name: "schedules.actionEdit" }));
         await waitFor(() => {
             expect(document.querySelector(".ui-tooltip")?.textContent).toBe("schedules.actionEdit");
         });
@@ -716,13 +734,12 @@ describe("SchedulesTab — built-in jobs", () => {
         // tooltip trigger is the wrapper around it — the hint has to
         // still show, because it is the only place that says why the
         // built-in job cannot be deleted.
-        const builtinRow = screen.getByText("builtin-1").closest("tr");
+        const builtinRow = screen
+            .getByRole("button", { name: /builtin-1/ })
+            .closest(".schedule-row");
         expect(builtinRow).toBeTruthy();
-        await user.hover(
-            within(builtinRow as HTMLElement).getByRole("button", {
-                name: "schedules.deleteDisabled",
-            }),
-        );
+        await user.click(screen.getByRole("button", { name: /builtin-1/ }));
+        await user.hover(screen.getByRole("button", { name: "schedules.deleteDisabled" }));
         await waitFor(() => {
             expect(document.querySelector(".ui-tooltip")?.textContent).toBe(
                 "schedules.deleteDisabled",
@@ -732,7 +749,7 @@ describe("SchedulesTab — built-in jobs", () => {
 
     it("shows when the job last ran, and 'never' for a job that has not", async () => {
         const { container } = render(
-            <SchedulesTab
+            <SchedulesPaneHarness
                 client={makeClient({
                     list: () =>
                         Promise.resolve({
@@ -747,7 +764,7 @@ describe("SchedulesTab — built-in jobs", () => {
         );
 
         await waitFor(() => expect(screen.getByText("ran")).toBeTruthy());
-        const cells = container.querySelectorAll(".schedules-cell-lastrun");
+        const cells = container.querySelectorAll(".schedule-summary-last-run");
         expect(cells.length).toBe(2);
         // The i18n stub returns the key, so an empty "never" cell is
         // exactly the key. Rows sort by name, so "fresh" comes first.
@@ -758,7 +775,7 @@ describe("SchedulesTab — built-in jobs", () => {
 
     it("explains why the scheduler turned the job off by itself", async () => {
         render(
-            <SchedulesTab
+            <SchedulesPaneHarness
                 client={makeClient({
                     list: () =>
                         Promise.resolve({
@@ -783,39 +800,38 @@ describe("SchedulesTab — built-in jobs", () => {
             />,
         );
 
-        await waitFor(() => expect(screen.getByText("failed")).toBeTruthy());
+        await waitFor(() => expect(screen.getAllByText("failed").length).toBeGreaterThan(0));
         // The reason is a warning marker on the row, not a paragraph —
         // written out it wrapped the cell and stretched the row.
         expect(screen.getByLabelText("schedules.autoDisabledFailures")).toBeTruthy();
         expect(screen.getByLabelText("schedules.autoDisabledMaxRuns")).toBeTruthy();
     });
 
-    describe("SchedulesTab — shared primitive layout", () => {
+    describe("SchedulesPane — shared primitive layout", () => {
         it("shows the empty state when no schedule is registered", async () => {
-            render(<SchedulesTab client={makeClient()} onOpenSession={noop} />);
+            render(<SchedulesPaneHarness client={makeClient()} onOpenSession={noop} />);
             await waitFor(() => {
                 expect(screen.getByText("schedules.empty")).toBeTruthy();
             });
             expect(document.querySelector(".ui-empty-box")).not.toBeNull();
         });
 
-        it("contains the wide table in its own horizontal scroller", async () => {
+        it("renders the catalog split pane without the legacy wide table", async () => {
             const { container } = render(
-                <SchedulesTab client={makeClient()} onOpenSession={noop} />,
+                <SchedulesPaneHarness client={makeClient()} onOpenSession={noop} />,
             );
             await waitFor(() => {
                 expect(screen.getByText("schedules.empty")).toBeTruthy();
             });
-            expect(
-                container.querySelector(".schedules-table-scroll > table.schedules-table"),
-            ).not.toBeNull();
+            expect(container.querySelector(".catalog-pane .catalog-list")).not.toBeNull();
+            expect(container.querySelector("table.schedules-table")).toBeNull();
         });
 
         it("shows the list failure as an alert callout", async () => {
             const client = makeClient({
                 list: () => Promise.reject(new Error("daemon unreachable")),
             });
-            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
             const alert = await screen.findByRole("alert");
             expect(alert.className).toContain("ui-callout--warn");
             expect(alert.textContent).toContain("daemon unreachable");
@@ -828,11 +844,11 @@ describe("SchedulesTab — built-in jobs", () => {
                         jobs: [{ ...sampleJob("builtin-1"), builtin: true }],
                     }),
             });
-            render(<SchedulesTab client={client} onOpenSession={noop} />);
+            render(<SchedulesPaneHarness client={client} onOpenSession={noop} />);
             await waitFor(() => {
-                expect(screen.getByText("schedules.builtin")).toBeTruthy();
+                expect(screen.getAllByText("schedules.builtin").length).toBeGreaterThan(0);
             });
-            expect(screen.getByText("schedules.builtin").className).toContain("ui-badge");
+            expect(screen.getAllByText("schedules.builtin")[0]?.className).toContain("ui-badge");
         });
     });
 });

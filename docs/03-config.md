@@ -478,6 +478,16 @@ layer. See the
 [protocol's source-layer contract](sidecar-protocol.md)
 for RPC scopes and memory inheritance.
 
+### Scheduled jobs
+
+Scheduled jobs live in the first configuration-modal group and bind to the actual execution target: a workspace, an IM conversation, or a bot. Taco matches `args.workspace` exactly; jobs are not inherited from associated directories, a parent repository, or other conversations, and never fan out implicitly to new targets.
+
+**Current target** combines target-owned jobs with global built-ins. **Target only** restricts the list to the selected directory, IM conversation, or bot. **Built-in** shows the application-wide `memory-dream` singleton. Built-in jobs cannot be deleted, and disabling one requires confirmation because it affects every target.
+
+**Machine overview** preserves machine-wide management with dimension, status, and text filters, plus disable, delete, and locate actions. Jobs whose directory or conversation is no longer registered remain visible as orphans: they can be disabled or deleted in place, but locating them never falls back to another workspace.
+
+The detail pane includes recent runs, Work results, and session navigation inline. Creation and editing still support cron expressions, fixed intervals, commands, and argument objects. Editing one job never changes jobs belonging to another target.
+
 ### External subagent setup
 
 | Runtime | Prerequisites | Runtime configuration |

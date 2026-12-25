@@ -43,13 +43,13 @@ const GROUP_1_ITEMS: readonly NavItemDef[] = [
     { section: "skills", icon: Sparkles, labelKey: "activity.skills" },
     { section: "memory", icon: Brain, labelKey: "activity.memory" },
     { section: "tools", icon: Wrench, labelKey: "activity.tools" },
+    { section: "schedules", icon: CalendarClock, labelKey: "activity.schedules" },
 ];
 
 const GROUP_2_ITEMS: readonly NavItemDef[] = [
     { section: "mcp", icon: ServerCog, labelKey: "activity.mcp" },
     { section: "plugins", icon: Puzzle, labelKey: "activity.plugins" },
     { section: "channels", icon: MessagesCircle, labelKey: "activity.channels" },
-    { section: "schedules", icon: CalendarClock, labelKey: "activity.schedules" },
 ];
 
 const GROUP_3_ITEMS: readonly NavItemDef[] = [

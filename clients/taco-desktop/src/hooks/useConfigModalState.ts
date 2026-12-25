@@ -28,18 +28,31 @@ export type ConfigModalSection =
     | "appearance"
     | "debug";
 
-interface ConfigModalFocus {
-    section: "agents" | "skills";
-    scope: ConfigurationScope;
-    dir?: string;
-    seq: number;
-}
+type ConfigModalFocus =
+    | {
+          section: "agents" | "skills";
+          scope: ConfigurationScope;
+          dir?: string;
+          seq: number;
+      }
+    | {
+          section: "schedules";
+          jobId?: string;
+          openOverview?: boolean;
+          seq: number;
+      };
+
+type ConfigModalFocusRequest = ConfigModalFocus extends infer Focus
+    ? Focus extends { seq: number }
+        ? Omit<Focus, "seq">
+        : never
+    : never;
 
 interface ConfigModalOpenOptions {
     section: ConfigModalSection;
     mode?: WorkspaceMode;
     targetCwd?: string;
-    focus?: Omit<ConfigModalFocus, "seq">;
+    focus?: ConfigModalFocusRequest;
 }
 
 export function configSectionGroup(section: ConfigModalSection): 1 | 2 | 3 {
@@ -47,16 +60,12 @@ export function configSectionGroup(section: ConfigModalSection): 1 | 2 | 3 {
         section === "agents" ||
         section === "skills" ||
         section === "memory" ||
-        section === "tools"
+        section === "tools" ||
+        section === "schedules"
     ) {
         return 1;
     }
-    if (
-        section === "mcp" ||
-        section === "plugins" ||
-        section === "channels" ||
-        section === "schedules"
-    ) {
+    if (section === "mcp" || section === "plugins" || section === "channels") {
         return 2;
     }
     return 3;
@@ -86,6 +95,8 @@ export interface ConfigModalState {
     section: ConfigModalSection;
     modalMode: WorkspaceMode;
     targetOptions: ConfigurationTargetOption[];
+    /** True when targetCwd is selectable for `mode` in this modal (excludes hidden worktrees). */
+    canLocateTarget: (mode: WorkspaceMode, targetCwd: string) => boolean;
     effectiveTargetCwd: string | undefined;
     isDiverged: boolean;
     focus: ConfigModalFocus | null;
@@ -151,6 +162,11 @@ export function useConfigModalState({
     );
 
     const targetOptions = optionsByMode[modalMode];
+    const canLocateTarget = useCallback(
+        (mode: WorkspaceMode, targetCwd: string) =>
+            optionsByMode[mode].some((option) => option.value === targetCwd),
+        [optionsByMode],
+    );
 
     const resolveTargetForMode = useCallback(
         (
@@ -277,6 +293,7 @@ export function useConfigModalState({
         section,
         modalMode,
         targetOptions,
+        canLocateTarget,
         effectiveTargetCwd,
         isDiverged,
         focus,

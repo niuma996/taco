@@ -28,6 +28,7 @@ const modalState: ConfigModalState = {
     section: "debug",
     modalMode: "workspace",
     targetOptions: [],
+    canLocateTarget: () => false,
     effectiveTargetCwd: "/repo",
     isDiverged: false,
     focus: null,

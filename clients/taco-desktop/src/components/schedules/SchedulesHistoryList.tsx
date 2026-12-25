@@ -1,33 +1,18 @@
-/**
- * ScheduleHistoryDialog — one job's recent runs joining jobs.history (scheduler fire: accepted/failed/timed out) with work.list({jobId}) outcome (turn result can arrive after a fire timeout).
- * Answer text fetched only when row opened; both sources re-read on every work.changed while open.
- */
-
 import { type Job, type JobHistoryEntry, WORK_REASON_MERGED } from "@taco-ai/protocol";
 import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { useJobHistory } from "../../hooks/useJobHistory";
 import { useNow } from "../../hooks/useNow";
 import { useWorkDetail } from "../../hooks/useWorkDetail";
-import { useT, useUiLanguage } from "../../i18n/useI18n.ts";
-import type { TacoClient } from "../../lib/clients/tacoClient.ts";
+import { useT, useUiLanguage } from "../../i18n/useI18n";
+import type { TacoClient } from "../../lib/clients/tacoClient";
 import { formatRelativeTime } from "../../lib/relativeTime";
 import { formatDreamFailureReason, type RunState, runState } from "../../lib/scheduleHistory";
-import { Badge, type BadgeTone } from "../ui/Badge.tsx";
-import { Callout } from "../ui/Callout.tsx";
-import { EmptyState } from "../ui/EmptyState.tsx";
-import { IconButton } from "../ui/IconButton.tsx";
-import { Modal } from "../ui/Modal.tsx";
-import { Tooltip } from "../ui/Tooltip.tsx";
-
-export interface ScheduleHistoryDialogProps {
-    client: TacoClient;
-    /** The job whose runs to show; `null` keeps the dialog closed. */
-    job: Job | null;
-    onClose: () => void;
-    /** Open the session a run happened in. */
-    onOpenSession: (workspace: string, sessionId: string) => void;
-}
+import { Badge, type BadgeTone } from "../ui/Badge";
+import { Callout } from "../ui/Callout";
+import { EmptyState } from "../ui/EmptyState";
+import { IconButton } from "../ui/IconButton";
+import { Tooltip } from "../ui/Tooltip";
 
 const RUN_TONE: Record<RunState, BadgeTone> = {
     running: "neutral",
@@ -40,7 +25,6 @@ const RUN_TONE: Record<RunState, BadgeTone> = {
     timedOutRunning: "warn",
 };
 
-/** Wall-clock length of a finished entry, or undefined while it runs. */
 function entryDurationMs(entry: JobHistoryEntry): number | undefined {
     if (!entry.ended_at) return undefined;
     const ms = Date.parse(entry.ended_at) - Date.parse(entry.started_at);
@@ -55,20 +39,23 @@ function formatDuration(ms: number): string {
     return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
 }
 
-export function ScheduleHistoryDialog({
+export function SchedulesHistoryList({
     client,
     job,
-    onClose,
     onOpenSession,
-}: ScheduleHistoryDialogProps) {
+}: {
+    client: TacoClient;
+    job: Job;
+    onOpenSession: (workspace: string, sessionId: string) => void;
+}) {
     const { t } = useT();
     const lng = useUiLanguage();
     const nowMs = useNow();
-    const jobId = job?.id;
+    const jobId = job.id;
     const { history, works, error } = useJobHistory(client, jobId);
     const [selection, setSelection] = useState({ jobId, workId: null as string | null });
     if (selection.jobId !== jobId) setSelection({ jobId, workId: null });
-    const expanded = selection.jobId === jobId && jobId !== undefined ? selection.workId : null;
+    const expanded = selection.jobId === jobId ? selection.workId : null;
     const expandedRevision = expanded === null ? undefined : works.get(expanded)?.revision;
     const detail = useWorkDetail(client, expanded, expandedRevision);
 
@@ -121,11 +108,6 @@ export function ScheduleHistoryDialog({
                             {duration !== undefined ? formatDuration(duration) : ""}
                         </span>
                     </button>
-                    {/* The note rides on the same line as the timestamp so
-                        every collapsed run is the same height; the full
-                        text is in the title and in the expanded row. The
-                        slot is always there — a run with no note would
-                        otherwise pull its status tag out of the column. */}
                     <span className="work-item-reason" title={note}>
                         {note}
                     </span>
@@ -153,7 +135,6 @@ export function ScheduleHistoryDialog({
                         </Badge>
                     </div>
                 </div>
-
                 {isOpen && (
                     <div className="work-item-detail">
                         {shown === undefined ? (
@@ -181,12 +162,8 @@ export function ScheduleHistoryDialog({
     };
 
     return (
-        <Modal
-            open={job !== null}
-            onClose={onClose}
-            title={t("schedules.history.title", { name: job?.name ?? "" })}
-            className="schedule-history-modal"
-        >
+        <section className="schedules-history-inline" aria-label={t("schedules.detailHistory")}>
+            <h3>{t("schedules.detailHistory")}</h3>
             {error ? (
                 <Callout tone="warn" role="alert">
                     {error}
@@ -196,8 +173,8 @@ export function ScheduleHistoryDialog({
             ) : history.length === 0 ? (
                 <EmptyState title={t("schedules.history.empty")} />
             ) : (
-                <ul className="work-list">{history.map(renderEntry)}</ul>
+                <ul className="work-list">{history.slice(0, 20).map(renderEntry)}</ul>
             )}
-        </Modal>
+        </section>
     );
 }

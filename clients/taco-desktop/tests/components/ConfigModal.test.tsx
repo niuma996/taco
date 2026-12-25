@@ -1,5 +1,5 @@
 import type { BotProfile, ImConversationEntry } from "@taco-ai/protocol";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +88,19 @@ function ConfigModalHarness({
             >
                 Open Config
             </button>
+            <button
+                type="button"
+                onClick={() =>
+                    state.openModal({
+                        section: "schedules",
+                        mode: "im",
+                        targetCwd: "im://slack/U1/C1",
+                        focus: { section: "schedules", jobId: "job-1" },
+                    })
+                }
+            >
+                Locate Schedule
+            </button>
             <ConfigModal
                 state={state}
                 outerMode={outerMode}
@@ -95,9 +108,13 @@ function ConfigModalHarness({
                 hasUpdateBadge
                 hasUnsavedChanges={dirty}
                 onDiscardUnsaved={() => setDirty(false)}
+                onManageAssociations={() => {}}
                 renderSection={(section) => (
                     <div data-testid="active-section">
                         {section}|{state.modalMode}|{state.effectiveTargetCwd ?? "none"}
+                        {state.focus?.section === "schedules"
+                            ? `|${state.focus.jobId ?? "none"}`
+                            : ""}
                         <button type="button" onClick={() => setNestedOpen(true)}>
                             Open Sub-Modal
                         </button>
@@ -116,6 +133,23 @@ function ConfigModalHarness({
 }
 
 describe("ConfigModal & useConfigModalState", () => {
+    it("canLocateTarget follows the modal's selectable target set and excludes hidden worktrees", () => {
+        const { result } = renderHook(() =>
+            useConfigModalState({
+                outerMode: "workspace",
+                outerTargetCwd: "/repo/taco",
+                workspaces,
+                hiddenWorkspaceCwds: new Set(["/repo/wt-hidden"]),
+                conversations,
+                bots,
+            }),
+        );
+        expect(result.current.canLocateTarget("workspace", "/repo/taco")).toBe(true);
+        expect(result.current.canLocateTarget("workspace", "/repo/wt-hidden")).toBe(false);
+        expect(result.current.canLocateTarget("workspace", "/removed")).toBe(false);
+        expect(result.current.canLocateTarget("im", "im://slack/U1/C1")).toBe(true);
+    });
+
     it("snapshots outer mode on open, decouples internal mode switches, and syncs back with outer", async () => {
         const user = userEvent.setup({ delay: null });
         render(<ConfigModalHarness />);
@@ -159,6 +193,25 @@ describe("ConfigModal & useConfigModalState", () => {
         // Switch to Group 3 (Models)
         await user.click(screen.getByRole("button", { name: "configModal.navModels" }));
         expect(screen.queryByRole("radiogroup", { name: "workspaceMode.label" })).toBeNull();
+    });
+
+    it("keeps schedules in the scoped group and atomically applies target and job focus", async () => {
+        const user = userEvent.setup({ delay: null });
+        render(<ConfigModalHarness />);
+
+        await user.click(screen.getByRole("button", { name: "Locate Schedule" }));
+        expect(screen.getByTestId("active-section").textContent).toContain(
+            "schedules|im|im://slack/U1/C1|job-1",
+        );
+        expect(screen.getByRole("radiogroup", { name: "workspaceMode.label" })).toBeDefined();
+        expect(screen.getByRole("combobox", { name: "configScope.targetLabel" })).toBeDefined();
+        expect(screen.queryByRole("button", { name: "configModal.manageAssociations" })).toBeNull();
+        expect(screen.getByTestId("outer-state").textContent).toBe("workspace|/repo/taco");
+
+        await user.click(screen.getByRole("button", { name: "activity.agents" }));
+        expect(
+            screen.getByRole("button", { name: "configModal.manageAssociations" }),
+        ).toBeDefined();
     });
 
     it("hides the target dropdown on tools + workspace and provides jump shortcuts", async () => {
