@@ -104,6 +104,9 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ^2.0.0
         version: 2.10.1
+      croner:
+        specifier: ^9.0.0
+        version: 9.1.0
       i18next:
         specifier: ^26.3.6
         version: 26.7.2(typescript@7.0.2)

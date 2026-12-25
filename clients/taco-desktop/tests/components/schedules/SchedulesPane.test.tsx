@@ -1,5 +1,6 @@
 import type { Job } from "@taco-ai/protocol";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TacoClient } from "../../../src/lib/clients/tacoClient";
 import { SchedulesPane } from "../../../src/views/SchedulesPane";
@@ -218,5 +219,61 @@ describe("SchedulesPane", () => {
             />,
         );
         expect(await screen.findByText("schedules.overviewTitle")).toBeTruthy();
+    });
+
+    it("shows next_run_at and offers re-enable or raise-limit actions for auto-disabled jobs", async () => {
+        const h = fixture();
+        h.jobs.push(
+            makeJob("job-broken", "Broken daily", {
+                enabled: false,
+                disabled_reason: "disabled after 5 consecutive failure(s)",
+                consecutive_failures: 5,
+                next_run_at: undefined,
+            }),
+            makeJob("job-done", "Finished once", {
+                enabled: false,
+                disabled_reason: "completed 1 of 1 scheduled run(s)",
+                run_count: 1,
+                max_runs: 1,
+            }),
+            makeJob("job-next", "Scheduled daily", {
+                next_run_at: new Date(Date.now() + 3600_000).toISOString(),
+            }),
+        );
+        renderPane(h.client, { focusJobId: "job-next" });
+
+        expect(await screen.findByText("schedules.nextRunLabel")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "schedules.reenableAction" })).toBeNull();
+        const nextRow = screen
+            .getAllByText("Scheduled daily")
+            .find((el) => el.classList.contains("schedule-summary-title"))
+            ?.closest(".schedule-summary");
+        expect(nextRow?.querySelector(".schedule-summary-last-run")?.textContent).toBe(
+            "schedules.nextRun",
+        );
+
+        fireEvent.click(await screen.findByRole("button", { name: /Broken daily/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "schedules.reenableAction" }));
+        await waitFor(() =>
+            expect(h.jobs.find((job) => job.id === "job-broken")?.enabled).toBe(true),
+        );
+
+        fireEvent.click(await screen.findByRole("button", { name: /Finished once/ }));
+        fireEvent.click(
+            await screen.findByRole("button", { name: "schedules.raiseMaxRunsAction" }),
+        );
+        expect(await screen.findByText("schedules.editTitle")).toBeTruthy();
+        // Caps auto-open the advanced section; picking custom pre-fills run_count + 1.
+        expect(
+            await screen.findByRole("combobox", { name: "schedules.fieldMaxRuns" }),
+        ).toBeTruthy();
+        const user = userEvent.setup({ delay: null });
+        await user.click(screen.getByRole("combobox", { name: "schedules.fieldMaxRuns" }));
+        await user.click(
+            await screen.findByRole("option", { name: "schedules.maxRunsMode.custom" }),
+        );
+        expect(
+            (screen.getByLabelText("schedules.fieldMaxRunsCustom") as HTMLInputElement).value,
+        ).toBe("2");
     });
 });

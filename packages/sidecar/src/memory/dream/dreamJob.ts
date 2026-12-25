@@ -3,11 +3,11 @@
  * Walks projects/<hash>/ dirs directly via LocalMemoryStore.openByKey (one-way hash); store instance differs from live sessions so in-process ordering can't serialize writes — dream lock + CAS protect against extractor/UI overwrites.
  */
 
+import { parseMemoryDreamArgs } from "@taco-ai/protocol";
 import { readGlobalConfig } from "../../config/config.ts";
 import { createLogger } from "../../lib/logger.ts";
 import type { ProviderKeyStore } from "../../runtime/models/providerKeyStore.ts";
 import type { Api, Model, Models } from "../../runtime/pi/types.ts";
-import { parseMemoryDreamArgs } from "../../scheduler/builtinJobs.ts";
 import type { BuiltinJobHandler } from "../../scheduler/dispatcher.ts";
 import { LocalMemoryStore } from "../local/store.ts";
 import { cleanupArchivedTopics } from "./cleanup.ts";

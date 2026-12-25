@@ -1,18 +1,28 @@
 import type { Job, JobScheduleSpec, SessionStrategy } from "@taco-ai/protocol";
-import type { FieldErrors, Resolver } from "react-hook-form";
+import {
+    type DreamOptionsDraft,
+    dreamArgsToDraft,
+    dreamDraftToArgs,
+} from "../../lib/dreamDraft.ts";
+import {
+    DEFAULT_CRON_EXPR,
+    editorToSchedule,
+    type ScheduleEditorState,
+    scheduleToEditor,
+} from "../../lib/scheduleSpecDraft.ts";
+
+export type ScheduleFormKind = "agent" | "builtinDream" | "legacy";
 
 export interface ScheduleDraft {
     name: string;
-    scheduleKind: JobScheduleSpec["kind"];
-    intervalMs: string;
-    cronExpr: string;
-    cronTz: string;
-    command: string;
-    argsJson: string;
+    prompt: string;
+    scheduleSpec: ScheduleEditorState;
+    dream: DreamOptionsDraft;
     enabled: boolean;
     run_on_startup: boolean;
     sessionStrategy: SessionStrategy;
     maxRunsInput: string;
+    maxConsecutiveFailuresInput: string;
 }
 
 export interface ScheduleSubmit {
@@ -25,79 +35,111 @@ export interface ScheduleSubmit {
     sessionStrategy: SessionStrategy;
     /** Omitted entirely when the field is empty (unlimited). */
     max_runs?: number;
+    max_consecutive_failures?: number;
+}
+
+export function formKindFor(job?: Job): ScheduleFormKind {
+    if (job?.builtin === true) return "builtinDream";
+    if (job && job.command !== "agent.invoke") return "legacy";
+    return "agent";
 }
 
 export function scheduleDefaults(job?: Job): ScheduleDraft {
+    const defaultSchedule: JobScheduleSpec = { kind: "cron", expr: DEFAULT_CRON_EXPR };
+    const prompt = typeof job?.args.prompt === "string" ? job.args.prompt : "";
     return {
         name: job?.name ?? "",
-        scheduleKind: job?.schedule.kind ?? "interval",
-        intervalMs: job?.schedule.kind === "interval" ? String(job.schedule.ms) : "60000",
-        cronExpr: job?.schedule.kind === "cron" ? job.schedule.expr : "*/5 * * * *",
-        cronTz: job?.schedule.kind === "cron" ? (job.schedule.tz ?? "") : "",
-        command: job?.command ?? "agent.invoke",
-        argsJson: job ? JSON.stringify(job.args, null, 2) : "",
+        prompt,
+        scheduleSpec: scheduleToEditor(job?.schedule ?? defaultSchedule),
+        dream: dreamArgsToDraft(job?.builtin === true ? (job.args ?? {}) : {}),
         enabled: job?.enabled ?? true,
         run_on_startup: job?.run_on_startup ?? false,
-        sessionStrategy: job?.sessionStrategy ?? "pin",
+        sessionStrategy:
+            job?.sessionStrategy === "new"
+                ? "new"
+                : job?.sessionStrategy === "reuse"
+                  ? "reuse"
+                  : "pin",
         maxRunsInput: job?.max_runs != null ? String(job.max_runs) : "",
+        maxConsecutiveFailuresInput:
+            job?.max_consecutive_failures != null ? String(job.max_consecutive_failures) : "",
     };
 }
 
-export function isImArgs(argsJson: string): boolean {
-    try {
-        const args = JSON.parse(argsJson) as { workspace?: unknown } | null;
-        return typeof args?.workspace === "string" && args.workspace.startsWith("im://");
-    } catch {
-        return false;
-    }
+export function jobWorkspace(existing?: Job, defaultWorkspace?: string): string {
+    return (
+        (typeof existing?.args.workspace === "string" ? existing.args.workspace : undefined) ??
+        defaultWorkspace ??
+        ""
+    );
 }
 
-export const scheduleResolver: Resolver<ScheduleDraft> = (values) => {
-    const errors: FieldErrors<ScheduleDraft> = {};
-    if (!values.name.trim()) errors.name = { type: "required" };
-    // Keep the scheduler form's existing parseInt conversion, including truncation.
-    if (values.scheduleKind === "interval" && (Number.parseInt(values.intervalMs, 10) || 0) <= 0) {
-        errors.intervalMs = { type: "validate" };
-    }
-    if (values.scheduleKind === "cron" && !values.cronExpr.trim()) {
-        errors.cronExpr = { type: "required" };
-    }
-    const maxRuns = values.maxRunsInput.trim();
-    if (
-        maxRuns !== "" &&
-        !(/^\d+$/.test(maxRuns) && !/^0\d+$/.test(maxRuns) && Number.parseInt(maxRuns, 10) >= 1)
-    ) {
-        errors.maxRunsInput = { type: "validate" };
-    }
-    try {
-        const args: unknown = JSON.parse(values.argsJson);
-        if (typeof args !== "object" || args === null || Array.isArray(args)) {
-            errors.argsJson = { type: "notObject" };
-        }
-    } catch {
-        errors.argsJson = { type: "invalidJson" };
-    }
-    return Object.keys(errors).length ? { values: {}, errors } : { values, errors: {} };
-};
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const NON_NEGATIVE_INT_RE = /^\d+$/;
 
-/** Called only after resolver validation; server-managed job fields never enter this payload. */
-export function scheduleSubmit(values: ScheduleDraft): ScheduleSubmit {
-    const maxRuns = values.maxRunsInput.trim();
+export function isValidMaxRunsInput(raw: string): boolean {
+    const trimmed = raw.trim();
+    return trimmed === "" || POSITIVE_INT_RE.test(trimmed);
+}
+
+export function isValidBreakerInput(raw: string): boolean {
+    const trimmed = raw.trim();
+    return trimmed === "" || NON_NEGATIVE_INT_RE.test(trimmed);
+}
+
+function parseOptionalPositiveInt(raw: string): number | undefined {
+    return isValidMaxRunsInput(raw) && raw.trim() !== ""
+        ? Number.parseInt(raw.trim(), 10)
+        : undefined;
+}
+
+function parseNonNegativeInt(raw: string): number | undefined {
+    return isValidBreakerInput(raw) && raw.trim() !== ""
+        ? Number.parseInt(raw.trim(), 10)
+        : undefined;
+}
+
+/** Called only after field validation; server-managed job fields never enter this payload. */
+export function scheduleSubmit(
+    values: ScheduleDraft,
+    kind: ScheduleFormKind,
+    existing?: Job,
+    defaultWorkspace?: string,
+): ScheduleSubmit {
+    const schedule = editorToSchedule(values.scheduleSpec) ?? { kind: "interval", ms: 60_000 };
+    if (kind === "builtinDream" && existing) {
+        return {
+            name: existing.name,
+            schedule,
+            command: existing.command,
+            args: { ...existing.args, ...dreamDraftToArgs(values.dream) },
+            enabled: values.enabled,
+            run_on_startup: existing.run_on_startup,
+            sessionStrategy: existing.sessionStrategy ?? "pin",
+        };
+    }
+    const workspace = jobWorkspace(existing, defaultWorkspace);
+    const isIm = workspace.startsWith("im://");
+    const sessionStrategy: SessionStrategy = isIm
+        ? "reuse"
+        : values.sessionStrategy === "new"
+          ? "new"
+          : "pin";
+    const maxRuns = parseOptionalPositiveInt(values.maxRunsInput);
+    const maxFailures = parseNonNegativeInt(values.maxConsecutiveFailuresInput);
     return {
         name: values.name.trim(),
-        schedule:
-            values.scheduleKind === "interval"
-                ? { kind: "interval", ms: Number.parseInt(values.intervalMs, 10) || 0 }
-                : {
-                      kind: "cron",
-                      expr: values.cronExpr,
-                      ...(values.cronTz ? { tz: values.cronTz } : {}),
-                  },
-        command: values.command.trim() || "agent.invoke",
-        args: JSON.parse(values.argsJson) as Record<string, unknown>,
+        schedule,
+        command: "agent.invoke",
+        args: {
+            ...(existing?.args ?? {}),
+            workspace,
+            prompt: values.prompt.trim(),
+        },
         enabled: values.enabled,
         run_on_startup: values.run_on_startup,
-        sessionStrategy: isImArgs(values.argsJson) ? "reuse" : values.sessionStrategy,
-        ...(maxRuns === "" ? {} : { max_runs: Number.parseInt(maxRuns, 10) }),
+        sessionStrategy,
+        ...(maxRuns === undefined ? {} : { max_runs: maxRuns }),
+        ...(maxFailures === undefined ? {} : { max_consecutive_failures: maxFailures }),
     };
 }

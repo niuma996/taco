@@ -12,7 +12,8 @@ import type {
     JobsWriteResult,
     Job as WireJob,
 } from "@taco-ai/protocol";
-import { BUILTIN_JOB_COMMANDS, parseMemoryDreamArgs } from "../../scheduler/builtinJobs.ts";
+import { parseMemoryDreamArgs } from "@taco-ai/protocol";
+import { BUILTIN_JOB_COMMANDS } from "../../scheduler/builtinJobs.ts";
 import { safeJobId } from "../../scheduler/jobId.ts";
 import type { Job as SchedulerJob } from "../../scheduler/types.ts";
 import { RpcHandlerError, registerMethod, registerServiceMethod } from "../methodRegistry.ts";

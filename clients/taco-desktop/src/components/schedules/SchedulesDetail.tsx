@@ -1,10 +1,13 @@
 import type { Job } from "@taco-ai/protocol";
 import { LoaderCircle, Pencil, Play, Trash } from "lucide-react";
-import { useT } from "../../i18n/useI18n";
+import { useNow } from "../../hooks/useNow";
+import { useT, useUiLanguage } from "../../i18n/useI18n";
 import type { TacoClient } from "../../lib/clients/tacoClient";
 import { formatJobSchedule } from "../../lib/formatJobSchedule";
+import { formatRelativeTime } from "../../lib/relativeTime";
 import { autoDisabled, sessionStrategyKey } from "../../lib/scheduleModel";
 import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
 import { EmptyState } from "../ui/EmptyState";
 import { ScheduleIconAction } from "./ScheduleIconAction";
@@ -18,6 +21,7 @@ interface SchedulesDetailProps {
     running: boolean;
     onRunNow: (job: Job) => void;
     onEdit: (job: Job) => void;
+    onReenable: (job: Job) => void;
     onDelete: (job: Job) => void;
     onOpenSession: (workspace: string, sessionId: string) => void;
 }
@@ -29,10 +33,13 @@ export function SchedulesDetail({
     running,
     onRunNow,
     onEdit,
+    onReenable,
     onDelete,
     onOpenSession,
 }: SchedulesDetailProps) {
     const { t } = useT();
+    const lng = useUiLanguage();
+    const nowMs = useNow();
     if (!job) return <EmptyState title={t("schedules.detailEmpty")} />;
     const alert = autoDisabled(job);
     const alertLabel = alert
@@ -100,7 +107,24 @@ export function SchedulesDetail({
                     />
                 </div>
             </div>
-            {alertLabel ? <Callout tone="warn">{alertLabel}</Callout> : null}
+            {alertLabel ? (
+                <Callout
+                    tone="warn"
+                    action={
+                        alert?.kind === "failures" ? (
+                            <Button size="sm" onClick={() => onReenable(job)}>
+                                {t("schedules.reenableAction")}
+                            </Button>
+                        ) : alert?.kind === "maxRuns" ? (
+                            <Button size="sm" onClick={() => onEdit(job)}>
+                                {t("schedules.raiseMaxRunsAction")}
+                            </Button>
+                        ) : undefined
+                    }
+                >
+                    {alertLabel}
+                </Callout>
+            ) : null}
             {job.builtin ? <Callout tone="info">{t("schedules.builtinNote")}</Callout> : null}
             <dl className="ui-detail-card schedules-detail-card">
                 <div className="ui-detail-kv">
@@ -113,6 +137,14 @@ export function SchedulesDetail({
                     <dt className="ui-detail-kv__key">{t("schedules.detailSchedule")}</dt>
                     <dd className="ui-detail-kv__val">
                         <code>{schedule}</code>
+                    </dd>
+                </div>
+                <div className="ui-detail-kv">
+                    <dt className="ui-detail-kv__key">{t("schedules.nextRunLabel")}</dt>
+                    <dd className="ui-detail-kv__val" title={job.next_run_at}>
+                        {job.enabled && job.next_run_at
+                            ? formatRelativeTime(job.next_run_at, lng, nowMs)
+                            : t("schedules.nextRunNever")}
                     </dd>
                 </div>
                 <div className="ui-detail-kv">

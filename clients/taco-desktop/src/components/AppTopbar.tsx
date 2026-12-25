@@ -12,7 +12,7 @@ import {
 } from "@taco-ai/protocol";
 import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import type { ChannelAvailability } from "../hooks/useChannelAvailability";
-import type { ConfigModalSection } from "../hooks/useConfigModalState";
+import type { ConfigModalState } from "../hooks/useConfigModalState";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -32,7 +32,7 @@ export interface AppTopbarProps {
     readonly sidebarCollapsed: boolean;
     readonly onToggleSidebar: () => void;
     readonly hasUpdateBadge: boolean;
-    readonly onOpenConfigModal: (options: { section: ConfigModalSection }) => void;
+    readonly onOpenConfigModal: ConfigModalState["openModal"];
     readonly conversationMode: WorkspaceMode;
     readonly onModeChange: (mode: WorkspaceMode) => void;
     readonly channelAvailability: ChannelAvailability;
@@ -174,6 +174,12 @@ export function AppTopbar({
                             overview={workOverview}
                             onResolvePermission={onResolvePermission}
                             onOpenSession={onOpenSessionTarget}
+                            onManageSchedules={() =>
+                                onOpenConfigModal({
+                                    section: "schedules",
+                                    focus: { section: "schedules", openOverview: true },
+                                })
+                            }
                         />
                     }
                     onDismissNotification={onDismissNotification}

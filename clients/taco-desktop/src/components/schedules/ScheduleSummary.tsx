@@ -45,6 +45,12 @@ export function ScheduleSummary({
     const lastRun = job.last_run_at
         ? t("schedules.lastRun", { time: formatRelativeTime(job.last_run_at, lng, nowMs) })
         : t("schedules.neverRun");
+    const nextRun =
+        job.enabled && job.next_run_at
+            ? t("schedules.nextRun", {
+                  time: formatRelativeTime(job.next_run_at, lng, nowMs),
+              })
+            : null;
     return (
         <div className="schedule-summary">
             <span
@@ -70,7 +76,7 @@ export function ScheduleSummary({
                         {schedule}
                     </code>
                     {targetLabel ? <span title={targetDetail}>{targetLabel}</span> : null}
-                    <span className="schedule-summary-last-run">{lastRun}</span>
+                    <span className="schedule-summary-last-run">{nextRun ?? lastRun}</span>
                 </div>
             </div>
         </div>

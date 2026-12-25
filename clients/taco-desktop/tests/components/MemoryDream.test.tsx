@@ -138,7 +138,38 @@ describe("MemoryPane dream controls", () => {
         expect(dream.onRun).toHaveBeenCalledTimes(1);
 
         await user.click(screen.getByRole("switch", { name: "memory.dream.schedule" }));
+        expect(dream.onScheduleToggle).not.toHaveBeenCalled();
+        expect(screen.getByText("schedules.disableGlobalTitle")).toBeTruthy();
+        await user.click(screen.getByRole("button", { name: "schedules.actionDisable" }));
         expect(dream.onScheduleToggle).toHaveBeenCalledWith(false);
+    });
+
+    it("keeps the global schedule running when the disable confirmation is cancelled", async () => {
+        const user = userEvent.setup({ delay: null });
+        const dream = actions();
+        renderPane(dream);
+
+        await user.click(screen.getByRole("switch", { name: "memory.dream.schedule" }));
+        await user.click(screen.getByRole("button", { name: "schedules.actionCancel" }));
+        expect(dream.onScheduleToggle).not.toHaveBeenCalled();
+        expect(screen.queryByText("schedules.disableGlobalTitle")).toBeNull();
+    });
+
+    it("enables the global schedule directly without confirmation", async () => {
+        const user = userEvent.setup({ delay: null });
+        const base = actions();
+        const onScheduleToggle = vi.fn();
+        render(
+            <MemoryDreamPanel
+                {...base}
+                scheduled={false}
+                onScheduleToggle={onScheduleToggle}
+                onClose={() => {}}
+            />,
+        );
+        await user.click(screen.getByRole("switch", { name: "memory.dream.schedule" }));
+        expect(onScheduleToggle).toHaveBeenCalledWith(true);
+        expect(screen.queryByText("schedules.disableGlobalTitle")).toBeNull();
     });
 
     it.each(["run", "apply", "undo"] as const)(

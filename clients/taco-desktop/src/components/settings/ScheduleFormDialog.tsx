@@ -1,9 +1,13 @@
-/** Schedule-specific RHF form; each opening and existing-job replacement gets a fresh instance. */
-import type { Job, JobScheduleSpec } from "@taco-ai/protocol";
+/** Schedule form dialog — structured agent.invoke editor, DreamOptions editor for memory.dream, read-only legacy view. */
+import type { Job } from "@taco-ai/protocol";
 import { useEffect, useId, useRef, useState } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { type Control, Controller, useForm, useFormState } from "react-hook-form";
 import { useT } from "../../i18n/useI18n.ts";
+import { isValidDreamDraft } from "../../lib/dreamDraft.ts";
 import { sessionStrategyKey } from "../../lib/scheduleModel.ts";
+import { isScheduleEditorValid } from "../../lib/scheduleSpecDraft.ts";
+import { DreamOptionsFields } from "../memory/DreamOptionsFields.tsx";
+import { ScheduleSpecFields } from "../schedules/ScheduleSpecFields.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Callout } from "../ui/Callout.tsx";
 import { FormField } from "../ui/FormField.tsx";
@@ -14,11 +18,13 @@ import { Switch } from "../ui/Switch.tsx";
 import { Textarea } from "../ui/Textarea.tsx";
 import { TextInput } from "../ui/TextInput.tsx";
 import {
-    isImArgs,
+    formKindFor,
+    isValidBreakerInput,
+    isValidMaxRunsInput,
+    jobWorkspace,
     type ScheduleDraft,
     type ScheduleSubmit,
     scheduleDefaults,
-    scheduleResolver,
     scheduleSubmit,
 } from "./scheduleFormValues";
 
@@ -28,59 +34,49 @@ export interface ScheduleFormDialogProps {
     open: boolean;
     existing?: Job;
     saving?: boolean;
-    /** Parent-owned RPC error, retained alongside the draft for retry. */
+    /** Workspace for a newly created job; existing jobs keep their bound workspace. */
+    defaultWorkspace?: string;
     errorMessage?: string | null;
     onSave: (draft: ScheduleSubmit) => void | Promise<void>;
     onCancel: () => void;
 }
 
-const SCHEDULE_KIND_OPTIONS = [
-    { value: "interval", label: "interval" },
-    { value: "cron", label: "cron" },
-] as const;
-
-const SESSION_STRATEGY_VALUES = ["pin", "new", "reuse"] as const;
-
-const ARGS_PLACEHOLDER = '{\n  "workspace": "/path/to/repo",\n  "prompt": "…"\n}';
+const STRATEGY_VALUES = ["pin", "new"] as const;
+const MAX_RUNS_MODES = ["unlimited", "once", "custom"] as const;
 
 export function ScheduleFormDialog(props: ScheduleFormDialogProps) {
     const [identity, setIdentity] = useState({ existing: props.existing, version: 0 });
     if (identity.existing !== props.existing) {
         setIdentity({ existing: props.existing, version: identity.version + 1 });
     }
-    // Unmount on close and remount on job replacement so old RHF promises
-    // cannot release a new form's lock or overwrite its submitting state.
     return props.open ? <ScheduleForm key={identity.version} {...props} /> : null;
 }
 
 function ScheduleForm(props: ScheduleFormDialogProps) {
     const { t } = useT();
-    const { open, existing, errorMessage, onSave, onCancel } = props;
+    const { open, existing, errorMessage, onSave, onCancel, defaultWorkspace } = props;
+    const kind = formKindFor(existing);
+    const isBuiltinDream = kind === "builtinDream";
+    const isLegacy = kind === "legacy";
     const isEdit = existing !== undefined;
-    const isBuiltinDream = existing?.builtin === true && existing.command === "memory.dream";
-    const enabledId = useId();
-    const runOnStartupId = useId();
+    const workspace = jobWorkspace(existing, defaultWorkspace);
+    const isImWorkspace = workspace.startsWith("im://");
+
     const {
         register,
         control,
         handleSubmit,
-        setValue,
         trigger,
         formState: { errors, isValid, isSubmitting },
     } = useForm<ScheduleDraft>({
         defaultValues: scheduleDefaults(existing),
-        resolver: scheduleResolver,
         mode: "onChange",
     });
-    const scheduleKind = useWatch({ control, name: "scheduleKind" });
-    const argsJson = useWatch({ control, name: "argsJson" });
-    const isImWorkspace = isImArgs(argsJson);
     const saving = props.saving || isSubmitting;
     const submitting = useRef(false);
     const active = useRef(true);
     useEffect(() => {
         active.current = true;
-        // Errors are live even for the initial empty JSON draft.
         void trigger();
         return () => {
             active.current = false;
@@ -88,239 +84,334 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
     }, [trigger]);
 
     const save = async () => {
-        if (props.saving || submitting.current || !active.current) return;
+        if (props.saving || submitting.current || !active.current || isLegacy) return;
         submitting.current = true;
         try {
             await handleSubmit(async (values) => {
-                // Validation yields; the dialog may have closed or changed jobs.
-                if (active.current) await onSave(scheduleSubmit(values));
+                if (active.current)
+                    await onSave(scheduleSubmit(values, kind, existing, defaultWorkspace));
             })();
         } catch {
-            // The parent displays RPC errors and preserves this draft for retry.
+            // Parent surfaces RPC errors via errorMessage and keeps the draft mounted.
         } finally {
             submitting.current = false;
         }
     };
 
-    const updateScheduleKind = (kind: JobScheduleSpec["kind"]) => {
-        if (kind === scheduleKind) return;
-        setValue("intervalMs", "60000");
-        setValue("cronExpr", "*/5 * * * *");
-        setValue("cronTz", "");
-        setValue("scheduleKind", kind, { shouldDirty: true });
-        void trigger();
-    };
+    const title = isLegacy
+        ? existing?.name || t("schedules.editTitle")
+        : isEdit
+          ? t("schedules.editTitle")
+          : t("schedules.newTitle");
 
     return (
         <Modal
             open={open}
             onClose={onCancel}
-            title={
-                isEdit
-                    ? t("schedules.editTitle", "Edit schedule")
-                    : t("schedules.newTitle", "New schedule")
-            }
-            description={
-                isEdit
-                    ? t(
-                          "schedules.editDescription",
-                          "Update this schedule — changes apply on save.",
-                      )
-                    : t(
-                          "schedules.newDescription",
-                          "Fill in the fields below to register a job with the scheduler.",
-                      )
-            }
+            title={title}
             className="schedules-modal"
             actions={
-                <>
-                    <Button variant="ghost" onClick={onCancel} disabled={saving}>
-                        {t("schedules.actionCancel", "Cancel")}
+                isLegacy ? (
+                    <Button variant="default" onClick={onCancel} disabled={saving}>
+                        {t("schedules.closeForm")}
                     </Button>
-                    <Button variant="primary" disabled={!isValid || saving} onClick={save}>
-                        {isEdit
-                            ? t("schedules.actionSave", "Save")
-                            : t("schedules.actionCreate", "Create")}
-                    </Button>
-                </>
+                ) : (
+                    <>
+                        <Button variant="ghost" onClick={onCancel} disabled={saving}>
+                            {t("schedules.actionCancel")}
+                        </Button>
+                        <Button variant="primary" disabled={!isValid || saving} onClick={save}>
+                            {isEdit ? t("schedules.actionSave") : t("schedules.actionCreate")}
+                        </Button>
+                    </>
+                )
             }
         >
-            <FormField label={t("schedules.fieldName", "Name")}>
-                <TextInput
-                    id="schedules-form-name"
-                    type="text"
-                    {...register("name")}
-                    disabled={isBuiltinDream}
-                />
-            </FormField>
-
-            <Controller
-                control={control}
-                name="scheduleKind"
-                render={({ field }) => (
-                    <FormField label={t("schedules.fieldScheduleKind", "Kind")}>
-                        <Select
-                            value={field.value}
-                            onValueChange={(v) => updateScheduleKind(v as JobScheduleSpec["kind"])}
-                            options={SCHEDULE_KIND_OPTIONS}
-                            label={t("schedules.fieldScheduleKind", "Kind")}
-                        />
+            {isLegacy ? (
+                <>
+                    <Callout tone="info">{t("schedules.legacyReadOnlyHint")}</Callout>
+                    <FormField label={t("schedules.columnCommand")}>
+                        <TextInput value={existing?.command ?? ""} readOnly disabled />
                     </FormField>
-                )}
-            />
-
-            {scheduleKind === "interval" ? (
-                <FormField
-                    label={t("schedules.fieldIntervalMs", "Interval (ms)")}
-                    hint={t(
-                        "schedules.fieldIntervalMsHint",
-                        "Trigger interval in milliseconds. Must be a positive integer.",
-                    )}
-                    error={
-                        errors.intervalMs
-                            ? t(
-                                  "schedules.errorIntervalMs",
-                                  "Interval (ms) must be a positive integer.",
-                              )
-                            : undefined
-                    }
-                >
-                    <TextInput
-                        id="schedules-form-interval-ms"
-                        type="number"
-                        min={1}
-                        {...register("intervalMs")}
-                    />
-                </FormField>
+                    <section className="schedules-prompt">
+                        <pre className="ui-code-preview">
+                            {existing ? JSON.stringify(existing.args, null, 2) : "{}"}
+                        </pre>
+                    </section>
+                </>
             ) : (
                 <>
                     <FormField
-                        label={t("schedules.fieldCronExpr", "Cron expression")}
-                        hint={t(
-                            "schedules.fieldCronExprHint",
-                            "Standard 5-field cron expression, e.g. 30 22 * * *.",
-                        )}
-                        error={
-                            errors.cronExpr
-                                ? t("schedules.errorCronExpr", "Cron expression must not be empty.")
-                                : undefined
-                        }
+                        label={t("schedules.fieldName")}
+                        error={errors.name ? t("schedules.errorNameRequired") : undefined}
                     >
                         <TextInput
-                            id="schedules-form-cron-expr"
+                            id="schedules-form-name"
                             type="text"
-                            {...register("cronExpr")}
+                            disabled={isBuiltinDream}
+                            {...register("name", { validate: (value) => Boolean(value.trim()) })}
                         />
                     </FormField>
-                    <FormField
-                        label={t("schedules.fieldCronTz", "Timezone (optional)")}
-                        hint={t(
-                            "schedules.fieldCronTzHint",
-                            "Leave empty to use the host local timezone, e.g. Asia/Shanghai.",
+
+                    {kind === "agent" ? (
+                        <>
+                            <div className="schedules-form-target">
+                                <span>{t("schedules.detailTarget")}</span>
+                                <code>{workspace}</code>
+                            </div>
+                            <FormField
+                                label={t("schedules.detailPrompt")}
+                                hint={t("schedules.fieldPromptHint")}
+                                error={
+                                    errors.prompt ? t("schedules.errorPromptRequired") : undefined
+                                }
+                            >
+                                <Textarea
+                                    id="schedules-form-prompt"
+                                    rows={4}
+                                    {...register("prompt", {
+                                        validate: (value) => Boolean(value.trim()),
+                                    })}
+                                />
+                            </FormField>
+                        </>
+                    ) : null}
+
+                    <Controller
+                        control={control}
+                        name="scheduleSpec"
+                        rules={{ validate: (value) => isScheduleEditorValid(value) }}
+                        render={({ field }) => (
+                            <div className="schedules-form-schedule">
+                                <ScheduleSpecFields
+                                    value={field.value}
+                                    onChange={field.onChange}
+                                    disabled={saving}
+                                />
+                                {errors.scheduleSpec ? (
+                                    <p className="ui-form-error" role="status">
+                                        {t("schedules.errorScheduleInvalid")}
+                                    </p>
+                                ) : null}
+                            </div>
                         )}
-                    >
-                        <TextInput
-                            id="schedules-form-cron-tz"
-                            type="text"
-                            {...register("cronTz")}
+                    />
+
+                    {kind === "agent" ? (
+                        isImWorkspace ? (
+                            <div className="ui-form-field">
+                                <span className="ui-form-group-label">
+                                    {t("schedules.detailSession")}
+                                </span>
+                                <p className="ui-form-hint">{t(sessionStrategyKey("reuse"))}</p>
+                                <p className="ui-form-hint">
+                                    {t("schedules.sessionStrategyImHint")}
+                                </p>
+                            </div>
+                        ) : (
+                            <Controller
+                                control={control}
+                                name="sessionStrategy"
+                                render={({ field }) => (
+                                    <FormField label={t("schedules.detailSession")}>
+                                        <Select
+                                            label={t("schedules.detailSession")}
+                                            value={field.value === "new" ? "new" : "pin"}
+                                            onValueChange={(next) =>
+                                                field.onChange(next === "new" ? "new" : "pin")
+                                            }
+                                            options={STRATEGY_VALUES.map((value) => ({
+                                                value,
+                                                label: t(sessionStrategyKey(value)),
+                                            }))}
+                                            disabled={saving}
+                                        />
+                                    </FormField>
+                                )}
+                            />
+                        )
+                    ) : null}
+
+                    {kind === "agent" ? (
+                        <AgentAdvancedSection
+                            control={control}
+                            runCount={existing?.run_count ?? 0}
+                            initialMaxRuns={
+                                existing?.max_runs != null ? String(existing.max_runs) : ""
+                            }
+                            initialHasCaps={
+                                existing?.max_runs != null ||
+                                existing?.max_consecutive_failures != null
+                            }
+                            saving={saving}
                         />
-                    </FormField>
+                    ) : null}
+
+                    {isBuiltinDream ? (
+                        <>
+                            <Callout tone="info">{t("schedules.builtinGlobalEditHint")}</Callout>
+                            <Controller
+                                control={control}
+                                name="dream"
+                                rules={{ validate: (value) => isValidDreamDraft(value) }}
+                                render={({ field }) => (
+                                    <DreamOptionsFields
+                                        value={field.value}
+                                        onChange={field.onChange}
+                                        disabled={saving}
+                                    />
+                                )}
+                            />
+                            <BuiltinAdvancedSection
+                                control={control}
+                                runOnStartup={existing?.run_on_startup ?? false}
+                                saving={saving}
+                            />
+                            <Callout tone="neutral">{t("schedules.builtinNote")}</Callout>
+                        </>
+                    ) : null}
                 </>
             )}
 
-            <FormField label={t("schedules.fieldCommand", "Command")}>
-                <TextInput
-                    id="schedules-form-command"
-                    type="text"
-                    {...register("command")}
-                    disabled={isBuiltinDream}
-                />
-            </FormField>
-
-            <FormField
-                label={t("schedules.fieldArgs", "Args (JSON object)")}
-                error={
-                    errors.argsJson?.type === "notObject"
-                        ? t(
-                              "schedules.errorArgsNotObject",
-                              "args must be a JSON object, not an array or primitive.",
-                          )
-                        : errors.argsJson?.type === "invalidJson"
-                          ? t(
-                                "schedules.errorArgsJson",
-                                "JSON parse failed — check braces and quotes.",
-                            )
-                          : undefined
-                }
-            >
-                <Textarea
-                    id="schedules-form-args"
-                    rows={4}
-                    {...register("argsJson")}
-                    placeholder={ARGS_PLACEHOLDER}
-                    disabled={isBuiltinDream}
-                />
-            </FormField>
-
-            {!isBuiltinDream ? (
-                <Controller
-                    control={control}
-                    name="sessionStrategy"
-                    render={({ field }) => (
-                        <FormField
-                            label={t("schedules.fieldSessionStrategy", "Session strategy")}
-                            hint={
-                                isImWorkspace
-                                    ? t(
-                                          "schedules.sessionStrategyImHint",
-                                          "im:// workspaces can only reuse the current session; the server rejects other strategies.",
-                                      )
-                                    : undefined
-                            }
-                        >
-                            <Select
-                                value={isImWorkspace ? "reuse" : field.value}
-                                onValueChange={field.onChange}
-                                options={SESSION_STRATEGY_VALUES.map((value) => ({
-                                    value,
-                                    label: t(sessionStrategyKey(value)),
-                                }))}
-                                disabled={isImWorkspace}
-                                label={t("schedules.fieldSessionStrategy", "Session strategy")}
-                            />
-                        </FormField>
-                    )}
-                />
+            {errorMessage ? (
+                <Callout tone="warn" role="alert">
+                    {errorMessage}
+                </Callout>
             ) : null}
+        </Modal>
+    );
+}
 
-            {!isBuiltinDream ? (
-                <FormField
-                    label={t("schedules.fieldMaxRuns", "Max runs")}
-                    hint={t(
-                        "schedules.fieldMaxRunsHint",
-                        "The job disables itself after this many successful runs (its record is kept). Leave empty for unlimited; set 1 for a one-shot task.",
-                    )}
-                    error={
-                        errors.maxRunsInput
-                            ? t(
-                                  "schedules.errorMaxRuns",
-                                  "Max runs must be a positive integer, or empty for unlimited.",
-                              )
-                            : undefined
-                    }
-                >
-                    <TextInput
-                        id="schedules-form-max-runs"
-                        type="number"
-                        min={1}
-                        {...register("maxRunsInput")}
+function MaxRunsRow({
+    control,
+    runCount,
+    initialMaxRuns,
+    saving,
+}: {
+    control: Control<ScheduleDraft>;
+    runCount: number;
+    initialMaxRuns: string;
+    saving: boolean;
+}) {
+    const { t } = useT();
+    const [custom, setCustom] = useState(() => {
+        const initial = initialMaxRuns.trim();
+        return initial !== "" && initial !== "1";
+    });
+    const customInputId = useId();
+
+    return (
+        <Controller
+            control={control}
+            name="maxRunsInput"
+            rules={{ validate: isValidMaxRunsInput }}
+            render={({ field, fieldState }) => {
+                const mode = custom ? "custom" : field.value.trim() === "1" ? "once" : "unlimited";
+                return (
+                    <SettingsRow
+                        layout="stack"
+                        group={t("schedules.fieldMaxRuns")}
+                        title={t("schedules.fieldMaxRuns")}
+                        description={
+                            runCount > 0
+                                ? t("schedules.maxRunsCurrentHint", {
+                                      count: runCount,
+                                      next: runCount + 1,
+                                  })
+                                : t("schedules.fieldMaxRunsHint")
+                        }
+                        control={
+                            <div className="schedule-control-stack">
+                                <Select
+                                    label={t("schedules.fieldMaxRuns")}
+                                    value={mode}
+                                    onValueChange={(next) => {
+                                        if (next === "custom") {
+                                            setCustom(true);
+                                            if (mode !== "custom") {
+                                                field.onChange(String(Math.max(2, runCount + 1)));
+                                            }
+                                        } else if (next === "once") {
+                                            setCustom(false);
+                                            field.onChange("1");
+                                        } else {
+                                            setCustom(false);
+                                            field.onChange("");
+                                        }
+                                    }}
+                                    options={MAX_RUNS_MODES.map((value) => ({
+                                        value,
+                                        label: t(`schedules.maxRunsMode.${value}`),
+                                    }))}
+                                    disabled={saving}
+                                />
+                                {mode === "custom" ? (
+                                    <TextInput
+                                        id={customInputId}
+                                        type="number"
+                                        min={1}
+                                        aria-label={t("schedules.fieldMaxRunsCustom")}
+                                        value={field.value}
+                                        onChange={(event) => field.onChange(event.target.value)}
+                                        onBlur={field.onBlur}
+                                        disabled={saving}
+                                    />
+                                ) : null}
+                                {fieldState.invalid ? (
+                                    <p className="ui-form-error" role="status">
+                                        {t("schedules.errorMaxRuns")}
+                                    </p>
+                                ) : null}
+                            </div>
+                        }
                     />
-                </FormField>
-            ) : null}
+                );
+            }}
+        />
+    );
+}
 
-            <SettingsSection title={t("schedules.fieldOptions", "Options")}>
+function AgentAdvancedSection({
+    control,
+    runCount,
+    initialMaxRuns,
+    initialHasCaps,
+    saving,
+}: {
+    control: Control<ScheduleDraft>;
+    runCount: number;
+    initialMaxRuns: string;
+    initialHasCaps: boolean;
+    saving: boolean;
+}) {
+    const { t } = useT();
+    const [open, setOpen] = useState(initialHasCaps);
+    const { errors } = useFormState({
+        control,
+        name: ["maxRunsInput", "maxConsecutiveFailuresInput"],
+    });
+    const visible = open || Boolean(errors.maxRunsInput || errors.maxConsecutiveFailuresInput);
+    const enabledId = useId();
+    const runOnStartupId = useId();
+    const breakerId = useId();
+
+    return (
+        <SettingsSection
+            title={t("schedules.advancedTitle")}
+            action={
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={visible}
+                    onClick={() => setOpen((value) => !value)}
+                >
+                    {t(visible ? "schedules.advancedCollapse" : "schedules.advancedExpand")}
+                </Button>
+            }
+        >
+            <div className="schedule-advanced-rows" hidden={!visible}>
                 <SettingsRow
-                    title={t("schedules.fieldEnabled", "Enabled")}
+                    title={t("schedules.fieldEnabled")}
                     labelFor={enabledId}
                     description={t("schedules.fieldEnabledHint")}
                     control={
@@ -333,42 +424,123 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
                                     checked={field.value}
                                     onChange={field.onChange}
                                     onBlur={field.onBlur}
-                                    label={t("schedules.fieldEnabled", "Enabled")}
+                                    disabled={saving}
+                                    label={t("schedules.fieldEnabled")}
                                 />
                             )}
                         />
                     }
                 />
-                {!isBuiltinDream ? (
-                    <SettingsRow
-                        title={t("schedules.fieldRunOnStartup", "Run on startup")}
-                        labelFor={runOnStartupId}
-                        control={
-                            <Controller
-                                control={control}
-                                name="run_on_startup"
-                                render={({ field }) => (
-                                    <Switch
-                                        id={runOnStartupId}
-                                        checked={field.value}
-                                        onChange={field.onChange}
+                <SettingsRow
+                    title={t("schedules.fieldRunOnStartup")}
+                    labelFor={runOnStartupId}
+                    control={
+                        <Controller
+                            control={control}
+                            name="run_on_startup"
+                            render={({ field }) => (
+                                <Switch
+                                    id={runOnStartupId}
+                                    checked={field.value}
+                                    onChange={field.onChange}
+                                    onBlur={field.onBlur}
+                                    disabled={saving}
+                                    label={t("schedules.fieldRunOnStartup")}
+                                />
+                            )}
+                        />
+                    }
+                />
+                <MaxRunsRow
+                    control={control}
+                    runCount={runCount}
+                    initialMaxRuns={initialMaxRuns}
+                    saving={saving}
+                />
+                <Controller
+                    control={control}
+                    name="maxConsecutiveFailuresInput"
+                    rules={{ validate: isValidBreakerInput }}
+                    render={({ field, fieldState }) => (
+                        <SettingsRow
+                            layout="stack"
+                            title={t("schedules.fieldBreaker")}
+                            labelFor={breakerId}
+                            control={
+                                <div className="schedule-control-stack">
+                                    <TextInput
+                                        id={breakerId}
+                                        type="number"
+                                        min={0}
+                                        value={field.value}
+                                        onChange={(event) => field.onChange(event.target.value)}
                                         onBlur={field.onBlur}
-                                        label={t("schedules.fieldRunOnStartup", "Run on startup")}
+                                        disabled={saving}
                                     />
-                                )}
+                                    {fieldState.invalid ? (
+                                        <p className="ui-form-error" role="status">
+                                            {t("schedules.errorBreaker")}
+                                        </p>
+                                    ) : null}
+                                </div>
+                            }
+                        />
+                    )}
+                />
+            </div>
+        </SettingsSection>
+    );
+}
+
+function BuiltinAdvancedSection({
+    control,
+    runOnStartup,
+    saving,
+}: {
+    control: Control<ScheduleDraft>;
+    runOnStartup: boolean;
+    saving: boolean;
+}) {
+    const { t } = useT();
+    const enabledId = useId();
+    const runOnStartupId = useId();
+
+    return (
+        <SettingsSection title={t("schedules.fieldOptions")}>
+            <SettingsRow
+                title={t("schedules.fieldEnabled")}
+                labelFor={enabledId}
+                description={t("schedules.fieldEnabledHint")}
+                control={
+                    <Controller
+                        control={control}
+                        name="enabled"
+                        render={({ field }) => (
+                            <Switch
+                                id={enabledId}
+                                checked={field.value}
+                                onChange={field.onChange}
+                                onBlur={field.onBlur}
+                                disabled={saving}
+                                label={t("schedules.fieldEnabled")}
                             />
-                        }
+                        )}
                     />
-                ) : null}
-            </SettingsSection>
-
-            {isBuiltinDream ? <Callout tone="neutral">{t("schedules.builtinNote")}</Callout> : null}
-
-            {errorMessage ? (
-                <Callout tone="warn" role="alert">
-                    {errorMessage}
-                </Callout>
-            ) : null}
-        </Modal>
+                }
+            />
+            <SettingsRow
+                title={t("schedules.fieldRunOnStartup")}
+                labelFor={runOnStartupId}
+                control={
+                    <Switch
+                        id={runOnStartupId}
+                        checked={runOnStartup}
+                        onChange={() => {}}
+                        disabled
+                        label={t("schedules.fieldRunOnStartup")}
+                    />
+                }
+            />
+        </SettingsSection>
     );
 }

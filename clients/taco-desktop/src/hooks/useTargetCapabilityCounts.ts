@@ -11,13 +11,17 @@ import { asWorkspaceId } from "@taco-ai/protocol";
 import { useQuery } from "@tanstack/react-query";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { filterAgentScope, filterSkillScope } from "../lib/configurationScope";
+import { jobsListQuery } from "../lib/queries/jobsQueries";
 import { resourceQueryKey } from "../lib/queries/queryClient";
+import { autoDisabled, isJobForTarget, jobDimension } from "../lib/scheduleModel";
 
 export interface TargetCapabilityCounts {
     agents: number | null;
     skills: number | null;
     memory: number | null;
     tools: number | null;
+    schedules: number | null;
+    schedulesHasAlert: boolean;
     loading: boolean;
 }
 
@@ -74,8 +78,22 @@ export function useTargetCapabilityCounts(
         },
     });
 
-    if (!active) {
-        return { agents: null, skills: null, memory: null, tools: null, loading: false };
+    const jobsQuery = useQuery({
+        ...jobsListQuery(client),
+        enabled: active,
+        staleTime: CAPABILITY_STALE_MS,
+    });
+
+    if (!active || !targetCwd) {
+        return {
+            agents: null,
+            skills: null,
+            memory: null,
+            tools: null,
+            schedules: null,
+            schedulesHasAlert: false,
+            loading: false,
+        };
     }
 
     // The effective catalog keeps the definitions a higher-priority layer
@@ -95,11 +113,20 @@ export function useTargetCapabilityCounts(
             : 0
         : null;
     const tools = toolsQuery.data ? toolsQuery.data.tools.length : null;
+    const targetJobs = jobsQuery.data
+        ? jobsQuery.data.filter(
+              (job) => jobDimension(job) !== "builtin" && isJobForTarget(job, targetCwd),
+          )
+        : null;
+    const schedules = targetJobs ? targetJobs.filter((job) => job.enabled).length : null;
+    const schedulesHasAlert = targetJobs
+        ? targetJobs.some((job) => autoDisabled(job) !== null)
+        : false;
     const loading =
         agentsQuery.isPending ||
         skillsQuery.isPending ||
         memoryQuery.isPending ||
         toolsQuery.isPending;
 
-    return { agents, skills, memory, tools, loading };
+    return { agents, skills, memory, tools, schedules, schedulesHasAlert, loading };
 }

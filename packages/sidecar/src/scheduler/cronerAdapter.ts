@@ -1,5 +1,5 @@
 /**
- * Thin timer adapter over croner / setInterval exposing { stop, nextRun } (interval nextRun approximated as now + ms for UI) so croner major bumps touch one file and tests stub scheduleNext without cron semantics.
+ * Thin timer adapter over croner / setInterval exposing { stop, nextRun } (interval nextRun is an estimated next-fire bound) so croner major bumps touch one file and tests stub scheduleNext without cron semantics.
  */
 
 import { Cron } from "croner";
@@ -15,12 +15,15 @@ export interface ScheduledHandle {
  *  with croner (each `Cron` keeps an internal Timeout + tick interval). */
 export function scheduleNext(spec: ScheduleSpec, cb: () => void): ScheduledHandle {
     if (spec.kind === "interval") {
-        const handle = setInterval(cb, spec.ms);
+        let nextFireMs = Date.now() + spec.ms;
+        const handle = setInterval(() => {
+            nextFireMs = Date.now() + spec.ms;
+            cb();
+        }, spec.ms);
         return {
             stop: () => clearInterval(handle),
-            // "Next run" for an interval is a lower bound — the actual fire
-            // time depends on event-loop pressure. Returned as `now + ms`.
-            nextRun: () => new Date(Date.now() + spec.ms),
+            // Estimated next fire: advances only when the interval fires, never per read.
+            nextRun: () => new Date(nextFireMs),
         };
     }
     const cron = new Cron(spec.expr, spec.tz ? { timezone: spec.tz } : {}, cb);

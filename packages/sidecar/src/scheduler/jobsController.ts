@@ -41,8 +41,8 @@ export class JobsController implements JobsControl {
 
     async list(actor?: Actor): Promise<Job[]> {
         const all = await this.store.list();
-        if (!actor) return all;
-        return all.filter((j) => isJobVisibleToActor(j, actor));
+        const visible = actor ? all.filter((j) => isJobVisibleToActor(j, actor)) : all;
+        return visible.map((job) => this.withNextRun(job));
     }
 
     async get(id: string, actor?: Actor): Promise<Job | null> {
@@ -52,7 +52,15 @@ export class JobsController implements JobsControl {
             // Don't leak existence to out-of-scope callers.
             return null;
         }
-        return job;
+        return this.withNextRun(job);
+    }
+
+    /** next_run_at is derived from the live timer on read, never persisted to the job file. */
+    private withNextRun(job: Job): Job {
+        const next = job.enabled ? this.scheduler.nextRunAt?.(job.id) : undefined;
+        const rest = { ...job };
+        delete rest.next_run_at;
+        return next ? { ...rest, next_run_at: next } : rest;
     }
 
     async create(job: Job, actor?: Actor): Promise<Job> {
@@ -129,7 +137,7 @@ export class JobsController implements JobsControl {
                     generation: current.generation,
                     history: current.history,
                     last_run_at: current.last_run_at,
-                    next_run_at: current.next_run_at,
+                    next_run_at: undefined,
                     // Counters are server-managed: take the stored values,
                     // never the caller's. Re-enabling a self-retired job is
                     // the one exception — it clears the breaker and the

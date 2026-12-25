@@ -111,6 +111,40 @@ describe("Topbar runtime popovers", () => {
         // 1 pending approval + 1 running work + 1 attention work = 3
         expect(document.querySelector(".topbar-pill-badge")?.textContent).toBe("3");
     });
+
+    it("WorkQueuePopover links to machine-wide schedule management and closes itself", async () => {
+        const onOpenChange = vi.fn();
+        const onManageSchedules = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(
+            <QueryClientProvider
+                client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+            >
+                <WorkQueuePopover
+                    open
+                    onOpenChange={onOpenChange}
+                    client={{ workList: vi.fn(), workGet: vi.fn() } as never}
+                    workspaces={{}}
+                    overview={{
+                        state: { ...EMPTY_WORK_STATE, loaded: true },
+                        loading: false,
+                        loadingMore: false,
+                        error: null,
+                        retryingId: null,
+                        refresh: vi.fn(),
+                        loadMore: vi.fn(),
+                        retryDelivery: vi.fn(async () => {}),
+                    }}
+                    onResolvePermission={() => {}}
+                    onOpenSession={() => {}}
+                    onManageSchedules={onManageSchedules}
+                />
+            </QueryClientProvider>,
+        );
+        await user.click(await screen.findByRole("button", { name: /schedules\.manageSchedules/ }));
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+        expect(onManageSchedules).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe("useTargetCapabilityCounts", () => {
@@ -137,6 +171,56 @@ describe("useTargetCapabilityCounts", () => {
             toolsList: vi.fn(async () => ({
                 tools: [{ name: "read" }, { name: "write" }, { name: "shell" }, { name: "grep" }],
             })),
+            callProcess: vi.fn(async () => ({
+                jobs: [
+                    {
+                        id: "j1",
+                        name: "Enabled here",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "/repo/taco", prompt: "a" },
+                        enabled: true,
+                        run_on_startup: false,
+                    },
+                    {
+                        id: "j2",
+                        name: "Broken here",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "/repo/taco", prompt: "b" },
+                        enabled: true,
+                        run_on_startup: false,
+                    },
+                    {
+                        id: "j3",
+                        name: "Disabled here",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "/repo/taco", prompt: "c" },
+                        enabled: false,
+                        run_on_startup: false,
+                    },
+                    {
+                        id: "j4",
+                        name: "Other target",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "/repo/other", prompt: "d" },
+                        enabled: true,
+                        run_on_startup: false,
+                    },
+                    {
+                        id: "memory-dream",
+                        name: "Dream",
+                        schedule: { kind: "cron", expr: "0 4 * * *" },
+                        command: "memory.dream",
+                        builtin: true,
+                        args: {},
+                        enabled: true,
+                        run_on_startup: true,
+                    },
+                ],
+            })),
         };
 
         const wrapper = ({ children }: { children: ReactNode }) => (
@@ -157,6 +241,8 @@ describe("useTargetCapabilityCounts", () => {
         expect(result.current.skills).toBe(1);
         expect(result.current.memory).toBe(3);
         expect(result.current.tools).toBe(4);
+        expect(result.current.schedules).toBe(2);
+        expect(result.current.schedulesHasAlert).toBe(false);
     });
 
     it("counts only the definitions in effect, not the ones a layer shadows", async () => {
@@ -185,6 +271,20 @@ describe("useTargetCapabilityCounts", () => {
             toolsList: vi.fn(async () => ({
                 tools: [{ name: "read" }, { name: "write" }],
             })),
+            callProcess: vi.fn(async () => ({
+                jobs: [
+                    {
+                        id: "broken",
+                        name: "Broken",
+                        schedule: { kind: "cron", expr: "0 9 * * *" },
+                        command: "agent.invoke",
+                        args: { workspace: "/repo/taco", prompt: "x" },
+                        enabled: false,
+                        disabled_reason: "disabled after 5 consecutive failure(s)",
+                        run_on_startup: false,
+                    },
+                ],
+            })),
         };
 
         const wrapper = ({ children }: { children: ReactNode }) => (
@@ -203,5 +303,7 @@ describe("useTargetCapabilityCounts", () => {
         expect(result.current.agents).toBe(1);
         expect(result.current.skills).toBe(1);
         expect(result.current.tools).toBe(2);
+        expect(result.current.schedules).toBe(0);
+        expect(result.current.schedulesHasAlert).toBe(true);
     });
 });

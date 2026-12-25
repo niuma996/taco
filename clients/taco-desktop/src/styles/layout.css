@@ -674,6 +674,15 @@ header.topbar .topbar-drag-spacer {
     color: var(--accent-text);
 }
 
+.sidebar-dock-schedules {
+    width: 100%;
+}
+
+.sidebar-dock-alert-icon {
+    flex-shrink: 0;
+    color: var(--warn);
+}
+
 .sidebar-config-dock__footer {
     display: flex;
     align-items: center;
@@ -1373,4 +1382,11 @@ body[data-panel-resizing="true"] .right-panel-shell {
     to {
         transform: rotate(360deg);
     }
+}
+
+.work-queue-footer {
+    display: flex;
+    justify-content: center;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-soft);
 }

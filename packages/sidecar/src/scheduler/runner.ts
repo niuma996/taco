@@ -216,6 +216,11 @@ export class Scheduler {
         this.attach(job);
     }
 
+    /** Next fire of the live timer for `id` (ISO); undefined when detached or unscheduled. */
+    nextRunAt(id: string): string | undefined {
+        return this.handles.get(id)?.nextRun()?.toISOString();
+    }
+
     /** Force-fire a job immediately, bypassing the schedule. Used by
      *  `jobs.runNow` RPC. Returns the fire outcome — `skipped` when an
      *  existing fire holds the lock (dropped, not queued), `ok` on a

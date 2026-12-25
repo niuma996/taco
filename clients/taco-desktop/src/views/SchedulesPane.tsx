@@ -341,6 +341,7 @@ export function SchedulesPane({
                         running={selected ? runningId === selected.id : false}
                         onRunNow={(job) => void handleRunNow(job)}
                         onEdit={openEdit}
+                        onReenable={(job) => void performToggle(job, true)}
                         onDelete={setPendingDelete}
                         onOpenSession={onOpenSession}
                     />
@@ -349,6 +350,7 @@ export function SchedulesPane({
             <ScheduleFormDialog
                 open={dialog.kind !== "closed"}
                 existing={dialog.kind === "edit" ? dialog.job : undefined}
+                defaultWorkspace={targetCwd}
                 saving={listQuery.isFetching}
                 errorMessage={dialog.kind === "closed" ? null : dialog.lastError}
                 onSave={(submit) => handleSave(dialog, submit)}

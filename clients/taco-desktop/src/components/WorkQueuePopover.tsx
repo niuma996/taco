@@ -14,7 +14,7 @@ import {
     IM_CWD_PREFIX,
     parseImCwd,
 } from "@taco-ai/protocol";
-import { Activity, RefreshCw } from "lucide-react";
+import { Activity, CalendarClock, RefreshCw } from "lucide-react";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -24,6 +24,7 @@ import { WorkPane } from "../views/WorkPane";
 import { CommandPermissionPrompt } from "./CommandPermissionPrompt";
 import { collectPendingPermissions } from "./PendingApprovalsPanel";
 import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { PopoverPanel } from "./ui/PopoverPanel";
 
@@ -41,6 +42,7 @@ export interface WorkQueuePopoverProps {
         scope: CommandPermissionScope,
     ) => void;
     onOpenSession: (target: SessionTarget) => void;
+    onManageSchedules?: () => void;
 }
 
 function approvalWorkspaceLabel(cwd: string, nameMap: ReadonlyMap<string, string>): string {
@@ -57,6 +59,7 @@ export function WorkQueuePopover({
     overview,
     onResolvePermission,
     onOpenSession,
+    onManageSchedules,
 }: WorkQueuePopoverProps) {
     const { t } = useT();
     const pendingPermissions = collectPendingPermissions(workspaces);
@@ -160,6 +163,21 @@ export function WorkQueuePopover({
                         }}
                     />
                 </section>
+                {onManageSchedules ? (
+                    <div className="work-queue-footer">
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                                onOpenChange(false);
+                                onManageSchedules();
+                            }}
+                        >
+                            <CalendarClock size={13} aria-hidden="true" />
+                            {t("schedules.manageSchedules")}
+                        </Button>
+                    </div>
+                ) : null}
             </div>
         </PopoverPanel>
     );

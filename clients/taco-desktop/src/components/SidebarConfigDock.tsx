@@ -2,7 +2,7 @@
  * SidebarConfigDock — bottom floating island: outer mode badge, 2x2 capability buttons (Agents/Skills/Memory/Tools with useTargetCapabilityCounts), and settings trigger (⌘, / Ctrl+,) with update dot.
  */
 
-import { Bot, Brain, Settings, Sparkles, Wrench } from "lucide-react";
+import { Bot, Brain, CalendarClock, Settings, Sparkles, TriangleAlert, Wrench } from "lucide-react";
 import type { TargetCapabilityCounts } from "../hooks/useTargetCapabilityCounts";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceMode } from "../lib/conversationMode";
@@ -74,31 +74,57 @@ export function SidebarConfigDock({
             </div>
 
             {!hideCapabilities && (
-                <div className="sidebar-config-dock__grid">
-                    {CAPABILITY_ITEMS.map(({ section, icon: Icon, labelKey }) => {
-                        const count = counts[section];
-                        const active = activeSection === section;
-                        return (
-                            <button
-                                key={section}
-                                type="button"
-                                className={`sidebar-dock-btn${active ? " is-active" : ""}`}
-                                aria-current={active ? "page" : undefined}
-                                onClick={() => onOpenSection(section)}
-                            >
-                                <Icon
-                                    size={14}
-                                    className="sidebar-dock-btn__icon"
-                                    aria-hidden="true"
-                                />
-                                <span className="sidebar-dock-btn__label">{t(labelKey)}</span>
-                                <span className="sidebar-dock-btn__count ui-tabular">
-                                    {count === null ? "—" : count}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
+                <>
+                    <div className="sidebar-config-dock__grid">
+                        {CAPABILITY_ITEMS.map(({ section, icon: Icon, labelKey }) => {
+                            const count = counts[section];
+                            const active = activeSection === section;
+                            return (
+                                <button
+                                    key={section}
+                                    type="button"
+                                    className={`sidebar-dock-btn${active ? " is-active" : ""}`}
+                                    aria-current={active ? "page" : undefined}
+                                    onClick={() => onOpenSection(section)}
+                                >
+                                    <Icon
+                                        size={14}
+                                        className="sidebar-dock-btn__icon"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="sidebar-dock-btn__label">{t(labelKey)}</span>
+                                    <span className="sidebar-dock-btn__count ui-tabular">
+                                        {count === null ? "—" : count}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <button
+                        type="button"
+                        className={`sidebar-dock-btn sidebar-dock-schedules${activeSection === "schedules" ? " is-active" : ""}`}
+                        aria-current={activeSection === "schedules" ? "page" : undefined}
+                        onClick={() => onOpenSection("schedules")}
+                    >
+                        <CalendarClock
+                            size={14}
+                            className="sidebar-dock-btn__icon"
+                            aria-hidden="true"
+                        />
+                        <span className="sidebar-dock-btn__label">{t("activity.schedules")}</span>
+                        {counts.schedulesHasAlert ? (
+                            <TriangleAlert
+                                size={12}
+                                className="sidebar-dock-alert-icon"
+                                role="img"
+                                aria-label={t("schedules.filter.alert")}
+                            />
+                        ) : null}
+                        <span className="sidebar-dock-btn__count ui-tabular">
+                            {counts.schedules === null ? "—" : counts.schedules}
+                        </span>
+                    </button>
+                </>
             )}
 
             <div className="sidebar-config-dock__footer">

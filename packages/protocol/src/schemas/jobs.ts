@@ -191,3 +191,60 @@ export const jobsRunNowSchema = jobsIdSchema;
 
 /** @alias */
 export const jobsHistorySchema = jobsIdSchema;
+
+/** Partial `memory.dream` job args; omitted keys fall back to DEFAULT_MEMORY_DREAM_ARGS at run time. */
+export interface MemoryDreamArgs {
+    minHours?: number;
+    staleDays?: number;
+    staleDaysDurable?: number;
+    archiveCleanupEnabled?: boolean;
+    archiveRetentionDays?: 7 | 30 | 90;
+}
+
+/** Integer ranges accepted by memory.dream job args. */
+export const MEMORY_DREAM_LIMITS = {
+    minHours: { min: 1, max: 720 },
+    staleDays: { min: 7, max: 3650 },
+    staleDaysDurable: { min: 7, max: 3650 },
+} as const;
+
+export const DEFAULT_MEMORY_DREAM_ARGS: Required<MemoryDreamArgs> = {
+    minHours: 24,
+    staleDays: 90,
+    staleDaysDurable: 180,
+    archiveCleanupEnabled: false,
+    archiveRetentionDays: 7,
+};
+
+/** Validate memory.dream args, dropping unknown keys (whitelist), or return an error string. */
+export function parseMemoryDreamArgs(
+    args: Record<string, unknown>,
+): { ok: true; args: MemoryDreamArgs } | { ok: false; error: string } {
+    const out: MemoryDreamArgs = {};
+    for (const key of ["minHours", "staleDays", "staleDaysDurable"] as const) {
+        const value = args[key];
+        if (value === undefined) continue;
+        const { min, max } = MEMORY_DREAM_LIMITS[key];
+        if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+            return { ok: false, error: `args.${key} must be an integer in [${min}, ${max}]` };
+        }
+        out[key] = value;
+    }
+    if (args.archiveCleanupEnabled !== undefined) {
+        if (typeof args.archiveCleanupEnabled !== "boolean") {
+            return { ok: false, error: "args.archiveCleanupEnabled must be a boolean" };
+        }
+        out.archiveCleanupEnabled = args.archiveCleanupEnabled;
+    }
+    if (args.archiveRetentionDays !== undefined) {
+        if (
+            args.archiveRetentionDays !== 7 &&
+            args.archiveRetentionDays !== 30 &&
+            args.archiveRetentionDays !== 90
+        ) {
+            return { ok: false, error: "args.archiveRetentionDays must be 7, 30, or 90" };
+        }
+        out.archiveRetentionDays = args.archiveRetentionDays;
+    }
+    return { ok: true, args: out };
+}

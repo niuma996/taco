@@ -10,12 +10,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { DEFAULT_MEMORY_DREAM_ARGS, parseMemoryDreamArgs } from "@taco-ai/protocol";
+import { DEFAULT_DREAM_OPTIONS } from "../../src/memory/dream/dreamPlan.ts";
 import {
     defaultMemoryDreamJob,
     isBuiltinJob,
     MEMORY_DREAM_COMMAND,
     MEMORY_DREAM_JOB_ID,
-    parseMemoryDreamArgs,
 } from "../../src/scheduler/builtinJobs.ts";
 import {
     createJobDispatcher,
@@ -287,6 +288,10 @@ describe("built-in dispatch", () => {
 });
 
 describe("parseMemoryDreamArgs", () => {
+    test("shares defaults with the dream runner options", () => {
+        deepStrictEqual(DEFAULT_MEMORY_DREAM_ARGS, { ...DEFAULT_DREAM_OPTIONS });
+    });
+
     test("accepts in-range integers, drops unknown keys", () => {
         const parsed = parseMemoryDreamArgs({
             minHours: 12,

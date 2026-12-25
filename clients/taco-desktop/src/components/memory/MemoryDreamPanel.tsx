@@ -21,6 +21,7 @@ import { useNow } from "../../hooks/useNow";
 import { useT, useUiLanguage } from "../../i18n/useI18n";
 import { formatRelativeTime } from "../../lib/relativeTime";
 import { AssistantMarkdown } from "../AssistantMarkdown";
+import { ConfirmModal } from "../ConfirmModal";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
 import { IconButton } from "../ui/IconButton";
@@ -283,6 +284,7 @@ export function MemoryDreamPanel({
     const nowMs = useNow();
     const names = buildTopicNames(topics);
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [confirmDisableOpen, setConfirmDisableOpen] = useState(false);
 
     return (
         <section className="memory-dream-view" aria-label={t("memory.dream.title")}>
@@ -355,7 +357,10 @@ export function MemoryDreamPanel({
                             label={t("memory.dream.schedule")}
                             checked={scheduled ?? false}
                             disabled={scheduled === undefined || busy !== null}
-                            onChange={onScheduleToggle}
+                            onChange={(next) => {
+                                if (next) onScheduleToggle(true);
+                                else setConfirmDisableOpen(true);
+                            }}
                         />
                     }
                 />
@@ -392,6 +397,20 @@ export function MemoryDreamPanel({
             {state && state.reports.length > 0 ? (
                 <ReportHistory reports={state.reports} busy={busy} onUndo={onUndo} />
             ) : null}
+
+            <ConfirmModal
+                open={confirmDisableOpen}
+                title={t("schedules.disableGlobalTitle")}
+                message={t("schedules.disableGlobalBody")}
+                confirmLabel={t("schedules.actionDisable")}
+                cancelLabel={t("schedules.actionCancel")}
+                tone="danger"
+                onConfirm={() => {
+                    setConfirmDisableOpen(false);
+                    onScheduleToggle(false);
+                }}
+                onCancel={() => setConfirmDisableOpen(false)}
+            />
         </section>
     );
 }

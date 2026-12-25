@@ -486,7 +486,9 @@ Scheduled jobs live in the first configuration-modal group and bind to the actua
 
 **Machine overview** preserves machine-wide management with dimension, status, and text filters, plus disable, delete, and locate actions. Jobs whose directory or conversation is no longer registered remain visible as orphans: they can be disabled or deleted in place, but locating them never falls back to another workspace.
 
-The detail pane includes recent runs, Work results, and session navigation inline. Creation and editing still support cron expressions, fixed intervals, commands, and argument objects. Editing one job never changes jobs belonging to another target.
+The detail pane includes recent runs, next-run time, Work results, and session navigation inline; list rows show `schedule · next run …` when a next fire time is available and fall back to last-run otherwise. `agent.invoke` jobs use a structured editor (name, prompt, preset cron / fixed interval with unit / custom cron, session strategy, and collapsible **Advanced options** holding enabled, run-on-startup, `max_runs` as Unlimited / Once (1 run) / Custom, and the failure breaker limit) — no command name or raw args JSON required; extra `args` keys are preserved on save. The built-in `memory-dream` job edits its schedule and DreamOptions directly alongside enabled state and a read-only run-on-startup flag; saving applies across the whole app. Auto-disabled jobs distinguish circuit-breaker stops ("Re-enable and reset failure count") from completed `max_runs` ("Raise run limit"). Legacy non-`agent.invoke` jobs show read-only parameters and can be deleted (the server rejects toggling or editing them).
+
+The sidebar config Dock shows a schedules banner with the active target's enabled non-builtin job count and breaker alert indicator; the topbar background-work popover also links to **Machine overview**. Global-disable confirmation is consistent between the schedules pane and the memory panel (manual consolidation never prompts). Job files live at `$TACO_HOME/jobs/<id>.json`; `next_run_at` is derived live from running timers and never written into job files.
 
 ### External subagent setup
 

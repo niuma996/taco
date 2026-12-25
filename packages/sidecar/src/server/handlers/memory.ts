@@ -18,7 +18,12 @@ import type {
     MemoryUpsertResult,
     MemoryWriteResult,
 } from "@taco-ai/protocol";
-import { ErrorCodes, MEMORY_CONTENT_MAX_CHARS } from "@taco-ai/protocol";
+import {
+    ErrorCodes,
+    MEMORY_CONTENT_MAX_CHARS,
+    type MemoryDreamArgs,
+    parseMemoryDreamArgs,
+} from "@taco-ai/protocol";
 
 import {
     applyPendingDream,
@@ -45,11 +50,7 @@ import { normalizeMemoryTopicId } from "../../memory/types.ts";
 import { currentMemoryWriteOrigin } from "../../memory/writeOrigin.ts";
 import type { Api, Model, Models } from "../../runtime/pi/types.ts";
 import type { WorkspaceRuntime } from "../../runtime/workspace.ts";
-import {
-    MEMORY_DREAM_JOB_ID,
-    type MemoryDreamArgs,
-    parseMemoryDreamArgs,
-} from "../../scheduler/builtinJobs.ts";
+import { MEMORY_DREAM_JOB_ID } from "../../scheduler/builtinJobs.ts";
 import { type MethodCtx, RpcHandlerError, registerMethod } from "../methodRegistry.ts";
 
 /** Convert LocalMemoryStore's MemoryEntry to wire format. */

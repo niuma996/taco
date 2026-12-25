@@ -121,8 +121,9 @@ async function openAddDialog(user: ReturnType<typeof userEvent.setup>) {
  *  submit button becomes enabled. */
 async function fillValidCreateDraft(user: ReturnType<typeof userEvent.setup>, name: string) {
     await user.type(screen.getByLabelText("schedules.fieldName"), name);
-    const argsTextarea = screen.getByLabelText("schedules.fieldArgs") as HTMLTextAreaElement;
-    fireEvent.change(argsTextarea, { target: { value: "{}" } });
+    fireEvent.change(screen.getByLabelText("schedules.detailPrompt"), {
+        target: { value: "Run scheduled prompt" },
+    });
     await waitFor(() => {
         expect(screen.getByRole("button", { name: "schedules.actionCreate" })).toHaveProperty(
             "disabled",
@@ -325,14 +326,13 @@ describe("SchedulesPane — modal add / edit flow", () => {
         const submitted = createSpy.mock.calls[0]?.[0] as {
             job: {
                 name: string;
-                schedule: { kind: string; ms: number };
+                schedule: { kind: string; expr?: string };
                 enabled: boolean;
                 args: Record<string, unknown>;
             };
         };
         expect(submitted.job.name).toBe("nightly");
-        expect(submitted.job.schedule.kind).toBe("interval");
-        expect(submitted.job.schedule.ms).toBe(60_000);
+        expect(submitted.job.schedule).toEqual({ kind: "cron", expr: "0 9 * * *" });
         expect(submitted.job.enabled).toBe(true);
         // The Create button used to send `history: []` — guard against
         // regressing on the fix that drops it (the server preserves
@@ -347,7 +347,10 @@ describe("SchedulesPane — modal add / edit flow", () => {
         // reads an absent `max_runs` as unlimited, and a literal `undefined`
         // or `0` would mean something else.
         expect("max_runs" in submitted.job).toBe(false);
-        expect(submitted.job.args).toEqual({});
+        expect(submitted.job.args).toEqual({
+            workspace: "/tmp/repo",
+            prompt: "Run scheduled prompt",
+        });
 
         // Dialog closes on successful save so the table refresh can
         // surface the new row.
@@ -371,9 +374,10 @@ describe("SchedulesPane — modal add / edit flow", () => {
         });
         await openAddDialog(user);
         await fillValidCreateDraft(user, "once");
-        // 1 → a one-shot job, the case that previously had to be faked with
-        // a long interval plus a manual delete.
-        await user.type(screen.getByLabelText("schedules.fieldMaxRuns"), "1");
+        // A one-shot job (max_runs: 1) is selected via the structured mode picker.
+        fireEvent.click(screen.getByRole("button", { name: "schedules.advancedExpand" }));
+        await user.click(await screen.findByRole("combobox", { name: "schedules.fieldMaxRuns" }));
+        await user.click(await screen.findByRole("option", { name: "schedules.maxRunsMode.once" }));
         await user.click(screen.getByRole("button", { name: "schedules.actionCreate" }));
         await waitFor(() => {
             expect(createSpy).toHaveBeenCalledTimes(1);
@@ -545,11 +549,7 @@ describe("SchedulesPane — modal add / edit flow", () => {
         expect(createSpy).not.toHaveBeenCalled();
     });
 
-    it("flags invalid args JSON inline so the user sees the problem without round-tripping", async () => {
-        // The Create RPC never gets a chance to fire because the
-        // dialog gates submit on a parseable JSON object — verify the
-        // inline error message renders for a malformed draft AND the
-        // submit button stays disabled.
+    it("flags an invalid cron expression inline and keeps create disabled", async () => {
         const createSpy = vi.fn(() => Promise.resolve({ job: {} }));
         const client = makeClient({
             create: createSpy,
@@ -560,28 +560,23 @@ describe("SchedulesPane — modal add / edit flow", () => {
 
         await openAddDialog(user);
         await user.type(screen.getByLabelText("schedules.fieldName"), "scratch");
-
-        const argsInput = screen.getByLabelText("schedules.fieldArgs") as HTMLTextAreaElement;
-        // fireEvent.change bypasses user-event's keyboard parser (which
-        // treats `{}` as a descriptor).
-        fireEvent.change(argsInput, { target: { value: "{" } });
-
-        await waitFor(() => {
-            // Either localised message is acceptable depending on
-            // whether the parse error happens before or after the
-            // "object" check.
-            const found =
-                screen.queryByText("schedules.errorArgsJson") ||
-                screen.queryByText("schedules.errorArgsNotObject");
-            expect(found).toBeTruthy();
+        fireEvent.change(screen.getByLabelText("schedules.detailPrompt"), {
+            target: { value: "Do work" },
+        });
+        fireEvent.click(screen.getByRole("radio", { name: "schedules.scheduleMode.cron" }));
+        fireEvent.change(screen.getByLabelText("schedules.fieldCronExpr"), {
+            target: { value: "not a cron" },
         });
 
-        // Submit button must be disabled — no RPC should fire even
-        // if the user mashes it.
+        await waitFor(() => {
+            expect(screen.getAllByText("schedules.errorScheduleInvalid").length).toBeGreaterThan(0);
+        });
+
         const createBtn = screen.getByRole("button", {
             name: "schedules.actionCreate",
         }) as HTMLButtonElement;
         expect(createBtn.disabled).toBe(true);
+        expect(createSpy).not.toHaveBeenCalled();
     });
 
     it("surfaces runNow RPC failure in the sticky actionError banner", async () => {
