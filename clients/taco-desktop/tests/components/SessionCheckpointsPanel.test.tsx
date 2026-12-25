@@ -273,6 +273,19 @@ describe("SessionInfo checkpoints toggle", () => {
         );
         expect(screen.queryByRole("button", { name: "checkpoints.title" })).toBeNull();
     });
+
+    it("hides the toggle when there is no active session", () => {
+        const emptyWs = { ...ws, activeSession: undefined };
+        render(
+            <SessionInfo
+                ws={emptyWs}
+                onCopy={vi.fn()}
+                copiedSessionId={null}
+                onToggleCheckpoints={vi.fn()}
+            />,
+        );
+        expect(screen.queryByRole("button", { name: "checkpoints.title" })).toBeNull();
+    });
 });
 
 describe("MessageMeta checkpoint restore", () => {

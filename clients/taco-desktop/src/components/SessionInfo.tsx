@@ -139,7 +139,6 @@ export function SessionInfo({
         return (
             <div className="session-info empty">
                 {workspaceContext}
-                {checkpointsButton}
                 {filesButton}
                 {botConfigButton}
             </div>
