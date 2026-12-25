@@ -35,14 +35,15 @@ export type SelfRpcCall = <M extends RpcMethodName>(
 export interface TacoToolContextBase {
     /** pi execution env (fs + shell). Required — read / write / shell read it. */
     env: NodeExecutionEnv;
-    /** Session cwd — every self-RPC call's `workspace` parameter. */
+    /** Workspace routing key (local path, `im://…`, or `bot://…`) — every
+     *  self-RPC call's `workspace` parameter. */
     workspace: WorkspaceId;
     /** In-process self-RPC entry. `undefined` when the workspace has no
      *  dispatchRpc (admin / tests) — tools that need it skip themselves. */
     call?: SelfRpcCall;
-    /** Scope identity for jobs.* RPCs. `undefined` disables scope enforcement
-     *  (admin / test workspaces); JobsController treats undefined actor as
-     *  "see everything". */
+    /** Scope identity for jobs.* RPCs (`im` by channel/peer, `ide` by non-IM
+     *  workspace routing key). `undefined` disables scope enforcement (admin /
+     *  test workspaces); JobsController treats undefined actor as "see everything". */
     actor?: Actor;
     /**
      * True when the workspace's IM policy denies all filesystem tools. Resident

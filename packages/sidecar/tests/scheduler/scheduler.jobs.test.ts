@@ -3,13 +3,16 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { makeImCwd } from "@taco-ai/protocol";
+import { asSessionId, makeImCwd, RPC } from "@taco-ai/protocol";
+import { createWorkspaceToolContext } from "../../src/runtime/workspaceAssembly.ts";
 import { assertSafeJobId, isSafeJobId } from "../../src/scheduler/jobId.ts";
 import { JobsController } from "../../src/scheduler/jobsController.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import { JobStore, pinSession } from "../../src/scheduler/store.ts";
 import type { Actor, Job } from "../../src/scheduler/types.ts";
 import { JobsScopeError } from "../../src/scheduler/types.ts";
+import { createJobsTools } from "../../src/tools/jobs.ts";
+import { invokeTool } from "../_helpers/invokeTool.ts";
 
 describe("jobsController", () => {
     async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
@@ -704,6 +707,196 @@ describe("scheduler fire lifecycle", () => {
 
             await pinSession(store, "a", "sched-pin-new", "gen-new");
             strictEqual((await store.get("a"))?.pinnedSessionId, "sched-pin-new");
+        });
+    });
+
+    test("bot:// workspace tools can manage own jobs end-to-end while remaining isolated from other targets", async () => {
+        await withTmp(async (dir) => {
+            const store = new JobStore(dir);
+            const scheduler = new Scheduler({ store, lockDir: dir, invoke: async () => {} });
+            await scheduler.start();
+            const ctrl = new JobsController(store, scheduler, dir);
+
+            // Seed jobs via admin (undefined actor), mirroring Bot templates / Desktop UI.
+            const seededA = await ctrl.create(
+                job("bot-a-default", {
+                    name: "Bot A default digest",
+                    args: { workspace: "bot://bot-a", prompt: "digest" },
+                }),
+            );
+            const seededB = await ctrl.create(
+                job("bot-b-default", {
+                    name: "Bot B secret job",
+                    args: { workspace: "bot://bot-b", prompt: "other bot" },
+                }),
+            );
+            await ctrl.create(
+                job("local-ws", {
+                    name: "Local repo job",
+                    args: { workspace: "/tmp/other", prompt: "local" },
+                }),
+            );
+
+            // Route self-RPC frames directly to JobsController with params.actor intact.
+            const baseCtx = createWorkspaceToolContext({
+                env: { cwd: join(dir, "bots", "bot-a", "workspace") } as never,
+                workspaceKey: "bot://bot-a",
+                dispatchRpc: async (req) => {
+                    const params = (req.params ?? {}) as Record<string, unknown>;
+                    const actor = params.actor as Actor | undefined;
+                    try {
+                        if (req.method === RPC.jobsList) {
+                            return {
+                                id: req.id,
+                                ok: true,
+                                result: { jobs: await ctrl.list(actor) },
+                            };
+                        }
+                        if (req.method === RPC.jobsGet) {
+                            return {
+                                id: req.id,
+                                ok: true,
+                                result: { job: await ctrl.get(String(params.id), actor) },
+                            };
+                        }
+                        if (req.method === RPC.jobsCreate) {
+                            const created = await ctrl.create(params.job as Job, actor);
+                            return { id: req.id, ok: true, result: { job: created } };
+                        }
+                        if (req.method === RPC.jobsUpdate) {
+                            const updated = await ctrl.update(params.job as Job, actor);
+                            return { id: req.id, ok: true, result: { job: updated } };
+                        }
+                        if (req.method === RPC.jobsDelete) {
+                            const id = String(params.id);
+                            const existed = (await ctrl.get(id, actor)) !== null;
+                            await ctrl.delete(id, actor);
+                            return { id: req.id, ok: true, result: { deleted: existed } };
+                        }
+                        if (req.method === RPC.jobsRunNow) {
+                            const result = await ctrl.runNow(String(params.id), actor);
+                            return { id: req.id, ok: true, result };
+                        }
+                        throw new Error(`unexpected method ${req.method}`);
+                    } catch (err) {
+                        return {
+                            id: req.id,
+                            ok: false,
+                            error: {
+                                code: err instanceof JobsScopeError ? err.code : "internal",
+                                message: err instanceof Error ? err.message : String(err),
+                            },
+                        };
+                    }
+                },
+                resolveImPolicy: () => undefined,
+            })();
+            const ctx = {
+                ...baseCtx,
+                sessionId: asSessionId("bot-a-dm"),
+                sessionKind: "main" as const,
+                isIm: false,
+            };
+            const tools = new Map(createJobsTools().map((t) => [t.name, t]));
+            const getTool = (name: string) => {
+                const found = tools.get(name);
+                if (!found) throw new Error(`missing tool ${name}`);
+                return found;
+            };
+            const textOf = (res: unknown) =>
+                (res as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
+
+            // 1. jobsList sees only bot://bot-a's pre-seeded job.
+            const listed = textOf(await invokeTool(getTool("jobsList"), {}, ctx));
+            ok(listed.includes(seededA.id));
+            ok(!listed.includes(seededB.id));
+            ok(!listed.includes("local-ws"));
+
+            // 2. jobsCreate creates a bot://bot-a job with default pin strategy.
+            const createdText = textOf(
+                await invokeTool(
+                    getTool("jobsCreate"),
+                    {
+                        job: {
+                            name: "Bot A self check",
+                            schedule: { kind: "interval", ms: 60_000 },
+                            command: "agent.invoke",
+                            args: { prompt: "check status" },
+                            enabled: true,
+                            run_on_startup: false,
+                        },
+                    },
+                    ctx,
+                ),
+            );
+            const createdId = createdText.replace(/^created\s+/, "").trim();
+            ok(createdId.length > 0 && createdId !== createdText);
+
+            // 3. jobsGet / jobsUpdate / jobsRunNow / jobsDelete succeed on own job.
+            const fetched = JSON.parse(
+                textOf(await invokeTool(getTool("jobsGet"), { id: createdId }, ctx)),
+            ) as Job;
+            strictEqual(fetched.args.workspace, "bot://bot-a");
+            strictEqual(fetched.sessionStrategy, "pin");
+
+            const updatedText = textOf(
+                await invokeTool(
+                    getTool("jobsUpdate"),
+                    {
+                        job: {
+                            id: createdId,
+                            name: "Bot A self check updated",
+                            schedule: { kind: "interval", ms: 120_000 },
+                            command: "agent.invoke",
+                            args: { prompt: "check updated" },
+                            enabled: true,
+                            run_on_startup: false,
+                        },
+                    },
+                    ctx,
+                ),
+            );
+            strictEqual(updatedText, `updated ${createdId}`);
+
+            const runText = textOf(await invokeTool(getTool("jobsRunNow"), { id: createdId }, ctx));
+            strictEqual(runText, `fired ${createdId}`);
+
+            const deletedText = textOf(
+                await invokeTool(getTool("jobsDelete"), { id: createdId }, ctx),
+            );
+            strictEqual(deletedText, `deleted ${createdId}`);
+
+            // 4. Cross-bot access remains fail-closed.
+            strictEqual(
+                textOf(await invokeTool(getTool("jobsGet"), { id: seededB.id }, ctx)),
+                "not found",
+            );
+            await rejects(
+                invokeTool(
+                    getTool("jobsUpdate"),
+                    {
+                        job: {
+                            id: seededB.id,
+                            name: "tamper",
+                            schedule: { kind: "interval", ms: 60_000 },
+                            command: "agent.invoke",
+                            args: { prompt: "nope" },
+                            enabled: false,
+                            run_on_startup: false,
+                        },
+                    },
+                    ctx,
+                ),
+                /forbidden/,
+            );
+            await rejects(invokeTool(getTool("jobsRunNow"), { id: seededB.id }, ctx), /forbidden/);
+            strictEqual(
+                textOf(await invokeTool(getTool("jobsDelete"), { id: seededB.id }, ctx)),
+                `not found ${seededB.id}`,
+            );
+            ok((await ctrl.get(seededB.id)) !== null, "bot-b job must survive cross-bot delete");
+
+            scheduler.stop();
         });
     });
 });

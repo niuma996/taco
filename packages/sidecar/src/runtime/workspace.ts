@@ -686,7 +686,6 @@ export class WorkspaceRuntime extends EventEmitter {
         const toolContext = createWorkspaceToolContext({
             env: this.env,
             workspaceKey: this.workspaceKey,
-            sessionCwd: this.sessionCwd,
             imRouting: this.imRouting,
             dispatchRpc: options.dispatchRpc,
             resolveImPolicy: () => this.resolveImPolicy(),

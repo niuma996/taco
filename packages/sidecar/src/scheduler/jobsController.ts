@@ -321,7 +321,7 @@ function isJobVisibleToActor(job: Job, actor: Actor): boolean {
     if (actor.kind === "im") {
         return job.channelId === actor.channelId && job.peerId === actor.peerId;
     }
-    // IDE actor: must match the job's args.workspace exactly.
+    // IDE actor: must match the job's args.workspace routing key (local path or bot://<id>) exactly.
     const ws = typeof job.args.workspace === "string" ? job.args.workspace : "";
     return ws === actor.workspace;
 }

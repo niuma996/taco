@@ -227,7 +227,6 @@ function createWorkspacePromptRenderer(
 interface ToolContextOptions {
     env: NodeExecutionEnv;
     workspaceKey: string;
-    sessionCwd: string;
     imRouting?: { channelId: string; peerId: string; chatId: string };
     dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
     resolveImPolicy(): ImWorkspacePolicy | undefined;
@@ -262,7 +261,7 @@ export function createWorkspaceToolContext(options: ToolContextOptions): () => T
               chatId: imRouting.chatId,
           } as const)
         : dispatchRpc
-          ? ({ kind: "ide", workspace: options.sessionCwd } as const)
+          ? ({ kind: "ide", workspace: options.workspaceKey } as const)
           : undefined;
     return () => {
         const fsTools = options.resolveImPolicy()?.tools.fsTools;

@@ -34,11 +34,12 @@ const jobSchema = Type.Object({
     // re-route through the agent again, so the tool whitelists `agent.invoke`
     // to set that expectation up front.
     command: Type.Literal("agent.invoke"),
-    // `workspace` (the job's runtime cwd) is filled in by the runtime from
+    // `workspace` (the job's routing key) is filled in by the runtime from
     // toolContext — the model never specifies it. For IM sessions this is
-    // the im:// URL; for IDE sessions it's the session cwd. Server-side
-    // `assertJob` still requires the field on the wire (desktop UI / scripts
-    // bypass the tool layer) and fills it in from the actor if missing.
+    // the im:// URL; for local and Bot sessions it's the workspace key (local
+    // path or bot://<id>). Server-side `assertJob` still requires the field on
+    // the wire (desktop UI / scripts bypass the tool layer) and fills it in
+    // from the actor if missing.
     args: Type.Object(
         {
             prompt: Type.String({
@@ -53,7 +54,7 @@ const jobSchema = Type.Object({
         {
             additionalProperties: true,
             description:
-                "Free-form argument bag passed verbatim to `agent.invoke`. `workspace` is filled in by the runtime from the session cwd.",
+                "Free-form argument bag passed verbatim to `agent.invoke`. `workspace` is filled in by the runtime from the session target.",
         },
     ),
     enabled: Type.Boolean(),

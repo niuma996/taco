@@ -14,10 +14,10 @@ export const jobIdSchema = Type.String({
 
 /**
  * Per-call caller identity, attached to `jobs.*` params so the server can
- * enforce IM-scope (one channel/peer) vs IDE-scope (one fs workspace).
+ * enforce IM-scope (one channel/peer) vs IDE-scope (one non-IM workspace key).
  *
- * The `ide` branch carries a filesystem path, not a workspace id, so it
- * stays an unbranded string.
+ * The `ide` branch carries the workspace routing key (a local filesystem path
+ * or `bot://<id>`), not an opaque workspace id, so it stays an unbranded string.
  */
 export const actorSchema = Type.Union([
     Type.Object({

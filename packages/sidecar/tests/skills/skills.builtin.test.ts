@@ -362,6 +362,7 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
             "deep-review",
             "fan-out-agents",
             "plan-work",
+            "schedule-task",
             "ship",
             "systematic-debug",
             "taco-configure",
@@ -392,7 +393,13 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
     });
 
     it("marks main-session workflow skills inlineOnly and leaves create-agent default inline", () => {
-        for (const name of ["systematic-debug", "plan-work", "ship", "visual-explain"]) {
+        for (const name of [
+            "systematic-debug",
+            "plan-work",
+            "schedule-task",
+            "ship",
+            "visual-explain",
+        ]) {
             const fm = parseYamlFrontmatter(
                 readFileSync(join(BUILTIN_SKILLS_DIR, name, "SKILL.md"), "utf-8"),
             );
@@ -404,6 +411,53 @@ describe("all builtin skills — prompt budget & metadata contracts", () => {
         );
         assert.equal(ca.runAs, undefined, "create-agent uses default inline");
         assert.equal(ca.inlineOnly, undefined, "create-agent should not be inlineOnly");
+    });
+});
+
+describe("schedule-task builtin skill — scheduler contract coverage", () => {
+    const skillPath = join(BUILTIN_SKILLS_DIR, "schedule-task", "SKILL.md");
+    const body = () => readFileSync(skillPath, "utf-8");
+
+    it("declares inline-only workflow frontmatter", () => {
+        const fm = parseYamlFrontmatter(body());
+        assert.equal(fm.name, "schedule-task");
+        assert.equal(fm.runAs, "inline");
+        assert.equal(fm.inlineOnly, true);
+    });
+
+    it("documents the six jobs tools and current scheduler options", () => {
+        const md = body();
+        for (const tool of [
+            "jobsList",
+            "jobsGet",
+            "jobsCreate",
+            "jobsUpdate",
+            "jobsDelete",
+            "jobsRunNow",
+        ]) {
+            assert.ok(md.includes(tool), `must document ${tool}`);
+        }
+        for (const term of [
+            "5-field",
+            "unattendedPolicy",
+            "read-only",
+            "queue-approval",
+            "allow-scoped",
+            "sessionStrategy",
+            "pin",
+            "new",
+            "reuse",
+            "max_runs",
+            "run_on_startup",
+            "next_run_at",
+            "history",
+            "workId",
+            "memory-dream",
+            "askUser",
+            "Schedules",
+        ]) {
+            assert.ok(md.includes(term), `must cover ${term}`);
+        }
     });
 });
 

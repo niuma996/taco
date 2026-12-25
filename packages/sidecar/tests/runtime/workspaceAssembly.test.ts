@@ -145,7 +145,6 @@ describe("workspaceAssembly", () => {
         const context = createWorkspaceToolContext({
             env: { cwd } as NodeExecutionEnv,
             workspaceKey: cwd,
-            sessionCwd: join(cwd, "scratch"),
             imRouting: { channelId: "wechat", peerId: "u1", chatId: "c1" },
             dispatchRpc: async (request) => {
                 requests.push(request);
@@ -169,6 +168,18 @@ describe("workspaceAssembly", () => {
         assert.match((requests[0] as { id: string }).id, /^self-/);
         currentPolicy = policy("deny");
         assert.equal(context().fsToolsDenied, true);
+    });
+
+    it("builds IDE actor from workspaceKey for bot:// virtual workspaces", () => {
+        const context = createWorkspaceToolContext({
+            env: { cwd: join(cwd, "bots", "bot-a", "workspace") } as NodeExecutionEnv,
+            workspaceKey: "bot://bot-a",
+            dispatchRpc: async (request) => ({ id: request.id, ok: true, result: {} }),
+            resolveImPolicy: () => undefined,
+        });
+        const resolved = context();
+        assert.equal(resolved.workspace, asWorkspaceId("bot://bot-a"));
+        assert.deepEqual(resolved.actor, { kind: "ide", workspace: "bot://bot-a" });
     });
 
     it("composes extension candidates and their workspace-scoped file access declarations", () => {
