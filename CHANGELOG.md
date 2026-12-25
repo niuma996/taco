@@ -8,6 +8,45 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.5] — 2026-12-26
+
+This release reworks scheduled tasks around their execution target, with a
+structured editor, live next-run times, and a schedule skill for the agent.
+
+### Added
+
+- Target-scoped schedules: schedules live in the Configuration Center, bound to
+  a workspace, IM conversation, or bot; the machine overview filters by target
+  and status and supports disable, delete, and locate. — `desktop` + `sidecar`
+- Structured schedule editor: create and edit jobs with a form for the prompt,
+  cron or fixed interval, session strategy, and advanced options, with no raw
+  JSON. — `desktop` + `sidecar` + `protocol`
+- Built-in memory-dream schedule: view and edit its schedule, DreamOptions, and
+  enabled state in place, with a link to the memory panel. — `desktop` +
+  `sidecar` + `protocol`
+- Next-run times and job details: jobs report the next fire time from running
+  timers; details show recent runs, Work results, and a session shortcut. —
+  `desktop` + `sidecar` + `protocol`
+- Schedule-task skill: the agent can create and manage scheduled tasks with the
+  `jobs*` tools. — `sidecar`
+
+### Changed
+
+- Auto-disabled jobs: failure-breaker stops and reached run limits are
+  distinguished, each with its own resume action. — `desktop`
+
+### Fixed
+
+- Bot session jobs: jobs created in a bot workspace belong to `bot://<id>`, so
+  the bot can see and manage its own jobs. — `sidecar`
+- Long fixed intervals: very long fixed intervals now wait as scheduled instead
+  of firing immediately. — `desktop` + `sidecar` + `protocol`
+
+### Upgrade notes
+
+- Wire protocol stays `3.0` (compatible with `0.5.4`); `jobs.*` responses
+  include live `next_run_at`. — `all`
+
 ## [0.5.4] — 2026-12-25
 
 This release adds answering askUser prompts over IM, a session checkpoint panel,
