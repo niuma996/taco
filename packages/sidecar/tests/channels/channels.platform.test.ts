@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { MockChannelHandle } from "@taco-ai/builtin-channels/mock";
 import { MockChannel } from "@taco-ai/builtin-channels/mock";
@@ -28,6 +31,7 @@ import { composePrompt } from "../../src/attachments/composePrompt.ts";
 import { viewUserContent } from "../../src/attachments/userMessageView.ts";
 import { builtinChannelHost } from "../../src/channels/builtinHosts.ts";
 import { ChannelBindBroker } from "../../src/channels/channelBindBroker.ts";
+import { CREDENTIALS_KEY, FileChannelConfigStore } from "../../src/channels/channelConfigStore.ts";
 import { stageMedia, withUndeliveredNote } from "../../src/channels/ingress.ts";
 import type {
     ChannelConfigStore,
@@ -57,6 +61,7 @@ describe("wechatChannel", () => {
         const map = new Map(Object.entries(initial));
         return {
             get: <T>(name: string) => map.get(name) as T | undefined,
+            getDeliveryBinding: () => (map.has(CREDENTIALS_KEY) ? "test-binding" : undefined),
             set: async <T>(name: string, value: T) => {
                 if (value === undefined) map.delete(name);
                 else map.set(name, value);
@@ -158,7 +163,13 @@ describe("wechatChannel", () => {
     }
 
     function harness(
-        opts: { credentials?: boolean; peer?: string; listPeers?: string[]; logger?: Logger } = {},
+        opts: {
+            credentials?: boolean;
+            peer?: string;
+            listPeers?: string[];
+            logger?: Logger;
+            store?: ChannelConfigStore;
+        } = {},
     ): Harness {
         const bot = new FakeBot();
         const broker = new ChannelBindBroker();
@@ -181,7 +192,8 @@ describe("wechatChannel", () => {
         const ctx: ChannelContext = {
             channelId: "wechat",
             logger: opts.logger ?? silentLogger(),
-            config: memoryStore(opts.credentials ? { credentials: { token: "t" } } : {}),
+            config:
+                opts.store ?? memoryStore(opts.credentials ? { credentials: { token: "t" } } : {}),
             ingress: {
                 submit: async (msg) => {
                     submitted.push(msg);
@@ -461,14 +473,15 @@ describe("wechatChannel", () => {
             );
         });
 
-        it("recovers empty type=0 ref_msg from recent cache by msg_id or preserves unavailable placeholder", async () => {
-            const h = harness();
+        it("recovers empty type=0 ref_msg from durable cache by msg_id or preserves unavailable placeholder", async () => {
+            const h = harness({ credentials: true });
             const handle = await h.channel.start(h.ctx);
-            // Simulate an earlier message whose 64-bit message_id was rounded in JS Number.
+            await new Promise((resolve) => setImmediate(resolve));
             await h.bot.deliver({
                 userId: "u1",
                 text: "翻译一下这句话",
-                raw: { message_id: 7532836994416316000, create_time_ms: 1795968292723 },
+                messageId: "7532836994416316296",
+                raw: { message_id: "7532836994416316296", create_time_ms: 1795968292723 },
             });
             // Now quote it with a type=0 shell carrying string msg_id and no text_item/title.
             await h.bot.deliver({
@@ -849,6 +862,204 @@ describe("wechatChannel", () => {
         });
     });
 
+    describe("WeChatChannel durable quote index", () => {
+        async function startBound(
+            opts: { store?: ChannelConfigStore; logger?: Logger } = {},
+        ): Promise<{ h: Harness; handle: Awaited<ReturnType<WeChatChannel["start"]>> }> {
+            const h = harness({ credentials: true, ...opts });
+            const handle = await h.channel.start(h.ctx);
+            await new Promise((resolve) => setImmediate(resolve));
+            return { h, handle };
+        }
+
+        function idOnlyQuote(
+            text: string,
+            messageId: string,
+            createTimeMs: number,
+            refId: string,
+            refTimeMs: number,
+            sdk?: { messageId: string; text: string },
+        ): IncomingLike {
+            return {
+                userId: "u1",
+                text,
+                messageId,
+                ...(sdk ? { quotedMessage: { type: "text", ...sdk } } : {}),
+                raw: {
+                    message_id: messageId,
+                    create_time_ms: createTimeMs,
+                    item_list: [
+                        {
+                            type: 1,
+                            ref_msg: {
+                                svr_id: refId,
+                                message_item: { type: 0, msg_id: refId, create_time_ms: refTimeMs },
+                            },
+                        },
+                    ],
+                } as unknown as IncomingLike["raw"],
+            };
+        }
+
+        it("recovers inbound and outbound text after a real store restart", async () => {
+            const home = mkdtempSync(join(tmpdir(), "taco-wechat-quote-restart-"));
+            const originalTime = 1_800_000_000_000;
+            const originalId = "7532836994416316296";
+            try {
+                const store = new FileChannelConfigStore("wechat", {}, home);
+                await store.set(CREDENTIALS_KEY, {
+                    accountId: "account-a",
+                    baseUrl: "https://ilink.example",
+                    token: "token-a",
+                });
+                const first = await startBound({ store });
+                await first.h.bot.deliver({
+                    userId: "u1",
+                    text: "persisted original",
+                    messageId: originalId,
+                    raw: { message_id: originalId, create_time_ms: originalTime },
+                });
+                first.h.bot.isRunning = true;
+                await first.handle.sendText?.(
+                    { channelId: "wechat", peerId: "u1", chatId: "u1" },
+                    "persisted outbound",
+                );
+                await first.handle.close();
+
+                const reopened = new FileChannelConfigStore("wechat", {}, home);
+                const second = await startBound({ store: reopened });
+                await second.h.bot.deliver(
+                    idOnlyQuote("quote by id", "q1", originalTime + 100_000, originalId, 1),
+                );
+                await second.h.bot.deliver(
+                    idOnlyQuote("quote by time", "q2", originalTime + 200_000, "0", originalTime),
+                );
+                await second.h.bot.deliver(
+                    idOnlyQuote("quote outbound", "q3", originalTime + 300_000, "sent-1", 1),
+                );
+
+                assert.match(
+                    second.h.submitted[0]?.text ?? "",
+                    /<quote kind="text">persisted original<\/quote>/,
+                );
+                assert.match(
+                    second.h.submitted[1]?.text ?? "",
+                    /<quote kind="text">persisted original<\/quote>/,
+                );
+                assert.match(
+                    second.h.submitted[2]?.text ?? "",
+                    /<quote kind="text">persisted outbound<\/quote>/,
+                );
+                await second.handle.logout?.();
+                assert.equal(reopened.get("wechatQuoteIndex"), undefined);
+            } finally {
+                rmSync(home, { recursive: true, force: true });
+            }
+        });
+
+        it("fails closed on ambiguous timestamps and never logs candidate text", async () => {
+            const infos: string[] = [];
+            const logger: Logger = {
+                ...silentLogger(),
+                info: (msg) => infos.push(msg),
+                child: () => logger,
+            };
+            const { h, handle } = await startBound({ logger });
+            const time = 1_800_000_100_000;
+            for (const [id, text] of [
+                ["a", "first private candidate"],
+                ["b", "second private candidate"],
+            ] as const) {
+                await h.bot.deliver({
+                    userId: "u1",
+                    text,
+                    messageId: id,
+                    raw: { message_id: id, create_time_ms: time },
+                });
+            }
+            await h.bot.deliver(idOnlyQuote("ambiguous", "q", time + 20_000, "0", time));
+
+            assert.match(h.submitted[2]?.text ?? "", /<quote kind="text"\/>/);
+            const logs = infos.join("\n");
+            assert.match(logs, /candidates=2/);
+            assert.equal(logs.includes("private candidate"), false);
+            await handle.close();
+        });
+
+        it("does not fall back to time after a nonzero ID miss", async () => {
+            const { h, handle } = await startBound();
+            const time = 1_800_000_200_000;
+            await h.bot.deliver({
+                userId: "u1",
+                text: "known id body",
+                messageId: "known-id",
+                raw: { message_id: "known-id", create_time_ms: time },
+            });
+            await h.bot.deliver(idOnlyQuote("wrong id", "q", time + 20_000, "other-id", time));
+
+            assert.match(h.submitted[1]?.text ?? "", /<quote kind="text"\/>/);
+            await handle.close();
+        });
+
+        it("rejects SDK text whose ID conflicts with the reference", async () => {
+            const { h, handle } = await startBound();
+            const time = 1_800_000_300_000;
+            await h.bot.deliver({
+                userId: "u1",
+                text: "durable correct body",
+                messageId: "right-id",
+                raw: { message_id: "right-id", create_time_ms: time },
+            });
+            await h.bot.deliver(
+                idOnlyQuote("conflicting sdk", "q", time + 20_000, "right-id", time, {
+                    messageId: "wrong-id",
+                    text: "wrong SDK body",
+                }),
+            );
+
+            assert.match(
+                h.submitted[1]?.text ?? "",
+                /<quote kind="text">durable correct body<\/quote>/,
+            );
+            assert.doesNotMatch(h.submitted[1]?.text ?? "", /wrong SDK body/);
+            await handle.close();
+        });
+
+        it("does not recover text after the delivery binding changes", async () => {
+            const home = mkdtempSync(join(tmpdir(), "taco-wechat-quote-binding-"));
+            try {
+                const store = new FileChannelConfigStore("wechat", {}, home);
+                await store.set(CREDENTIALS_KEY, {
+                    accountId: "account-a",
+                    baseUrl: "https://ilink.example",
+                    token: "token-a",
+                });
+                const first = await startBound({ store });
+                await first.h.bot.deliver({
+                    userId: "u1",
+                    text: "old account body",
+                    messageId: "old-id",
+                    raw: { message_id: "old-id", create_time_ms: 1_800_000_400_000 },
+                });
+                await first.handle.close();
+                await store.set(CREDENTIALS_KEY, {
+                    accountId: "account-b",
+                    baseUrl: "https://ilink.example",
+                    token: "token-b",
+                });
+
+                const second = await startBound({ store });
+                await second.h.bot.deliver(
+                    idOnlyQuote("cross binding", "q", 1_800_000_500_000, "old-id", 1),
+                );
+                assert.match(second.h.submitted[0]?.text ?? "", /<quote kind="text"\/>/);
+                await second.handle.close();
+            } finally {
+                rmSync(home, { recursive: true, force: true });
+            }
+        });
+    });
+
     describe("WeChatChannel outbound", () => {
         it("declares the same conservative attachment size cap as WeCom", () => {
             assert.equal(wechatChannelManifest.capabilities.maxAttachmentBytes, 48 * 1024 * 1024);
@@ -900,8 +1111,9 @@ describe("wechatChannel", () => {
         });
 
         it("remembers sent messageId for quote fallback", async () => {
-            const h = harness({ peer: "u1" });
+            const h = harness({ credentials: true, peer: "u1" });
             const handle = await h.channel.start(h.ctx);
+            await new Promise((resolve) => setImmediate(resolve));
             h.bot.isRunning = true;
             await handle.sendText?.(
                 { channelId: "wechat", peerId: "u1", chatId: "u1" },
