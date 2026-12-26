@@ -18,7 +18,7 @@ pub mod log_file;
 pub use log_file::LogFiles;
 
 pub mod artifact_protocol;
-mod boot_trace;
+pub mod boot_trace;
 mod daemon_ipc;
 mod daemon_reap;
 mod desktop_commands;
@@ -145,7 +145,9 @@ pub fn run() {
         // overriding here lands after it.
         #[cfg(all(target_os = "macos", debug_assertions))]
         tauri::RunEvent::Ready => apply_dev_dock_icon(),
-        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } => {
             api.prevent_exit();
             if EXIT_GATE.swap(true, Ordering::SeqCst) {
                 return;

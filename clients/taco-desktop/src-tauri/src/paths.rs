@@ -28,10 +28,7 @@ pub(crate) fn strip_win_verbatim(p: &Path) -> PathBuf {
 /// `C:\Users\Ü…` from the TS side's `[A-Z]`-only fold).
 pub(crate) fn windows_pipe_slug(runtime_dir: &Path) -> String {
     let slashed = runtime_dir.to_string_lossy().replace('/', "\\");
-    let mut normalized = slashed
-        .strip_prefix(r"\\?\")
-        .unwrap_or(&slashed)
-        .to_owned();
+    let mut normalized = slashed.strip_prefix(r"\\?\").unwrap_or(&slashed).to_owned();
     while normalized.ends_with('\\') {
         normalized.pop();
     }

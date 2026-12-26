@@ -500,7 +500,8 @@ fn reap_preserves_healthy_daemon_when_launcher_pid_differs_from_daemon_pid() {
         let _ = std::io::Read::read(&mut stream, &mut request);
         std::io::Write::write_all(
             &mut stream,
-            format!("{{\"id\":1,\"result\":{{\"pid\":{daemon_pid},\"uptime_s\":42}}}}\n").as_bytes(),
+            format!("{{\"id\":1,\"result\":{{\"pid\":{daemon_pid},\"uptime_s\":42}}}}\n")
+                .as_bytes(),
         )
         .expect("write ping response");
     });

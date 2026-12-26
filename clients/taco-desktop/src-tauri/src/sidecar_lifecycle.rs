@@ -760,9 +760,13 @@ pub(crate) async fn restart_desktop(app: AppHandle) {
     if EXIT_GATE.swap(true, Ordering::SeqCst) {
         return;
     }
-    finish_desktop_exit(&app.state::<AppState>(), shutdown_sidecar(&app, false), || {
-        app.request_restart();
-    })
+    finish_desktop_exit(
+        &app.state::<AppState>(),
+        shutdown_sidecar(&app, false),
+        || {
+            app.request_restart();
+        },
+    )
     .await;
 }
 

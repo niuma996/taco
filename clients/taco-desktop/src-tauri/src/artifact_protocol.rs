@@ -169,7 +169,9 @@ pub(crate) fn handle(
 ) -> Response<Vec<u8>> {
     let taco_home = match crate::paths::resolve_taco_home(ctx.app_handle()) {
         Ok(p) => p,
-        Err(_) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "TACO_HOME unavailable"),
+        Err(_) => {
+            return error_response(StatusCode::INTERNAL_SERVER_ERROR, "TACO_HOME unavailable")
+        }
     };
 
     let (file_path, mime) = match resolve_artifact_file(&taco_home, request.uri().path()) {
@@ -198,16 +200,17 @@ mod tests {
 
     #[test]
     fn resolves_directory_and_single_file_artifacts_and_blocks_traversal() {
-        let tmp = std::env::temp_dir().join(format!(
-            "taco-artifact-proto-{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("taco-artifact-proto-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let scope = "a".repeat(64);
         let dir_id = "b".repeat(64);
         let file_id = "c".repeat(64);
 
-        let dir_content = tmp.join("artifacts").join(&scope).join(&dir_id).join("content");
+        let dir_content = tmp
+            .join("artifacts")
+            .join(&scope)
+            .join(&dir_id)
+            .join("content");
         fs::create_dir_all(&dir_content).unwrap();
         fs::write(dir_content.join("index.html"), "<h1>ok</h1>").unwrap();
         fs::write(dir_content.join("index.js"), "console.log(1);").unwrap();
