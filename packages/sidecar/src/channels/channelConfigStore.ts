@@ -16,7 +16,7 @@ import { restrictOwner } from "../lib/fsPermissions.ts";
 import { writeTextAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
 import { isValidChannelId } from "./configValidator.ts";
-import type { ChannelConfigStore } from "./types.ts";
+import type { ChannelAuxStore, ChannelConfigStore } from "./types.ts";
 
 export { CREDENTIALS_KEY };
 
@@ -83,20 +83,61 @@ export function hasStoredCredentials(channelId: string, home: string = tacoHome(
  * Writes are serialized through a promise chain: the read-modify-write cycle
  * awaits, so two concurrent set() calls would otherwise lose the first value.
  */
+const AUX_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/i;
+
 export class FileChannelConfigStore implements ChannelConfigStore {
+    private readonly channelId: string;
     private readonly filePath: string;
     private cache?: Record<string, unknown>;
     private readonly writes = new SerialChain();
+    private readonly auxStores = new Map<string, { filePath: string; writes: SerialChain }>();
     private readonly seed: Record<string, unknown>;
 
     constructor(channelId: string, seed: Record<string, unknown> = {}, home: string = tacoHome()) {
         if (!isValidChannelId(channelId)) {
             throw new Error(`invalid channelId: ${channelId}`);
         }
+        this.channelId = channelId;
         this.seed = { ...seed };
         // The store owns generations; config defaults must never restore one.
         delete this.seed[DELIVERY_BINDING_KEY];
         this.filePath = channelStatePath(channelId, home);
+    }
+
+    aux(name: string): ChannelAuxStore {
+        if (!AUX_NAME_PATTERN.test(name)) {
+            throw new Error(`invalid aux store name: ${name}`);
+        }
+        let entry = this.auxStores.get(name);
+        if (!entry) {
+            entry = {
+                filePath: path.join(path.dirname(this.filePath), `${this.channelId}.${name}.json`),
+                writes: new SerialChain(),
+            };
+            this.auxStores.set(name, entry);
+        }
+        const { filePath, writes } = entry;
+        return {
+            read: () => {
+                try {
+                    const raw = fs.readFileSync(filePath, "utf8");
+                    return JSON.parse(raw) as unknown;
+                } catch {
+                    return undefined;
+                }
+            },
+            write: (value: unknown) =>
+                writes.run(async () => {
+                    const dir = path.dirname(filePath);
+                    await fs.promises.mkdir(dir, { recursive: true });
+                    await restrictOwner(dir, 0o700);
+                    await writeTextAtomic(filePath, JSON.stringify(value), { secure: true });
+                }),
+            clear: () =>
+                writes.run(async () => {
+                    await fs.promises.rm(filePath, { force: true });
+                }),
+        };
     }
 
     get<T>(name: string): T | undefined {
@@ -145,14 +186,43 @@ export class FileChannelConfigStore implements ChannelConfigStore {
 
     /** Drops runtime state and masks any credentials still present in config defaults. */
     async clear(): Promise<void> {
-        return this.writes.run(async () => {
-            const next = { ...this.seed };
-            delete next[CREDENTIALS_KEY];
-            // A deletion marker masks credentials still present in taco.json defaults.
-            if (this.seed[CREDENTIALS_KEY] != null) await this.persist(next);
-            else await fs.promises.rm(this.filePath, { force: true });
-            this.cache = next;
-        });
+        const knownPaths = new Set([...this.auxStores.values()].map((entry) => entry.filePath));
+        const clears = [...this.auxStores.values()].map(({ filePath, writes }) =>
+            writes.run(() => fs.promises.rm(filePath, { force: true })),
+        );
+        await Promise.all([
+            this.writes.run(async () => {
+                const next = { ...this.seed };
+                delete next[CREDENTIALS_KEY];
+                // A deletion marker masks credentials still present in taco.json defaults.
+                if (this.seed[CREDENTIALS_KEY] != null) await this.persist(next);
+                else await fs.promises.rm(this.filePath, { force: true });
+                this.cache = next;
+            }),
+            ...clears,
+        ]);
+        // Remove companion aux files left on disk from prior instances that
+        // never called `.aux(name)` on this store instance.
+        const dir = path.dirname(this.filePath);
+        const prefix = `${this.channelId}.`;
+        const suffix = ".json";
+        let entries: string[] = [];
+        try {
+            entries = await fs.promises.readdir(dir);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        await Promise.all(
+            entries
+                .filter((name) => {
+                    if (!name.startsWith(prefix) || !name.endsWith(suffix)) return false;
+                    const auxName = name.slice(prefix.length, -suffix.length);
+                    return AUX_NAME_PATTERN.test(auxName);
+                })
+                .map((name) => path.join(dir, name))
+                .filter((auxPath) => !knownPaths.has(auxPath))
+                .map((auxPath) => fs.promises.rm(auxPath, { force: true })),
+        );
     }
 
     private load(): Record<string, unknown> {

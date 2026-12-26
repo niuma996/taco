@@ -19,7 +19,6 @@ export type {
     ChannelBindState,
     ChannelBindStatus,
     ChannelExtensionCapabilities as ChannelCapabilities,
-    ChannelExtensionConfigStore as ChannelConfigStore,
     ChannelExtensionHandle as ChannelHandle,
     ChannelExtensionInboundMessage as ChannelInboundMessage,
     ChannelExtensionIngress as ChannelIngress,
@@ -30,6 +29,18 @@ export type {
     ChannelSendFileResult as SendFileResult,
     ChannelSendOutboundResult as SendOutboundResult,
 };
+
+/** Companion persistence store beside the channel's main config file. */
+export interface ChannelAuxStore {
+    read(): unknown;
+    write(value: unknown): Promise<void>;
+    clear(): Promise<void>;
+}
+
+/** Channel config store extended with optional sidecar-managed companion files. */
+export interface ChannelConfigStore extends ChannelExtensionConfigStore {
+    aux?(name: string): ChannelAuxStore;
+}
 
 /** Shared ChannelConfigStore key where channels persist account credentials. */
 export const CREDENTIALS_KEY = "credentials";
@@ -52,7 +63,7 @@ export interface Channel {
 export interface ChannelContext {
     readonly channelId: string;
     readonly ingress: ChannelExtensionIngress;
-    readonly config: ChannelExtensionConfigStore;
+    readonly config: ChannelConfigStore;
     readonly logger: ChannelExtensionLogger;
 }
 

@@ -1,5 +1,6 @@
 export type {
     Channel,
+    ChannelAuxStore,
     ChannelConfigStore,
     ChannelContext,
     ChannelHandle,

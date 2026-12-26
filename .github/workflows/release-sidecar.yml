@@ -333,7 +333,8 @@ jobs:
           done
           # Re-set the local-only @wechatbot/wechatbot optional in case a
           # prior run cleared it via `npm pkg delete optionalDependencies`.
-          npm pkg set "optionalDependencies[@wechatbot/wechatbot]=2.2.0" --prefix packages/sidecar
+          WECHATBOT_VERSION="$(node -p "require('./packages/builtin-channels/package.json').optionalDependencies['@wechatbot/wechatbot']")"
+          npm pkg set "optionalDependencies[@wechatbot/wechatbot]=$WECHATBOT_VERSION" --prefix packages/sidecar
           # Add the staged platforms — these are the only platforms the
           # build matrix produced, so consumers on other platforms get the
           # "unsupported platform" error from the bin shim instead of a

@@ -27,7 +27,7 @@ describe("classifySendError", () => {
         });
     });
 
-    it("treats a WeChat send rejection (24h window / rate limit) as permanent", () => {
+    it("treats a WeChat send rejection (24h window / send cap / malformed payload) as permanent", () => {
         assert.deepEqual(
             classifySendError(err({ name: "ApiError", errcode: -2, isSendRejected: true })),
             { kind: "permanentFailure", code: "send_rejected" },
@@ -35,6 +35,10 @@ describe("classifySendError", () => {
         assert.deepEqual(classifySendError(err({ name: "ApiError", errcode: -2 })), {
             kind: "permanentFailure",
             code: "send_rejected",
+        });
+        assert.deepEqual(classifySendError(err({ errcode: -2 })), {
+            kind: "retryable",
+            code: "errcode_-2",
         });
     });
 

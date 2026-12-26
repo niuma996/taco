@@ -1,9 +1,13 @@
-import type { ChannelConfigStore, Logger } from "../contract.ts";
+import { createHash } from "node:crypto";
+import type { PartialText } from "@wechatbot/wechatbot";
+import type { ChannelAuxStore, ChannelConfigStore, Logger } from "../contract.ts";
 
-const QUOTE_INDEX_KEY = "wechatQuoteIndex";
+const QUOTE_AUX_NAME = "quote-index";
+const LEGACY_QUOTE_INDEX_KEY = "wechatQuoteIndex";
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_PER_CHAT = 200;
 const MAX_ENTRIES = 2000;
+const MAX_TEXT_LENGTH = 4_096;
 const QUOTE_FALLBACK_WINDOW_MS = 10_000;
 
 interface StoredEntry {
@@ -32,10 +36,60 @@ export interface RecentMessageLookup {
     candidates: number;
 }
 
+function nthIndexOf(text: string, value: string, occurrence: number, fromIndex = 0): number {
+    if (!value || !Number.isInteger(occurrence) || occurrence < 0) return -1;
+    let position = fromIndex;
+    for (let current = 0; current <= occurrence; current++) {
+        position = text.indexOf(value, position);
+        if (position < 0) return -1;
+        if (current < occurrence) position += value.length;
+    }
+    return position;
+}
+
+function partialCandidate(
+    fullText: string,
+    partial: PartialText,
+    mode: "global" | "relative",
+): string | undefined {
+    const start = nthIndexOf(fullText, partial.start, partial.startindex);
+    if (start < 0) return undefined;
+    const end =
+        mode === "global"
+            ? nthIndexOf(fullText, partial.end, partial.endindex)
+            : nthIndexOf(fullText, partial.end, partial.endindex, start + partial.start.length);
+    if (end < start) return undefined;
+    return fullText.slice(start, end + partial.end.length);
+}
+
+/**
+ * Cut the quoted substring out of `fullText` using iLink's `partial_text` descriptor.
+ * Mirrors `@wechatbot/wechatbot`'s global-vs-relative candidate search with optional MD5 verification.
+ */
+export function resolvePartialQuote(fullText: string, partial: PartialText): string | undefined {
+    if (!fullText || !partial.start || !partial.end) return undefined;
+    const candidates = [
+        partialCandidate(fullText, partial, "global"),
+        partialCandidate(fullText, partial, "relative"),
+    ].filter(
+        (value, index, all): value is string => Boolean(value) && all.indexOf(value) === index,
+    );
+    if (!partial.quotemd5) return candidates[0];
+    const expected = partial.quotemd5.toLowerCase();
+    return candidates.find(
+        (value) => createHash("md5").update(value, "utf8").digest("hex") === expected,
+    );
+}
+
 function normalizeId(value: unknown): string | undefined {
     if (typeof value !== "string" && typeof value !== "number") return undefined;
     const id = String(value).trim();
     return id && id !== "0" ? id : undefined;
+}
+
+function capText(text: string): string {
+    const trimmed = text.trim();
+    return trimmed.length > MAX_TEXT_LENGTH ? trimmed.slice(0, MAX_TEXT_LENGTH) : trimmed;
 }
 
 function parseSnapshot(value: unknown): StoredEntry[] {
@@ -68,7 +122,7 @@ function parseSnapshot(value: unknown): StoredEntry[] {
                 messageId: normalizeId(candidate.messageId),
                 createTimeMs: candidate.createTimeMs,
                 observedAt: candidate.observedAt,
-                text: candidate.text.trim(),
+                text: capText(candidate.text),
             },
         ];
     });
@@ -107,14 +161,22 @@ function boundedEntries(entries: readonly StoredEntry[], now: number): StoredEnt
 /** Durable per-binding text index for ID-only WeChat quote shells. */
 export class RecentWeChatMessages {
     private entries: StoredEntry[];
-    private writes: Promise<void> = Promise.resolve();
+    private readonly aux: ChannelAuxStore | undefined;
+    private hasLegacyKey: boolean;
+    private writeVersion = 0;
+    private flushedVersion = 0;
+    private flushing: Promise<void> | undefined;
 
     constructor(
         private readonly config: ChannelConfigStore,
         private readonly log: Logger,
         private readonly now: () => number = Date.now,
     ) {
-        this.entries = boundedEntries(parseSnapshot(config.get(QUOTE_INDEX_KEY)), now());
+        this.aux = config.aux?.(QUOTE_AUX_NAME);
+        const legacy = config.get(LEGACY_QUOTE_INDEX_KEY);
+        this.hasLegacyKey = Boolean(this.aux && legacy !== undefined);
+        const raw = this.aux ? (this.aux.read() ?? legacy) : legacy;
+        this.entries = boundedEntries(parseSnapshot(raw), now());
     }
 
     lookup(
@@ -161,44 +223,75 @@ export class RecentWeChatMessages {
         input: RecentMessageInput,
         signal?: AbortSignal,
     ): Promise<void> {
-        const text = input.text.trim();
+        const text = capText(input.text);
         if (!bindingId || !chatId || !text || signal?.aborted) return Promise.resolve();
-        const operation = this.writes.then(async () => {
-            if (signal?.aborted) return;
-            const observedAt = this.now();
-            this.entries = boundedEntries(
-                appendEntry(this.entries, {
-                    bindingId,
-                    chatId,
-                    messageId: normalizeId(input.messageId),
-                    createTimeMs:
-                        Number.isFinite(input.createTimeMs) && input.createTimeMs > 0
-                            ? input.createTimeMs
-                            : observedAt,
-                    observedAt,
-                    text,
-                }),
+        // Update the in-memory index synchronously so back-to-back quotes see
+        // the message immediately even while disk persistence is in flight.
+        const observedAt = this.now();
+        this.entries = boundedEntries(
+            appendEntry(this.entries, {
+                bindingId,
+                chatId,
+                messageId: normalizeId(input.messageId),
+                createTimeMs:
+                    Number.isFinite(input.createTimeMs) && input.createTimeMs > 0
+                        ? input.createTimeMs
+                        : observedAt,
                 observedAt,
-            );
-            if (signal?.aborted) return;
-            try {
-                const snapshot: Snapshot = { version: 1, entries: this.entries };
-                await this.config.set(QUOTE_INDEX_KEY, snapshot);
-            } catch {
-                // Keep the in-memory entry for the next snapshot; persistence
-                // failure must not drop inbound text or fail a completed send.
-                this.log.warn("wechat quote index persistence failed");
+                text,
+            }),
+            observedAt,
+        );
+        this.writeVersion++;
+        return this.scheduleFlush();
+    }
+
+    private scheduleFlush(): Promise<void> {
+        if (this.flushing) return this.flushing;
+        const loop = (async () => {
+            while (this.flushedVersion < this.writeVersion) {
+                const target = this.writeVersion;
+                const snapshot: Snapshot = { version: 1, entries: [...this.entries] };
+                try {
+                    if (this.aux) {
+                        await this.aux.write(snapshot);
+                        if (this.hasLegacyKey) {
+                            await this.config.set(LEGACY_QUOTE_INDEX_KEY, undefined);
+                            this.hasLegacyKey = false;
+                        }
+                    } else {
+                        await this.config.set(LEGACY_QUOTE_INDEX_KEY, snapshot);
+                    }
+                } catch {
+                    // Keep the in-memory entry for the next snapshot; persistence
+                    // failure must not drop inbound text or fail a completed send.
+                    this.log.warn("wechat quote index persistence failed");
+                }
+                this.flushedVersion = target;
             }
+        })().finally(() => {
+            this.flushing = undefined;
         });
-        this.writes = operation;
-        return operation;
+        this.flushing = loop;
+        return loop;
     }
 
     drain(): Promise<void> {
-        return this.writes;
+        return this.flushing ?? Promise.resolve();
     }
 
-    clear(): void {
+    async clear(): Promise<void> {
         this.entries = [];
+        await this.drain();
+        this.entries = [];
+        if (this.aux) {
+            await this.aux.clear();
+            if (this.hasLegacyKey) {
+                await this.config.set(LEGACY_QUOTE_INDEX_KEY, undefined);
+                this.hasLegacyKey = false;
+            }
+        } else {
+            await this.config.set(LEGACY_QUOTE_INDEX_KEY, undefined);
+        }
     }
 }

@@ -49,7 +49,7 @@ import { appendInboundQuotes, type InboundQuote } from "../shared/inboundQuotes.
 import { pushReplyFrame, sendTwoPhaseFile } from "../shared/outbound.ts";
 import { classifySendError } from "../shared/sendErrors.ts";
 import { wechatChannelManifest } from "./manifest.ts";
-import { RecentWeChatMessages } from "./recentMessages.ts";
+import { RecentWeChatMessages, resolvePartialQuote } from "./recentMessages.ts";
 
 /** iLink caps a text message well below this; chunking keeps a safety margin. */
 const WECHAT_MAX_MESSAGE_LENGTH = wechatChannelManifest.capabilities.maxMessageLength;
@@ -235,7 +235,10 @@ function wechatQuotes(
                     refItem?.create_time_ms,
                 );
                 if (recovered?.text) {
-                    text = recovered.text;
+                    text =
+                        (ref.partial_text
+                            ? resolvePartialQuote(recovered.text, ref.partial_text)
+                            : undefined) ?? recovered.text;
                     log.info(
                         `wechat ref_msg recovered from durable ${recovered.source} cache (msg_id=${refIds[0] ?? "none"})`,
                     );
@@ -406,8 +409,10 @@ export interface IncomingReplayLike extends IncomingBaseLike {
 export type IncomingLike = IncomingGroupLike & IncomingReplayLike;
 
 /**
- * QR-flow callbacks. Passed at construction (for SDK automatic re-login after
- * session expiry) and again to `login()` (override by field for explicit binds).
+ * QR-flow callbacks. Passed at construction and again to `login()` (override by
+ * field for explicit binds). `autoRelogin` is explicitly disabled so session
+ * expiry returns to `unbound` and waits for an explicit user re-bind rather
+ * than pushing unsolicited QR codes or triggering SDK 2.4's expired-token poll loop.
  */
 export interface SdkLoginCallbacks {
     onQrUrl: (url: string) => void;
@@ -421,6 +426,7 @@ export interface WeChatBotFactoryOptions {
     logger: SdkLogger;
     loginCallbacks: SdkLoginCallbacks;
     signal: AbortSignal;
+    autoRelogin: boolean;
 }
 
 /** The SDK's pluggable Storage contract. */
@@ -445,6 +451,7 @@ interface WeChatClient {
     readonly callbacks: SdkLoginCallbacks;
     readonly controller: AbortController;
     readonly binding: { value: string | undefined };
+    readonly expired: { value: boolean };
     readonly dispose: () => void;
     readonly drainStorage: () => Promise<void>;
 }
@@ -501,8 +508,10 @@ export class WeChatChannel implements Channel {
                 logger: createLoggerAdapter(log),
                 loginCallbacks: callbacks,
                 signal: controller.signal,
+                autoRelogin: false,
             });
             const binding: { value: string | undefined } = { value: undefined };
+            const expired: { value: boolean } = { value: false };
 
             bot.on("login", () => {
                 if (!active()) return;
@@ -510,25 +519,31 @@ export class WeChatChannel implements Channel {
                 binding.value = ctx.config.getDeliveryBinding?.();
                 broker.setState(ctx.channelId, "connected");
             });
-            bot.on("poll:start", () => {
-                // start() may still be awaiting notifyStart when cancellation stops it.
-                if (!active()) queueMicrotask(() => bot.stop());
-                else broker.setState(ctx.channelId, "connected");
-            });
             bot.on("poll:success", () => {
                 markHealthy();
             });
-            // iLink revoked the token: the SDK wipes the stored credentials, so no
-            // retry can recover — only a fresh QR scan.
+            // iLink revoked the token: with autoRelogin disabled the SDK stops polling
+            // without wiping persisted state, so clear credentials and session keys
+            // through the guarded storage adapter (a superseded client's abort signal
+            // fences late writes) so restart or re-bind never reloads the expired token.
             bot.on("session:expired", () => {
                 if (!active()) return;
+                expired.value = true;
                 binding.value = undefined;
                 broker.setState(ctx.channelId, "unbound", {
                     message: "WeChat login expired — bind again to scan a new QR code",
                 });
+                void Promise.all([
+                    storage.delete(CREDENTIALS_KEY),
+                    storage.delete("cursor"),
+                    storage.delete("context_tokens"),
+                    storage.delete("typing_tickets"),
+                ]).catch(() => {});
             });
             bot.on("session:restored", () => {
-                if (active()) broker.setState(ctx.channelId, "connected");
+                if (!active()) return;
+                binding.value = ctx.config.getDeliveryBinding?.();
+                broker.setState(ctx.channelId, "connected");
             });
             bot.on("error", (e: unknown) => {
                 if (!active()) return;
@@ -583,8 +598,16 @@ export class WeChatChannel implements Channel {
                     },
                 });
             };
-            bot.on("poll:start", recoverInbound);
-            recoverInbound();
+            bot.on("poll:start", () => {
+                // start() may still be awaiting notifyStart when cancellation stops it.
+                if (!active()) {
+                    queueMicrotask(() => bot.stop());
+                    return;
+                }
+                binding.value ??= ctx.config.getDeliveryBinding?.();
+                broker.setState(ctx.channelId, "connected");
+                recoverInbound();
+            });
 
             bot.onMessage((msg) => {
                 if (!active()) return;
@@ -623,6 +646,7 @@ export class WeChatChannel implements Channel {
                 callbacks,
                 controller,
                 binding,
+                expired,
                 dispose: () => batcher.dispose(),
                 drainStorage: storage.drain,
             };
@@ -819,6 +843,7 @@ class WeChatChannelHandle implements ChannelHandle {
     /** Runs the QR flow, then enters the long-poll loop. Callers must not await
      *  this in a request path: a human has to scan the code first. */
     async login(force?: boolean): Promise<void> {
+        const forceLogin = force || this.client.expired.value;
         // The SDK can start QR recovery internally, outside this handle's login.
         if (this.loginStarted) this.cancelBinding();
         this.loginStarted = true;
@@ -839,7 +864,10 @@ class WeChatChannelHandle implements ChannelHandle {
         const client = this.client;
         client.controller.signal.throwIfAborted();
         this.broker.setState(this.ctx.channelId, "connecting");
-        await client.bot.login({ force, callbacks: client.callbacks });
+        await client.bot.login({
+            force: forceLogin ? true : force,
+            callbacks: client.callbacks,
+        });
         client.controller.signal.throwIfAborted();
         client.binding.value = this.ctx.config.getDeliveryBinding?.();
         // SDK start resolves when polling ends; auth must release the send queue.
@@ -864,7 +892,7 @@ class WeChatChannelHandle implements ChannelHandle {
     async logout(): Promise<void> {
         this.cancelBinding();
         await Promise.all([this.client.drainStorage(), this.recent.drain()]);
-        this.recent.clear();
+        await this.recent.clear();
         // Wipe the whole store, not just credentials: the SDK persists cursor /
         // context_tokens / typing_tickets here too. Leaving context_tokens would
         // keep a roster of every peer who ever messaged the bot, plus per-peer
@@ -936,8 +964,9 @@ async function defaultCreateBot(
     host: ChannelRuntimeHost,
 ): Promise<WeChatBotLike> {
     const { WeChatBot } = (await host.loadSdk("wechat")) as typeof import("@wechatbot/wechatbot");
-    // loginCallbacks on the constructor cover automatic re-login after session
-    // expiry; explicit login() passes the same callbacks too.
+    // autoRelogin is disabled so session expiry stops polling and returns the
+    // channel to `unbound` instead of pushing unsolicited QR codes or looping
+    // on the expired token in SDK 2.4.0.
     //
     // botAgent identifies the driving app to the iLink API (sent as
     // base_info.bot_agent on every request). We stamp "taco/<version>" so
@@ -949,6 +978,7 @@ async function defaultCreateBot(
         logger: opts.logger,
         loginCallbacks: opts.loginCallbacks,
         signal: opts.signal,
+        autoRelogin: opts.autoRelogin,
         botAgent: `taco/${host.sidecarVersion()}`,
     }) as unknown as WeChatBotLike;
 }

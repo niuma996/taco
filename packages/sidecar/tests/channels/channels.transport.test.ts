@@ -174,6 +174,61 @@ describe("channelConfigStore", () => {
             assert.equal(hasStoredCredentials("wechat", home), false);
         });
     });
+
+    describe("aux", () => {
+        it("persists companion data beside the main file and removes it on clear", async () => {
+            const store = new FileChannelConfigStore("wechat", {}, home);
+            const aux = store.aux("quote-index");
+            assert.equal(aux.read(), undefined);
+
+            await aux.write({ version: 1, entries: ["a"] });
+            const auxPath = path.join(home, "channels", "wechat.quote-index.json");
+            assert.equal(fs.existsSync(auxPath), true);
+            assert.equal(fs.existsSync(channelStatePath("wechat", home)), false);
+            if (process.platform !== "win32") {
+                assert.equal(fs.statSync(auxPath).mode & 0o777, 0o600);
+            }
+            assert.deepEqual(
+                new FileChannelConfigStore("wechat", {}, home).aux("quote-index").read(),
+                {
+                    version: 1,
+                    entries: ["a"],
+                },
+            );
+
+            await store.clear();
+            assert.equal(fs.existsSync(auxPath), false);
+            assert.equal(aux.read(), undefined);
+        });
+
+        it("rejects unsafe aux store names", () => {
+            const store = new FileChannelConfigStore("wechat", {}, home);
+            assert.throws(() => store.aux("../escape"), /invalid aux store name/);
+            assert.throws(() => store.aux("a/b"), /invalid aux store name/);
+            assert.throws(() => store.aux(""), /invalid aux store name/);
+        });
+
+        it("removes on-disk aux files on clear() from a fresh store instance without affecting siblings", async () => {
+            const first = new FileChannelConfigStore("wechat", {}, home);
+            await first.aux("quote-index").write({ version: 1, entries: ["w1"] });
+            const other = new FileChannelConfigStore("wechat-2", {}, home);
+            await other.set(CREDENTIALS_KEY, { token: "keep" });
+            await other.aux("quote-index").write({ version: 1, entries: ["w2"] });
+
+            const fresh = new FileChannelConfigStore("wechat", {}, home);
+            await fresh.clear();
+
+            assert.equal(
+                fs.existsSync(path.join(home, "channels", "wechat.quote-index.json")),
+                false,
+            );
+            assert.equal(fs.existsSync(channelStatePath("wechat-2", home)), true);
+            assert.equal(
+                fs.existsSync(path.join(home, "channels", "wechat-2.quote-index.json")),
+                true,
+            );
+        });
+    });
 });
 
 describe("registry", () => {
