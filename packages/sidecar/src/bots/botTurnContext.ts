@@ -15,12 +15,7 @@ import type { BotProfile, BotUnattendedPolicy } from "@taco-ai/protocol";
 import { currentBotGroupTurnContext } from "../tags/botGroupContext.ts";
 
 type BotTurnOrigin =
-    | "desktop-dm"
-    | "bot-group"
-    | "bot-dm"
-    | "scheduled-job"
-    | "delegation"
-    | "im-bridge";
+    "desktop-dm" | "bot-group" | "bot-dm" | "scheduled-job" | "delegation" | "im-bridge";
 
 type EffectiveUnattendedMode = "interactive" | BotUnattendedPolicy;
 

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -107,6 +107,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["clients/taco-desktop/tests/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
     }
   ],
   "files": {
@@ -131,7 +141,10 @@
       "!**/.claude/settings.local.json",
       "!**/.superpowers",
       "!**/.worktrees",
-      "!site"
+      "!site",
+      "!**/*.md",
+      "!**/*.yml",
+      "!**/*.yaml"
     ]
   }
 }

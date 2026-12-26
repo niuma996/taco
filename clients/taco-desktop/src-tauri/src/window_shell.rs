@@ -116,8 +116,7 @@ pub(crate) fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     // tint it for light/dark bars and the selected-highlight state.
     #[cfg(target_os = "macos")]
     let builder = TrayIconBuilder::with_id("taco-tray")
-        .icon(tauri::include_image!("icons/tray-template.png"))
-        .icon_as_template(true);
+        .icon_templated(tauri::include_image!("icons/tray-template.png"));
     #[cfg(not(target_os = "macos"))]
     let builder = TrayIconBuilder::with_id("taco-tray").icon(
         app.default_window_icon()

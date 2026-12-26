@@ -3,13 +3,7 @@ import type { WorkAttemptHandle, WorkOperationRef } from "./workOperationTypes.t
 import type { DeliveryTarget } from "./workTypes.ts";
 
 export type WorkQueueStatus =
-    | "queued"
-    | "admitting"
-    | "running"
-    | "waiting"
-    | "completed"
-    | "failed"
-    | "cancelled";
+    "queued" | "admitting" | "running" | "waiting" | "completed" | "failed" | "cancelled";
 
 export interface WorkQueueIntent {
     readonly sourceEventId: string;

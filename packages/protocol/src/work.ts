@@ -167,11 +167,7 @@ export type WorkQueueCancelParams = ParamsOf<typeof workQueueCancelSchema>;
 export type WorkDeleteParams = ParamsOf<typeof workDeleteSchema>;
 
 export type WorkCancelOutcome =
-    | "accepted"
-    | "not_found"
-    | "not_running"
-    | "attempt_mismatch"
-    | "unsupported";
+    "accepted" | "not_found" | "not_running" | "attempt_mismatch" | "unsupported";
 
 export interface WorkCancelResult {
     outcome: WorkCancelOutcome;

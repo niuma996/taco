@@ -12,8 +12,7 @@ import { redactCommandPermissionRequest } from "./push.ts";
 
 type PermissionNotice = "requested" | "approved" | "timeout" | "denied";
 type PermissionMethod =
-    | typeof PushMethods.CommandPermissionRequested
-    | typeof PushMethods.CommandPermissionResolved;
+    typeof PushMethods.CommandPermissionRequested | typeof PushMethods.CommandPermissionResolved;
 
 /** Keep the broker, live Work projection and UI pushes on the same requested/resolved lifecycle. */
 export function wirePermissionPush(args: {

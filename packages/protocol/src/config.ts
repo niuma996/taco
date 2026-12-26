@@ -136,11 +136,7 @@ export interface TacoGlobalConfigShape {
 export type CommandPermissionMode = "ask" | "auto" | "full";
 export type CommandPermissionScope = "once" | "session" | "global";
 export type CommandRisk =
-    | "readOnly"
-    | "workspaceWrite"
-    | "externalSideEffect"
-    | "destructive"
-    | "privilegeEscape";
+    "readOnly" | "workspaceWrite" | "externalSideEffect" | "destructive" | "privilegeEscape";
 
 /** Runtime value domain of `CommandPermissionMode`. Single source of truth for
  *  the global config validator. */
@@ -220,11 +216,7 @@ export interface CommandEvaluation {
  * Pending approval kind: command (shell command evaluated by broker), config (global config change, asks unconditionally, UI lists changed fields), planWrite (write outside plan doc in plan mode), unattendedWrite (unattended bot queue-approval write), sandboxBypass (one-time unsandboxed retry of sandbox-blocked command).
  */
 export type PermissionRequestKind =
-    | "command"
-    | "config"
-    | "planWrite"
-    | "unattendedWrite"
-    | "sandboxBypass";
+    "command" | "config" | "planWrite" | "unattendedWrite" | "sandboxBypass";
 export interface CommandPermissionRequest {
     requestId: string;
     sessionId: SessionId;
@@ -249,12 +241,7 @@ export interface CommandPermissionRequest {
  * Approval denial reason: no_approver (IM request with no desktop client to answer), im_channel (IM conversation, refused outright since IM has no approval UI), unattended_bot (unattended group/scheduled/delegated turn whose policy forbids interactive prompts).
  */
 export type CommandPermissionDenialReason =
-    | "user_denied"
-    | "timeout"
-    | "aborted"
-    | "no_approver"
-    | "im_channel"
-    | "unattended_bot";
+    "user_denied" | "timeout" | "aborted" | "no_approver" | "im_channel" | "unattended_bot";
 export interface CommandPermissionDecision {
     approved: boolean;
     scope: CommandPermissionScope;

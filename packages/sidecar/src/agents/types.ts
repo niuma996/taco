@@ -103,13 +103,7 @@ export interface AcpAgentConfig {
  * else its default). Omitted in frontmatter = `auto`.
  */
 export type ClaudeCodePermissionMode =
-    | "auto"
-    | "default"
-    | "acceptEdits"
-    | "plan"
-    | "dontAsk"
-    | "bypassPermissions"
-    | "inherit";
+    "auto" | "default" | "acceptEdits" | "plan" | "dontAsk" | "bypassPermissions" | "inherit";
 
 /** Runtime assumed when a definition does not name one. */
 export const DEFAULT_SUBAGENT_RUNTIME: SubagentRuntime = "standard";

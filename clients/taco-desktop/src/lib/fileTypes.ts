@@ -175,13 +175,7 @@ export const PREVIEW_LANGUAGES: Readonly<Record<string, string>> = {
 };
 
 export type PreviewKind =
-    | "image"
-    | "markdown"
-    | "html"
-    | "code"
-    | "text"
-    | "binary"
-    | "unsupported";
+    "image" | "markdown" | "html" | "code" | "text" | "binary" | "unsupported";
 
 /** Classify a file for the preview popup. Extension-less files preview as plain text. */
 export function previewKindFor(name: string): PreviewKind {

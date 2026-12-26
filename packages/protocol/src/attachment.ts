@@ -32,11 +32,7 @@ export type AttachmentStageParams = ParamsOf<typeof attachmentStageSchema>;
  * client that wants to say "too large" rather than "failed" reads this.
  */
 export type AttachmentRefusalReason =
-    | "too_large"
-    | "too_many"
-    | "not_found"
-    | "not_a_file"
-    | "bad_id";
+    "too_large" | "too_many" | "not_found" | "not_a_file" | "bad_id";
 
 /** `attachment.stage` result — what the composer shows and later sends back by `id`. */
 export interface AttachmentStageResult {

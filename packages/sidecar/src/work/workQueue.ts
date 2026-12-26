@@ -19,13 +19,7 @@ function formatFailureReason(error: unknown, code: string | undefined): string {
     return raw || code || "execution failed";
 }
 type QueueWorkStatus =
-    | "running"
-    | "waiting"
-    | "completed"
-    | "failed"
-    | "cancelled"
-    | "interrupted"
-    | "missing";
+    "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted" | "missing";
 interface WorkQueueAdmission {
     beforeAccept(): Promise<void>;
     afterAccept(): Promise<void>;

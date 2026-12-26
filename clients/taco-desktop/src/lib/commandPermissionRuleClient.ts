@@ -34,8 +34,7 @@ function stripWindowsExecutableExtension(token: string): string {
 }
 
 export type ClientRuleValidation =
-    | { valid: true; canonical: string }
-    | { valid: false; reason: ClientRuleValidationError };
+    { valid: true; canonical: string } | { valid: false; reason: ClientRuleValidationError };
 
 export type ClientRuleValidationError = { kind: "empty" } | { kind: "shellWrapper"; shell: string };
 

@@ -71,12 +71,7 @@ export interface SdkUserMessage {
 }
 
 type SdkPermissionMode =
-    | "default"
-    | "acceptEdits"
-    | "bypassPermissions"
-    | "plan"
-    | "dontAsk"
-    | "auto";
+    "default" | "acceptEdits" | "bypassPermissions" | "plan" | "dontAsk" | "auto";
 
 export interface SdkQueryOptions {
     pathToClaudeCodeExecutable: string;

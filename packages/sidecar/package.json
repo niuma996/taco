@@ -15,7 +15,7 @@
     "node": ">=22"
   },
   "optionalDependencies": {
-    "@napi-rs/canvas": "1.2.0",
+    "@napi-rs/canvas": "1.2.1",
     "@wechatbot/wechatbot": "2.2.0",
     "@wecom/aibot-node-sdk": "1.0.7"
   },
@@ -73,7 +73,7 @@
     "smol-toml": "1.9.1",
     "tsx": "^4.23.15",
     "typebox": "^1.4.7",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "unpdf": "1.9.1",
     "web-tree-sitter": "0.25.10",
     "yaml": "2.9.1",

@@ -11,7 +11,7 @@ import { vendorPackageRoot, vendorPrefix } from "../lib/vendorPackage.ts";
 
 /** Must match `optionalDependencies` in package.json. */
 const CANVAS_PACKAGE = "@napi-rs/canvas";
-const CANVAS_VERSION = "1.2.0";
+const CANVAS_VERSION = "1.2.1";
 
 /** How the canvas dependency is loaded, so tests can supply their own. */
 type CanvasLoader = () => Promise<typeof import("@napi-rs/canvas")>;

@@ -206,9 +206,7 @@ export interface PinAwareCompactHookOptions {
 }
 
 export type PinAwareCompactHookResult =
-    | { compaction: CompactResult }
-    | { decline: true }
-    | undefined;
+    { compaction: CompactResult } | { decline: true } | undefined;
 
 type CompactionReason = "manual" | "threshold" | "overflow";
 

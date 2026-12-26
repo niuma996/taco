@@ -59,12 +59,7 @@ export function asToolCallId(raw: string): ToolCallId {
  * aborted (caller cancelled), timeout (ran out of time), cancelled (explicit cancel skip), busy (session busy), nothing (no context, not error), harness_error (unexpected harness failure).
  */
 export type CompactionFailureReason =
-    | "aborted"
-    | "timeout"
-    | "cancelled"
-    | "busy"
-    | "nothing"
-    | "harness_error";
+    "aborted" | "timeout" | "cancelled" | "busy" | "nothing" | "harness_error";
 
 /**
  * SIDECAR_PROTOCOL_VERSION — wire compatibility: major mismatch not interoperable; minor bump also refused when older daemon would fail or drop new fields (minor history in docs/sidecar-protocol.md).

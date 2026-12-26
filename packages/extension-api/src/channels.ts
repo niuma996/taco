@@ -165,8 +165,7 @@ export interface ChannelOutboundFile {
 }
 
 export type ChannelSendFileResult =
-    | ChannelSendOutboundResult
-    | { readonly kind: "unknown"; readonly code: string };
+    ChannelSendOutboundResult | { readonly kind: "unknown"; readonly code: string };
 
 export interface ChannelExtensionHandle {
     push(frame: ServerPush): Promise<void>;

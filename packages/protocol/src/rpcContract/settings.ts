@@ -189,12 +189,7 @@ export interface ExtensionDisabledEntry {
  * ExtensionPendingRestartReason — saved plugin change needing restart: disable (running, saved disabled), enable (stopped, saved enabled), configuration (config differs from startup), npmAdded/npmRemoved (allowlist change since startup), loadFailure (failed load with changed saved config).
  */
 export type ExtensionPendingRestartReason =
-    | "disable"
-    | "enable"
-    | "configuration"
-    | "npmAdded"
-    | "npmRemoved"
-    | "loadFailure";
+    "disable" | "enable" | "configuration" | "npmAdded" | "npmRemoved" | "loadFailure";
 
 /** The reasons one plugin's saved changes wait for a restart. */
 export interface ExtensionPendingRestartDetail {
@@ -395,12 +390,7 @@ export type ProviderTestConnectionResult =
  * the model id / endpoint); everything else unclassified is `error`.
  */
 export type ProviderTestConnectionFailureReason =
-    | "auth"
-    | "not-found"
-    | "rate-limited"
-    | "timeout"
-    | "network"
-    | "error";
+    "auth" | "not-found" | "rate-limited" | "timeout" | "network" | "error";
 
 /** Why a `providers.listModels` probe failed. Clients show `message`. */
 export type ProviderListModelsFailureReason = "http-error" | "timeout" | "invalid-response";

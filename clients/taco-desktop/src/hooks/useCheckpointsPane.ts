@@ -17,7 +17,7 @@ import { useCallback, useState } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 
-export type RestoreFileIssue = { path: string; reason: string };
+type RestoreFileIssue = { path: string; reason: string };
 
 export type RestoreResult =
     | {

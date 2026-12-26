@@ -327,13 +327,7 @@ export type CatalogScope = ConfigurationLayer;
  * and let Claude Code pick its own. Absent = "auto".
  */
 export type ClaudeCodePermissionMode =
-    | "auto"
-    | "default"
-    | "acceptEdits"
-    | "plan"
-    | "dontAsk"
-    | "bypassPermissions"
-    | "inherit";
+    "auto" | "default" | "acceptEdits" | "plan" | "dontAsk" | "bypassPermissions" | "inherit";
 
 /** Available agent type entry. */
 export interface AgentEntry {
