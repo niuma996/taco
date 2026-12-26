@@ -82,3 +82,9 @@ export function bootstrapI18n(): void {
 }
 
 export default i18n;
+
+declare module "i18next" {
+    interface CustomTypeOptions {
+        strictInterpolationChecks: false;
+    }
+}

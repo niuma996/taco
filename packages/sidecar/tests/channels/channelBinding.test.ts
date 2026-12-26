@@ -268,7 +268,7 @@ describe("channel delivery binding", () => {
             stop: () => {
                 bot.isRunning = false;
             },
-            send: async () => {},
+            send: async () => ({}),
             onMessage: () => {},
             download: async () => null,
         });
@@ -423,7 +423,7 @@ describe("channel delivery binding", () => {
                             startCalls++;
                         },
                         stop: () => {},
-                        send: async () => {},
+                        send: async () => ({}),
                         onMessage: () => {},
                         download: async () => null,
                     }),
@@ -485,7 +485,7 @@ describe("channel delivery binding", () => {
                     stop: () => {
                         bot.isRunning = false;
                     },
-                    send: async () => {},
+                    send: async () => ({}),
                     onMessage: () => {},
                     download: async () => null,
                 });
@@ -548,7 +548,7 @@ describe("channel delivery binding", () => {
                     },
                     start: async () => {},
                     stop: () => {},
-                    send: async () => {},
+                    send: async () => ({}),
                     onMessage: () => {},
                     download: async () => null,
                 });
@@ -593,7 +593,7 @@ describe("channel delivery binding", () => {
                     login: async () => {},
                     start: () => polling,
                     stop: () => stopPolling(),
-                    send: async () => {},
+                    send: async () => ({}),
                     onMessage: () => {},
                     download: async () => null,
                 }),
@@ -648,7 +648,7 @@ describe("channel delivery binding", () => {
                         },
                         start: async () => assert.fail("cancelled login must not start polling"),
                         stop: () => {},
-                        send: async () => {},
+                        send: async () => ({}),
                         onMessage: () => {},
                         download: async () => null,
                     }),
@@ -773,6 +773,7 @@ describe("channel delivery binding", () => {
                     },
                     send: async () => {
                         sent.push(adopted[index]);
+                        return {};
                     },
                     onMessage: () => {},
                     download: async () => null,
@@ -831,7 +832,7 @@ describe("channel delivery binding", () => {
                     login: async () => {},
                     start: async () => {},
                     stop: () => {},
-                    send: async () => {},
+                    send: async () => ({}),
                     onMessage: () => {},
                     download: async () => null,
                 });

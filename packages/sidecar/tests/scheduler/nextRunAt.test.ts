@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
-import { scheduleNext } from "../../src/scheduler/cronerAdapter.ts";
+import { nextFireAfter, scheduleNext } from "../../src/scheduler/cronerAdapter.ts";
 import { JobsController } from "../../src/scheduler/jobsController.ts";
 import { Scheduler } from "../../src/scheduler/runner.ts";
 import { JobStore } from "../../src/scheduler/store.ts";
@@ -60,6 +60,18 @@ describe("next_run_at projection", () => {
         assert.equal(fired, 0);
         const next = handle.nextRun()?.getTime();
         assert.ok(next && next >= before + thirtyDaysMs - 1_000);
+    });
+
+    test("nextFireAfter returns the next fire strictly after a matching timestamp", () => {
+        const spec = { kind: "cron", expr: "0 9 * * *", tz: "UTC" } as const;
+        assert.equal(
+            nextFireAfter(spec, new Date("2026-12-26T09:00:00.000Z"))?.toISOString(),
+            "2026-12-27T09:00:00.000Z",
+        );
+        assert.equal(
+            nextFireAfter(spec, new Date("2026-12-26T08:59:59.999Z"))?.toISOString(),
+            "2026-12-26T09:00:00.000Z",
+        );
     });
 
     test("Scheduler.nextRunAt reflects attached timers and returns undefined when detached", async () => {

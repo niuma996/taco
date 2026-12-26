@@ -20,10 +20,14 @@ const TRANSIENT_NETWORK_CODES = new Set([
 /** iLink `errcode` for an expired bot session: only a re-bind fixes it. */
 const WECHAT_SESSION_EXPIRED = -14;
 
+/** iLink `errcode` for send rejected (24h window, rate limit, malformed payload). */
+const WECHAT_SEND_REJECTED = -2;
+
 interface ErrorShape {
     code?: unknown;
     httpStatus?: unknown;
     errcode?: unknown;
+    isSendRejected?: unknown;
     name?: unknown;
     message?: unknown;
 }
@@ -59,6 +63,10 @@ export function classifySendError(
 
     if (shape.errcode === WECHAT_SESSION_EXPIRED) {
         return { kind: "unavailable", code: "session_expired" };
+    }
+
+    if (shape.isSendRejected === true || shape.errcode === WECHAT_SEND_REJECTED) {
+        return { kind: "permanentFailure", code: "send_rejected" };
     }
 
     const status = typeof shape.httpStatus === "number" ? shape.httpStatus : undefined;

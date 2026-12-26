@@ -74,7 +74,7 @@ describe("wechatChannel", () => {
         private readonly listeners = new Map<string, ((...a: unknown[]) => void)[]>();
         isRunning = false;
 
-        /** Callbacks seen by each login() call — the SDK ignores constructor ones. */
+        /** Callbacks seen by each login() call. */
         readonly loginCallbacks: (SdkLoginCallbacks | undefined)[] = [];
 
         async login(options?: {
@@ -98,12 +98,13 @@ describe("wechatChannel", () => {
         async send(
             userId: string,
             content: string | { file: Buffer; fileName?: string },
-        ): Promise<void> {
+        ): Promise<{ messageId?: string }> {
             if (this.sendError !== undefined) throw this.sendError;
             this.sent.push({
                 userId,
                 ...(typeof content === "string" ? { text: content } : content),
             });
+            return { messageId: `sent-${this.sent.length}` };
         }
         onMessage(handler: (msg: IncomingLike) => void | Promise<void>): unknown {
             this.messageHandler = handler;
@@ -250,16 +251,23 @@ describe("wechatChannel", () => {
         });
 
         /**
-         * Regression guard: the SDK's client.login() forwards only its own
-         * options.callbacks and ignores constructor loginCallbacks, so passing them
-         * at construction time means onQrUrl never fires and a bind hangs until the
-         * HTTP layer times out. Assert they arrive via login().
+         * SDK 2.4 applies constructor loginCallbacks to every login (including
+         * automatic re-login after session expiry); explicit login() passes the
+         * same callbacks too.
          */
-        it("passes QR callbacks through login(), not the constructor", async () => {
+        it("passes QR callbacks to the constructor and login()", async () => {
             const h = harness();
             const handle = await h.channel.start(h.ctx);
             await handle.login?.();
 
+            const ctorCallbacks = h.factoryOpts?.loginCallbacks;
+            assert.ok(
+                ctorCallbacks,
+                "constructor received no callbacks — auto re-login would stall",
+            );
+            assert.equal(typeof ctorCallbacks.onQrUrl, "function");
+            assert.equal(typeof ctorCallbacks.onVerifyCode, "function");
+            assert.equal(h.factoryOpts?.signal.aborted, false);
             assert.equal(h.bot.loginCallbacks.length, 1);
             const callbacks = h.bot.loginCallbacks[0];
             assert.ok(callbacks, "login() received no callbacks — QR would never surface");
@@ -327,15 +335,15 @@ describe("wechatChannel", () => {
         });
 
         // The SDK poller retries network errors forever but emits nothing when a
-        // poll succeeds again; the cursor write after each good poll is the signal.
-        it("recovers from a poll error to connected once the cursor advances", async () => {
+        // poll succeeds again; SDK 2.4's poll:success is the official recovery signal.
+        it("recovers from a poll error to connected on poll:success", async () => {
             const h = harness({ credentials: true });
             await h.channel.start(h.ctx);
             h.bot.emit("poll:start");
             h.bot.emit("error", new Error("Network error: fetch failed"));
             assert.equal(h.broker.status("wechat").state, "error");
 
-            await h.factoryOpts?.storage.set("cursor", "next");
+            h.bot.emit("poll:success");
             assert.equal(h.broker.status("wechat").state, "connected");
         });
 
@@ -351,13 +359,13 @@ describe("wechatChannel", () => {
             assert.equal(h.broker.status("wechat").state, "connected");
         });
 
-        it("a cursor write does not override a bind in progress", async () => {
+        it("a poll success does not override a bind in progress", async () => {
             const h = harness();
             const handle = await h.channel.start(h.ctx);
             await handle.login?.();
             h.bot.loginCallbacks[0]?.onQrUrl("https://qr.example/xyz");
 
-            await h.factoryOpts?.storage.set("cursor", "next");
+            h.bot.emit("poll:success");
             assert.equal(h.broker.status("wechat").state, "awaiting_scan");
         });
     });
@@ -416,6 +424,41 @@ describe("wechatChannel", () => {
                 /name="quoted-image.png" attached="1"/,
             );
             await handle.close();
+        });
+
+        it("uses the SDK's lossless messageId when present", async () => {
+            const h = harness();
+            await h.channel.start(h.ctx);
+            await h.bot.deliver({
+                userId: "u1",
+                text: "hi",
+                messageId: "7532836994416316296",
+                raw: { message_id: 7532836994416316000, create_time_ms: 1 },
+            });
+            assert.equal(h.submitted[0]?.platformMessageId, "7532836994416316296");
+        });
+
+        it("uses SDK cached quotedMessage text for an ID-only ref_msg", async () => {
+            const h = harness();
+            await h.channel.start(h.ctx);
+            await h.bot.deliver({
+                userId: "u1",
+                text: "这条说的是什么",
+                quotedMessage: {
+                    type: "text",
+                    text: "SDK 缓存里的引用",
+                    messageId: "svr-1",
+                },
+                raw: {
+                    message_id: "2",
+                    create_time_ms: 2,
+                    item_list: [{ type: 1, ref_msg: { svr_id: "svr-1" } }],
+                },
+            });
+            assert.match(
+                h.submitted[0]?.text ?? "",
+                /<quote kind="text">SDK 缓存里的引用<\/quote>/,
+            );
         });
 
         it("recovers empty type=0 ref_msg from recent cache by msg_id or preserves unavailable placeholder", async () => {
@@ -774,12 +817,9 @@ describe("wechatChannel", () => {
         });
 
         /**
-         * Regression guard: iLink's wire contract always carries `message_id`
-         * (the type system now enforces this — see IncomingBaseLike). But the
-         * platformMessageId fallback chain defends against an SDK upgrade that
-         * drops the field. The chain walks `message_id` → `client_id` →
-         * `seq` → `create_time_ms`, so we exercise each step by omitting
-         * all higher-priority fields.
+         * Regression guard: the platform ID chain walks SDK `messageId` →
+         * `message_id` → `client_id` → `seq` → `create_time_ms`, so we exercise
+         * each later step by omitting the fields ahead of it.
          */
         it("falls back through client_id, seq, create_time_ms when message_id is absent", async () => {
             const h = harness();
@@ -787,9 +827,6 @@ describe("wechatChannel", () => {
             await h.bot.deliver({
                 userId: "u1",
                 text: "client_id wins",
-                // Cast past IncomingLike: this case is only reachable when an
-                // SDK regression drops message_id, which the new type contract
-                // would forbid. The fallback chain still defends against it.
                 raw: {
                     group_id: "g1",
                     client_id: "c-42",
@@ -799,9 +836,6 @@ describe("wechatChannel", () => {
             await h.bot.deliver({
                 userId: "u1",
                 text: "seq wins",
-                // Cast past IncomingLike: this case is only reachable when an
-                // SDK regression drops message_id, which the new type contract
-                // would forbid. The fallback chain still defends against it.
                 raw: { group_id: "g1", seq: 17, create_time_ms: 1_700_000_000_002 } as never,
             });
             await h.bot.deliver({
@@ -812,14 +846,6 @@ describe("wechatChannel", () => {
             assert.equal(h.submitted[0].platformMessageId, "c-42");
             assert.equal(h.submitted[1].platformMessageId, "17");
             assert.equal(h.submitted[2].platformMessageId, "u1-g1-1700000000003");
-            // Note: the "all empty" branch (no message_id, no client_id, no seq,
-            // no create_time_ms) is no longer reachable in production tests because
-            // IncomingBaseLike makes message_id and create_time_ms required. The
-            // template-string fallback `${peerId}-${chatId}-${...}` is
-            // still in the production code as a final safety net; if the SDK
-            // regresses in the future, the `as unknown as IncomingLike` cast
-            // in a new test could exercise it. The other three branches cover
-            // the realistic partial-regression scenarios.
         });
     });
 
@@ -871,6 +897,33 @@ describe("wechatChannel", () => {
             await handle.push(replyFrame("the answer"));
 
             assert.deepEqual(h.bot.sent, [{ userId: "u1", text: "the answer" }]);
+        });
+
+        it("remembers sent messageId for quote fallback", async () => {
+            const h = harness({ peer: "u1" });
+            const handle = await h.channel.start(h.ctx);
+            h.bot.isRunning = true;
+            await handle.sendText?.(
+                { channelId: "wechat", peerId: "u1", chatId: "u1" },
+                "bot reply",
+            );
+            await h.bot.deliver({
+                userId: "u1",
+                text: "quote the bot",
+                raw: {
+                    message_id: "q1",
+                    create_time_ms: 1,
+                    item_list: [
+                        {
+                            type: 1,
+                            ref_msg: {
+                                message_item: { type: 0, msg_id: "sent-1", create_time_ms: 1 },
+                            },
+                        },
+                    ],
+                } as unknown as IncomingLike["raw"],
+            });
+            assert.match(h.submitted[0]?.text ?? "", /<quote kind="text">bot reply<\/quote>/);
         });
 
         it("drops the reply when no peer can be resolved", async () => {

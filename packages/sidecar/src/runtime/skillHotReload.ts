@@ -150,12 +150,15 @@ export class SkillHotReloader {
         watcher: FSWatcher;
         ready: Promise<void>;
     } {
-        // Ensure taco-owned skill dirs exist before chokidar watch: chokidar v4 only watches nearest EXISTING ancestor; if whole parent chain missing (common first-run .taco/skills), getWatched() stays {} and first mkdir+SKILL.md produces zero events.
+        // Ensure taco-owned skill dirs exist before chokidar watch: a missing
+        // leaf chain (common first-run .taco/skills) should not rely on the
+        // watcher creating its parent state; the first mkdir+SKILL.md must
+        // still reload.
         // Idempotent mkdir for taco dirs only (never watch cwd ancestor → would rescan on every project file change; never mkdir ~/.claude/skills or ~/.pi/skills which belong to other tools).
         for (const dir of skillDirs) {
             this.ensureWatchableDir(dir);
         }
-        // Ignore non-SKILL.md files in watch: only SKILL.md changes affect metadata/instructions (other files read lazily at invocation). Bundled sidecar lacks fsevents → per-file fs.watch; filtering cut fds from ~778 (for ~450 skill files) to ~148. Never ignore directories (pruning would hide new SKILL.md inside).
+        // Ignore non-SKILL.md files in watch: only SKILL.md changes affect metadata/instructions (other files read lazily at invocation). Filtering keeps the watch set small and avoids events on unrelated skill assets. Never ignore directories (pruning would hide new SKILL.md inside).
         const watcher = watchFs([...skillDirs], {
             ignoreInitial: true,
             ignored: (path, stats) => Boolean(stats?.isFile()) && basename(path) !== "SKILL.md",

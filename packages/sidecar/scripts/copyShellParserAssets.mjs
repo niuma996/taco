@@ -11,7 +11,7 @@ export function copyShellParserAssets(libDir) {
         recursive: true,
     });
     const require = createRequire(import.meta.url);
-    const runtime = require.resolve("web-tree-sitter/tree-sitter.wasm");
+    const runtime = require.resolve("web-tree-sitter/web-tree-sitter.wasm");
     copyFileSync(runtime, join(destination, "tree-sitter.wasm"));
     copyFileSync(join(runtime, "..", "LICENSE"), join(destination, "LICENSE.web-tree-sitter"));
 }

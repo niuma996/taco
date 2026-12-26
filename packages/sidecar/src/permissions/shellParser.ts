@@ -39,7 +39,7 @@ try {
     const runtimeUrl = new URL("./grammars/tree-sitter.wasm", import.meta.url);
     const runtimePath = existsSync(runtimeUrl)
         ? fileURLToPath(runtimeUrl)
-        : createRequire(import.meta.url).resolve("web-tree-sitter/tree-sitter.wasm");
+        : createRequire(import.meta.url).resolve("web-tree-sitter/web-tree-sitter.wasm");
     await Parser.init({ wasmBinary: readFileSync(runtimePath) });
     for (const language of ["bash", "powershell"] as const) {
         const parser = new Parser();

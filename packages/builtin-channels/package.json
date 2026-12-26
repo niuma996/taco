@@ -27,7 +27,7 @@
     "@taco-ai/protocol": "workspace:*"
   },
   "optionalDependencies": {
-    "@wechatbot/wechatbot": "2.2.0",
+    "@wechatbot/wechatbot": "2.4.0",
     "@wecom/aibot-node-sdk": "1.0.7"
   },
   "devDependencies": {

@@ -16,6 +16,7 @@ import type {
     MessageContentType,
     MessageItemType,
     QuotedMessage,
+    SendResult,
     UploadOptions,
     UploadResult,
     WireMessageItem,
@@ -260,18 +261,32 @@ function wechatQuotes(
             const refItem = item as
                 | { type?: number; msg_id?: string; create_time_ms?: number }
                 | undefined;
-            const recovered = chatId
-                ? recent?.lookup(chatId, refItem?.msg_id, refItem?.create_time_ms)
-                : undefined;
-            if (recovered) {
-                text = recovered;
+            const refMsgId = refItem?.msg_id ?? ref.svr_id;
+            const sdkQuote = msg.quotedMessage;
+            const sdkText =
+                sdkQuote?.text &&
+                (refs.length === 1 || (refMsgId !== undefined && sdkQuote.messageId === refMsgId))
+                    ? sdkQuote.text
+                    : undefined;
+            if (sdkText) {
+                text = sdkText;
                 log.info(
-                    `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refItem?.msg_id ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); recovered from recent cache`,
+                    `wechat ref_msg recovered from SDK message cache (msg_id=${refMsgId ?? "none"})`,
                 );
             } else {
-                log.info(
-                    `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refItem?.msg_id ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); keeping unavailable quote placeholder`,
-                );
+                const recovered = chatId
+                    ? recent?.lookup(chatId, refMsgId, refItem?.create_time_ms)
+                    : undefined;
+                if (recovered) {
+                    text = recovered;
+                    log.info(
+                        `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refMsgId ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); recovered from recent cache`,
+                    );
+                } else {
+                    log.info(
+                        `wechat ref_msg had no body (type=${refItem?.type ?? "none"}, msg_id=${refMsgId ?? "none"}, create_time_ms=${refItem?.create_time_ms ?? "none"}); keeping unavailable quote placeholder`,
+                    );
+                }
             }
         }
         return [{ kind: kind ?? "text", ...(text ? { text } : {}) }];
@@ -298,14 +313,10 @@ async function prepareInbound(
     // rewinds, iLink retries) so session.prompt's commandId dedup
     // catches them. `peerId-chatId` alone would also dedup two distinct
     // messages from the same peer; we tag on a monotonic upstream
-    // identifier — message_id → client_id → seq → create_time_ms —
-    // each stable for one delivery. The fallback chain is a safety
-    // net for an SDK upgrade that drops `message_id`; the type
-    // system forbids it today, the chain keeps us alive tomorrow.
+    // identifier — SDK messageId → message_id → client_id → seq → create_time_ms —
+    // each stable for one delivery.
     const raw = msg.raw;
-    const platformMessageId = String(
-        raw.message_id ?? raw.client_id ?? raw.seq ?? `${peerId}-${chatId}-${raw.create_time_ms}`,
-    );
+    const platformMessageId = platformMessageIdOf(msg, peerId, chatId);
     const media = await downloadMessageMedia(bot, msg, host);
     if (hasMedia(msg) && !media) {
         log.warn(`media download failed, message dropped: ${platformMessageId}`);
@@ -339,15 +350,26 @@ async function prepareInbound(
     );
 }
 
+/** Stable platform message ID: SDK's lossless string first, then raw wire fields. */
+function platformMessageIdOf(msg: IncomingLike, peerId: string, chatId: string): string {
+    return String(
+        msg.messageId ??
+            msg.raw.message_id ??
+            msg.raw.client_id ??
+            msg.raw.seq ??
+            `${peerId}-${chatId}-${msg.raw.create_time_ms}`,
+    );
+}
+
 /** The slice of the SDK surface this channel uses. */
 export interface WeChatBotLike {
     login(options?: { force?: boolean; callbacks?: SdkLoginCallbacks }): Promise<unknown>;
     start(): Promise<void>;
     stop(): void;
-    send(userId: string, content: string | { file: Buffer; fileName: string }): Promise<void>;
+    send(userId: string, content: string | { file: Buffer; fileName: string }): Promise<SendResult>;
     upload?(options: UploadOptions): Promise<UploadResult>;
     createMessage?(userId: string): MessageBuilder;
-    sendRaw?(payload: ReturnType<MessageBuilder["build"]>): Promise<void>;
+    sendRaw?(payload: ReturnType<MessageBuilder["build"]>): Promise<SendResult>;
     onMessage(handler: (msg: IncomingLike) => void | Promise<void>): unknown;
     on(event: string, handler: (...args: unknown[]) => void): unknown;
     /** Fetch and decrypt a media file the platform offered. */
@@ -370,6 +392,8 @@ export interface DownloadedMediaLike {
 export interface IncomingBaseLike {
     userId: string;
     text: string;
+    /** Server message ID (uint64 as a string); SDK 2.3+ sets it losslessly. */
+    messageId?: string;
     /**
      * The media the message carried.
      *
@@ -384,7 +408,8 @@ export interface IncomingBaseLike {
     videos?: unknown[];
     raw: {
         item_list?: WireMessageItem[];
-        message_id: number;
+        /** uint64 on the wire; SDK 2.3+ parses it as a string. */
+        message_id?: string | number;
         create_time_ms: number;
     };
 }
@@ -417,10 +442,8 @@ export interface IncomingReplayLike extends IncomingBaseLike {
 export type IncomingLike = IncomingGroupLike & IncomingReplayLike;
 
 /**
- * QR-flow callbacks. Must be passed to `login()`, NOT to the constructor:
- * despite what the SDK README shows, `client.login()` forwards only its own
- * `options.callbacks` and silently ignores constructor `loginCallbacks`, so
- * configuring them at construction time means the QR URL is never delivered.
+ * QR-flow callbacks. Passed at construction (for SDK automatic re-login after
+ * session expiry) and again to `login()` (override by field for explicit binds).
  */
 export interface SdkLoginCallbacks {
     onQrUrl: (url: string) => void;
@@ -432,6 +455,8 @@ export interface SdkLoginCallbacks {
 export interface WeChatBotFactoryOptions {
     storage: SdkStorage;
     logger: SdkLogger;
+    loginCallbacks: SdkLoginCallbacks;
+    signal: AbortSignal;
 }
 
 /** The SDK's pluggable Storage contract. */
@@ -470,13 +495,14 @@ export class WeChatChannel implements Channel {
         const log = ctx.logger;
         const recent = new RecentWeChatMessages();
         const createClient = async (): Promise<WeChatClient> => {
-            // The SDK cannot abort QR auth. Each client gets storage and callbacks
-            // that become inert on cancellation; a replacement uses a fresh bot.
+            // The SDK's signal cancels its API requests and polling; storage and
+            // callbacks still guard cancellation so late QR callbacks cannot mutate
+            // the broker. A replacement binding uses a fresh bot.
             const controller = new AbortController();
             const active = () => !controller.signal.aborted;
             // The poller retries network errors forever but emits nothing when one
             // succeeds again, so an `error` set by a blip would outlive the outage.
-            // A cursor write (or an inbound message) proves a poll got through.
+            // A `poll:success` event (or an inbound message) proves a poll got through.
             // Only `error` is lifted: a mid-bind state belongs to the QR flow.
             const markHealthy = () => {
                 if (!active()) return;
@@ -484,16 +510,7 @@ export class WeChatChannel implements Channel {
                     broker.setState(ctx.channelId, "connected");
                 }
             };
-            const storage = createStorageAdapter(ctx, controller.signal, (key) => {
-                if (key === CURSOR_KEY) markHealthy();
-            });
-
-            const bot = await (this.options.createBot ?? ((opts) => defaultCreateBot(opts, host)))({
-                storage,
-                logger: createLoggerAdapter(log),
-            });
-            const binding: { value: string | undefined } = { value: undefined };
-
+            const storage = createStorageAdapter(ctx, controller.signal);
             const callbacks: SdkLoginCallbacks = {
                 onQrUrl: (url) => {
                     controller.signal.throwIfAborted();
@@ -515,6 +532,14 @@ export class WeChatChannel implements Channel {
                 },
             };
 
+            const bot = await (this.options.createBot ?? ((opts) => defaultCreateBot(opts, host)))({
+                storage,
+                logger: createLoggerAdapter(log),
+                loginCallbacks: callbacks,
+                signal: controller.signal,
+            });
+            const binding: { value: string | undefined } = { value: undefined };
+
             bot.on("login", () => {
                 if (!active()) return;
                 // The SDK has adopted the persisted credentials before emitting login.
@@ -525,6 +550,9 @@ export class WeChatChannel implements Channel {
                 // start() may still be awaiting notifyStart when cancellation stops it.
                 if (!active()) queueMicrotask(() => bot.stop());
                 else broker.setState(ctx.channelId, "connected");
+            });
+            bot.on("poll:success", () => {
+                markHealthy();
             });
             // iLink revoked the token: the SDK wipes the stored credentials, so no
             // retry can recover — only a fresh QR scan.
@@ -589,12 +617,7 @@ export class WeChatChannel implements Channel {
                 const peerId = msg.userId;
                 const { chatId } = normalizeChatTarget(peerId, msg.raw.group_id);
                 const source = {
-                    platformMessageId: String(
-                        msg.raw.message_id ??
-                            msg.raw.client_id ??
-                            msg.raw.seq ??
-                            `${peerId}-${chatId}-${msg.raw.create_time_ms}`,
-                    ),
+                    platformMessageId: platformMessageIdOf(msg, peerId, chatId),
                     channelId: ctx.channelId,
                     peerId,
                     chatId,
@@ -694,8 +717,12 @@ class WeChatChannelHandle implements ChannelHandle {
             logger: this.ctx.logger,
             resolveRoute: this.resolveRoute,
             sendChunk: async (route, chunk) => {
-                await this.bot.send(route.peerId, chunk);
-                this.recent.remember(route.chatId, { createTimeMs: Date.now(), text: chunk });
+                const result = await this.bot.send(route.peerId, chunk);
+                this.recent.remember(route.chatId, {
+                    msgId: result?.messageId,
+                    createTimeMs: Date.now(),
+                    text: chunk,
+                });
             },
         });
     }
@@ -705,8 +732,12 @@ class WeChatChannelHandle implements ChannelHandle {
         // Before login or after a stop there is nothing to send through.
         if (!this.bot.isRunning) return { kind: "unavailable", code: "not_connected" };
         try {
-            await this.bot.send(route.peerId, text);
-            this.recent.remember(route.chatId, { createTimeMs: Date.now(), text });
+            const result = await this.bot.send(route.peerId, text);
+            this.recent.remember(route.chatId, {
+                msgId: result?.messageId,
+                createTimeMs: Date.now(),
+                text,
+            });
             return { kind: "confirmed" };
         } catch (e) {
             const result = classifySendError(e);
@@ -851,23 +882,17 @@ class WeChatChannelHandle implements ChannelHandle {
     }
 }
 
-/** The SDK's storage key for the long-poll cursor (STORAGE_KEYS.CURSOR, not
- *  exported); rewritten after every successful poll. */
-const CURSOR_KEY = "cursor";
-
 /** Bridges the SDK's async Storage onto the synchronous ChannelConfigStore. */
 function createStorageAdapter(
     ctx: ChannelContext,
     signal: AbortSignal,
-    onSet: (key: string) => void,
 ): SdkStorage & { drain(): Promise<void> } {
     let writes: Promise<void> = Promise.resolve();
-    const mutate = (write: () => Promise<void>, after?: () => void): Promise<void> => {
+    const mutate = (write: () => Promise<void>): Promise<void> => {
         const operation = (async () => {
             signal.throwIfAborted();
             await write();
             signal.throwIfAborted();
-            after?.();
         })();
         const settled = operation.then(
             () => {},
@@ -882,11 +907,7 @@ function createStorageAdapter(
             signal.throwIfAborted();
             return ctx.config.get<T>(key);
         },
-        set: <T>(key: string, value: T) =>
-            mutate(
-                () => ctx.config.set(key, value),
-                () => onSet(key),
-            ),
+        set: <T>(key: string, value: T) => mutate(() => ctx.config.set(key, value)),
         delete: (key: string) => mutate(() => ctx.config.set(key, undefined)),
         has: async (key: string) => {
             signal.throwIfAborted();
@@ -918,7 +939,8 @@ async function defaultCreateBot(
     host: ChannelRuntimeHost,
 ): Promise<WeChatBotLike> {
     const { WeChatBot } = (await host.loadSdk("wechat")) as typeof import("@wechatbot/wechatbot");
-    // No loginCallbacks here on purpose — see SdkLoginCallbacks.
+    // loginCallbacks on the constructor cover automatic re-login after session
+    // expiry; explicit login() passes the same callbacks too.
     //
     // botAgent identifies the driving app to the iLink API (sent as
     // base_info.bot_agent on every request). We stamp "taco/<version>" so
@@ -928,6 +950,8 @@ async function defaultCreateBot(
     return new WeChatBot({
         storage: opts.storage,
         logger: opts.logger,
+        loginCallbacks: opts.loginCallbacks,
+        signal: opts.signal,
         botAgent: `taco/${host.sidecarVersion()}`,
     }) as unknown as WeChatBotLike;
 }
