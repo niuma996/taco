@@ -403,6 +403,8 @@ export class SidecarServer implements ServerRpcSurface {
             enqueueInboundWork: (req) => this.imAskUserBridge.enqueueInbound(req),
             channels: this.channelRegistry,
             listKnownConversations: () => this.conversationRouter?.listAll() ?? [],
+            resolveImChatType: (workspace) => this.conversationRouter?.lookupChatType(workspace),
+            dispatchRpc: (req) => this.handleRpcRequest(req),
             getFallbackDefaults: () => this.configuration.workspaceDefaults,
             getBroadcasts: () => this.broadcasts,
         });

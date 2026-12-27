@@ -4,21 +4,30 @@
  * the `bots/` domain layer does not import server-layer types.
  */
 
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
     BOT_CWD_PREFIX,
     type BotLiveState,
     type BotProfile,
     type BotStatusOrigin,
+    createRpcRequest,
+    deriveImChatType,
+    ErrorCodes,
     IM_CWD_PREFIX,
+    type ImChatType,
     type ImConversationEntry,
     MASTER_BOT_ID,
     makeBotCwd,
+    parseImCwd,
+    RPC,
+    type RpcCall,
     type SessionId,
     type WorkspaceId,
     type WorktreeBase,
 } from "@taco-ai/protocol";
+import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
 import { routeAmbientMembersWithLiteModel } from "../bots/ambientRouter.ts";
 import { BotActivityTracker } from "../bots/botActivityTracker.ts";
 import {
@@ -37,6 +46,8 @@ import {
     type BotGroupControl,
     BotGroupCoordinator,
     createRuntimeBotTurnExecutor,
+    type ExternalBotCaller,
+    type ExternalGroupWaveSettlement,
 } from "../bots/botGroupCoordinator.ts";
 import { botGroupsRoot, isBotGroupSessionId } from "../bots/botGroupPaths.ts";
 import { BotGroupStore } from "../bots/botGroupStore.ts";
@@ -48,17 +59,137 @@ import type { ChannelInboundMessage } from "../channels/types.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 import type { InboxBatch } from "../inbox/inboxTypes.ts";
 import { createLogger } from "../lib/logger.ts";
+import { isBusyError } from "../runtime/harness/harnessErrors.ts";
 import type { ThinkingLevel } from "../runtime/pi/types.ts";
 import type { JobsControl } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
+import { escapeTagText, tagWrap } from "../tags/builder.ts";
+import type { AvailableBotsSnapshot } from "../tags/index.ts";
+import { withInboundMessageMeta } from "../tags/messageMeta.ts";
 import { type BotClusterToolBridge, withBotDirectRelayDepth } from "../tools/botClusterTools.ts";
 import type { QueueInboundWork } from "../work/workService.ts";
 import type { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
 import { OpenedWorkspacesStore } from "../workspace/openedWorkspacesStore.ts";
+import type { WorkspaceScope } from "../workspace/workspaceScope.ts";
+import type { CommandResponse } from "./rpcTypes.ts";
 import type { ServerBroadcasts } from "./serverBroadcasts.ts";
 import type { WorkspaceRegistry } from "./workspaceRegistry.ts";
 
 const log = createLogger("bots:subsystems");
+
+const EXTERNAL_DM_REPLY_MAX_CHARS = 4000;
+const EXTERNAL_GROUP_REPLY_MAX_CHARS = 2000;
+const EXTERNAL_GROUP_TOTAL_MAX_CHARS = 6000;
+
+export function truncateForNotice(
+    text: string,
+    maxChars: number,
+): { readonly text: string; readonly truncated: boolean } {
+    if (text.length <= maxChars) return { text, truncated: false };
+    return { text: `${text.slice(0, maxChars)}…`, truncated: true };
+}
+
+function formatCallerFromScope(
+    scope: Extract<WorkspaceScope, { kind: "local" | "im" }>,
+    untrusted: boolean,
+): ExternalBotCaller {
+    if (scope.kind === "im") {
+        const label = scope.route.peerId
+            ? `IM · ${scope.route.channelId} · ${scope.route.peerId}`
+            : `IM · ${scope.route.channelId}`;
+        return {
+            kind: "im",
+            workspace: scope.key,
+            label,
+            ...(untrusted ? { untrusted: true } : {}),
+        };
+    }
+    const base = basename(scope.executionCwd) || scope.executionCwd;
+    return {
+        kind: "workspace",
+        workspace: scope.key,
+        label: `Workspace · ${base}`,
+    };
+}
+
+export function formatExternalDmSettlementNotice(settlement: BotDirectMessageSettlement): string {
+    const excerpt = settlement.replyText
+        ? truncateForNotice(settlement.replyText, EXTERNAL_DM_REPLY_MAX_CHARS)
+        : undefined;
+    const lines = [
+        `Bot ${escapeTagText(settlement.targetName)} (@${settlement.targetHandle}) finished your dispatched task.`,
+        `Status: ${settlement.status}${settlement.workId ? ` (Work: ${settlement.workId})` : ""}`,
+        `Session: ${settlement.targetSessionId}`,
+        ...(settlement.error ? [`Error: ${escapeTagText(settlement.error)}`] : []),
+        ...(excerpt ? ["", "Reply:", escapeTagText(excerpt.text)] : []),
+        "",
+        "Summarize or relay the bot's response to the user.",
+    ];
+    return tagWrap("bot_dispatch_result", lines.join("\n"), {
+        kind: "bot-dm",
+        bot: settlement.targetBotId,
+        status: settlement.status,
+    });
+}
+
+export function formatExternalGroupWaveSettlementNotice(
+    wave: ExternalGroupWaveSettlement,
+    options?: { readonly allowGroupHistory?: boolean },
+): string {
+    const status = wave.aborted ? "aborted" : "completed";
+    const hasAbortedMembers = (wave.abortedBotIds?.length ?? 0) > 0;
+    const lines = [
+        `Bot group "${escapeTagText(wave.groupName)}" (id: ${wave.groupId}) discussion ${status}.`,
+        ...(wave.relayTruncated ? ["Note: automatic relay limit was reached."] : []),
+        ...(wave.replies.length > 0 && !wave.aborted && hasAbortedMembers
+            ? ["Note: some member turns were cancelled."]
+            : []),
+    ];
+    if (wave.replies.length === 0) {
+        lines.push(
+            "",
+            wave.aborted
+                ? "The group discussion was aborted before any member replied."
+                : hasAbortedMembers
+                  ? "No group members replied (some member turns were cancelled; others chose to stay silent)."
+                  : "No group members replied (they chose to stay silent).",
+        );
+    } else {
+        lines.push("", "Replies:");
+        let remaining = EXTERNAL_GROUP_TOTAL_MAX_CHARS;
+        let anyTruncated = false;
+        for (const reply of wave.replies) {
+            if (remaining <= 0) {
+                anyTruncated = true;
+                continue;
+            }
+            const speaker = reply.botHandle
+                ? `${escapeTagText(reply.botName)} (@${reply.botHandle})`
+                : escapeTagText(reply.botName);
+            const snippet = truncateForNotice(
+                reply.content,
+                Math.min(EXTERNAL_GROUP_REPLY_MAX_CHARS, remaining),
+            );
+            if (snippet.truncated) anyTruncated = true;
+            remaining -= Math.min(reply.content.length, remaining);
+            lines.push(`[${speaker}]: ${escapeTagText(snippet.text)}`);
+        }
+        if (anyTruncated) {
+            lines.push(
+                "",
+                options?.allowGroupHistory === false
+                    ? "Some replies were truncated."
+                    : `Some replies were truncated. Call \`groupReadHistory\` with groupId "${wave.groupId}" for full history.`,
+            );
+        }
+    }
+    lines.push("", "Summarize the group's conclusions or answers for the user.");
+    return tagWrap("bot_dispatch_result", lines.join("\n"), {
+        kind: "bot-group",
+        group: wave.groupId,
+        status,
+    });
+}
 
 /**
  * Map a harness session event onto a `BotLiveState` transition for non-group bot
@@ -103,7 +234,13 @@ export interface BotSubsystems {
     readonly botTemplates: BotTemplateControl;
     readonly botChannels: BotChannelsControl;
     getProfileSync(botId: string): BotProfile | undefined;
+    getAvailableBotsSnapshot(
+        scope?: Extract<WorkspaceScope, { kind: "local" | "im" }>,
+    ): AvailableBotsSnapshot;
     createToolBridge(botId: string): BotClusterToolBridge;
+    createExternalToolBridge(
+        scope: Extract<WorkspaceScope, { kind: "local" | "im" }>,
+    ): BotClusterToolBridge;
     /** Effective directory roots for the global Master Bot (all local workspaces + bots + groups + IM). */
     resolveMasterWorkspaceRoots(): string[];
     /** Shared workspace directories of every group the bot currently belongs to (live: membership changes apply on next use). */
@@ -144,6 +281,8 @@ export interface CreateBotSubsystemsDeps {
     readonly enqueueInboundWork?: (request: QueueInboundWork) => Promise<{ queueId: string }>;
     readonly channels: BotChannelRegistryPort;
     readonly listKnownConversations?: () => readonly ImConversationEntry[];
+    readonly resolveImChatType?: (workspace: WorkspaceId) => ImChatType | undefined;
+    readonly dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
     readonly getFallbackDefaults: () => {
         readonly defaultModel?: string | { readonly id: string };
         readonly defaultProvider?: string;
@@ -354,6 +493,119 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
         },
     });
 
+    const isImGroupWorkspace = (workspace: WorkspaceId): boolean => {
+        const route = parseImCwd(workspace);
+        if (!route) return false;
+        return (deps.resolveImChatType?.(workspace) ?? deriveImChatType(route)) === "group";
+    };
+
+    const isImGroupScope = (scope: Extract<WorkspaceScope, { kind: "local" | "im" }>): boolean =>
+        scope.kind === "im" && isImGroupWorkspace(scope.key);
+
+    const deliverCallerSettlement = async (
+        workspace: WorkspaceId,
+        sessionId: SessionId,
+        notice: string,
+        senderLabel: string,
+    ): Promise<void> => {
+        const imRoute = parseImCwd(workspace);
+        const bindingId = imRoute
+            ? deps.channels.getDeliveryBinding?.(imRoute.channelId)
+            : undefined;
+        const runWithArtifactOrigin = <T>(fn: () => Promise<T>): Promise<T> =>
+            imRoute && bindingId
+                ? withArtifactOrigin(
+                      { workspace, sessionId, target: { ...imRoute, bindingId } },
+                      fn,
+                  )
+                : fn();
+        const withMeta = <T>(fn: () => Promise<T>): Promise<T> =>
+            withInboundMessageMeta(
+                workspace,
+                sessionId,
+                { sender: senderLabel, sentAt: Date.now() },
+                fn,
+            );
+        try {
+            const dispatchRpc = deps.dispatchRpc;
+            if (dispatchRpc) {
+                const params = { workspace, sessionId, text: notice };
+                const promptViaRpc = () =>
+                    withMeta(() =>
+                        runWithArtifactOrigin(() =>
+                            dispatchRpc(
+                                createRpcRequest(
+                                    `bot-settlement:${randomUUID()}`,
+                                    RPC.sessionPrompt,
+                                    params,
+                                ),
+                            ),
+                        ),
+                    );
+                const resp = await promptViaRpc();
+                if (resp.ok) return;
+                if (resp.error.code === ErrorCodes.SessionBusy) {
+                    // Route through RPC.sessionFollowUp so requireCompactionSettled,
+                    // prepareQueuedMessage, and composeForSession (<message_meta>) run.
+                    // Note: queued follow-ups join the active turn (text still fans out
+                    // to IM via workspacePush, whereas private withArtifactExecution
+                    // scopes only fresh sessionPrompt runs).
+                    const queued = await withMeta(() =>
+                        dispatchRpc(
+                            createRpcRequest(
+                                `bot-settlement-followup:${randomUUID()}`,
+                                RPC.sessionFollowUp,
+                                params,
+                            ),
+                        ),
+                    );
+                    if (!queued.ok) {
+                        log.warn(
+                            `failed to queue bot dispatch settlement to ${workspace}/${sessionId}: ${queued.error.code} ${queued.error.message}`,
+                        );
+                        return;
+                    }
+                    const mode = (queued.result as { mode?: string } | undefined)?.mode;
+                    if (mode === "idle") {
+                        const retry = await promptViaRpc();
+                        if (!retry.ok) {
+                            log.warn(
+                                `failed to retry bot dispatch settlement to ${workspace}/${sessionId}: ${retry.error.code} ${retry.error.message}`,
+                            );
+                        }
+                    }
+                    return;
+                }
+                log.warn(
+                    `failed to deliver bot dispatch settlement to ${workspace}/${sessionId}: ${resp.error.code} ${resp.error.message}`,
+                );
+                return;
+            }
+            // Lightweight fallback when dispatchRpc is absent (e.g. standalone unit tests);
+            // bypasses composeForSession, so inboundMessageMeta is not applicable here.
+            await runWithArtifactOrigin(async () => {
+                const runtime = await deps.ensureWorkspace(workspace);
+                const attached = await runtime.attach(sessionId);
+                try {
+                    await attached.prompt(notice);
+                } catch (err) {
+                    if (!isBusyError(err)) throw err;
+                    await (
+                        attached as { prepareQueuedMessage?: () => Promise<void> }
+                    ).prepareQueuedMessage?.();
+                    const queued = await attached.enqueue("followUp", notice);
+                    if (queued.mode === "idle") {
+                        await attached.prompt(notice);
+                    }
+                }
+            });
+        } catch (err) {
+            log.warn(
+                `failed to deliver bot dispatch settlement to ${workspace}/${sessionId}: ${String(err)}`,
+            );
+        }
+    };
+
     groupCoordinator = new BotGroupCoordinator({
         botStore: botCoordinator.store,
         executor: createRuntimeBotTurnExecutor(deps.ensureWorkspace),
@@ -405,7 +657,27 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
                 return undefined;
             }
         },
+        onExternalGroupWaveSettled: (wave) =>
+            deliverCallerSettlement(
+                wave.sourceWorkspace,
+                wave.sourceSessionId,
+                formatExternalGroupWaveSettlementNotice(wave, {
+                    allowGroupHistory: !isImGroupWorkspace(wave.sourceWorkspace),
+                }),
+                `Bot group · ${wave.groupName}`,
+            ),
         onDirectMessageSettled: async (settlement: BotDirectMessageSettlement) => {
+            if (!settlement.sourceBotId) {
+                if (settlement.sourceWorkspace && settlement.sourceSessionId) {
+                    await deliverCallerSettlement(
+                        settlement.sourceWorkspace,
+                        settlement.sourceSessionId,
+                        formatExternalDmSettlementNotice(settlement),
+                        `${settlement.targetName} (@${settlement.targetHandle})`,
+                    );
+                }
+                return;
+            }
             if (settlement.sourceSessionId && isBotGroupSessionId(settlement.sourceSessionId)) {
                 // Async peer task spawned from a group turn: deliver the
                 // outcome back into that group's timeline instead of dropping it.
@@ -504,12 +776,193 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
         }),
         delete: (templateId) => botCoordinator.templateStore.delete(templateId),
     };
+    const workLedgerHelpers = {
+        getWorkStatus: async (workId: string) => {
+            const work = deps.getWork?.();
+            if (!work?.get) return undefined;
+            const res = await work.get(workId);
+            const record = res.work;
+            if (!record) return undefined;
+            return {
+                workId: record.workId,
+                title: record.title,
+                status: record.status,
+                kind: record.kind,
+                workspace: record.workspace,
+                resultText: res.resultText,
+                updatedAt: record.updatedAt,
+            };
+        },
+        cancelWork: async (workId: string) => {
+            const work = deps.getWork?.();
+            if (!work?.get || !work.cancel) return undefined;
+            const res = await work.get(workId);
+            if (!res.work) return undefined;
+            const outcome = await work.cancel(workId, res.work.attemptId ?? "");
+            return { workId, cancelled: outcome.newlyRequested, status: outcome.outcome };
+        },
+    };
+
+    const enrichBots = <
+        T extends {
+            readonly id: string;
+            readonly name: string;
+            readonly handle: string;
+            readonly description: string;
+        },
+    >(
+        bots: readonly T[],
+        options?: {
+            readonly includeWorkspaces?: boolean;
+            readonly includeCapabilities?: boolean;
+        },
+    ) => {
+        const includeWorkspaces = options?.includeWorkspaces !== false;
+        const includeCapabilities = options?.includeCapabilities !== false;
+        const liveStates = activityTracker.snapshot();
+        return bots.map((b) => {
+            const profile = botCoordinator.getProfileSync(b.id);
+            const roots = includeWorkspaces
+                ? isMasterBot(b.id)
+                    ? resolveMasterLocalWorkspaceRoots()
+                    : deps.associations.resolve(makeBotCwd(b.id)).roots
+                : [];
+            return {
+                ...b,
+                liveState: liveStates[b.id],
+                ...(includeCapabilities
+                    ? {
+                          capabilities: profile
+                              ? {
+                                    fsTools: profile.toolsPolicy.fsTools,
+                                    shell: profile.toolsPolicy.shell,
+                                    subagents: profile.toolsPolicy.subagents,
+                                }
+                              : undefined,
+                      }
+                    : {}),
+                ...(includeWorkspaces
+                    ? { workspaces: roots.map((r) => r.split("/").filter(Boolean).pop() ?? r) }
+                    : {}),
+            };
+        });
+    };
+
     return {
         bots: botCoordinator.control,
         botGroups: activeGroupCoordinator.control,
         botTemplates,
         botChannels: bridge.control,
         getProfileSync: (botId) => botCoordinator.getProfileSync(botId),
+        getAvailableBotsSnapshot: (scope) => {
+            const bots = botCoordinator.store.list();
+            const handleById = new Map(bots.map((b) => [b.id, b.handle]));
+            const groups = activeGroupCoordinator.listAllGroups();
+            const trusted = scope ? !isImGroupScope(scope) : true;
+            return {
+                bots: bots.map((b) => ({
+                    id: b.id,
+                    name: b.name,
+                    handle: b.handle,
+                    description: b.description,
+                })),
+                groups: groups.map((g) => ({
+                    id: g.id,
+                    name: g.name,
+                    description: g.description,
+                    memberHandles: g.memberBotIds
+                        .map((id) => handleById.get(id))
+                        .filter((h): h is string => typeof h === "string"),
+                })),
+                allowGroupHistory: trusted,
+                allowWorkTools: trusted,
+                allowPeerDetails: trusted,
+            };
+        },
+        createExternalToolBridge: (scope) => {
+            const isUntrustedGroup = () => isImGroupScope(scope);
+            return {
+                isExternalCaller: true,
+                allowGroupHistory: () => !isUntrustedGroup(),
+                allowWorkTools: () => !isUntrustedGroup(),
+                allowPeerDetails: () => !isUntrustedGroup(),
+                listPeers: () => ({
+                    bots: enrichBots(
+                        botCoordinator.store.list().map((b) => ({
+                            id: b.id,
+                            name: b.name,
+                            handle: b.handle,
+                            description: b.description,
+                        })),
+                        {
+                            includeWorkspaces: !isUntrustedGroup(),
+                            includeCapabilities: !isUntrustedGroup(),
+                        },
+                    ),
+                    groups: activeGroupCoordinator.listAllGroups().map((g) => ({
+                        id: g.id,
+                        name: g.name,
+                        description: g.description,
+                        memberBotIds: g.memberBotIds,
+                    })),
+                }),
+                sendDirectMessage: ({
+                    toBotId,
+                    text,
+                    title,
+                    waitForReply,
+                    sourceSessionId,
+                    signal,
+                }) =>
+                    activeGroupCoordinator.sendExternalDirectMessage(
+                        formatCallerFromScope(scope, isUntrustedGroup()),
+                        toBotId,
+                        text,
+                        {
+                            title,
+                            waitForReply,
+                            sourceSessionId,
+                            signal,
+                        },
+                    ),
+                sendToGroup: ({ groupId, text, sourceSessionId, uiLocale }) =>
+                    activeGroupCoordinator.sendExternalToGroup({
+                        groupId,
+                        text,
+                        caller: formatCallerFromScope(scope, isUntrustedGroup()),
+                        sourceSessionId,
+                        uiLocale,
+                    }),
+                readGroupHistory: ({ groupId, beforeMsgId, limit }) => {
+                    if (isUntrustedGroup()) {
+                        throw new Error(
+                            "groupReadHistory is not available from external IM group chats",
+                        );
+                    }
+                    return activeGroupCoordinator.readGroupHistoryPublic({
+                        groupId,
+                        beforeMsgId,
+                        limit,
+                    });
+                },
+                getWorkStatus: async (workId) => {
+                    if (isUntrustedGroup()) {
+                        throw new Error(
+                            "botWorkStatus is not available from external IM group chats",
+                        );
+                    }
+                    return workLedgerHelpers.getWorkStatus(workId);
+                },
+                cancelWork: async (workId) => {
+                    if (isUntrustedGroup()) {
+                        throw new Error(
+                            "botWorkCancel is not available from external IM group chats",
+                        );
+                    }
+                    return workLedgerHelpers.cancelWork(workId);
+                },
+            };
+        },
         createToolBridge: (botId) => {
             const base = activeGroupCoordinator.createToolBridge(botId);
             return {
@@ -527,30 +980,7 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
                     activeGroupCoordinator.control
                         .list()
                         .groups.filter((g) => g.memberBotIds.includes(botId)).length,
-                getWorkStatus: async (workId) => {
-                    const work = deps.getWork?.();
-                    if (!work?.get) return undefined;
-                    const res = await work.get(workId);
-                    const record = res.work;
-                    if (!record) return undefined;
-                    return {
-                        workId: record.workId,
-                        title: record.title,
-                        status: record.status,
-                        kind: record.kind,
-                        workspace: record.workspace,
-                        resultText: res.resultText,
-                        updatedAt: record.updatedAt,
-                    };
-                },
-                cancelWork: async (workId) => {
-                    const work = deps.getWork?.();
-                    if (!work?.get || !work.cancel) return undefined;
-                    const res = await work.get(workId);
-                    if (!res.work) return undefined;
-                    const outcome = await work.cancel(workId, res.work.attemptId ?? "");
-                    return { workId, cancelled: outcome.newlyRequested, status: outcome.outcome };
-                },
+                ...workLedgerHelpers,
                 isChannelOutboundAllowed: () =>
                     botCoordinator.getProfileSync(botId)?.toolsPolicy.channels?.mode ===
                     "allowlist",
@@ -558,29 +988,9 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
                 sendToChannel: (params) => bridge.sendOutboundFromBot(botId, params),
                 listPeers: () => {
                     const peers = base.listPeers();
-                    const liveStates = activityTracker.snapshot();
                     return {
                         ...peers,
-                        bots: peers.bots.map((b) => {
-                            const profile = botCoordinator.getProfileSync(b.id);
-                            const roots = isMasterBot(b.id)
-                                ? resolveMasterLocalWorkspaceRoots()
-                                : deps.associations.resolve(makeBotCwd(b.id)).roots;
-                            return {
-                                ...b,
-                                liveState: liveStates[b.id],
-                                capabilities: profile
-                                    ? {
-                                          fsTools: profile.toolsPolicy.fsTools,
-                                          shell: profile.toolsPolicy.shell,
-                                          subagents: profile.toolsPolicy.subagents,
-                                      }
-                                    : undefined,
-                                workspaces: roots.map(
-                                    (r) => r.split("/").filter(Boolean).pop() ?? r,
-                                ),
-                            };
-                        }),
+                        bots: enrichBots(peers.bots),
                     };
                 },
             };

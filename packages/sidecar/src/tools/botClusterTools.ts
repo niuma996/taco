@@ -4,7 +4,13 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { BotGroupMessage, ImRoute, SessionId, WorktreeBase } from "@taco-ai/protocol";
+import type {
+    BotGroupMessage,
+    ImRoute,
+    SessionId,
+    SupportedLocale,
+    WorktreeBase,
+} from "@taco-ai/protocol";
 import { Type } from "typebox";
 import { currentBotTurnGovernance } from "../bots/botTurnContext.ts";
 import { currentBotGroupTurnContext, markBotGroupTurnNoReply } from "../tags/botGroupContext.ts";
@@ -59,7 +65,15 @@ export interface BotWorkStatusSnapshot {
 }
 
 export interface BotClusterToolBridge {
-    readonly selfBotId: string;
+    readonly selfBotId?: string;
+    /** True when mounted in a local workspace or IM channel session (non-bot caller). */
+    readonly isExternalCaller?: boolean;
+    /** False when cross-group history reads are disallowed (e.g. external IM group chats). */
+    allowGroupHistory?(): boolean;
+    /** False when Work ledger inspection/cancel tools are disallowed (e.g. external IM group chats). */
+    allowWorkTools?(): boolean;
+    /** False when bot capabilities and workspace names are redacted from `botListPeers`. */
+    allowPeerDetails?(): boolean;
     listPeers(): {
         readonly bots: readonly {
             readonly id: string;
@@ -107,6 +121,8 @@ export interface BotClusterToolBridge {
         text: string;
         relayDepth: number;
         sourceGroupId?: string;
+        sourceSessionId?: SessionId;
+        uiLocale?: SupportedLocale;
     }): Promise<{
         readonly msgId: string;
         readonly groupId: string;
@@ -118,7 +134,7 @@ export interface BotClusterToolBridge {
         readonly hasMore: boolean;
     };
     /** Update the calling bot's own profile (`description`, `agentsMd`, `name`, `avatar`). */
-    updateSelf(params: {
+    updateSelf?(params: {
         readonly name?: string;
         readonly description?: string;
         readonly agentsMd?: string;
@@ -208,12 +224,18 @@ export function createBotClusterTools(
     bridge: BotClusterToolBridge,
     options: CreateBotClusterToolsOptions = {},
 ): TacoTool[] {
+    const isExternal = bridge.isExternalCaller === true;
+    const allowPeerDetails = bridge.allowPeerDetails?.() !== false;
+
     const botListPeers: TacoTool = {
         name: "botListPeers",
         label: "botListPeers",
         taco: { mutates: false },
-        description:
-            "List active peer bots (id, name, @handle, description) and the bot groups you belong to.",
+        description: isExternal
+            ? allowPeerDetails
+                ? "List active bots (id, name, @handle, description, live status, capabilities) and bot groups available in this Taco instance."
+                : "List active bots (id, name, @handle, description, live status) and bot groups available in this Taco instance."
+            : "List active peer bots (id, name, @handle, description) and the bot groups you belong to.",
         parameters: Type.Object({}),
         execute: async () => jsonResult(bridge.listPeers()),
     };
@@ -222,8 +244,9 @@ export function createBotClusterTools(
         name: "botSendMessage",
         label: "botSendMessage",
         taco: { mutates: true },
-        description:
-            "Send a direct message or task to another bot by botId and wake it in its peer DM session (tracked in the Work overview). Prefer asynchronous dispatch (`waitForReply: false`, the default) so you stay responsive and do not block; the target bot will reply or its final summary will be delivered back when finished, and you can follow up if it takes too long. Set `waitForReply: true` only when you must block for an immediate short answer.",
+        description: isExternal
+            ? "Send a direct message or task to a bot by botId (tracked in the Work overview). Defaults to async (`waitForReply: false`) and automatically delivers the bot's reply back to this conversation when finished; set `waitForReply: true` to block for an immediate short answer."
+            : "Send a direct message or task to another bot by botId and wake it in its peer DM session (tracked in the Work overview). Prefer asynchronous dispatch (`waitForReply: false`, the default) so you stay responsive and do not block; the target bot will reply or its final summary will be delivered back when finished, and you can follow up if it takes too long. Set `waitForReply: true` only when you must block for an immediate short answer.",
         parameters: Type.Object({
             toBotId: Type.String({
                 minLength: 1,
@@ -251,7 +274,7 @@ export function createBotClusterTools(
                 title?: string;
                 waitForReply?: boolean;
             };
-            if (args.toBotId === bridge.selfBotId) {
+            if (bridge.selfBotId !== undefined && args.toBotId === bridge.selfBotId) {
                 throw new Error("botSendMessage cannot target yourself");
             }
             const res = await bridge.sendDirectMessage({
@@ -274,8 +297,9 @@ export function createBotClusterTools(
         name: "botSendToGroup",
         label: "botSendToGroup",
         taco: { mutates: true },
-        description:
-            "Post a message to a bot group you belong to (supports @handle or @all mentions in text).",
+        description: isExternal
+            ? "Post a message or task to a bot group (supports @handle or @all mentions in text). Group replies are automatically summarized back to this conversation when the discussion settles."
+            : "Post a message to a bot group you belong to (supports @handle or @all mentions in text).",
         parameters: Type.Object({
             groupId: Type.String({
                 minLength: 1,
@@ -283,7 +307,7 @@ export function createBotClusterTools(
             }),
             text: Type.String({ minLength: 1, description: "Message text to post to the group." }),
         }),
-        execute: async (_toolCallId, rawArgs) => {
+        execute: async (_toolCallId, rawArgs, _onUpdate, context) => {
             const args = rawArgs as { groupId: string; text: string };
             const groupCtx = currentBotGroupTurnContext();
             if (groupCtx?.groupId === args.groupId) {
@@ -305,6 +329,8 @@ export function createBotClusterTools(
                 text: args.text,
                 relayDepth: nextRelayDepth,
                 ...(groupCtx ? { sourceGroupId: groupCtx.groupId } : {}),
+                sourceSessionId: context.sessionId,
+                ...(context.uiLocale !== undefined ? { uiLocale: context.uiLocale } : {}),
             });
             return jsonResult(res);
         },
@@ -314,8 +340,9 @@ export function createBotClusterTools(
         name: "groupReadHistory",
         label: "groupReadHistory",
         taco: { mutates: false },
-        description:
-            "Read paginated public history from a bot group you belong to (useful after compaction or from a DM).",
+        description: isExternal
+            ? "Read paginated message history from a bot group."
+            : "Read paginated public history from a bot group you belong to (useful after compaction or from a DM).",
         parameters: Type.Object({
             groupId: Type.String({ minLength: 1, description: "Group id to inspect." }),
             beforeMsgId: Type.Optional(
@@ -361,78 +388,86 @@ export function createBotClusterTools(
         },
     };
 
-    const botUpdateSelf: TacoTool = {
-        name: "botUpdateSelf",
-        label: "botUpdateSelf",
-        taco: { mutates: true },
-        description:
-            "Update your own bot profile (`description`, `agentsMd`, `name`, `avatar`) and persist it immediately. Use this after learning your role, responsibilities, workflows, or preferences from the user.",
-        parameters: Type.Object({
-            name: Type.Optional(
-                Type.String({ minLength: 1, description: "Updated display name for yourself." }),
-            ),
-            description: Type.Optional(
-                Type.String({
-                    description:
-                        "Concise 1-2 sentence summary of your role and domain responsibilities.",
-                }),
-            ),
-            agentsMd: Type.Optional(
-                Type.String({
-                    description:
-                        "Markdown for your AGENTS.md. With agentsMdMode 'replace' (default) this is the full new file; with 'append' it is added at the end — use append for small preference updates so hand-written instructions are never clobbered.",
-                }),
-            ),
-            agentsMdMode: Type.Optional(
-                Type.Union([Type.Literal("replace"), Type.Literal("append")], {
-                    description:
-                        "How agentsMd is applied: 'replace' overwrites the whole file (default), 'append' adds to the end.",
-                }),
-            ),
-            avatar: Type.Optional(
-                Type.String({
-                    maxLength: 64,
-                    pattern: "^morph:[a-z][a-z0-9-]{0,23}:[a-z][a-z0-9-]{0,23}$",
-                    description:
-                        "Optional procedural avatar identity in `morph:<shape>:<color>` form. Shapes: orb, squircle, pebble, capsule, triangle, hexagon, cloud, droplet. Colors: ink, frost, aurora, amber, ember, plum, slate, snow.",
-                }),
-            ),
-        }),
-        execute: async (_toolCallId, rawArgs) => {
-            const args = rawArgs as {
-                name?: string;
-                description?: string;
-                agentsMd?: string;
-                agentsMdMode?: "replace" | "append";
-                avatar?: string;
-            };
-            if (
-                args.name === undefined &&
-                args.description === undefined &&
-                args.agentsMd === undefined &&
-                args.avatar === undefined
-            ) {
-                throw new Error(
-                    "botUpdateSelf requires at least one field (name, description, agentsMd, or avatar)",
-                );
-            }
-            // Hard origin boundary: profile self-modification (especially a
-            // persisted AGENTS.md) is only ever allowed in the owner's
-            // interactive desktop DM. Group turns, peer DMs, IM-bridge turns
-            // and scheduled jobs can prompt-instruct a bot into rewriting its
-            // own instructions — that must fail at the tool, not rely on the
-            // model obeying a natural-language warning.
-            const origin = currentBotTurnGovernance()?.origin ?? "desktop-dm";
-            if (origin !== "desktop-dm") {
-                throw new Error(
-                    `botUpdateSelf is only available in the owner's desktop DM (this turn came from "${origin}"). Ask the owner to update your profile directly.`,
-                );
-            }
-            const { agentsMdMode, ...rest } = args;
-            const res = await bridge.updateSelf({ ...rest, agentsMdMode });
-            return jsonResult(res);
-        },
-    };
+    const botUpdateSelf: TacoTool | undefined =
+        !bridge.isExternalCaller && bridge.updateSelf
+            ? {
+                  name: "botUpdateSelf",
+                  label: "botUpdateSelf",
+                  taco: { mutates: true },
+                  description:
+                      "Update your own bot profile (`description`, `agentsMd`, `name`, `avatar`) and persist it immediately. Use this after learning your role, responsibilities, workflows, or preferences from the user.",
+                  parameters: Type.Object({
+                      name: Type.Optional(
+                          Type.String({
+                              minLength: 1,
+                              description: "Updated display name for yourself.",
+                          }),
+                      ),
+                      description: Type.Optional(
+                          Type.String({
+                              description:
+                                  "Concise 1-2 sentence summary of your role and domain responsibilities.",
+                          }),
+                      ),
+                      agentsMd: Type.Optional(
+                          Type.String({
+                              description:
+                                  "Markdown for your AGENTS.md. With agentsMdMode 'replace' (default) this is the full new file; with 'append' it is added at the end — use append for small preference updates so hand-written instructions are never clobbered.",
+                          }),
+                      ),
+                      agentsMdMode: Type.Optional(
+                          Type.Union([Type.Literal("replace"), Type.Literal("append")], {
+                              description:
+                                  "How agentsMd is applied: 'replace' overwrites the whole file (default), 'append' adds to the end.",
+                          }),
+                      ),
+                      avatar: Type.Optional(
+                          Type.String({
+                              maxLength: 64,
+                              pattern: "^morph:[a-z][a-z0-9-]{0,23}:[a-z][a-z0-9-]{0,23}$",
+                              description:
+                                  "Optional procedural avatar identity in `morph:<shape>:<color>` form. Shapes: orb, squircle, pebble, capsule, triangle, hexagon, cloud, droplet. Colors: ink, frost, aurora, amber, ember, plum, slate, snow.",
+                          }),
+                      ),
+                  }),
+                  execute: async (_toolCallId, rawArgs) => {
+                      const args = rawArgs as {
+                          name?: string;
+                          description?: string;
+                          agentsMd?: string;
+                          agentsMdMode?: "replace" | "append";
+                          avatar?: string;
+                      };
+                      if (
+                          args.name === undefined &&
+                          args.description === undefined &&
+                          args.agentsMd === undefined &&
+                          args.avatar === undefined
+                      ) {
+                          throw new Error(
+                              "botUpdateSelf requires at least one field (name, description, agentsMd, or avatar)",
+                          );
+                      }
+                      // Hard origin boundary: profile self-modification (especially a
+                      // persisted AGENTS.md) is only ever allowed in the owner's
+                      // interactive desktop DM. Group turns, peer DMs, IM-bridge turns
+                      // and scheduled jobs can prompt-instruct a bot into rewriting its
+                      // own instructions — that must fail at the tool, not rely on the
+                      // model obeying a natural-language warning.
+                      const origin = currentBotTurnGovernance()?.origin ?? "desktop-dm";
+                      if (origin !== "desktop-dm") {
+                          throw new Error(
+                              `botUpdateSelf is only available in the owner's desktop DM (this turn came from "${origin}"). Ask the owner to update your profile directly.`,
+                          );
+                      }
+                      const updateSelfFn = bridge.updateSelf;
+                      if (!updateSelfFn) throw new Error("botUpdateSelf is not available");
+                      const { agentsMdMode, ...rest } = args;
+                      const res = await updateSelfFn({ ...rest, agentsMdMode });
+                      return jsonResult(res);
+                  },
+              }
+            : undefined;
 
     const delegationEnabled =
         Boolean(bridge.delegateToWorkspace) && bridge.hasDelegatableWorkspaces?.() !== false;
@@ -582,58 +617,73 @@ export function createBotClusterTools(
     // botSendMessage / botDelegateToWorkspace lands in the Work ledger, so the
     // bot can now poll progress and cancel stragglers instead of blindly
     // following up.
-    const botWorkStatus: TacoTool | undefined = bridge.getWorkStatus
-        ? {
-              name: "botWorkStatus",
-              label: "botWorkStatus",
-              taco: { mutates: false },
-              description:
-                  "Look up one asynchronous task in the Work ledger by workId (returned by botSendMessage / botDelegateToWorkspace). Reports status (running/waiting/completed/failed/cancelled) and, once finished, the result summary.",
-              parameters: Type.Object({
-                  workId: Type.String({ minLength: 1, description: "Work id to inspect." }),
-              }),
-              execute: async (_toolCallId, rawArgs) => {
-                  const args = rawArgs as { workId: string };
-                  const snapshot = await bridge.getWorkStatus?.(args.workId);
-                  if (!snapshot) {
-                      return jsonResult({ workId: args.workId, found: false });
-                  }
-                  return jsonResult({ found: true, ...snapshot });
-              },
-          }
-        : undefined;
+    const allowWorkTools = bridge.allowWorkTools?.() !== false;
 
-    const botWorkCancel: TacoTool | undefined = bridge.cancelWork
-        ? {
-              name: "botWorkCancel",
-              label: "botWorkCancel",
-              taco: { mutates: true },
-              description:
-                  "Cancel one running or waiting Work-ledger task by workId. Use when an asynchronous dispatch is stuck, off-track, or no longer needed.",
-              parameters: Type.Object({
-                  workId: Type.String({ minLength: 1, description: "Work id to cancel." }),
-              }),
-              execute: async (_toolCallId, rawArgs) => {
-                  const args = rawArgs as { workId: string };
-                  const outcome = await bridge.cancelWork?.(args.workId);
-                  if (!outcome) {
-                      return jsonResult({ workId: args.workId, found: false, cancelled: false });
-                  }
-                  return jsonResult({ found: true, ...outcome });
-              },
-          }
-        : undefined;
+    const botWorkStatus: TacoTool | undefined =
+        allowWorkTools && bridge.getWorkStatus
+            ? {
+                  name: "botWorkStatus",
+                  label: "botWorkStatus",
+                  taco: { mutates: false },
+                  description:
+                      "Look up one asynchronous task in the Work ledger by workId (returned by botSendMessage / botDelegateToWorkspace). Reports status (running/waiting/completed/failed/cancelled) and, once finished, the result summary.",
+                  parameters: Type.Object({
+                      workId: Type.String({ minLength: 1, description: "Work id to inspect." }),
+                  }),
+                  execute: async (_toolCallId, rawArgs) => {
+                      const args = rawArgs as { workId: string };
+                      const snapshot = await bridge.getWorkStatus?.(args.workId);
+                      if (!snapshot) {
+                          return jsonResult({ workId: args.workId, found: false });
+                      }
+                      return jsonResult({ found: true, ...snapshot });
+                  },
+              }
+            : undefined;
+
+    const botWorkCancel: TacoTool | undefined =
+        allowWorkTools && bridge.cancelWork
+            ? {
+                  name: "botWorkCancel",
+                  label: "botWorkCancel",
+                  taco: { mutates: true },
+                  description:
+                      "Cancel one running or waiting Work-ledger task by workId. Use when an asynchronous dispatch is stuck, off-track, or no longer needed.",
+                  parameters: Type.Object({
+                      workId: Type.String({ minLength: 1, description: "Work id to cancel." }),
+                  }),
+                  execute: async (_toolCallId, rawArgs) => {
+                      const args = rawArgs as { workId: string };
+                      const outcome = await bridge.cancelWork?.(args.workId);
+                      if (!outcome) {
+                          return jsonResult({
+                              workId: args.workId,
+                              found: false,
+                              cancelled: false,
+                          });
+                      }
+                      return jsonResult({ found: true, ...outcome });
+                  },
+              }
+            : undefined;
 
     // Surface-trimmed registration: a bot with no group memberships never sees
     // the group tools, and one without work-ledger access never sees the work
-    // tools — dead tools only cost context and invite doomed calls.
-    const hasGroups = (bridge.groupCount?.() ?? 0) > 0;
+    // tools — dead tools only cost context and invite doomed calls. External
+    // callers (workspaces / IM channels) always mount the group tools so groups
+    // created later are immediately reachable.
+    const hasGroups = isExternal || (bridge.groupCount?.() ?? 0) > 0;
+    const allowGroupHistory = bridge.allowGroupHistory?.() !== false;
     return [
         botListPeers,
         botSendMessage,
-        ...(hasGroups ? [botSendToGroup, groupReadHistory] : []),
+        ...(hasGroups
+            ? allowGroupHistory
+                ? [botSendToGroup, groupReadHistory]
+                : [botSendToGroup]
+            : []),
         ...(options.includeGroupNoReply ? [groupNoReply] : []),
-        botUpdateSelf,
+        ...(botUpdateSelf ? [botUpdateSelf] : []),
         ...(botDelegateToWorkspace ? [botDelegateToWorkspace] : []),
         ...(botWorkStatus ? [botWorkStatus] : []),
         ...(botWorkCancel ? [botWorkCancel] : []),

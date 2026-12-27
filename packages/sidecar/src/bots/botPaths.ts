@@ -2,6 +2,7 @@
  * On-disk path layout and identifier validation for first-class bots.
  */
 
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { asSessionId, isValidBotId, type SessionId } from "@taco-ai/protocol";
 import { tacoHome } from "../config/tacoHome.ts";
@@ -75,4 +76,16 @@ export function isImBridgeSessionId(sessionId: string): boolean {
  */
 export function peerDmPairSessionId(toBotId: string, fromBotId: string): SessionId {
     return asSessionId(`peer-${toBotId}-${fromBotId}`);
+}
+
+/**
+ * Deterministic session id for an external caller (local workspace or IM
+ * channel) messaging a bot. Intentionally scoped to `sourceWorkspace` rather
+ * than individual caller sessions so one project/channel keeps a continuous
+ * collaboration thread per bot. Keeps the `peer-` prefix so activity tracking
+ * and bot DM tabs group it under Peer Tasks while avoiding bot-id collisions.
+ */
+export function externalCallerBotSessionId(toBotId: string, sourceWorkspace: string): SessionId {
+    const hash = createHash("sha256").update(sourceWorkspace).digest("hex").slice(0, 16);
+    return asSessionId(`peer-${toBotId}-caller-${hash}`);
 }

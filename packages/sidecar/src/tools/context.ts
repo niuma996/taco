@@ -9,6 +9,7 @@ import type {
     RpcMethodName,
     RpcMethodParams,
     RpcMethodResult,
+    SupportedLocale,
     WorkspaceId,
 } from "@taco-ai/protocol";
 import type { NodeExecutionEnv } from "../runtime/pi/node.ts";
@@ -64,4 +65,7 @@ export interface TacoToolContextBase {
 
 export interface TacoToolContext
     extends TacoToolContextBase,
-        Pick<ExtensionToolContext, "sessionId" | "sessionKind" | "isIm"> {}
+        Pick<ExtensionToolContext, "sessionId" | "sessionKind" | "isIm"> {
+    /** Effective UI locale for the calling session, when known. */
+    readonly uiLocale?: SupportedLocale;
+}

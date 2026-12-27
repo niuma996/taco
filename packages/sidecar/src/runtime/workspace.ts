@@ -64,7 +64,11 @@ import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
 import { createWorkspaceSandboxResolvers } from "../sandbox/policyResolver.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
-import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../tags/index.ts";
+import type {
+    AssociatedWorkspacesContextSnapshot,
+    AvailableBotsSnapshot,
+    ImChannelContext,
+} from "../tags/index.ts";
 import {
     NoopTaskPushAdapter,
     type TaskPushAdapter,
@@ -256,8 +260,10 @@ interface WorkspaceRuntimeConfig {
     resolveImPolicy?: () => ImWorkspacePolicy | undefined;
     /** Live bot profile resolver for `bot://` workspaces. */
     resolveBotProfile?: () => BotProfile | undefined;
-    /** Directory-scoped bot cluster communication bridge for `bot://` workspaces. */
+    /** Directory-scoped bot cluster communication bridge for `bot://` and external callers. */
     botClusterBridge?: BotClusterToolBridge;
+    /** Live active bots/groups snapshot for `<available_bots>` on `local` / `im://` main sessions. */
+    getAvailableBots?: () => AvailableBotsSnapshot | undefined;
     /**
      * resolveAssociations thunk — live associated dirs workspace may write and cd into (user config changes mid-session; captured list stale).
      * Widens COMMAND SCOPE only: command still checked against allow/deny rules (not auto-allowed); MCP/toolsets stay on workspace root. Per-dir agents/skills layer grants resolved separately.
@@ -894,6 +900,7 @@ export class WorkspaceRuntime extends EventEmitter {
                           };
                       }
                     : undefined,
+            getAvailableBots: this.scope.kind !== "bot" ? options.getAvailableBots : undefined,
             // The workspace's associated directories — the `<associated_workspaces>`
             // tag names them for the model, the permission broker's
             // allowedRoots lets a shell command `cd` into them, and the

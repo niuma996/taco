@@ -105,7 +105,8 @@ interface WorkspaceFactoryOptions {
         | "createToolBridge"
         | "resolveMasterWorkspaceRoots"
         | "resolveBotGroupWorkspaceRoots"
-    >;
+    > &
+        Partial<Pick<BotSubsystems, "createExternalToolBridge" | "getAvailableBotsSnapshot">>;
     resolveAssociations?(key: WorkspaceId): WorkspaceAssociationResolution;
     isImArtifactDeliveryEnabled?(channelId: string): boolean;
     trackImWorkspace?(channelId: string, key: WorkspaceId): void;
@@ -359,6 +360,10 @@ export class WorkspaceFactory {
                 botClusterBridge:
                     scope.kind === "bot"
                         ? this.options.botSubsystems?.createToolBridge(scope.botId)
+                        : this.options.botSubsystems?.createExternalToolBridge?.(scope),
+                getAvailableBots:
+                    scope.kind !== "bot" && this.options.botSubsystems?.getAvailableBotsSnapshot
+                        ? () => this.options.botSubsystems?.getAvailableBotsSnapshot?.(scope)
                         : undefined,
                 // Re-resolve per turn rather than freezing the constructor-time
                 // value: the store reads the file on each call (deliberately

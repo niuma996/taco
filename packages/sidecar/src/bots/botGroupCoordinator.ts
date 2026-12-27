@@ -8,6 +8,7 @@
  * whole-group / single-member `abort`.
  */
 
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -56,14 +57,23 @@ import {
 } from "./botGroupRelayGate.ts";
 import { BotGroupStore, BotGroupValidationError } from "./botGroupStore.ts";
 import { botSessionsRoot } from "./botPaths.ts";
-import { type BotDirectMessageSettlement, BotPeerDmRouter } from "./botPeerDmRouter.ts";
+import {
+    type BotDirectMessageSettlement,
+    BotPeerDmRouter,
+    type ExternalBotCaller,
+} from "./botPeerDmRouter.ts";
 import { BotNotFoundError, type BotStore } from "./botStore.ts";
 import { isCurrentTurnExternallyInfluenced } from "./botTurnContext.ts";
 import type { BotTurnExecutor, BotTurnResult } from "./botTurnExecutor.ts";
 import { parseGroupMentions } from "./groupMentions.ts";
+import { type ExternalGroupWaveSettlement, GroupWaveTracker } from "./groupWaveTracker.ts";
 
-export type { BotDirectMessageSettlement } from "./botPeerDmRouter.ts";
+export type { BotDirectMessageSettlement, ExternalBotCaller } from "./botPeerDmRouter.ts";
 export { type BotTurnExecutor, createRuntimeBotTurnExecutor } from "./botTurnExecutor.ts";
+export type {
+    ExternalGroupWaveReply,
+    ExternalGroupWaveSettlement,
+} from "./groupWaveTracker.ts";
 
 const log = createLogger("bots:groupCoordinator");
 
@@ -148,6 +158,9 @@ export interface BotGroupCoordinatorDeps {
     }) => Promise<readonly string[] | undefined>;
     readonly onDirectMessageSettled?: (
         settlement: BotDirectMessageSettlement,
+    ) => Promise<void> | void;
+    readonly onExternalGroupWaveSettled?: (
+        settlement: ExternalGroupWaveSettlement,
     ) => Promise<void> | void;
 }
 
@@ -261,6 +274,7 @@ export class BotGroupCoordinator {
     private readonly lastLocales = new Map<string, SupportedLocale>();
     private readonly errorResetTimers = new Map<string, ReturnType<typeof setTimeout>>();
     private readonly inflightTasks = new Set<Promise<void>>();
+    private readonly waveTracker = new GroupWaveTracker();
     readonly control: BotGroupControl;
 
     constructor(private readonly deps: BotGroupCoordinatorDeps) {
@@ -333,6 +347,7 @@ export class BotGroupCoordinator {
 
     /** Abort all running group turns during server shutdown. */
     stop(): void {
+        this.waveTracker.clear();
         for (const groupId of this.activeAborts.keys()) {
             this.abortGroup(groupId);
         }
@@ -524,6 +539,120 @@ export class BotGroupCoordinator {
         void promise.finally(() => {
             this.inflightTasks.delete(promise);
         });
+    }
+
+    private dispatchWaveSettlement(settlement: ExternalGroupWaveSettlement): void {
+        const cb = this.deps.onExternalGroupWaveSettled;
+        if (!cb) return;
+        this.trackTask(
+            Promise.resolve(cb(settlement)).catch((err) => {
+                log.warn(
+                    `external group wave settlement failed (${settlement.groupId}/${settlement.causalTag}): ${String(err)}`,
+                );
+            }),
+        );
+    }
+
+    private finishWaveTask(causalTag?: string): void {
+        const settled = this.waveTracker.endTask(causalTag);
+        if (settled) this.dispatchWaveSettlement(settled);
+    }
+
+    /** Return all bot groups regardless of bot membership (used by external workspace/IM callers). */
+    listAllGroups(): BotGroupProfile[] {
+        return this.store.list();
+    }
+
+    /** Read group history without requiring bot membership (used by external workspace/IM callers). */
+    readGroupHistoryPublic(params: {
+        readonly groupId: string;
+        readonly beforeMsgId?: string;
+        readonly limit?: number;
+    }): BotGroupsHistoryResult {
+        return this.store.readHistory(params.groupId, {
+            beforeMsgId: params.beforeMsgId,
+            limit: params.limit,
+        });
+    }
+
+    /** Send a direct message from an external workspace or IM channel session to a bot. */
+    sendExternalDirectMessage(
+        caller: ExternalBotCaller,
+        toBotId: string,
+        text: string,
+        options: {
+            readonly title?: string;
+            readonly waitForReply?: boolean;
+            readonly sourceSessionId?: SessionId;
+            readonly signal?: AbortSignal;
+        } = {},
+    ) {
+        return this.peerDmRouter.sendFromExternal(caller, toBotId, text, options);
+    }
+
+    /**
+     * Send a message from an external workspace or IM channel session to a bot
+     * group and (when `sourceSessionId` is provided) track the resulting wave
+     * until convergence so replies can be summarized back to the caller.
+     */
+    async sendExternalToGroup(params: {
+        readonly groupId: string;
+        readonly text: string;
+        readonly caller: ExternalBotCaller;
+        readonly sourceSessionId?: SessionId;
+        readonly uiLocale?: SupportedLocale;
+    }): Promise<{ readonly msgId: string; readonly groupId: string }> {
+        const group = this.store.get(params.groupId);
+        if (params.text.trim().length === 0) {
+            throw new BotGroupValidationError("group message requires text");
+        }
+        if (params.uiLocale) this.lastLocales.set(group.id, params.uiLocale);
+        const senderId =
+            params.caller.kind === "im"
+                ? `im:${params.caller.workspace}`
+                : `workspace:${createHash("sha256").update(params.caller.workspace).digest("hex").slice(0, 12)}`;
+        const members = this.activeMembersOf(group);
+        const mentions = parseGroupMentions(params.text, members);
+        // Local workspaces and owner 1v1 IM direct chats are intentionally trusted (`desktop`);
+        // external IM group chats set `caller.untrusted: true` and are clamped via `im-bridge`.
+        const message = await this.store.appendMessage({
+            groupId: group.id,
+            sender: {
+                kind: "user",
+                id: senderId,
+                name: params.caller.label,
+                origin: params.caller.untrusted ? "im-bridge" : "desktop",
+            },
+            content: params.text,
+            mentions,
+            relayDepth: 0,
+        });
+        this.relayGate.onUserMessage(group.id);
+        if (params.sourceSessionId) {
+            const causalTag = `caller:${randomUUID()}`;
+            const evicted = this.waveTracker.start({
+                causalTag,
+                groupId: group.id,
+                groupName: group.name,
+                sourceWorkspace: params.caller.workspace,
+                sourceSessionId: params.sourceSessionId,
+                triggerMsgId: message.msgId,
+            });
+            for (const settled of evicted) {
+                this.dispatchWaveSettlement(settled);
+            }
+            this.deps.emitGroupMessage({ message }, causalTag);
+            this.waveTracker.beginTask(causalTag);
+            try {
+                this.scheduleWakeups(group, members, message, 0, causalTag);
+            } finally {
+                this.finishWaveTask(causalTag);
+            }
+        } else {
+            this.deps.emitGroupMessage({ message });
+            this.scheduleWakeups(group, members, message, 0);
+        }
+        return { msgId: message.msgId, groupId: group.id };
     }
 
     /** Internal send entry point allowing host bridges to attach an opaque causal tag and explicit sender origin. */
@@ -730,30 +859,35 @@ export class BotGroupCoordinator {
             // pre-router behavior (wake all) — routing is an optimization,
             // never a correctness dependency.
             const recentMessages = this.store.readHistory(group.id, { limit: 10 }).messages;
+            this.waveTracker.beginTask(causalTag);
             const task = (async () => {
-                let pickedIds: readonly string[] | undefined;
                 try {
-                    pickedIds = await router({
+                    let pickedIds: readonly string[] | undefined;
+                    try {
+                        pickedIds = await router({
+                            group,
+                            members,
+                            recentMessages,
+                        });
+                    } catch (err) {
+                        log.warn(`ambient router failed (${group.id}): ${String(err)}`);
+                    }
+                    if ((this.generations.get(group.id) ?? 0) !== scheduledGen) return;
+                    const picked = pickedIds
+                        ? members.filter((m) => pickedIds.includes(m.id))
+                        : members;
+                    this.wakeMembers(
                         group,
-                        members,
-                        recentMessages,
-                    });
-                } catch (err) {
-                    log.warn(`ambient router failed (${group.id}): ${String(err)}`);
+                        picked,
+                        attention,
+                        trigger,
+                        scheduledGen,
+                        crossGroupHops,
+                        causalTag,
+                    );
+                } finally {
+                    this.finishWaveTask(causalTag);
                 }
-                if ((this.generations.get(group.id) ?? 0) !== scheduledGen) return;
-                const picked = pickedIds
-                    ? members.filter((m) => pickedIds.includes(m.id))
-                    : members;
-                this.wakeMembers(
-                    group,
-                    picked,
-                    attention,
-                    trigger,
-                    scheduledGen,
-                    crossGroupHops,
-                    causalTag,
-                );
             })();
             this.trackTask(task);
             return;
@@ -788,6 +922,8 @@ export class BotGroupCoordinator {
             // has queued for that member.
             const scheduledMemberGen = this.memberGenerations.get(memberKey) ?? 0;
             const chain = this.memberQueue(group.id, target.id);
+            this.waveTracker.recordTargetMember(causalTag, target.id);
+            this.waveTracker.beginTask(causalTag);
             const task = chain
                 .run(async () => {
                     if ((this.generations.get(group.id) ?? 0) !== scheduledGen) return;
@@ -813,6 +949,9 @@ export class BotGroupCoordinator {
                 })
                 .catch((err) => {
                     log.warn(`bot group wakeup failed (${group.id}/${target.id}): ${String(err)}`);
+                })
+                .finally(() => {
+                    this.finishWaveTask(causalTag);
                 });
             this.trackTask(task);
         }
@@ -1019,9 +1158,11 @@ export class BotGroupCoordinator {
             await this.store.advanceMemberCursor(groupId, bot.id, persisted.msgId);
 
             this.deps.emitMemberStatus({ groupId, botId: bot.id, state: "idle" });
+            this.waveTracker.recordReply(causalTag, persisted);
             this.deps.emitGroupMessage({ message: persisted }, causalTag);
 
             if (gate.sameGroupTruncated) {
+                this.waveTracker.markRelayTruncated(causalTag);
                 await this.latchRelayLimit(groupId, nextRelayDepth);
             } else if (gate.shouldScheduleWakeups) {
                 this.scheduleWakeups(latestGroup, members, persisted, crossGroupHops, causalTag);
@@ -1055,9 +1196,13 @@ export class BotGroupCoordinator {
         this.store.get(groupId);
         if (botId) {
             // Single-member abort: cancel the running turn, invalidate queued
-            // wakeups for that member, and report it idle.
+            // wakeups for that member, mark active group waves as aborted so
+            // empty settlements do not misreport silence, and report it idle.
             const memberKey = `${groupId}:${botId}`;
             this.memberGenerations.set(memberKey, (this.memberGenerations.get(memberKey) ?? 0) + 1);
+            for (const settled of this.waveTracker.markMemberAborted(groupId, botId)) {
+                this.dispatchWaveSettlement(settled);
+            }
             const set = this.activeAborts.get(groupId);
             let aborted = false;
             if (set) {
@@ -1074,6 +1219,9 @@ export class BotGroupCoordinator {
             return { groupId, abortedBots: aborted ? 1 : 0 };
         }
         this.generations.set(groupId, (this.generations.get(groupId) ?? 0) + 1);
+        for (const settled of this.waveTracker.markAbortedForGroup(groupId)) {
+            this.dispatchWaveSettlement(settled);
+        }
         const set = this.activeAborts.get(groupId);
         const abortedBots = set?.size ?? 0;
         if (set) {

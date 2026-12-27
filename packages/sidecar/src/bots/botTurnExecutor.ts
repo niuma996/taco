@@ -46,6 +46,7 @@ export interface BotTurnExecutor {
         readonly senderLabel: string;
         readonly sentAt: number;
         readonly relayDepth: number;
+        readonly workTracked?: boolean;
         readonly externallyInfluenced?: boolean;
         readonly signal?: AbortSignal;
     }): Promise<BotDirectMessageTurnResult | undefined>;
@@ -179,7 +180,7 @@ export function createRuntimeBotTurnExecutor(
                     {
                         origin: "bot-dm",
                         botId: params.toBotId,
-                        workTracked: false,
+                        workTracked: params.workTracked === true,
                         ...(params.externallyInfluenced ? { externallyInfluenced: true } : {}),
                     },
                     () =>

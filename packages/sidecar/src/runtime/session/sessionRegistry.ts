@@ -43,7 +43,11 @@ import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { SpawnSkillSubagentOptions } from "../../skills/skillTool.ts";
 import { createSkillTool } from "../../skills/skillTool.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
-import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../../tags/index.ts";
+import type {
+    AssociatedWorkspacesContextSnapshot,
+    AvailableBotsSnapshot,
+    ImChannelContext,
+} from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import { type AgentTypeDescriptor, createAgentTool } from "../../tools/agent.ts";
 import { createAgentAbortTool } from "../../tools/agentAbort.ts";
@@ -296,6 +300,7 @@ export interface SessionRegistryOptions {
      * each LLM call.
      */
     readonly getImChannelContext?: () => ImChannelContext | undefined;
+    readonly getAvailableBots?: () => AvailableBotsSnapshot | undefined;
     /**
      * The workspace's associated directories, resolved on every use so a
      * grant added or removed mid-session reaches the next turn. Forwarded to
@@ -363,6 +368,7 @@ export class SessionRegistry extends EventEmitter {
     readonly configSources?: WorkspaceConfigSources;
     /** Lazy accessor for the current IM channel identity (see options below). */
     readonly getImChannelContext?: () => ImChannelContext | undefined;
+    readonly getAvailableBots?: () => AvailableBotsSnapshot | undefined;
     /**
      * The workspace's associated directories, resolved on every use so a
      * grant added or removed mid-session reaches the next turn.
@@ -538,6 +544,7 @@ export class SessionRegistry extends EventEmitter {
         this.getInstructionsConfig = options.getInstructionsConfig;
         this.configSources = options.configSources;
         this.getImChannelContext = options.getImChannelContext;
+        this.getAvailableBots = options.getAvailableBots;
         this.getAssociatedRoots = options.getAssociatedRoots;
         this.getAssociatedWorkspacesContext = options.getAssociatedWorkspacesContext;
         this.requestPlanWriteApproval = options.requestPlanWriteApproval;
@@ -1405,6 +1412,7 @@ export class SessionRegistry extends EventEmitter {
                     getInstructionsConfig: this.getInstructionsConfig,
                     configSources: this.configSources,
                     getImChannelContext: this.getImChannelContext,
+                    getAvailableBots: this.getAvailableBots,
                     getAssociatedRoots: this.getAssociatedRoots,
                     getAssociatedWorkspacesContext: (() => {
                         const resolver = this.getAssociatedWorkspacesContext;

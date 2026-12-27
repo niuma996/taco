@@ -47,7 +47,11 @@ import type { PlanModeState } from "../../plan/planMode.ts";
 import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
 import { currentBotGroupTurnContext } from "../../tags/botGroupContext.ts";
-import type { AssociatedWorkspacesContextSnapshot, ImChannelContext } from "../../tags/index.ts";
+import type {
+    AssociatedWorkspacesContextSnapshot,
+    AvailableBotsSnapshot,
+    ImChannelContext,
+} from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import type { TaskStore } from "../../tasks/taskTypes.ts";
 import { createAddToolsTool } from "../../tools/addTools.ts";
@@ -236,6 +240,7 @@ export interface AttachedSessionOptions {
      * so a settings.write reconfiguration is reflected on the next turn.
      */
     getImChannelContext?: () => ImChannelContext | undefined;
+    getAvailableBots?: () => AvailableBotsSnapshot | undefined;
     /**
      * The workspace's associated directories, resolved on every LLM call so
      * a grant added or removed mid-session reaches the next turn.
@@ -682,11 +687,13 @@ export class AttachedSession extends EventEmitter {
                     // tool that changes global state must know WHO is asking —
                     // an IM conversation and a subagent are both refused.
                     const base = await args.getToolContext();
+                    const uiLocale = attachedCell.current?.getUiLocale() ?? args.defaultUiLocale;
                     return {
                         ...base,
                         sessionId: asSessionId(args.session.metadata.id),
                         sessionKind: args.sessionKind,
                         isIm: args.isIm ?? false,
+                        ...(uiLocale !== undefined ? { uiLocale } : {}),
                     };
                 },
             },
@@ -993,6 +1000,9 @@ export class AttachedSession extends EventEmitter {
                                   : undefined;
                           },
                       }
+                    : {}),
+                ...(args.sessionKind === "main" && args.getAvailableBots
+                    ? { getAvailableBots: args.getAvailableBots }
                     : {}),
                 ...(args.sessionKind === "main"
                     ? {

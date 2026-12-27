@@ -92,7 +92,7 @@ export interface StartDelegationWorkArgs {
     readonly title: string;
     readonly workspace: string;
     readonly sessionId: string;
-    readonly sourceBotId: string;
+    readonly sourceBotId?: string;
     readonly sourceSessionId?: string;
     readonly worktreeBranch?: string;
 }
@@ -248,7 +248,7 @@ export class WorkController {
             sourceEventId: args.sourceEventId,
             workspace: args.workspace,
             parentSessionId: args.sessionId,
-            sourceBotId: args.sourceBotId,
+            ...(args.sourceBotId !== undefined ? { sourceBotId: args.sourceBotId } : {}),
             ...(args.sourceSessionId !== undefined
                 ? { sourceSessionId: args.sourceSessionId }
                 : {}),

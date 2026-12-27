@@ -33,9 +33,11 @@ import { readSkillFrontmatter } from "../../skills/skillFrontmatter.ts";
 import { buildSkillReinjector, type SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import {
     type AssociatedWorkspacesContextSnapshot,
+    type AvailableBotsSnapshot,
     buildArtifactOutputContextHook,
     buildArtifactStagingContextHook,
     buildAssociatedWorkspacesContextHook,
+    buildAvailableBotsContextHook,
     buildBotGroupContextHook,
     buildCoalesceTailTagsContextHook,
     buildCompactionReminderHook,
@@ -123,6 +125,8 @@ export interface HookWiringOptions {
      * reconfigures a channel is reflected on the next turn.
      */
     getImChannelContext?: () => ImChannelContext | undefined;
+    /** Live active bots/groups snapshot for `<available_bots>` on workspace/IM main sessions. */
+    getAvailableBots?: () => AvailableBotsSnapshot | undefined;
     /**
      * Lazy accessor for IM reply formatting / async-subagent guidance. Fires on
      * direct IM sessions and IM-bridged bot turns (including IM-triggered groups)
@@ -468,6 +472,9 @@ function wireProtocolContextHooks(
         disposers.push(onContext(buildImReplyGuidanceContextHook(opts.getImReplyGuidance)));
     }
     disposers.push(onContext(buildBotGroupContextHook()));
+    if (opts.getAvailableBots) {
+        disposers.push(onContext(buildAvailableBotsContextHook(opts.getAvailableBots)));
+    }
     // 4. append `<reply_language>` whenever getUiLocale() returns a value.
     if (opts.getUiLocale) {
         disposers.push(onContext(buildReplyLanguageContextHook(opts.getUiLocale)));

@@ -56,6 +56,28 @@ const BUILTIN_TAG_REGISTRY = {
             "Bot group awareness (group_id + attention + roster) — injected during bot group turns only",
     }),
 
+    /** Active bots and bot groups available for dispatch from workspaces and channels. */
+    available_bots: defineTag({
+        name: "available_bots",
+        scope: "user-context",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Active bots and bot groups available for dispatch from workspaces and channels",
+    }),
+
+    /** Async bot or bot-group completion notice delivered back to the calling session. */
+    bot_dispatch_result: defineTag({
+        name: "bot_dispatch_result",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Async bot or bot-group completion notice delivered back to the calling workspace or channel session",
+    }),
+
     /** Host-synthesized metadata and unattended guidance for a scheduled job turn. */
     scheduled_job: defineTag({
         name: "scheduled_job",

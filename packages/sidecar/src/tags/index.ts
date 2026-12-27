@@ -16,6 +16,10 @@ export {
     type AssociatedWorkspacesContextSnapshot,
     buildAssociatedWorkspacesContextHook,
 } from "./associatedWorkspacesContext.ts";
+export {
+    type AvailableBotsSnapshot,
+    buildAvailableBotsContextHook,
+} from "./availableBots.ts";
 export { buildBotGroupContextHook } from "./botGroupContext.ts";
 
 export { buildCompactionReminderHook } from "./compactionReminder.ts";
