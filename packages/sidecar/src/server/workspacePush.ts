@@ -157,6 +157,9 @@ export class WorkspacePush {
             if (this.compaction.handleSessionEvent(workspaceKey, e.sessionId, e.event)) {
                 return; // adapter already emitted CompactionStarted/Finished, skip raw session.event
             }
+            if ((e.event as { type?: string }).type === "queue_item_settled") {
+                return; // sidecar-internal (consumed by queuedWatch), keep off desktop wire
+            }
             // Tool-call and compaction-lifecycle events are consumed above, so
             // what remains is exactly the wire union.
             const evt = e.event as SessionEventPayload;

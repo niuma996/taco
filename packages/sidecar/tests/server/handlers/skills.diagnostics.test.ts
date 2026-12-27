@@ -8,7 +8,7 @@ import { after, before, describe, it } from "node:test";
 import type { SkillDiagnosticEntry } from "@taco-ai/protocol";
 import { resolveWorkspaceConfigSources } from "../../../src/config/workspaceConfigSources.ts";
 import { harnessContext } from "../../../src/lib/harnessContext.ts";
-import { SlashNormalizedExecutionEnv } from "../../../src/runtime/harness/slashNormalizedEnv.ts";
+import { NodeExecutionEnv } from "../../../src/runtime/pi/node.ts";
 import type { WorkspaceRuntime } from "../../../src/runtime/workspace.ts";
 import { getRegisteredMethod } from "../../../src/server/methodRegistry.ts";
 import { registerBuiltinMethods } from "../../../src/server/methods.ts";
@@ -80,7 +80,7 @@ describe("skills.diagnostics", () => {
         diagnostics: SkillDiagnosticEntry[];
     }> {
         const { loadSourcedSkills } = await import("@taco-ai/pi-harness");
-        const skillEnv = new SlashNormalizedExecutionEnv({ cwd: tmpCwd });
+        const skillEnv = new NodeExecutionEnv({ cwd: tmpCwd });
         const loaded = await loadSourcedSkills<TacoSkill["source"], TacoSkill>(
             skillEnv,
             resolveWorkspaceConfigSources(tmpCwd).skillDirs,
@@ -284,9 +284,7 @@ describe("skills.inlineOnly", () => {
             const { resolveWorkspaceConfigSources } = await import(
                 "../../../src/config/workspaceConfigSources.ts"
             );
-            const { SlashNormalizedExecutionEnv } = await import(
-                "../../../src/runtime/harness/slashNormalizedEnv.ts"
-            );
+            const { NodeExecutionEnv } = await import("../../../src/runtime/pi/node.ts");
             const { dedupeSkillsByName } = await import("../../../src/skills/dedupeSkills.ts");
             const { preloadSkillFrontmatter, readSkillFrontmatter } = await import(
                 "../../../src/skills/skillFrontmatter.ts"
@@ -294,9 +292,7 @@ describe("skills.inlineOnly", () => {
 
             // Replay the server.ts stamping step so the test exercises the real
             // wiring: load → dedupe → preload → stamp inlineOnly → RPC handler.
-            // Uses the same SlashNormalizedExecutionEnv as server.ts so the Windows
-            // path-separator fix is on the path under test.
-            const skillEnv = new SlashNormalizedExecutionEnv({ cwd: tmpCwd });
+            const skillEnv = new NodeExecutionEnv({ cwd: tmpCwd });
             const loaded = await loadSourcedSkills<TacoSkill["source"], TacoSkill>(
                 skillEnv,
                 resolveWorkspaceConfigSources(tmpCwd).skillDirs,

@@ -30,7 +30,7 @@ import { createExtensionApi } from "../../src/extensions/extensionApi.ts";
 import { ExtensionRegistry, registerBuiltinExtensions } from "../../src/extensions/registry.ts";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { evaluateCommand } from "../../src/permissions/commandPolicy.ts";
-import { SlashNormalizedExecutionEnv } from "../../src/runtime/harness/slashNormalizedEnv.ts";
+import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type { Skill } from "../../src/runtime/pi/types.ts";
 import { loadSourcedSkills } from "../../src/runtime/pi/values.ts";
 import {
@@ -1206,7 +1206,7 @@ describe("officeCli", () => {
             const registry = new ExtensionRegistry();
             await registerBuiltinExtensions(registry, disabled, [officeCliManifest]);
             const loaded = await loadSourcedSkills<TacoSkill["source"], TacoSkill>(
-                new SlashNormalizedExecutionEnv({ cwd: tmpCwd }),
+                new NodeExecutionEnv({ cwd: tmpCwd }),
                 extensionSkillDirInputs(registry.extensionSkillDirs()),
                 (skill, source): TacoSkill => ({ ...skill, source }),
                 harnessContext,

@@ -11,6 +11,8 @@ import {
     COMPACTION_START_EVENT,
 } from "../../src/runtime/compaction/compactionController.ts";
 import type { AttachedSession } from "../../src/runtime/harness/attachedSession.ts";
+import { toMaxTurnsError } from "../../src/runtime/harness/harnessErrors.ts";
+import type { PromptExecutionOptions } from "../../src/runtime/harness/operationExecution.ts";
 import type { AgentToolResult } from "../../src/runtime/pi/types.ts";
 import { LaneBusy } from "../../src/runtime/pi/values.ts";
 import type { SessionRegistry } from "../../src/runtime/session/sessionRegistry.ts";
@@ -177,6 +179,7 @@ describe("subagentRunner", () => {
             this.releasePrompt = resolve;
         });
         aborted = false;
+        lastPromptOptions: PromptExecutionOptions | undefined;
 
         on(_name: string, handler: (event: unknown) => void): void {
             this.listeners.add(handler);
@@ -190,9 +193,32 @@ describe("subagentRunner", () => {
             for (const handler of [...this.listeners]) handler(event);
         }
 
-        async prompt(): Promise<void> {
-            await this.promptGate;
-            if (this.aborted) throw new Error("Operation aborted");
+        async prompt(
+            _text?: string,
+            _images?: unknown,
+            _uiLocale?: unknown,
+            signal?: AbortSignal,
+            _operation?: unknown,
+            options?: PromptExecutionOptions,
+        ): Promise<void> {
+            this.lastPromptOptions = options;
+            if (signal?.aborted) {
+                if (options?.abortOnSignal) this.aborted = true;
+                throw new Error("Operation aborted");
+            }
+            const onAbort = () => {
+                if (options?.abortOnSignal) {
+                    this.aborted = true;
+                    this.releasePrompt();
+                }
+            };
+            signal?.addEventListener("abort", onAbort, { once: true });
+            try {
+                await this.promptGate;
+                if (this.aborted) throw new Error("Operation aborted");
+            } finally {
+                signal?.removeEventListener("abort", onAbort);
+            }
         }
 
         async abort(): Promise<void> {
@@ -327,10 +353,16 @@ describe("subagentRunner", () => {
             assert.match(updates[0]?.text ?? "", /cannot\s+be\s+resumed/);
         });
 
-        it("aborts on the turn cap and returns the partial answer", async () => {
+        it("forwards maxTurns and returns the partial answer on maxTurnsReached", async () => {
             const attached = new FakeAttached();
+            let seenOptions: PromptExecutionOptions | undefined;
+            attached.prompt = async (_text, _images, _locale, _signal, _op, options) => {
+                seenOptions = options;
+                attached.emit(turnEnd("half done"));
+                throw toMaxTurnsError("session.prompt", "op-1");
+            };
             const { updates, onUpdate } = collect();
-            const run = runAttachedSubagent({
+            const result = await runAttachedSubagent({
                 subSessionId: asSessionId("sub-3"),
                 attached: attached.asSession(),
                 prompt: "go",
@@ -341,11 +373,9 @@ describe("subagentRunner", () => {
                 readLastAssistantText: async () => ({ text: "half done", isEmpty: false }),
             });
 
-            attached.emit(turnEnd("half done"));
-            const result = await run;
-
-            assert.equal(attached.aborted, true);
+            assert.deepEqual(seenOptions, { maxTurns: 1 });
             assert.equal(result.isError, false);
+            assert.equal(result.partial, true);
             assert.match(result.resultText, /1-turn limit/);
             assert.match(result.resultText, /half done/);
             // Only the started update is durable; turn updates never checkpoint.
@@ -369,8 +399,7 @@ describe("subagentRunner", () => {
             controller.abort();
             const result = await run;
 
-            // The whole point of the listener: the parent's stop actually reaches
-            // the child instead of waiting out its full run.
+            assert.deepEqual(attached.lastPromptOptions, { abortOnSignal: true });
             assert.equal(attached.aborted, true);
             assert.equal(result.isError, true);
             // `aborted` is what lets the tool layer report "stopped" instead of a

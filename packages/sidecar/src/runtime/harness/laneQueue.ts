@@ -26,8 +26,7 @@ export type CancelQueuedKind = "cancelled" | "already_consumed" | "not_found";
 export type QueueKind = "steer" | "followUp";
 
 /**
- * enqueueLaneMessage — enqueues to lane steer (consumed at tool-batch checkpoints) or followUp (at may-finish boundary). Requires active run (kind==='run', not merely any operation, since compaction occupies lane without consuming queues).
- * Inspect-then-write race (run may end between calls) handled by callers as idle on next attempt.
+ * enqueueLaneMessage — atomically enqueues to lane steer (consumed at tool-batch checkpoints) or followUp (at may-finish boundary) only while a run is active.
  */
 export async function enqueueLaneMessage(
     lane: AgentLane,
@@ -36,17 +35,14 @@ export async function enqueueLaneMessage(
     images?: ImageContent[],
     beforeWrite?: () => void,
 ): Promise<SteerEnqueueResult> {
-    // inspectExecution is the public AgentLane API for the live operation
-    // (Lane.state is class-internal).
-    const info = await lane.inspectExecution(harnessContext);
-    if (info.current?.kind !== "run") return { mode: "idle" };
-    beforeWrite?.();
     const method = kind === "steer" ? "session.steer" : "session.followUp";
     const result =
         kind === "steer"
-            ? await lane.steer(text, images, harnessContext)
-            : await lane.followUp(text, images, harnessContext);
+            ? await lane.steerIfRunning(text, images, harnessContext)
+            : await lane.followUpIfRunning(text, images, harnessContext);
     if (!result.ok) throw toHarnessError(method, result.error);
+    if (!result.value.queued) return { mode: "idle" };
+    beforeWrite?.();
     return { mode: "queued", entryId: result.value.entryId };
 }
 

@@ -13,7 +13,8 @@ import {
     type CompactionLifecycleEvent,
 } from "../compaction/compactionController.ts";
 import type { AttachedSession } from "../harness/attachedSession.ts";
-import { isAbortedTurn } from "../harness/harnessErrors.ts";
+import { isAbortedTurn, isMaxTurnsReached } from "../harness/harnessErrors.ts";
+import type { PromptExecutionOptions } from "../harness/operationExecution.ts";
 import type { AgentToolResult, HarnessEvent } from "../pi/types.ts";
 import {
     resolveWaitingInteraction,
@@ -50,8 +51,7 @@ export interface RunAttachedSubagentArgs {
     readonly resumability?: SubagentResumability;
     /**
      * The **remaining** turn budget for this run — callers are responsible for
-     * subtracting already-consumed turns. Enforced by counting `turn_end` and
-     * aborting, because `AgentHarnessOptions` exposes no turn limit.
+     * subtracting already-consumed turns. Forwarded to `pi-harness` via `maxTurns`.
      */
     readonly maxTurns?: number;
     /**
@@ -119,18 +119,16 @@ export async function runAttachedSubagent(
         { checkpoint: true },
     );
 
-    // The turn cap is enforced here rather than by the harness, which takes
-    // no turn limit: count completed turns and abort on the cap. Whatever
-    // the child produced up to that point is still returned below, so a
-    // capped run degrades to a partial answer instead of an error.
+    // Forward the turn cap to `pi-harness` via `maxTurns`. When the run stops
+    // on `maxTurnsReached`, whatever the child produced up to that point is
+    // returned below as a partial answer instead of an error.
     const cap = args.maxTurns !== undefined && args.maxTurns > 0 ? args.maxTurns : undefined;
-    // The hook reads the budget's cap; derive it from the one this runner
-    // enforces so the warning and the abort can never disagree (a resume is
+    // The hook reads the budget's cap; derive it from the one forwarded to the
+    // harness so the warning and the stop can never disagree (a resume is
     // handed the *remaining* budget, not the profile's original cap).
     if (args.budget && cap !== undefined) args.budget.maxTurns = cap;
     let turnsUsed = 0;
     let lastTurnText: string | undefined;
-    let hitCap = false;
     let acceptingUpdates = true;
     const notify = (text: string): void => {
         if (!onUpdate || !acceptingUpdates) return;
@@ -156,10 +154,6 @@ export async function runAttachedSubagent(
         // turn that actually said something.
         const turnText = assistantText(event.message);
         if (turnText.trim() !== "") lastTurnText = turnText;
-        if (cap !== undefined && turnsUsed >= cap && !hitCap) {
-            hitCap = true;
-            void attached.abort();
-        }
         if (!onUpdate || !acceptingUpdates) return;
         // Progress text comes off the event itself, not off disk: `turn_end`
         // already carries the assistant message that just completed, so this
@@ -177,21 +171,11 @@ export async function runAttachedSubagent(
     };
     attached.on("event", onSessionEvent);
 
-    // Propagate cancellation into the child harness. `args.signal?.aborted`
-    // below only covers a signal that fired before the prompt; without this
-    // listener nothing tells the child to stop, and pi's abort awaits this
-    // tool's execute() — so a parent abort (or a background run's own
-    // timeout controller) could not actually stop a running subagent.
-    const onAbortSignal = (): void => {
-        void attached.abort();
-    };
-    args.signal?.addEventListener("abort", onAbortSignal, { once: true });
-
     let promptStarted = false;
     let baselineText = "";
     try {
         // Setup can outlive the parent turn. An abort event that already fired
-        // will not reach the listener below; do not read or admit a new child run.
+        // must not read or admit a new child run.
         args.signal?.throwIfAborted();
         if (args.signal) {
             try {
@@ -201,14 +185,28 @@ export async function runAttachedSubagent(
             }
         }
         promptStarted = true;
-        const reply = await attached.prompt(args.prompt, undefined, undefined, args.signal);
+        const promptOptions: PromptExecutionOptions | undefined =
+            cap !== undefined || args.signal !== undefined
+                ? {
+                      ...(cap !== undefined ? { maxTurns: cap } : {}),
+                      ...(args.signal !== undefined ? { abortOnSignal: true } : {}),
+                  }
+                : undefined;
+        const reply = await attached.prompt(
+            args.prompt,
+            undefined,
+            undefined,
+            args.signal,
+            undefined,
+            promptOptions,
+        );
         const waiting = resolveWaitingInteraction(reply, subSessionId);
         if (waiting) {
             return { subSessionId, resultText: "", isError: false, waiting };
         }
     } catch (e) {
-        // hitCap before signal.aborted: keep partial answer instead of discarding it.
-        if (hitCap) {
+        // maxTurnsReached before signal.aborted: keep partial answer instead of discarding it.
+        if (isMaxTurnsReached(e)) {
             const { text: rawText } = await readLastAssistantText(subSessionId);
             // The child's own text reaches the parent verbatim from here — scrub
             // any control-tag shape it might contain before it does (see
@@ -260,7 +258,6 @@ export async function runAttachedSubagent(
     } finally {
         acceptingUpdates = false;
         attached.off("event", onSessionEvent);
-        args.signal?.removeEventListener("abort", onAbortSignal);
     }
 
     // Extract last assistant text. An empty reply is a failure, not a

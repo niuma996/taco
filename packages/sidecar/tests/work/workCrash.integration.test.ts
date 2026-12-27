@@ -10,7 +10,7 @@ import { operationResult } from "@taco-ai/pi-harness/harness/session";
 import { asSessionId } from "@taco-ai/protocol";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
-import type { Session } from "../../src/runtime/pi/types.ts";
+import type { ReadOnlySession } from "../../src/runtime/pi/types.ts";
 import { JsonlSessionRepo } from "../../src/runtime/pi/values.ts";
 import { SessionNotFoundError } from "../../src/runtime/session/sessionLookup.ts";
 import type { WorkspaceRuntime } from "../../src/runtime/workspace.ts";
@@ -24,7 +24,7 @@ it("treats a not-yet-created queue session as a missing operation", async () => 
         async () =>
             ({
                 sessionRegistry: {
-                    withSession: async () => {
+                    openSession: async () => {
                         throw new SessionNotFoundError(asSessionId("not-created"));
                     },
                 },
@@ -147,22 +147,15 @@ it("repairs the exact completed operation after SIGKILL without another driver o
         assert.equal(workspace, root);
         return {
             sessionRegistry: {
-                withSession: async <T>(
-                    sessionId: string,
-                    read: (session: Session) => Promise<T>,
-                ) => {
+                openSession: async (sessionId: string) => {
                     assert.equal(sessionId, metadata.id);
+                    return metadata;
+                },
+            },
+            repo: {
+                openReadOnly: async (meta: typeof metadata, ctx: typeof harnessContext) => {
                     reads++;
-                    const opened = await repo.open(metadata, harnessContext);
-                    try {
-                        // Expose only the reads needed by the production adapter, never a harness.
-                        return await read({
-                            getValue: opened.getValue.bind(opened),
-                            getEntry: opened.getEntry.bind(opened),
-                        } as Session);
-                    } finally {
-                        await opened.close(harnessContext);
-                    }
+                    return repo.openReadOnly(meta, ctx);
                 },
             },
             getAttached: () => {
@@ -213,48 +206,46 @@ it("repairs the exact completed operation after SIGKILL without another driver o
 });
 
 it("recovers the assistant reply through workRuntimeAdapter when tipId is a compaction entry", async () => {
+    const entries = new Map<string, unknown>([
+        [
+            "a1",
+            {
+                id: "a1",
+                parentId: "u1",
+                seq: 2,
+                timestamp: 2,
+                type: "message",
+                message: {
+                    role: "assistant",
+                    content: [{ type: "text", text: "recovered across compact" }],
+                    timestamp: 2,
+                },
+            },
+        ],
+        [
+            "c1",
+            {
+                id: "c1",
+                parentId: "a1",
+                seq: 3,
+                timestamp: 3,
+                type: "compaction",
+                summary: "summary",
+                retainedTail: [],
+                tokensBefore: 100,
+                fromHook: true,
+            },
+        ],
+    ]);
     const adapter = workRuntimeAdapter(
         async () =>
             ({
                 sessionRegistry: {
-                    withSession: async <T>(
-                        _sessionId: string,
-                        read: (session: Session) => Promise<T>,
-                    ) => {
-                        const entries = new Map<string, unknown>([
-                            [
-                                "a1",
-                                {
-                                    id: "a1",
-                                    parentId: "u1",
-                                    seq: 2,
-                                    timestamp: 2,
-                                    type: "message",
-                                    message: {
-                                        role: "assistant",
-                                        content: [
-                                            { type: "text", text: "recovered across compact" },
-                                        ],
-                                        timestamp: 2,
-                                    },
-                                },
-                            ],
-                            [
-                                "c1",
-                                {
-                                    id: "c1",
-                                    parentId: "a1",
-                                    seq: 3,
-                                    timestamp: 3,
-                                    type: "compaction",
-                                    summary: "summary",
-                                    retainedTail: [],
-                                    tokensBefore: 100,
-                                    fromHook: true,
-                                },
-                            ],
-                        ]);
-                        return read({
+                    openSession: async () => ({ id: "sess-1" }),
+                },
+                repo: {
+                    openReadOnly: async () =>
+                        ({
                             getValue: async () => ({
                                 value: {
                                     operationId: "op-compact",
@@ -267,8 +258,8 @@ it("recovers the assistant reply through workRuntimeAdapter when tipId is a comp
                                 },
                             }),
                             getEntry: async (id: string) => entries.get(id),
-                        } as unknown as Session);
-                    },
+                            close: async () => undefined,
+                        }) as unknown as ReadOnlySession,
                 },
             }) as unknown as WorkspaceRuntime,
     );

@@ -46,7 +46,7 @@ export type Now = () => number;
 
 /**
  * CompactionLifecycleSignal — strictly paired start/end around manual/post-run (runCompact) and run-internal threshold/overflow (subscribe) compactions so consumers (in-flight map, input freeze) never latch on.
- * runCompact owns admission refusals (LaneBusy/NothingToCompact, pi emits nothing); subscribe pairs start synchronously and closes open pair on fault/dispose. Success reported via committed (pi 0.85 has no session_compact event).
+ * runCompact owns admission refusals (LaneBusy/NothingToCompact, pi emits nothing); subscribe pairs start synchronously and closes open pair on fault/dispose. Inline `compaction_end` figures (`tokensBefore`, `summaryChars`, `fromHook`) are bridged via `committed`.
  */
 export type CompactionLifecycleSignal =
     | { phase: "start"; tokensBefore: number }
@@ -130,12 +130,6 @@ export interface CompactionControllerOptions {
     /** Get current session's branch entries — used to update PinOnceConsumer. */
     getSessionEntries: () => Promise<Entry[]>;
     /**
-     * Read one entry by id. Used to recover the committed compaction entry's
-     * `tokensBefore` / `fromHook`, which pi 0.85's `compaction_end` event no
-     * longer carries inline.
-     */
-    getEntry: (id: string) => Promise<Entry | undefined>;
-    /**
      * Injected global-config reader — primarily for tests; production uses the default
      * `readGlobalConfig`. Lets `effectiveCompaction()` be tested without mocking `node:fs`.
      */
@@ -194,7 +188,6 @@ export class CompactionController {
     private readonly getContextUsage: () => Promise<ContextUsage>;
     private readonly pinOnceConsumer?: PinOnceConsumer;
     private readonly getSessionEntries: () => Promise<Entry[]>;
-    private readonly getEntry: (id: string) => Promise<Entry | undefined>;
     private readonly readGlobalConfig: ReadGlobalConfig;
     private readonly effectiveTtlMs: number;
     private readonly now: Now;
@@ -207,14 +200,8 @@ export class CompactionController {
     private compactionCheck: Promise<void> = Promise.resolve();
     /** Controllers for post-run checks that are queued or running. */
     private readonly autoCompactionAborts = new Set<AbortController>();
-    /** Serializes async run-internal `compaction_end` entry reads ahead of subsequent `runCompact` starts. */
-    private runCompactionLifecycle: Promise<void> = Promise.resolve();
     /** Guards run-internal end emissions and blocks `runCompact` from clobbering an active run-internal slot. */
     private runCompactionStarted = false;
-    /** True after run-internal `compaction_end(completed)` while `readCompactionEntry` is still in flight. */
-    private runCompactionPendingEnd = false;
-    /** Monotonic token invalidating stale async run-internal `end` reads after fault/dispose closes the pair. */
-    private runCompactionSeq = 0;
     /** Single-flight lock so concurrent `runCompact` calls never overlap before lane admission. */
     private runCompactInFlight = false;
     /** Latest token count reported by `turn_end` on this lane, used for synchronous run-internal `start` pushes. */
@@ -234,7 +221,6 @@ export class CompactionController {
         this.getContextUsage = opts.getContextUsage;
         this.pinOnceConsumer = opts.pinOnceConsumer;
         this.getSessionEntries = opts.getSessionEntries;
-        this.getEntry = opts.getEntry;
         this.readGlobalConfig = opts.readGlobalConfig ?? readGlobalConfig;
         this.effectiveTtlMs = opts.effectiveTtlMs ?? EFFECTIVE_TTL_MS;
         this.now = opts.now ?? (() => performance.now());
@@ -268,23 +254,11 @@ export class CompactionController {
             | { summaryChars: number; fromHook: boolean; tokensBefore?: number }
             | undefined;
         let error: unknown;
-        let previousKeep: number | undefined;
         let disposeStartListener: (() => void) | undefined;
+        let disposeEndListener: (() => void) | undefined;
         try {
-            let tokensBefore = 0;
-            let tokensRead = false;
-            while (true) {
-                if (this.runCompactionStarted) return busyResult();
-                const pending = this.runCompactionLifecycle;
-                await pending;
-                if (this.runCompactionStarted) return busyResult();
-                if (!tokensRead) {
-                    tokensBefore = await this.readTokensBefore();
-                    tokensRead = true;
-                    continue;
-                }
-                if (this.runCompactionLifecycle === pending) break;
-            }
+            const tokensBefore = await this.readTokensBefore();
+            if (this.runCompactionStarted) return busyResult();
             const emitStart = (): void => {
                 if (started) return;
                 started = true;
@@ -299,6 +273,7 @@ export class CompactionController {
                     if (event.lane === this.lane.name && event.reason === "manual") emitStart();
                 });
             }
+            let keepRecentTokens: number | undefined;
             if (request.kind === "manual") {
                 const current = await this.harness.getCompactionSettings(harnessContext);
                 const entries = await this.getSessionEntries();
@@ -306,11 +281,11 @@ export class CompactionController {
                 // chars/4 estimate (the same scale `findCutPoint` accumulates),
                 // not provider `usage.totalTokens` which includes system prompt,
                 // tool schemas, and gateway-specific cache accounting.
-                let keepRecentTokens = manualKeepRecentTokens(estimateCompactableTokens(entries));
+                let manualKeep = manualKeepRecentTokens(estimateCompactableTokens(entries));
                 let prepared = prepareCompaction(entries, {
+                    ...current,
                     enabled: true,
-                    reserveTokens: current.reserveTokens,
-                    keepRecentTokens,
+                    keepRecentTokens: manualKeep,
                 });
                 if (!prepared.ok) throw toHarnessError("compact", prepared.error);
                 // User-initiated compact fallback: if the conversation has
@@ -319,18 +294,18 @@ export class CompactionController {
                 // assistant reply), tighten the budget so we still cut a prefix.
                 // `0` is tried after `1` only for a trailing message whose
                 // `estimateTokens` is 0 (e.g. empty text / redacted thinking);
-                // pi accepts `keepRecentTokens >= 0` and `finally` restores it.
+                // pi accepts `keepRecentTokens >= 0`.
                 if (prepared.value !== undefined && countToSummarize(prepared.value) === 0) {
                     for (const fallbackKeep of [1, 0]) {
-                        if (fallbackKeep >= keepRecentTokens) continue;
+                        if (fallbackKeep >= manualKeep) continue;
                         const tightened = prepareCompaction(entries, {
+                            ...current,
                             enabled: true,
-                            reserveTokens: current.reserveTokens,
                             keepRecentTokens: fallbackKeep,
                         });
                         if (!tightened.ok) throw toHarnessError("compact", tightened.error);
                         if (countToSummarize(tightened.value) > 0) {
-                            keepRecentTokens = fallbackKeep;
+                            manualKeep = fallbackKeep;
                             prepared = tightened;
                             break;
                         }
@@ -345,36 +320,41 @@ export class CompactionController {
                         message: "manual compact would retain the whole conversation",
                     });
                 }
-                previousKeep = current.keepRecentTokens;
-                if (current.keepRecentTokens !== keepRecentTokens) {
-                    await this.harness.setCompactionSettings(
-                        { ...current, keepRecentTokens },
-                        harnessContext,
-                    );
-                }
+                keepRecentTokens = manualKeep;
             } else if (request.keepRecentTokensOverride !== undefined) {
-                const current = await this.harness.getCompactionSettings(harnessContext);
-                if (current.keepRecentTokens !== request.keepRecentTokensOverride) {
-                    previousKeep = current.keepRecentTokens;
-                    await this.harness.setCompactionSettings(
-                        { ...current, keepRecentTokens: request.keepRecentTokensOverride },
-                        harnessContext,
-                    );
-                }
+                keepRecentTokens = request.keepRecentTokensOverride;
             }
             if (signal?.aborted) {
                 reason = "aborted";
                 return { ok: false, reason, error: signal.reason };
             }
-            const result =
-                request.kind === "manual"
-                    ? await this.lane.compact(
-                          request.customInstructions === undefined
-                              ? undefined
-                              : { customInstructions: request.customInstructions },
-                          signal ? contextFor(signal) : harnessContext,
-                      )
-                    : await this.lane.compact(undefined, harnessContext);
+            let capturedEnd:
+                | { summaryChars: number; fromHook: boolean; tokensBefore: number }
+                | undefined;
+            disposeEndListener = this.harness.events.on("compaction_end", (event) => {
+                if (
+                    event.lane === this.lane.name &&
+                    event.reason === "manual" &&
+                    event.status === "completed"
+                ) {
+                    capturedEnd = {
+                        summaryChars: event.summaryChars,
+                        fromHook: event.fromHook,
+                        tokensBefore: event.tokensBefore,
+                    };
+                }
+            });
+            const compactOptions = {
+                ...(request.kind === "manual" && request.customInstructions !== undefined
+                    ? { customInstructions: request.customInstructions }
+                    : {}),
+                ...(keepRecentTokens !== undefined ? { keepRecentTokens } : {}),
+            };
+            const hasCompactOptions = Object.keys(compactOptions).length > 0;
+            const result = await this.lane.compact(
+                hasCompactOptions ? compactOptions : undefined,
+                request.kind === "manual" && signal ? contextFor(signal) : harnessContext,
+            );
             if (!result.ok) throw toHarnessError("compact", result.error);
             // Admitted — keep the pair intact even if the start event was missed.
             if (!started) {
@@ -383,23 +363,11 @@ export class CompactionController {
             }
             const record = result.value.compaction;
             if (record.status === "completed") {
-                // The record's `tipId` is the committed compaction entry (pi sets
-                // it from the operation's resultEntryId on success). Read it here
-                // because the end signal is the only channel carrying the toast
-                // figures — pi 0.85 has no `session_compact` event to read them from.
-                const entry = await this.readCompactionEntry(record.tipId);
-                if (entry === undefined) {
-                    // Completed but unverifiable (null tipId, disk miss, GC).
-                    // Must not return ok: the toast already treats a missing
-                    // committed summary as failure, and the RPC has to match.
+                if (capturedEnd === undefined) {
                     reason = "harness_error";
                 } else {
                     this.lastObservedTokens = 0;
-                    committed = {
-                        summaryChars: entry.summaryChars,
-                        fromHook: entry.fromHook,
-                        tokensBefore: entry.tokensBefore,
-                    };
+                    committed = capturedEnd;
                 }
             } else {
                 // `declined` means a `before_compaction` hook refused; `aborted`
@@ -412,19 +380,7 @@ export class CompactionController {
             error = e;
         } finally {
             disposeStartListener?.();
-            if (previousKeep !== undefined) {
-                try {
-                    const current = await this.harness.getCompactionSettings(harnessContext);
-                    if (current.keepRecentTokens !== previousKeep) {
-                        await this.harness.setCompactionSettings(
-                            { ...current, keepRecentTokens: previousKeep },
-                            harnessContext,
-                        );
-                    }
-                } catch (e) {
-                    log.error("compaction failed to restore keepRecentTokens:", e);
-                }
-            }
+            disposeEndListener?.();
             if (started) {
                 this.emitLifecycle({
                     phase: "end",
@@ -451,27 +407,17 @@ export class CompactionController {
         return event.lane === this.lane.name && event.reason !== "manual";
     }
 
-    /** Synchronously close an open run-internal compaction pair, if any (including in-flight entry reads). */
+    /** Synchronously close an open run-internal compaction pair, if any. */
     private closeOpenRunCompaction(opts: {
         reason?: CompactionFailureReason;
         silent?: boolean;
     }): void {
-        if (!this.runCompactionStarted && !this.runCompactionPendingEnd) return;
-        this.runCompactionSeq++;
+        if (!this.runCompactionStarted) return;
         this.runCompactionStarted = false;
-        this.runCompactionPendingEnd = false;
         this.emitLifecycle({
             phase: "end",
             ...(opts.reason ? { reason: opts.reason } : {}),
             ...(opts.silent ? { silent: true } : {}),
-        });
-    }
-
-    /** Enqueue a run-internal lifecycle transition on the serialized chain. */
-    private enqueueRunCompactionLifecycle(step: () => Promise<void>): void {
-        const next = this.runCompactionLifecycle.then(step);
-        this.runCompactionLifecycle = next.catch((e) => {
-            log.error("run-internal compaction lifecycle failed:", e);
         });
     }
 
@@ -543,7 +489,9 @@ export class CompactionController {
             if (
                 current.enabled === next.enabled &&
                 current.reserveTokens === next.reserveTokens &&
-                current.keepRecentTokens === next.keepRecentTokens
+                current.keepRecentTokens === next.keepRecentTokens &&
+                current.thresholdRatio === next.thresholdRatio &&
+                current.tokenEstimator === next.tokenEstimator
             ) {
                 return;
             }
@@ -600,12 +548,10 @@ export class CompactionController {
                 // Manual and post-run auto compactions go through `runCompact()`,
                 // which already emits its own paired lifecycle signals.
                 if (this.isRunInternalCompaction(event)) {
-                    if (this.runCompactionStarted || this.runCompactionPendingEnd) {
+                    if (this.runCompactionStarted) {
                         this.closeOpenRunCompaction({ silent: true });
                     }
-                    this.runCompactionSeq++;
                     this.runCompactionStarted = true;
-                    this.runCompactionPendingEnd = false;
                     this.emitLifecycle({
                         phase: "start",
                         tokensBefore: this.lastObservedTokens,
@@ -632,26 +578,15 @@ export class CompactionController {
                 }
                 if (this.isRunInternalCompaction(event) && this.runCompactionStarted) {
                     if (event.status === "completed") {
-                        const seq = this.runCompactionSeq;
                         this.runCompactionStarted = false;
-                        this.runCompactionPendingEnd = true;
-                        this.enqueueRunCompactionLifecycle(async () => {
-                            const entry = await this.readCompactionEntry(event.entryId);
-                            if (seq !== this.runCompactionSeq) return;
-                            this.runCompactionPendingEnd = false;
-                            if (entry !== undefined) {
-                                this.lastObservedTokens = 0;
-                                this.emitLifecycle({
-                                    phase: "end",
-                                    committed: {
-                                        summaryChars: entry.summaryChars,
-                                        fromHook: entry.fromHook,
-                                        tokensBefore: entry.tokensBefore,
-                                    },
-                                });
-                            } else {
-                                this.emitLifecycle({ phase: "end", reason: "harness_error" });
-                            }
+                        this.lastObservedTokens = 0;
+                        this.emitLifecycle({
+                            phase: "end",
+                            committed: {
+                                summaryChars: event.summaryChars,
+                                fromHook: event.fromHook,
+                                tokensBefore: event.tokensBefore,
+                            },
                         });
                     } else if (event.status === "declined" || event.status === "aborted") {
                         // Hook decline or Stop during a background run-internal compaction
@@ -856,7 +791,7 @@ export class CompactionController {
     }
 
     /**
-     * compact() — manual session.compact trigger: awaits compact completion, tokensBefore/fromHook read from committed entry (available on success). Bounded by COMPACT_TIMEOUT_MS (90s); abort, timeout, and classified rejection resolve {ok:false, reason}.
+     * compact() — manual session.compact trigger: awaits compact completion using inline `compaction_end` figures (`tokensBefore`, `fromHook`). Bounded by COMPACT_TIMEOUT_MS (90s); abort, timeout, and classified rejection resolve {ok:false, reason}.
      * Retention sized from current usage (not auto trigger) so 10%-full 1M session still cuts; prepareCompaction summarizing nothing under budget returns nothing.
      * Caller signal threaded via contextFor into summary LLM abortSignal; cancelled summary resolves {ok:false, reason:'aborted'}.
      */
@@ -870,18 +805,18 @@ export class CompactionController {
             timeoutMs: COMPACT_TIMEOUT_MS,
             subscribe: (onEvent) =>
                 this.harness.events.on("compaction_end", (event) => {
-                    if (event.status !== "completed") return;
-                    // `compaction_end` reports the entry id, not its contents.
-                    // Read the entry for tokensBefore / fromHook, which the
-                    // desktop shows in the compaction toast.
-                    void this.readCompactionEntry(event.entryId).then((entry) => {
-                        // Missing entry is not success — leave the wait pending
-                        // so `runCompact`'s classified `harness_error` is what
-                        // the RPC reports, matching the toast.
-                        if (entry === undefined) return;
-                        lastCompaction = entry;
-                        onEvent();
-                    });
+                    if (
+                        event.lane !== this.lane.name ||
+                        event.reason !== "manual" ||
+                        event.status !== "completed"
+                    ) {
+                        return;
+                    }
+                    lastCompaction = {
+                        tokensBefore: event.tokensBefore,
+                        fromHook: event.fromHook,
+                    };
+                    onEvent();
                 }),
         });
         const onAbort = (): void => wait.cancel();
@@ -934,32 +869,5 @@ export class CompactionController {
             tokensBefore: lastCompaction?.tokensBefore ?? 0,
             fromHook: lastCompaction?.fromHook ?? false,
         };
-    }
-
-    /**
-     * Read a committed compaction entry's reportable figures.
-     *
-     * Never throws — a missing or mistyped entry returns undefined so the
-     * caller can classify it. `runCompact` treats that as `harness_error`
-     * rather than reporting success without a summary for the toast.
-     * Accepts a null id so callers can pass an operation record's `tipId`
-     * without a separate guard.
-     */
-    private async readCompactionEntry(
-        entryId: string | null,
-    ): Promise<{ tokensBefore: number; summaryChars: number; fromHook: boolean } | undefined> {
-        if (entryId === null) return undefined;
-        try {
-            const entry = await this.getEntry(entryId);
-            if (entry?.type !== "compaction") return undefined;
-            return {
-                tokensBefore: entry.tokensBefore,
-                summaryChars: entry.summary.length,
-                fromHook: entry.fromHook,
-            };
-        } catch (e) {
-            log.debug("could not read compaction entry:", e);
-            return undefined;
-        }
     }
 }

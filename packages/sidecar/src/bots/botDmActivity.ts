@@ -17,7 +17,6 @@ import {
     loadSessionMetadataIndex,
     sessionMetadataIndexPath,
 } from "../runtime/session/sessionMetadataIndex.ts";
-import { readSessionMetadataFromDisk } from "../runtime/session/sessionMetadataReader.ts";
 import type { WorkspaceRegistry } from "../server/workspaceRegistry.ts";
 import { botDir, botSessionsRoot } from "./botPaths.ts";
 
@@ -69,7 +68,7 @@ async function resolveSingleBotDmActivity(
         return finiteOrFallback(persisted.activityAt, meta.createdAt);
     }
 
-    const scanned = await readSessionMetadataFromDisk(meta.path);
+    const scanned = await repo.inspect(meta, { includeMessageStats: true }, harnessContext);
     return finiteOrFallback(scanned.activityAt, meta.createdAt);
 }
 

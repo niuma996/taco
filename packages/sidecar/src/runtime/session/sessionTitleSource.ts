@@ -11,9 +11,7 @@ import { value } from "../pi/values.ts";
 export type TitleSource = "placeholder" | "summary" | "user";
 
 /** Address of the title-provenance record. One per session. */
-const SESSION_TITLE_SOURCE = value<TitleSource>("taco.session.titleSource");
-/** Namespace string baked into `SESSION_TITLE_SOURCE`. The JSONL scanner matches this. */
-export const SESSION_TITLE_SOURCE_NAMESPACE = SESSION_TITLE_SOURCE.namespace;
+export const SESSION_TITLE_SOURCE = value<TitleSource>("taco.session.titleSource");
 
 /** Record who just set this session's title. */
 export async function writeTitleSource(

@@ -57,10 +57,6 @@ import {
 } from "../../tags/subagentBudget.ts";
 import { type ActiveTasksState, buildActiveTasksContextHook } from "../../tasks/activeTasksTag.ts";
 import { buildTodoWriteReminderContextHook } from "../../tasks/todoWriteReminder.ts";
-import {
-    estimateCjkAwareMessageTokens,
-    estimateCjkAwareStringTokens,
-} from "../compaction/compactionSummarizer.ts";
 import type { PinOnceConsumer } from "../compaction/pinOnceConsumer.ts";
 import type {
     AgentHarness,
@@ -73,9 +69,12 @@ import type {
     Skill,
     ThinkingLevel,
 } from "../pi/types.ts";
-import { isContextOverflow } from "../pi/values.ts";
+import {
+    estimateCjkAwareTextTokens,
+    estimateCjkAwareTokens,
+    isContextOverflow,
+} from "../pi/values.ts";
 import { recordPromptCacheFingerprint } from "./promptCacheFingerprint.ts";
-import { capToolResult, measureToolResult } from "./toolResultCap.ts";
 
 const log = createLogger("taco-ext");
 
@@ -712,27 +711,6 @@ function wireToolResultHooks(
     for (const hook of extToolResultHooks.external) {
         disposers.push(onToolResult(wrapHook(hook, "tool_result:external")));
     }
-    // Registered last so nothing after it can re-inflate the tool result.
-    disposers.push(
-        onToolResult((event) => {
-            const orig = measureToolResult(event);
-            const patch = capToolResult(event);
-            if (patch || orig.cjkEstTokens >= 10_000) {
-                const capped = patch?.content
-                    ? measureToolResult({ content: patch.content })
-                    : orig;
-                log.info("tool_result size", {
-                    toolName: event.toolName,
-                    origChars: orig.chars,
-                    cappedChars: capped.chars,
-                    charsDiv4Tokens: orig.charsDiv4Tokens,
-                    cjkEstTokens: orig.cjkEstTokens,
-                    capped: Boolean(patch),
-                });
-            }
-            return patch;
-        }),
-    );
 
     return disposers;
 }
@@ -789,12 +767,12 @@ function wireResponseDiagnosticsHooks(
             let localCjkEstTokens = 0;
             if (lastRequestContext) {
                 if (lastRequestContext.systemPrompt) {
-                    localCjkEstTokens += estimateCjkAwareStringTokens(
+                    localCjkEstTokens += estimateCjkAwareTextTokens(
                         lastRequestContext.systemPrompt,
                     );
                 }
                 for (const m of lastRequestContext.messages) {
-                    localCjkEstTokens += estimateCjkAwareMessageTokens(m);
+                    localCjkEstTokens += estimateCjkAwareTokens(m);
                 }
             }
 

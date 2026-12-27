@@ -19,7 +19,7 @@ import { createGlobTool } from "./glob.ts";
 import { createGrepTool } from "./grep.ts";
 import { createJobsTools } from "./jobs.ts";
 import { createMemoryTool } from "./memory.ts";
-import { readPdf, readPdfBytes } from "./pdfIntercept.ts";
+import { isPdfBytes, readPdf } from "./pdfIntercept.ts";
 import { createPlanEnterTool } from "./planEnter.ts";
 import { createPlanExitTool } from "./planExit.ts";
 import { createShellTool, type ShellSandboxResolver } from "./shellTool.ts";
@@ -62,23 +62,12 @@ export function defaultTools(opts?: {
     // pi decodes non-images as text. Rewrite binary results so the model does not
     // treat mojibake as the file contents. Path resolution and image blocks stay in pi.
     // Typed against readBase, not TacoTool: that annotation widens params to unknown.
-    const readBase = createReadTool();
-    const readExecute: typeof readBase.execute = async (
-        toolCallId,
-        params,
-        onUpdate,
-        toolContext,
-        invocation,
-        context,
-    ) => {
-        // A PDF is parsed, not decoded: pi would hand back mojibake. Only a
-        // file whose head is the PDF magic is read here. A mention of the
-        // header that does not parse falls through, so the original text is
-        // not replaced by the parser error.
-        const bytes = await readPdfBytes(toolContext.env, params.path, context);
-        if (bytes) {
-            const pdf = await readPdf(bytes, params.path, params.offset, params.limit);
-            if (!pdf.fallback) {
+    const readBase = createReadTool({
+        contentDecoders: [
+            async (bytes, info) => {
+                if (!isPdfBytes(bytes)) return undefined;
+                const pdf = await readPdf(bytes, info.path, info.offset, info.limit);
+                if (pdf.fallback) return undefined;
                 const images = (pdf.images ?? []).map((page) => ({
                     type: "image" as const,
                     data: page.data,
@@ -88,25 +77,19 @@ export function defaultTools(opts?: {
                     content: [{ type: "text", text: pdf.text }, ...images],
                     details: undefined,
                 };
-            }
-        }
-        const result = await readBase.execute(
-            toolCallId,
-            params,
-            onUpdate,
-            toolContext,
-            invocation,
-            context,
-        );
-        if (result.content.some((block) => block.type === "image")) return result;
-        const text = result.content
-            .filter((block) => block.type === "text")
-            .map((block) => block.text)
-            .join("\n");
-        const hint = binaryReadHint(text, params.path, () => commandOnPath("officecli"));
-        if (!hint) return result;
-        return { content: [{ type: "text", text: hint }], details: undefined };
-    };
+            },
+            (bytes, info) => {
+                const sample = new TextDecoder().decode(bytes.subarray(0, 8192));
+                const hint = binaryReadHint(
+                    sample.includes("\0") || !bytes.includes(0) ? sample : `${sample}\0`,
+                    info.path,
+                    () => commandOnPath("officecli"),
+                );
+                if (!hint) return undefined;
+                return { content: [{ type: "text", text: hint }], details: undefined };
+            },
+        ],
+    });
     const read: TacoTool = {
         ...readBase,
         description: `${readBase.description} PDF files are parsed: their text layer is returned, and a scanned document (no text layer) has its pages rendered as images. Other binary files (Office, archives, and files with NUL bytes) are not decoded as text, and the result names the format and what to use instead.`,
@@ -115,7 +98,6 @@ export function defaultTools(opts?: {
                 "Read a file (text, image, or PDF; other binary files are not decoded) — prefer over `shell cat`.",
             mutates: false,
         },
-        execute: readExecute,
     };
     const write: TacoTool = {
         ...createWriteTool(),

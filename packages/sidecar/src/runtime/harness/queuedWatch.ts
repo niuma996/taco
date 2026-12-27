@@ -1,6 +1,6 @@
 /**
  * queuedWatch — tracks a followUp queued behind running turn until actual outcome (enqueue is not work done; scheduler must not mark Work finished on enqueue alone).
- * Watcher created before prompt send, buffers session events: resolves on transcript message_end with entry id (its run_end gives outcome), queue snapshot dropping it before placement (never ran), or session detach/delete.
+ * Watcher created before prompt send, buffers session events: resolves on queue_item_settled (placed -> its run_end gives outcome; cancelled/aborted -> dropped) or session detach/delete.
  */
 
 import type { AgentMessage } from "../pi/types.ts";
@@ -26,9 +26,11 @@ export interface QueuedWatch {
 
 interface LaneEvent {
     type?: string;
+    runId?: string;
     entryId?: string;
+    operationId?: string;
+    outcome?: "placed" | "cancelled" | "aborted";
     message?: AgentMessage;
-    queues?: readonly { entryId: string }[];
     status?: string;
     error?: { message?: string };
 }
@@ -50,31 +52,30 @@ export function createQueuedWatch(
     attached: Pick<AttachedSession, "on" | "off">,
     sessionId: string,
 ): QueuedWatch {
-    /** Entries placed into the transcript since the watcher started. */
-    const placed = new Set<string>();
-    /** Entries placed by the run currently in flight; answered at its end. */
-    let inFlight = new Set<string>();
+    /** Placed entries waiting for their owning run's `run_end`, keyed by `operationId ?? ""`. */
+    const inFlightByRun = new Map<string, Set<string>>();
+    /** Outcomes that arrived before `wait(entryId)` was called (or already resolved). */
+    const settledOutcomes = new Map<string, QueuedOutcome>();
     let lastAssistant: AgentMessage | null = null;
-    /** Latest queue snapshot; `undefined` until the first one arrives. */
-    let queues: readonly { entryId: string }[] | undefined;
     let stopped = false;
 
     const waiters = new Map<string, (outcome: QueuedOutcome) => void>();
 
     const settle = (entryId: string, outcome: QueuedOutcome): void => {
+        if (!settledOutcomes.has(entryId)) settledOutcomes.set(entryId, outcome);
         const resolve = waiters.get(entryId);
         if (!resolve) return;
         waiters.delete(entryId);
         resolve(outcome);
     };
 
-    /** Decide an entry from the latest snapshot; no-op while still queued. */
-    const judge = (entryId: string): void => {
-        if (placed.has(entryId)) return;
-        if (queues === undefined) return;
-        if (!queues.some((q) => q.entryId === entryId)) {
-            settle(entryId, { kind: "dropped" });
+    const addInFlight = (runKey: string, entryId: string): void => {
+        let bucket = inFlightByRun.get(runKey);
+        if (!bucket) {
+            bucket = new Set();
+            inFlightByRun.set(runKey, bucket);
         }
+        bucket.add(entryId);
     };
 
     const onEvent = (raw: unknown): void => {
@@ -88,21 +89,35 @@ export function createQueuedWatch(
                 ) {
                     lastAssistant = event.message ?? null;
                 }
-                if (event.entryId !== undefined) {
-                    placed.add(event.entryId);
-                    inFlight.add(event.entryId);
+                return;
+            case "queue_item_settled": {
+                const entryId = event.entryId;
+                if (!entryId) return;
+                if (event.outcome === "placed") {
+                    addInFlight(event.operationId ?? "", entryId);
+                    return;
+                }
+                if (event.outcome === "cancelled" || event.outcome === "aborted") {
+                    settle(entryId, { kind: "dropped" });
                 }
                 return;
-            case "queue_update":
-                queues = event.queues ?? [];
-                for (const entryId of waiters.keys()) judge(entryId);
-                return;
+            }
             case "run_end": {
-                const done = [...inFlight];
-                inFlight = new Set();
+                const runKey = event.runId ?? "";
+                const done = new Set<string>();
+                const keyed = inFlightByRun.get(runKey);
+                if (keyed) {
+                    for (const id of keyed) done.add(id);
+                    inFlightByRun.delete(runKey);
+                }
+                if (runKey !== "") {
+                    const unkeyed = inFlightByRun.get("");
+                    if (unkeyed) {
+                        for (const id of unkeyed) done.add(id);
+                        inFlightByRun.delete("");
+                    }
+                }
                 for (const entryId of done) {
-                    // A placed entry is answered by the run that placed it,
-                    // whether that run finished, stopped, or failed.
                     if (event.status === "completed") {
                         settle(entryId, { kind: "answered", message: lastAssistant });
                     } else if (event.status === "aborted") {
@@ -135,18 +150,22 @@ export function createQueuedWatch(
         attached.off("event", onEvent);
         lifecycle.off("session.detached", onGone);
         lifecycle.off("session.deleted", onGone);
+        inFlightByRun.clear();
+        settledOutcomes.clear();
         for (const entryId of [...waiters.keys()]) settle(entryId, { kind: "dropped" });
+        settledOutcomes.clear();
     };
 
     return {
         wait(entryId: string): Promise<QueuedOutcome> {
             if (stopped) return Promise.resolve({ kind: "dropped" });
+            const cached = settledOutcomes.get(entryId);
+            if (cached) {
+                settledOutcomes.delete(entryId);
+                return Promise.resolve(cached);
+            }
             return new Promise<QueuedOutcome>((resolve) => {
                 waiters.set(entryId, resolve);
-                // The enqueue's own snapshot already contains the entry, so an
-                // immediate judgement is safe: it covers an entry that was
-                // cleared before this call.
-                judge(entryId);
             });
         },
         stop,

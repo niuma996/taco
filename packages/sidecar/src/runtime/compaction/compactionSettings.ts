@@ -1,7 +1,7 @@
 /**
  * compactionSettings — maps taco knobs (enabled, threshold) to pi CompactionSettings.
- * pi overloads reserveTokens as trigger headroom (tokens > ctx - reserve) AND summary budget (maxTokens = 0.8*reserve), so splits by path: reserveTokens sized for summary quality and capped so pi turn-boundary overflow never fires before user threshold; user threshold drives maybeCompact via triggerTokens and retention via keepRecentTokens.
- * One derived instance shared by all three paths.
+ * `thresholdRatio` drives pi's turn-boundary threshold check, `reserveTokens` bounds summary output budget and overflow headroom, `keepRecentTokens` sets retention, and `tokenEstimator: "cjk-aware"` aligns token accounting.
+ * One derived instance shared across turn-boundary checks, `maybeCompact`, and the pin-aware hook.
  */
 
 import type { CompactionSettings, Entry } from "../pi/types.ts";
@@ -48,11 +48,19 @@ export function deriveCompactionSettings(
     threshold: number,
     contextWindow: number,
 ): CompactionSettings {
+    const thresholdRatio =
+        Number.isFinite(threshold) && threshold > 0 && threshold <= 1 ? threshold : undefined;
+
     // No usable model window yet: keep pi's defaults rather than inventing
     // numbers. `enabled` still applies — it is a user toggle, not a window
     // property, and must reach pi's turn-boundary check either way.
     if (contextWindow <= 0) {
-        return { ...DEFAULT_COMPACTION_SETTINGS, enabled };
+        return {
+            ...DEFAULT_COMPACTION_SETTINGS,
+            enabled,
+            ...(thresholdRatio !== undefined ? { thresholdRatio } : {}),
+            tokenEstimator: "cjk-aware",
+        };
     }
 
     const trigger = triggerTokens(contextWindow, threshold);
@@ -78,11 +86,17 @@ export function deriveCompactionSettings(
         Math.min(MIN_KEEP_RECENT_TOKENS, keepCeiling),
     );
 
-    return { enabled, reserveTokens, keepRecentTokens };
+    return {
+        enabled,
+        reserveTokens,
+        keepRecentTokens,
+        ...(thresholdRatio !== undefined ? { thresholdRatio } : {}),
+        tokenEstimator: "cjk-aware",
+    };
 }
 
 /**
- * manualKeepRecentTokens — manual compact keep = fraction of compactable messages' estimated tokens (chars/4 scale matching findCutPoint, not usage.totalTokens which includes prompt/tools/cache accounting).
+ * manualKeepRecentTokens — manual compact keep = fraction of compactable messages' estimated tokens (`"cjk-aware"` scale matching `prepareCompaction` / `findCutPoint`, not `usage.totalTokens` which includes prompt/tools/cache accounting).
  * Omits auto 4096 floor (on 900-token session floor would keep 80% ceiling no-op); keep < estimatedTokens for estimatedTokens > 1.
  */
 export function manualKeepRecentTokens(estimatedTokens: number): number {
@@ -92,7 +106,7 @@ export function manualKeepRecentTokens(estimatedTokens: number): number {
 
 /**
  * Total estimated tokens across the entries `prepareCompaction` / `findCutPoint`
- * actually scans. Uses pi's `estimateTokens` (`chars / 4`) over the same
+ * actually scans. Uses pi's `estimateTokens(message, "cjk-aware")` over the same
  * window — `retainedTail` of the latest compaction plus every subsequent
  * `message` entry — so manual retention is on the exact same scale as the
  * cut-point accumulator.
@@ -113,14 +127,14 @@ export function estimateCompactableTokens(entries: readonly Entry[]): number {
         const prev = entries[prevCompactionIndex];
         if (prev?.type === "compaction") {
             for (const message of prev.retainedTail) {
-                total += estimateTokens(message);
+                total += estimateTokens(message, "cjk-aware");
             }
         }
     }
     for (let i = prevCompactionIndex + 1; i < entries.length; i++) {
         const entry = entries[i];
         if (entry?.type === "message") {
-            total += estimateTokens(entry.message);
+            total += estimateTokens(entry.message, "cjk-aware");
         }
     }
     return total;

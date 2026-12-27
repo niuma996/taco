@@ -1,18 +1,17 @@
-/** Minimal fake of the pi 0.85 harness+lane tool surface for unit tests. */
+/** Minimal fake of the harness+lane atomic tool configuration surface for unit tests. */
 
 import {
     SessionToolState,
     type ToolCollection,
+    type ToolStateChange,
 } from "../../src/runtime/harness/sessionToolState.ts";
 import type { AgentHarnessTool, ExecutionToolContext } from "../../src/runtime/pi/types.ts";
 
-/**
- * Tool definitions live on the harness while the active set lives on the lane,
- * so `setTools` and `setActiveToolNames` are separate calls, as in pi.
- */
+/** Atomic in-memory store matching `AgentHarness.setToolConfiguration`. */
 export class FakeToolCollection implements ToolCollection {
     tools = new Map<string, AgentHarnessTool<ExecutionToolContext>>();
     active = new Set<string>();
+    systemPrompt: string | undefined;
 
     constructor(initial: AgentHarnessTool<ExecutionToolContext>[]) {
         for (const t of initial) {
@@ -29,12 +28,16 @@ export class FakeToolCollection implements ToolCollection {
         return [...this.active];
     }
 
-    async setTools(tools: readonly AgentHarnessTool<ExecutionToolContext>[]): Promise<void> {
-        this.tools = new Map(tools.map((t) => [t.name, t]));
-    }
-
-    async setActiveToolNames(names: readonly string[]): Promise<void> {
-        this.active = new Set(names);
+    async commitConfiguration(change: ToolStateChange): Promise<void> {
+        if (change.tools !== undefined) {
+            this.tools = new Map(change.tools.map((t) => [t.name, t]));
+        }
+        if (change.activeNames !== undefined) {
+            this.active = new Set(change.activeNames);
+        }
+        if (change.systemPrompt !== undefined) {
+            this.systemPrompt = change.systemPrompt;
+        }
     }
 }
 

@@ -1229,7 +1229,7 @@ export class WorkspaceRuntime extends EventEmitter {
 
     async createSession(sessionId: SessionId): Promise<JsonlSessionMetadata> {
         await this.assertExecutionAvailable();
-        return await this.sessionRegistry.createSession(sessionId, undefined, async () => {});
+        return await this.sessionRegistry.createSession(sessionId, undefined);
     }
 
     async deleteEmptySession(sessionId: SessionId): Promise<boolean> {

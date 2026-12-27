@@ -11,7 +11,6 @@ import {
     manualKeepRecentTokens,
 } from "../../runtime/compaction/compactionSettings.ts";
 import {
-    estimateCjkAwareMessageTokens,
     NO_MESSAGES_TO_SUMMARIZE,
     summarizeCompaction,
 } from "../../runtime/compaction/compactionSummarizer.ts";
@@ -28,6 +27,7 @@ import type {
 } from "../../runtime/pi/types.ts";
 import {
     type compact as defaultCompact,
+    estimateCjkAwareTokens,
     estimateTokens,
     prepareCompaction,
 } from "../../runtime/pi/values.ts";
@@ -222,8 +222,9 @@ function recutEmptyPreparation(
     if (reason !== "overflow" && reason !== "threshold") return undefined;
     if (preparation.retainedTail.length === 0) return undefined;
 
+    const estimator = preparation.settings.tokenEstimator ?? "cjk-aware";
     const compactableTokens = preparation.retainedTail.reduce(
-        (sum, message) => sum + estimateTokens(message),
+        (sum, message) => sum + estimateTokens(message, estimator),
         0,
     );
     if (
@@ -307,7 +308,7 @@ export function buildPinAwareCompactHook(
                 0,
             );
             const retainedTailCjkTokens = preparation.retainedTail.reduce(
-                (sum, m) => sum + estimateCjkAwareMessageTokens(m),
+                (sum, m) => sum + estimateCjkAwareTokens(m),
                 0,
             );
             const lastEntryRole = preparation.retainedTail.at(-1)?.role ?? "none";

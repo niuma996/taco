@@ -103,6 +103,7 @@ function newController(
 ): {
     controller: CompactionController;
     pushed: CompactionSettings[];
+    compactCalls: Array<{ customInstructions?: string; keepRecentTokens?: number } | undefined>;
     emitRunEnd: () => void;
     compactionEnded: Promise<void>;
 } {
@@ -131,6 +132,9 @@ function newController(
     // the derived values without reaching into the controller.
     const listeners = new Map<string, Array<(event: unknown) => void>>();
     const pushed: CompactionSettings[] = [];
+    const compactCalls: Array<
+        { customInstructions?: string; keepRecentTokens?: number } | undefined
+    > = [];
     let settings: CompactionSettings = {
         enabled: true,
         reserveTokens: 16_384,
@@ -167,7 +171,8 @@ function newController(
             await waitForIdleImpl(context.abortSignal);
         },
         getModel: async () => ({ contextWindow: 1000 }),
-        compact: async () => {
+        compact: async (options?: { customInstructions?: string; keepRecentTokens?: number }) => {
+            compactCalls.push(options);
             // `rejectWith` models an admission refusal, which pi reports
             // before emitting `compaction_start`.
             if (rejectWith !== undefined) return Result.err(rejectWith);
@@ -175,13 +180,22 @@ function newController(
                 listener({ type: "compaction_start", lane: "main", reason: "manual" });
             }
             await compactImpl();
-            // Reaching here means compactImpl did not throw, so report the
-            // committed-compaction shape the controller expects. `tipId` is the
-            // committed entry — the controller reads it back for the toast
-            // figures the end signal has to carry. Emit `compaction_end` the
-            // way pi does, so `controller.compact()`'s wait can resolve.
-            for (const listener of listeners.get("compaction_end") ?? []) {
-                listener({ status: "completed", entryId: tipId });
+            // Emit `compaction_end` with inline stats when the stub represents a
+            // verifiable commit; omitting it models a completed-but-unreported
+            // event (`harness_error`).
+            if (tipId === COMPACTED_ENTRY_ID) {
+                for (const listener of listeners.get("compaction_end") ?? []) {
+                    listener({
+                        type: "compaction_end",
+                        lane: "main",
+                        reason: "manual",
+                        status: "completed",
+                        entryId: tipId,
+                        tokensBefore: 100,
+                        summaryChars: COMPACTED_SUMMARY_CHARS,
+                        fromHook: true,
+                    });
+                }
             }
             return Result.ok({
                 compaction: {
@@ -204,16 +218,6 @@ function newController(
         // 900 used of a 1000-token window by default, so the 0.7 threshold trips at 700.
         getContextUsage: async () => ({ usedTokens, model: { contextWindow: 1000 } }) as never,
         getSessionEntries: async () => sessionEntries,
-        getEntry: async (id: string) =>
-            id === COMPACTED_ENTRY_ID
-                ? ({
-                      type: "compaction",
-                      summary: "s".repeat(COMPACTED_SUMMARY_CHARS),
-                      tokensBefore: 100,
-                      fromHook: true,
-                      retainedTail: [],
-                  } as never)
-                : undefined,
         readGlobalConfig: () => ({}) as never,
         onLifecycle: forward,
     });
@@ -222,6 +226,7 @@ function newController(
     return {
         controller,
         pushed,
+        compactCalls,
         compactionEnded,
         emitRunEnd: () => {
             for (const listener of listeners.get("run_end") ?? []) listener({ type: "run_end" });
@@ -566,6 +571,8 @@ describe("CompactionController.syncSettings", () => {
             enabled: true,
             reserveTokens: 4096,
             keepRecentTokens: 560,
+            thresholdRatio: 0.7,
+            tokenEstimator: "cjk-aware",
         });
     });
 
@@ -636,24 +643,22 @@ describe("session.compact failure classification", () => {
         assert.equal(result.reason, "nothing");
     });
 
-    it("temporarily sizes keep from compactable message tokens, then restores the auto budget", async () => {
+    it("passes manual keepRecentTokens to lane.compact without mutating shared settings", async () => {
         const { adapter } = newAdapter();
-        const { controller, pushed } = newController(adapter, async () => {});
+        const { controller, pushed, compactCalls } = newController(adapter, async () => {});
         await controller.syncSettings();
         const autoKeep = pushed.at(-1)?.keepRecentTokens;
         assert.equal(autoKeep, 560); // 1000-token window at 0.7
 
         const result = await controller.compact();
         assert.equal(result.ok, true);
-        // Restore runs in runCompact's finally, after compaction_end unblocks
-        // compact() — yield so that write is observed.
-        await new Promise((resolve) => setTimeout(resolve, 0));
         // compactableEntries() totals 4054 estimated tokens (2001 + 2001 + 52) →
-        // 30% manual keep = 1216; restored to the auto 560 afterwards.
+        // 30% manual keep = 1216; passed per-call without mutating shared settings.
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 1216, 560],
+            [560],
         );
+        assert.deepEqual(compactCalls, [{ keepRecentTokens: 1216 }]);
     });
 
     it("reports nothing without mutating settings when the cut would summarize zero messages", async () => {
@@ -713,7 +718,7 @@ describe("session.compact failure classification", () => {
             msg("a1", "a0", 3, "assistant", `kept ${"y".repeat(200)}`),
         ];
         const { adapter } = newAdapter();
-        const { controller, pushed } = newController(
+        const { controller, pushed, compactCalls } = newController(
             adapter,
             async () => {},
             undefined,
@@ -724,12 +729,12 @@ describe("session.compact failure classification", () => {
 
         const result = await controller.compact();
         assert.equal(result.ok, true);
-        await new Promise((resolve) => setTimeout(resolve, 0));
         // Total estimated tokens = 1 + 2002 + 52 = 2055 → 30% = 616.
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 616, 560],
+            [560],
         );
+        assert.deepEqual(compactCalls, [{ keepRecentTokens: 616 }]);
     });
 
     it("compacts even when provider usage.totalTokens dwarfs chars/4 message estimates", async () => {
@@ -777,7 +782,7 @@ describe("session.compact failure classification", () => {
             ),
         ];
         const { adapter } = newAdapter();
-        const { controller, pushed } = newController(
+        const { controller, pushed, compactCalls } = newController(
             adapter,
             async () => {},
             undefined,
@@ -790,16 +795,13 @@ describe("session.compact failure classification", () => {
 
         const result = await controller.compact();
         assert.equal(result.ok, true);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        // Estimated tokens across the 4 short messages is tiny (< 50), so 30% keep
-        // is well below the message total instead of 0.3 * 45_000 = 13_500.
-        assert.equal(pushed.length, 3);
-        const manualKeep = pushed[1]?.keepRecentTokens;
+        assert.equal(pushed.length, 1);
+        const manualKeep = compactCalls[0]?.keepRecentTokens;
         assert.ok(
             manualKeep !== undefined && manualKeep < 50,
             `unexpected keep=${String(manualKeep)}`,
         );
-        assert.equal(pushed[2]?.keepRecentTokens, 560);
+        assert.equal(pushed[0]?.keepRecentTokens, 560);
     });
 
     it("tightens manual keep when 30% would retain a single turn with a short reply", async () => {
@@ -830,7 +832,7 @@ describe("session.compact failure classification", () => {
             msg("a0", "u0", 2, "assistant", "y".repeat(20)),
         ];
         const { adapter } = newAdapter();
-        const { controller, pushed } = newController(
+        const { controller, pushed, compactCalls } = newController(
             adapter,
             async () => {},
             undefined,
@@ -841,11 +843,11 @@ describe("session.compact failure classification", () => {
 
         const result = await controller.compact();
         assert.equal(result.ok, true);
-        await new Promise((resolve) => setTimeout(resolve, 0));
         assert.deepEqual(
             pushed.map((s) => s.keepRecentTokens),
-            [560, 1, 560],
+            [560],
         );
+        assert.deepEqual(compactCalls, [{ keepRecentTokens: 1 }]);
     });
 
     it("still reports nothing for a lone user message with no reply", async () => {
@@ -913,11 +915,11 @@ describe("session.compact failure classification", () => {
             msg("a1", "u1", 4, "assistant", "d".repeat(8_000)),
         ];
         const { adapter, frames } = newAdapter();
-        let compactCalls = 0;
-        const { controller, pushed, emitRunEnd, compactionEnded } = newController(
+        let compactCallsCount = 0;
+        const { controller, pushed, compactCalls, emitRunEnd, compactionEnded } = newController(
             adapter,
             async () => {
-                compactCalls += 1;
+                compactCallsCount += 1;
             },
             undefined,
             COMPACTED_ENTRY_ID,
@@ -938,13 +940,13 @@ describe("session.compact failure classification", () => {
         await compactionEnded;
         await new Promise((resolve) => setImmediate(resolve));
 
-        assert.equal(compactCalls, 1);
+        assert.equal(compactCallsCount, 1);
         assert.equal(frames[0]?.method, "session.compaction_started");
         assert.equal(frames[1]?.method, "session.compaction_finished");
-        // Tightened to 30% of compactable tokens (~2,400), then restored to 44,800.
-        assert.equal(pushed.length, 2);
-        assert.ok(pushed[0].keepRecentTokens < 44_800);
-        assert.equal(pushed[1].keepRecentTokens, 44_800);
+        // Tightened override is passed per call without mutating shared settings.
+        assert.equal(pushed.length, 0);
+        const overrideKeep = compactCalls[0]?.keepRecentTokens;
+        assert.ok(overrideKeep !== undefined && overrideKeep < 44_800);
     });
 
     it("prepareCompaction cuts before trailing tool batch instead of collapsing to index 0", () => {
@@ -1007,7 +1009,6 @@ describe("session.compact failure classification", () => {
 
     function newMidRunHarness(opts?: {
         getContextUsage?: () => Promise<{ usedTokens: number; model: { contextWindow: number } }>;
-        getEntry?: (id: string) => Promise<Entry | undefined>;
     }) {
         const { adapter, frames } = newAdapter();
         const listeners = new Map<string, Array<(event: unknown) => void>>();
@@ -1052,6 +1053,9 @@ describe("session.compact failure classification", () => {
                     reason: "manual",
                     status: "completed",
                     entryId: COMPACTED_ENTRY_ID,
+                    tokensBefore: 98_000,
+                    summaryChars: COMPACTED_SUMMARY_CHARS,
+                    fromHook: false,
                 });
                 return Result.ok({
                     compaction: {
@@ -1074,18 +1078,6 @@ describe("session.compact failure classification", () => {
                 opts?.getContextUsage ??
                 (async () => ({ usedTokens: 98_000, model: { contextWindow: 128_000 } })),
             getSessionEntries: async () => compactableEntries(),
-            getEntry:
-                opts?.getEntry ??
-                (async (id: string) =>
-                    id === COMPACTED_ENTRY_ID
-                        ? ({
-                              type: "compaction",
-                              id: COMPACTED_ENTRY_ID,
-                              summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
-                              tokensBefore: 98_000,
-                              fromHook: false,
-                          } as unknown as Entry)
-                        : undefined),
             onLifecycle: (signal) => {
                 lifecycleSignals.push(signal);
                 adapter.handleSessionEvent(
@@ -1111,7 +1103,7 @@ describe("session.compact failure classification", () => {
         await new Promise((resolve) => setImmediate(resolve));
     }
 
-    it("bridges completed run-internal overflow and threshold compactions synchronously on start with entry tokensBefore on finish", async () => {
+    it("bridges completed run-internal overflow and threshold compactions synchronously with inline compaction_end stats", async () => {
         for (const reason of ["overflow", "threshold"] as const) {
             const { frames, emit } = newMidRunHarness();
             emit("turn_end", {
@@ -1133,8 +1125,10 @@ describe("session.compact failure classification", () => {
                 reason,
                 status: "completed",
                 entryId: COMPACTED_ENTRY_ID,
+                tokensBefore: 98_000,
+                summaryChars: COMPACTED_SUMMARY_CHARS,
+                fromHook: false,
             });
-            await flushLifecycle();
 
             assert.deepEqual(
                 frames.map((f) => f.method),
@@ -1243,8 +1237,7 @@ describe("session.compact failure classification", () => {
         assert.equal(disposedFinished.failureMessage, undefined);
     });
 
-    it("prevents runCompact from clobbering an active run-internal compaction or overtaking its entry read", async () => {
-        // (a) Active run-internal compaction → manual compact returns busy without overwriting inflight.
+    it("prevents runCompact from clobbering an active run-internal compaction", async () => {
         const activeCase = newMidRunHarness();
         activeCase.emit("compaction_start", {
             type: "compaction_start",
@@ -1257,57 +1250,6 @@ describe("session.compact failure classification", () => {
         assert.deepEqual(
             activeCase.frames.map((f) => f.method),
             ["session.compaction_started"],
-        );
-
-        // (b) Completed run-internal compaction waiting on getEntry → manual compact waits for its finished frame.
-        let releaseEntry!: () => void;
-        const entryGate = new Promise<void>((resolve) => {
-            releaseEntry = resolve;
-        });
-        const raceCase = newMidRunHarness({
-            getEntry: async (id) => {
-                if (id === COMPACTED_ENTRY_ID) await entryGate;
-                return {
-                    type: "compaction",
-                    id: COMPACTED_ENTRY_ID,
-                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
-                    tokensBefore: 98_000,
-                    fromHook: false,
-                } as unknown as Entry;
-            },
-        });
-        raceCase.emit("compaction_start", {
-            type: "compaction_start",
-            lane: "main",
-            reason: "overflow",
-        });
-        raceCase.emit("compaction_end", {
-            type: "compaction_end",
-            lane: "main",
-            reason: "overflow",
-            status: "completed",
-            entryId: COMPACTED_ENTRY_ID,
-        });
-        const manualPromise = raceCase.controller.compact();
-        await flushLifecycle();
-        assert.deepEqual(
-            raceCase.frames.map((f) => f.method),
-            ["session.compaction_started"],
-            "manual compact must not emit start before the pending run-internal end settles",
-        );
-
-        releaseEntry();
-        const manualResult = await manualPromise;
-        await flushLifecycle();
-        assert.equal(manualResult.ok, true);
-        assert.deepEqual(
-            raceCase.frames.map((f) => f.method),
-            [
-                "session.compaction_started",
-                "session.compaction_finished",
-                "session.compaction_started",
-                "session.compaction_finished",
-            ],
         );
     });
 
@@ -1322,32 +1264,15 @@ describe("session.compact failure classification", () => {
         );
     });
 
-    it("serializes runCompact against a run-internal compaction during readTokensBefore and blocks concurrent runCompact", async () => {
-        // (a) Run-internal compaction starts + completes while runCompact awaits getContextUsage().
+    it("handles a run-internal compaction during readTokensBefore and blocks concurrent runCompact", async () => {
         let releaseUsage!: () => void;
         const usageGate = new Promise<void>((resolve) => {
             releaseUsage = resolve;
         });
-        let usageCalls = 0;
-        let releaseEntry!: () => void;
-        const entryGate = new Promise<void>((resolve) => {
-            releaseEntry = resolve;
-        });
         const interleave = newMidRunHarness({
             getContextUsage: async () => {
-                usageCalls++;
-                if (usageCalls === 1) await usageGate;
+                await usageGate;
                 return { usedTokens: 50_000, model: { contextWindow: 100_000 } };
-            },
-            getEntry: async (id) => {
-                if (id === COMPACTED_ENTRY_ID) await entryGate;
-                return {
-                    type: "compaction",
-                    id: COMPACTED_ENTRY_ID,
-                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
-                    tokensBefore: 98_000,
-                    fromHook: false,
-                } as unknown as Entry;
             },
         });
         const manualPromise = interleave.controller.compact();
@@ -1363,15 +1288,16 @@ describe("session.compact failure classification", () => {
             reason: "overflow",
             status: "completed",
             entryId: COMPACTED_ENTRY_ID,
+            tokensBefore: 98_000,
+            summaryChars: COMPACTED_SUMMARY_CHARS,
+            fromHook: false,
         });
-        releaseUsage();
-        await flushLifecycle();
         assert.deepEqual(
             interleave.frames.map((f) => f.method),
-            ["session.compaction_started"],
-            "manual compact must drain run-internal end queued during readTokensBefore",
+            ["session.compaction_started", "session.compaction_finished"],
+            "run-internal compaction finishes synchronously with inline stats",
         );
-        releaseEntry();
+        releaseUsage();
         const manualResult = await manualPromise;
         await flushLifecycle();
         assert.equal(manualResult.ok, true);
@@ -1385,7 +1311,6 @@ describe("session.compact failure classification", () => {
             ],
         );
 
-        // (b) Concurrent manual compact returns busy without emitting a second start.
         let releaseSlowUsage!: () => void;
         const slowUsageGate = new Promise<void>((resolve) => {
             releaseSlowUsage = resolve;
@@ -1453,164 +1378,5 @@ describe("session.compact failure classification", () => {
             (f) => f.method === "session.compaction_started",
         )[1]?.params as { tokensBefore: number };
         assert.equal(afterDeclineStart.tokensBefore, 66_000);
-    });
-
-    it("closes pending run-internal entry read on fault and dispose without emitting a stale finish frame", async () => {
-        for (const trigger of ["fault", "dispose"] as const) {
-            let releaseEntry!: () => void;
-            const entryGate = new Promise<void>((resolve) => {
-                releaseEntry = resolve;
-            });
-            const { adapter, frames, emit, disposers } = newMidRunHarness({
-                getEntry: async (id) => {
-                    if (id === COMPACTED_ENTRY_ID) await entryGate;
-                    return {
-                        type: "compaction",
-                        id: COMPACTED_ENTRY_ID,
-                        summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
-                        tokensBefore: 98_000,
-                        fromHook: false,
-                    } as unknown as Entry;
-                },
-            });
-            emit("turn_end", {
-                type: "turn_end",
-                lane: "main",
-                message: { role: "assistant", usage: { totalTokens: 88_000 } },
-            });
-            emit("compaction_start", {
-                type: "compaction_start",
-                lane: "main",
-                reason: "overflow",
-            });
-            emit("compaction_end", {
-                type: "compaction_end",
-                lane: "main",
-                reason: "overflow",
-                status: "completed",
-                entryId: COMPACTED_ENTRY_ID,
-            });
-            await flushLifecycle();
-            assert.equal(adapter.isCompressing(CWD, SESSION), true);
-            const waitEnd = adapter.awaitCompactionEnd(CWD, SESSION, 1_000);
-
-            if (trigger === "fault") {
-                emit("fault", { type: "fault", code: "storage", message: "boom" });
-            } else {
-                for (const dispose of disposers) dispose();
-            }
-
-            assert.equal(adapter.isCompressing(CWD, SESSION), false);
-            assert.equal(await waitEnd, true);
-            assert.deepEqual(
-                frames.map((f) => f.method),
-                ["session.compaction_started", "session.compaction_finished"],
-            );
-            const finished = frames[1]?.params as {
-                failed: boolean;
-                silent?: boolean;
-                reason?: string;
-            };
-            if (trigger === "fault") {
-                assert.equal(finished.failed, true);
-                assert.equal(finished.reason, "harness_error");
-                assert.equal(finished.silent, undefined);
-            } else {
-                assert.equal(finished.failed, true);
-                assert.equal(finished.silent, true);
-                assert.equal(finished.reason, undefined);
-            }
-
-            // Resolving the stale entry read afterwards must not emit a duplicate finish frame
-            // or reset lastObservedTokens.
-            releaseEntry();
-            await flushLifecycle();
-            assert.equal(frames.length, 2);
-            if (trigger === "fault") {
-                emit("compaction_start", {
-                    type: "compaction_start",
-                    lane: "main",
-                    reason: "threshold",
-                });
-                const nextStart = frames[2]?.params as { tokensBefore: number };
-                assert.equal(nextStart.tokensBefore, 88_000);
-            }
-        }
-    });
-
-    it("closes a pending run-internal entry read before emitting the next run-internal start", async () => {
-        let releaseFirstEntry!: () => void;
-        const firstEntryGate = new Promise<void>((resolve) => {
-            releaseFirstEntry = resolve;
-        });
-        const { adapter, frames, emit } = newMidRunHarness({
-            getEntry: async (id) => {
-                if (id === COMPACTED_ENTRY_ID) await firstEntryGate;
-                return {
-                    type: "compaction",
-                    id,
-                    summary: "x".repeat(COMPACTED_SUMMARY_CHARS),
-                    tokensBefore: 98_000,
-                    fromHook: false,
-                } as unknown as Entry;
-            },
-        });
-
-        emit("compaction_start", {
-            type: "compaction_start",
-            lane: "main",
-            reason: "overflow",
-        });
-        emit("compaction_end", {
-            type: "compaction_end",
-            lane: "main",
-            reason: "overflow",
-            status: "completed",
-            entryId: COMPACTED_ENTRY_ID,
-        });
-        await flushLifecycle();
-        emit("compaction_start", {
-            type: "compaction_start",
-            lane: "main",
-            reason: "threshold",
-        });
-        assert.deepEqual(
-            frames.map((f) => f.method),
-            [
-                "session.compaction_started",
-                "session.compaction_finished",
-                "session.compaction_started",
-            ],
-        );
-        const firstFinished = frames[1]?.params as { failed: boolean; silent?: boolean };
-        assert.equal(firstFinished.failed, true);
-        assert.equal(firstFinished.silent, true);
-        assert.equal(adapter.isCompressing(CWD, SESSION), true);
-
-        // Stale entry read from #1 must not emit a duplicate end or clear #2's inflight slot.
-        releaseFirstEntry();
-        await flushLifecycle();
-        assert.equal(frames.length, 3);
-        assert.equal(adapter.isCompressing(CWD, SESSION), true);
-
-        emit("compaction_end", {
-            type: "compaction_end",
-            lane: "main",
-            reason: "threshold",
-            status: "completed",
-            entryId: "second-entry",
-        });
-        await flushLifecycle();
-        assert.deepEqual(
-            frames.map((f) => f.method),
-            [
-                "session.compaction_started",
-                "session.compaction_finished",
-                "session.compaction_started",
-                "session.compaction_finished",
-            ],
-        );
-        assert.equal((frames[3]?.params as { failed: boolean }).failed, false);
-        assert.equal(adapter.isCompressing(CWD, SESSION), false);
     });
 });

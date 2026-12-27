@@ -56,12 +56,13 @@ function fakeCollection() {
         state,
         collection: {
             getTools: async () => state.tools,
-            setTools: async (tools: readonly TacoTool[]) => {
-                state.tools = [...tools];
-            },
             getActiveToolNames: async () => state.active,
-            setActiveToolNames: async (names: readonly string[]) => {
-                state.active = [...names];
+            commitConfiguration: async (change: {
+                readonly tools?: readonly TacoTool[];
+                readonly activeNames?: readonly string[];
+            }) => {
+                if (change.tools !== undefined) state.tools = [...change.tools];
+                if (change.activeNames !== undefined) state.active = [...change.activeNames];
             },
         },
     };

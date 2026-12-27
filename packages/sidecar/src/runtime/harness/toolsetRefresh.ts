@@ -28,16 +28,14 @@ export interface ToolsetRefreshArgs {
     readonly refresh: () =>
         | { tools: TacoTool[]; systemPrompt: string }
         | Promise<{ tools: TacoTool[]; systemPrompt: string }>;
-    /** Write the rebuilt prompt into the cell the harness's systemPrompt thunk reads. */
-    readonly setSystemPrompt: (prompt: string) => void;
 }
 
 /**
- * createToolsetRefresher — per-turn refresher keeping system prompt and tools in sync (harness reads prompt via thunk; rebuilding one without other offers denied tool).
- * Baseline is session's own (workspace set shared across sessions would mask changes). Assembly, diff, retirement, baseline advance run in ONE queue slot (two overlapping refreshes retiring against same stale baseline drops first's additions); baseline advances only on commit so failures retry.
+ * createToolsetRefresher — per-turn refresher committing system prompt, tools, and activeNames atomically in ONE generation.
+ * Baseline is session's own (workspace set shared across sessions would mask changes). Assembly, diff, retirement, commit, and baseline advance run in ONE queue slot; baseline advances only on commit so failures retry.
  */
 export function createToolsetRefresher(args: ToolsetRefreshArgs): () => Promise<void> {
-    const { toolState, refresh, setSystemPrompt } = args;
+    const { toolState, refresh } = args;
     let baseline: readonly TacoTool[] = args.installed.tools;
     let prompt = args.installed.systemPrompt;
     return async () => {
@@ -45,8 +43,12 @@ export function createToolsetRefresher(args: ToolsetRefreshArgs): () => Promise<
         await toolState.update(
             async (current) => {
                 next = await refresh();
+                const promptChanged = next.systemPrompt !== prompt;
+                const toolsChanged = toolNamesKey(next.tools) !== toolNamesKey(baseline);
                 // Steady state: no writes, so no lane config entry.
-                if (toolNamesKey(next.tools) === toolNamesKey(baseline)) return undefined;
+                if (!toolsChanged && !promptChanged) return undefined;
+                if (!toolsChanged) return { systemPrompt: next.systemPrompt };
+
                 const nextNames = new Set(next.tools.map((t) => t.name));
                 const retired = new Set(
                     baseline.map((t) => t.name).filter((name) => !nextNames.has(name)),
@@ -68,18 +70,16 @@ export function createToolsetRefresher(args: ToolsetRefreshArgs): () => Promise<
                 for (const { name } of tools) {
                     if (!activeNames.includes(name)) activeNames.push(name);
                 }
-                return { tools, activeNames };
+                return {
+                    tools,
+                    activeNames,
+                    ...(promptChanged ? { systemPrompt: next.systemPrompt } : {}),
+                };
             },
             () => {
                 if (!next) return;
                 baseline = next.tools;
-                // Compared on its own: a skill reload rebuilds the prompt with
-                // the tool names unchanged. Equal means untouched — the prompt
-                // is the model's cache prefix.
-                if (next.systemPrompt !== prompt) {
-                    prompt = next.systemPrompt;
-                    setSystemPrompt(prompt);
-                }
+                prompt = next.systemPrompt;
             },
         );
     };

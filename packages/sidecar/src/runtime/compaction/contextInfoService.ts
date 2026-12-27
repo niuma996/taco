@@ -73,15 +73,16 @@ export class ContextInfoService {
 
     /**
      * Current-session context-usage snapshot: the branch's context messages
-     * run through `estimateContextTokens` (which anchors on the most recent
-     * assistant usage where available and falls back to chars/4).
+     * run through `estimateContextTokens(..., "cjk-aware")` (which anchors on the
+     * most recent assistant usage where available and falls back to CJK-aware
+     * estimation matching `compactionSettings.tokenEstimator`).
      *
      * The model is read off the lane — in pi 0.85 model selection is
      * per-lane configuration, not harness-wide.
      */
     async getContextUsage(): Promise<ContextUsage> {
         const messages = await buildBranchContext(this.session);
-        const usedTokens = estimateContextTokens(messages).tokens;
+        const usedTokens = estimateContextTokens(messages, "cjk-aware").tokens;
         const model = await this.lane.getModel(harnessContext);
         return { usedTokens, model };
     }

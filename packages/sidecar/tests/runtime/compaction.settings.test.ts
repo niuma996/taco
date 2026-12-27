@@ -49,8 +49,6 @@ const fakeLane = {
     runWhenIdle: (cb: () => unknown): Promise<void> => Promise.resolve(cb()).then(() => undefined),
     getModel: async () => undefined,
 } as unknown as ConstructorParameters<typeof CompactionController>[0]["lane"];
-/** getEntry stub: TTL/cache tests don't read compaction entries. */
-const fakeGetEntry = async () => undefined;
 
 const tacoJsonPath = join(useTempTacoHome("compaction-ttl"), "taco.json");
 
@@ -67,7 +65,6 @@ function makeController(opts?: { compaction?: ResolvedCompaction; effectiveTtlMs
     const controller = new CompactionController({
         harness: fakeHarness,
         lane: fakeLane,
-        getEntry: fakeGetEntry,
         compaction: opts?.compaction,
         getContextUsage: () => Promise.reject(new Error("not used in this test")),
         getSessionEntries: () => Promise.resolve([]),
@@ -246,6 +243,15 @@ describe("deriveCompactionSettings", () => {
                     `ctx=${contextWindow} t=${threshold}: reserve=${settings.reserveTokens} exceeds the default cap`,
                 );
             }
+        }
+    });
+
+    it("omits thresholdRatio when threshold is outside (0, 1]", () => {
+        for (const contextWindow of [0, 100_000]) {
+            const settings = deriveCompactionSettings(false, 0, contextWindow);
+            assert.equal(settings.enabled, false);
+            assert.equal(settings.tokenEstimator, "cjk-aware");
+            assert.equal(settings.thresholdRatio, undefined);
         }
     });
 

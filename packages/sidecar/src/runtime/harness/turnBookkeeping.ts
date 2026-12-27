@@ -19,8 +19,9 @@ import type { TitleSummarizer } from "../session/titleSummarizer.ts";
 const log = createLogger("turnBookkeeping");
 
 /**
- * REPUBLISHED_EVENTS — explicit harness event types forwarded to desktop UI (typed bus replaced catch-all harness.subscribe in pi 0.85): streaming, tool lifecycle, run/turn boundaries, queue, retry, usage.
+ * REPUBLISHED_EVENTS — explicit harness event types forwarded onto AttachedSession's "event" stream: streaming, tool lifecycle, run/turn boundaries, queue, retry, usage.
  * Omits internal handler_error/fault, redundant entry_added, UI-irrelevant lane_created/value_update/config_update, and compaction_* (CompactionController republishes with paired lifecycle so push interlock holds).
+ * `queue_item_settled` is republished for sidecar consumers (`queuedWatch`) and filtered out before the desktop wire push in `workspacePush.ts`.
  */
 const REPUBLISHED_EVENTS = [
     "run_start",
@@ -36,6 +37,7 @@ const REPUBLISHED_EVENTS = [
     "tool_update",
     "tool_end",
     "queue_update",
+    "queue_item_settled",
     "retry_scheduled",
     "retry_start",
     "retry_end",
@@ -49,10 +51,15 @@ type WireEventType = SessionEventPayload["type"];
 type RepublishedEventType = (typeof REPUBLISHED_EVENTS)[number];
 /** Split into `session.tool_call_*` before they reach `session.event`. */
 type SplitBeforeWire = "tool_start" | "tool_update" | "tool_end";
+/** Consumed internally by sidecar (e.g. queuedWatch); filtered out before desktop wire push. */
+type SidecarInternalOnly = "queue_item_settled";
 /** Emitted by submitSessionAnswers rather than the harness event bus. */
 type LocallyEmittedWireEvent = "ask_user_answer";
 type MissingFromRepublish = Exclude<WireEventType, RepublishedEventType | LocallyEmittedWireEvent>;
-type UnexpectedOnWire = Exclude<Exclude<RepublishedEventType, SplitBeforeWire>, WireEventType>;
+type UnexpectedOnWire = Exclude<
+    Exclude<RepublishedEventType, SplitBeforeWire | SidecarInternalOnly>,
+    WireEventType
+>;
 /** Fails the build when the republish list and the wire union drift apart. */
 const _republishMatchesWire: [MissingFromRepublish, UnexpectedOnWire] extends [never, never]
     ? true

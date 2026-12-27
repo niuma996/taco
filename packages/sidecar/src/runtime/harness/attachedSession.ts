@@ -1,7 +1,7 @@
 import type { MemoryContextSource } from "../../memory/types.ts";
 /**
  * AttachedSession — binds one session to AgentHarness: forwards event/error, wraps prompt/steer/abort/setModel, delegates compaction to CompactionController and usage to ContextInfoService.
- * Hook wiring in hookWiring.ts, event/bookkeeping in turnBookkeeping.ts, recovery in sessionRecovery.ts, tool convergence in toolsetRefresh.ts, reply/header checks in promptReply.ts & requestHeaders.ts. dispose() aborts harness and releases listeners/subscriptions.
+ * Hook wiring in hookWiring.ts, event/bookkeeping in turnBookkeeping.ts, recovery in sessionRecovery.ts, tool convergence in toolsetRefresh.ts, header checks in requestHeaders.ts. dispose() aborts harness and releases listeners/subscriptions.
  */
 
 import { EventEmitter } from "node:events";
@@ -60,6 +60,7 @@ import {
     CompactionController,
     type CompactionLifecycleEvent,
 } from "../compaction/compactionController.ts";
+import { TACO_COMPACTION_PROMPTS } from "../compaction/compactionSummarizer.ts";
 import { ContextInfoService } from "../compaction/contextInfoService.ts";
 import { PinOnceConsumer } from "../compaction/pinOnceConsumer.ts";
 import type { LiteScenario } from "../models/liteModel.ts";
@@ -79,12 +80,20 @@ import type {
     Session,
     ThinkingLevel,
 } from "../pi/types.ts";
-import { AgentHarness, laneConfig, NoActiveOperation, value } from "../pi/values.ts";
+import {
+    AgentHarness,
+    DEFAULT_TOOL_RESULT_CAP_SETTINGS,
+    isOperationReplyEntry,
+    laneConfig,
+    NoActiveOperation,
+    resolveOperationReplyEntry,
+    value,
+} from "../pi/values.ts";
 import { findBranchEntries, MAIN_BRANCH } from "../session/sessionBranch.ts";
 import { type RecoveryOutcome, resumeOpenOperations } from "../session/sessionRecovery.ts";
 import { TitleSummarizer } from "../session/titleSummarizer.ts";
 import { type DeferredToolRegistry, loadToolCandidate } from "./deferredToolRegistry.ts";
-import { isBusyError, toHarnessError, toTerminalError } from "./harnessErrors.ts";
+import { isBusyError, toHarnessError, toMaxTurnsError, toTerminalError } from "./harnessErrors.ts";
 import { wireHarnessHooks } from "./hookWiring.ts";
 import {
     type CancelQueuedKind,
@@ -94,11 +103,12 @@ import {
     type SteerEnqueueResult,
 } from "./laneQueue.ts";
 import {
+    acceptAndDrivePrompt,
     claimManagedOperation,
     executePromptOperation,
+    type PromptExecutionOptions,
     type PromptOperation,
 } from "./operationExecution.ts";
-import { resolveOperationTipEntry, resolvePromptReply } from "./promptReply.ts";
 import {
     ADD_TOOLS_TOOL_NAME,
     DefaultSessionToolController,
@@ -106,6 +116,7 @@ import {
     type SessionToolController,
 } from "./sessionToolController.ts";
 import { SessionToolState } from "./sessionToolState.ts";
+import { createToolResultSpiller } from "./toolResultSpill.ts";
 import {
     alignActiveTools,
     createToolsetRefresher,
@@ -405,13 +416,6 @@ export class AttachedSession extends EventEmitter {
      *  the workspace supplied no refresher (subagents, tests). */
     private applyToolsetRefresh?: () => Promise<void>;
     private agentToolState?: SessionToolState;
-    /**
-     * The system-prompt cell the harness thunk reads. A resume re-attaches to
-     * this mounted session without re-running create(), so a profile edited
-     * between runs pushes its rebuilt prompt through here — the same
-     * live-handle pattern as `subagentBudgetThunk`.
-     */
-    private systemPromptCell!: { current: string };
     /** Dynamic-tool controller; undefined when no toolRegistry is configured. */
     readonly toolController: SessionToolController | undefined;
     /**
@@ -524,9 +528,10 @@ export class AttachedSession extends EventEmitter {
      * setSystemPrompt — updates system prompt used to assemble turns (needed when resuming already-mounted session where AttachedSession.create didn't rerun after profile edit).
      * Comparison-guarded: prompt is model KV-cache prefix, unchanged profile must not miss cache.
      */
-    setSystemPrompt(prompt: string): void {
-        if (this.systemPromptCell.current === prompt) return;
-        this.systemPromptCell.current = prompt;
+    async setSystemPrompt(prompt: string): Promise<void> {
+        const current = await this.harness.getSystemPrompt(harnessContext);
+        if (current === prompt) return;
+        await this.harness.setSystemPrompt(prompt, harnessContext);
     }
 
     static async create(args: AttachedSessionOptions): Promise<AttachedSession> {
@@ -648,10 +653,6 @@ export class AttachedSession extends EventEmitter {
             toolController = controller;
         }
 
-        // Mutable so the per-turn refresh — or a resume's rebuilt prompt — can
-        // swap it; read through the thunk handed to AgentHarness below.
-        const systemPromptCell = { current: args.systemPrompt };
-
         // `AgentHarness.create` restores suspended operations off the session,
         // so it is async and may report work that was interrupted mid-run by a
         // previous daemon exit.
@@ -661,13 +662,15 @@ export class AttachedSession extends EventEmitter {
                 models: args.models,
                 model: args.model,
                 thinkingLevel: args.thinkingLevel ?? "off",
-                // A thunk, not the string: pi calls it while assembling each
-                // request, so a prompt rebuilt by refreshToolset (below) is
-                // picked up without having to mutate harness state. Falls back
-                // to the attach-time value when no refresher is wired.
-                systemPrompt: () => systemPromptCell.current,
+                systemPrompt: args.systemPrompt,
                 tools: initialTools,
                 resources: args.resources,
+                compactionPrompts: TACO_COMPACTION_PROMPTS,
+                compactionReasoningMode: "auto",
+                toolResultCap: {
+                    ...DEFAULT_TOOL_RESULT_CAP_SETTINGS,
+                    onTruncate: createToolResultSpiller(args.attachmentsDir),
+                },
                 streamOptions: await withTacoUserAgent(
                     args.streamOptions,
                     args.models,
@@ -742,13 +745,23 @@ export class AttachedSession extends EventEmitter {
         }
 
         // Every runtime change to the session's tools goes through this one
-        // queue — dynamic loading, the per-turn refresh and the realignment
-        // below. Definitions live on the harness, the active set on the lane.
+        // queue — dynamic loading, per-turn refresh, and attach realignment.
         const toolState = new SessionToolState({
             getTools: () => harness.getTools(harnessContext),
-            setTools: (tools) => harness.setTools([...tools], harnessContext),
             getActiveToolNames: () => lane.getActiveTools(harnessContext),
-            setActiveToolNames: (names) => lane.setActiveTools([...names], harnessContext),
+            commitConfiguration: (change) =>
+                harness.setToolConfiguration(
+                    {
+                        ...(change.tools !== undefined ? { tools: [...change.tools] } : {}),
+                        ...(change.systemPrompt !== undefined
+                            ? { systemPrompt: change.systemPrompt }
+                            : {}),
+                        ...(change.activeNames !== undefined
+                            ? { activeTools: { [MAIN_BRANCH]: [...change.activeNames] } }
+                            : {}),
+                    },
+                    harnessContext,
+                ),
         });
 
         // A denied deferred fs tool is not restored, while an always candidate
@@ -834,12 +847,10 @@ export class AttachedSession extends EventEmitter {
             getContextUsage: () => contextInfo.getContextUsage(),
             pinOnceConsumer,
             getSessionEntries: () => findBranchEntries(args.session),
-            getEntry: (id) => args.session.getEntry(id, harnessContext),
             // Publish the paired compaction lifecycle onto the same "event"
             // stream the harness feeds, so the push adapter's interlock sees a
-            // guaranteed start/end pair. The end signal carries `committed` —
-            // that, not a `session_compact` event, is how the push layer learns
-            // the compaction succeeded. pi 0.85 has no such event.
+            // guaranteed start/end pair carrying inline `compaction_end` figures
+            // (`committed` / classified `reason`).
             onLifecycle: (signal) => {
                 const event: CompactionLifecycleEvent =
                     signal.phase === "start"
@@ -884,10 +895,8 @@ export class AttachedSession extends EventEmitter {
         attached.agentToolState = toolState;
         attached.extensionSession = args.extensionSession;
         attached.subagentBudgetThunk = args.getSubagentBudget;
-        attached.systemPromptCell = systemPromptCell;
-        // Per-turn toolset convergence. Assigned here rather than threaded
-        // through the constructor (already 11 params); the workspace refresher
-        // also owns the prompt cell so the two can only move together. Policy
+        // Per-turn toolset convergence commits tools, active allowlist, and
+        // systemPrompt atomically through `harness.setToolConfiguration`. Policy
         // pruning runs for subagents too: their workspace set is deliberately
         // not refreshed, but a loaded dynamic file tool must still be hidden on
         // the next turn after an IM policy revocation.
@@ -899,9 +908,6 @@ export class AttachedSession extends EventEmitter {
                       systemPrompt: args.systemPrompt,
                   },
                   refresh: args.refreshToolset,
-                  setSystemPrompt: (prompt) => {
-                      systemPromptCell.current = prompt;
-                  },
               })
             : undefined;
         attached.applyToolsetRefresh = async () => {
@@ -1236,10 +1242,11 @@ export class AttachedSession extends EventEmitter {
         uiLocale?: SupportedLocale,
         signal?: AbortSignal,
         operation?: PromptOperation,
+        options?: PromptExecutionOptions,
     ): Promise<ProtocolAgentMessage> {
         let admitted = true;
         try {
-            return await this.executePrompt(text, images, uiLocale, signal, operation);
+            return await this.executePrompt(text, images, uiLocale, signal, operation, options);
         } catch (error) {
             admitted = !isBusyError(error);
             throw error;
@@ -1254,6 +1261,7 @@ export class AttachedSession extends EventEmitter {
         uiLocale?: SupportedLocale,
         signal?: AbortSignal,
         operation?: PromptOperation,
+        options?: PromptExecutionOptions,
     ): Promise<ProtocolAgentMessage> {
         if (uiLocale !== undefined) {
             this.uiLocale = uiLocale;
@@ -1271,6 +1279,9 @@ export class AttachedSession extends EventEmitter {
         const managed = claimManagedOperation(this.session.metadata.id);
         const identity = operation ?? managed;
         const context = signal ? contextFor(signal) : harnessContext;
+        const useDirectAccept =
+            !identity &&
+            (options?.maxTurns !== undefined || Boolean(options?.abortOnSignal && signal));
         const result = identity
             ? {
                   ok: true as const,
@@ -1281,9 +1292,12 @@ export class AttachedSession extends EventEmitter {
                       images,
                       context,
                       managed,
+                      options,
                   ),
               }
-            : await this.lane.prompt(text, images, context);
+            : useDirectAccept
+              ? await acceptAndDrivePrompt(this.lane, text, images, context, options)
+              : await this.lane.prompt(text, images, context);
         if (!result.ok) throw toHarnessError("session.prompt", result.error);
 
         if (result.value.status === "suspended") {
@@ -1304,15 +1318,15 @@ export class AttachedSession extends EventEmitter {
             throw toTerminalError("session.prompt", result.value);
         }
 
-        const entry = await resolveOperationTipEntry(
-            this.session,
-            result.value.tipId,
-            result.value.fromTipId,
-            harnessContext,
-        );
-        const reply = entry?.type === "message" ? entry.message : undefined;
+        // Check maxTurnsReached before resolving the reply entry: a capped run
+        // can stop right after a tool batch whose branch tip is a toolResult.
+        if (result.value.maxTurnsReached === true) {
+            throw toMaxTurnsError("session.prompt", result.value.operationId);
+        }
 
-        if (resolvePromptReply(reply, entry) === "reject") {
+        const entry = await resolveOperationReplyEntry(this.session, result.value, harnessContext);
+        if (!isOperationReplyEntry(entry)) {
+            const reply = entry?.type === "message" ? entry.message : undefined;
             const detail =
                 reply !== undefined
                     ? `role=${String((reply as { role?: unknown }).role)}`
@@ -1326,7 +1340,7 @@ export class AttachedSession extends EventEmitter {
         // bridges the two. It is a plain cast, not a double one: the protocol's
         // `stopReason` now covers pi's whole `StopReason` union, so the two
         // shapes no longer structurally disagree.
-        return reply as ProtocolAgentMessage;
+        return entry.message as ProtocolAgentMessage;
     }
 
     /**
@@ -1450,12 +1464,9 @@ export class AttachedSession extends EventEmitter {
 
     async getOperationText(operationId: string): Promise<string> {
         const outcome = await this.getOperationResult(operationId);
-        const entry = await resolveOperationTipEntry(
-            this.session,
-            outcome?.tipId,
-            outcome?.fromTipId,
-            harnessContext,
-        );
+        const entry = outcome
+            ? await resolveOperationReplyEntry(this.session, outcome, harnessContext)
+            : undefined;
         return entry?.type === "message" && entry.message.role === "assistant"
             ? textBlocks(entry.message.content).join("\n")
             : "";
@@ -1474,41 +1485,14 @@ export class AttachedSession extends EventEmitter {
     }
 
     async interruptAndSendQueued(entryIds: readonly string[]): Promise<boolean> {
-        const { current } = await this.lane.inspectExecution(harnessContext);
-        if (current?.kind !== "run" || current.status === "aborting") return false;
-
-        const requested = await this.lane.requestAbort(current.id, harnessContext, {
-            queuedSteerIds: entryIds,
-        });
-        if (!requested.ok) {
-            if (requested.error._tag === "OperationMismatch") return false;
-            throw toHarnessError("session.interruptAndSendQueued", requested.error);
+        const promoted = await this.lane.interruptAndPromoteSteer(entryIds, harnessContext);
+        if (!promoted.ok) {
+            throw toHarnessError("session.interruptAndSendQueued", promoted.error);
         }
-        if (!requested.value.newlyRequested) return false;
-
-        const settled = await this.lane.drive({ operationId: current.id }, harnessContext);
-        if (!settled.ok) {
-            if (settled.error._tag === "OperationMismatch") return false;
-            throw toHarnessError("session.interruptAndSendQueued", settled.error);
-        }
-        if (settled.value.kind !== "settled" || settled.value.outcome.status !== "aborted")
-            return false;
+        if (!promoted.value.promoted) return false;
         this.compactionController.cancelAutoCompaction();
 
-        const admitted = await this.lane.accept(
-            {
-                kind: "prompt",
-                prompt: [],
-                queuedSteer: { entryIds, afterOperationId: current.id },
-            },
-            harnessContext,
-        );
-        if (!admitted.ok) {
-            if (admitted.error._tag === "InvalidMessage") return false;
-            throw toHarnessError("session.interruptAndSendQueued", admitted.error);
-        }
-
-        const operationId = admitted.value.operationId;
+        const operationId = promoted.value.admission.operationId;
         void this.lane
             .drive({ operationId, waitForRetry: true }, harnessContext)
             .then((result) => {

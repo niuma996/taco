@@ -41,9 +41,13 @@ minimumReleaseAgeExclude:
   # pi-harness 0.4.0 was published less than 24h before this upgrade landed.
   # Drop this entry once that version is older.
   - '@taco-ai/pi-harness@0.4.0'
-  # pi-harness 0.4.1 was published less than 24h before this upgrade landed.
-  # Drop this entry once that version is older.
-  - '@taco-ai/pi-harness@0.4.1'
+  # pi-harness 0.5.0 and the Pi 1.12.0 peer set were published less than 24h
+  # before this upgrade landed. Drop these entries once those versions are older.
+  - '@taco-ai/pi-harness@0.5.0'
+  - '@earendil-works/chord@1.12.0'
+  - '@earendil-works/pi-ai@1.12.0'
+  - '@earendil-works/pi-schema@1.12.0'
+  - '@earendil-works/pi-telemetry@1.12.0'
 peerDependencyRules:
   ignoreMissing:
     - "@earendil-works/*"

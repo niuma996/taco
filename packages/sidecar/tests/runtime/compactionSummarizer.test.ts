@@ -3,14 +3,9 @@ import { describe, it } from "node:test";
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import { harnessContext } from "../../src/lib/harnessContext.ts";
 import {
-    addUsage,
-    estimateCjkAwareStringTokens,
-    MAX_TOOL_RESULT_CHARS_FOR_SUMMARY,
-    resolveSummaryReasoning,
+    NO_MESSAGES_TO_SUMMARIZE,
     type SummaryRequester,
-    splitMessagesIntoChunks,
     summarizeCompaction,
-    truncateOversizedToolResults,
 } from "../../src/runtime/compaction/compactionSummarizer.ts";
 import type {
     AgentMessage,
@@ -19,9 +14,8 @@ import type {
     Models,
 } from "../../src/runtime/pi/types.ts";
 import {
-    convertToLlm,
+    estimateCjkAwareTextTokens,
     InMemoryTelemetryContext,
-    serializeConversation,
     withTelemetryContext,
 } from "../../src/runtime/pi/values.ts";
 
@@ -82,114 +76,40 @@ function basePrep(overrides: Partial<CompactionPreparation> = {}): CompactionPre
     };
 }
 
-describe("truncateOversizedToolResults", () => {
-    it("head+tail truncates oversized toolResult within 2000 chars so serializeConversation preserves both ends", () => {
-        const bigTool = toolResultMsg(`HEAD_${"a".repeat(20_000)}_TAIL`);
-        const bigUser = textMsg("user", "u".repeat(20_000));
-        const out = truncateOversizedToolResults([bigUser, bigTool]);
-
-        const userText = (out[0] as { content: Array<{ text: string }> }).content[0]?.text ?? "";
-        const toolText = (out[1] as { content: Array<{ text: string }> }).content[0]?.text ?? "";
-
-        assert.equal(userText.length, 20_000, "non-toolResult messages must not be truncated");
-        assert.ok(
-            toolText.length <= MAX_TOOL_RESULT_CHARS_FOR_SUMMARY,
-            `expected <= ${MAX_TOOL_RESULT_CHARS_FOR_SUMMARY} chars, got ${toolText.length}`,
-        );
-        assert.ok(toolText.startsWith("HEAD_"));
-        assert.ok(toolText.endsWith("_TAIL"));
-        assert.match(toolText, /truncated \d+ chars/);
-
-        // Verify serializeConversation does not re-slice and drop the tail.
-        const serialized = serializeConversation(convertToLlm([out[1] as AgentMessage]));
-        assert.ok(serialized.includes("HEAD_"));
-        assert.ok(serialized.includes("_TAIL"));
-    });
-});
-
-describe("CJK-aware token estimation and chunking", () => {
+describe("CJK-aware token estimation", () => {
     it("weights CJK characters much higher than ASCII", () => {
-        const ascii = estimateCjkAwareStringTokens("a".repeat(100));
-        const cjk = estimateCjkAwareStringTokens("中".repeat(100));
+        const ascii = estimateCjkAwareTextTokens("a".repeat(100));
+        const cjk = estimateCjkAwareTextTokens("中".repeat(100));
         assert.equal(ascii, 25);
         assert.equal(cjk, 125);
-    });
-
-    it("splits oversized message lists into chunks within budget", () => {
-        const msgs = [
-            textMsg("user", "中".repeat(500)),
-            textMsg("assistant", "中".repeat(500)),
-            textMsg("user", "中".repeat(500)),
-        ];
-        const chunks = splitMessagesIntoChunks(msgs, 700);
-        assert.equal(chunks.length, 3);
-    });
-
-    it("counts non-content messages like branchSummary and bashExecution in chunk budgeting", () => {
-        const branchSummary = {
-            role: "branchSummary",
-            summary: "中".repeat(500),
-            fromId: "e1",
-            timestamp: 1,
-        } as unknown as AgentMessage;
-        const bashExec = {
-            role: "bashExecution",
-            command: "echo hi",
-            output: "中".repeat(500),
-            exitCode: 0,
-            cancelled: false,
-            truncated: false,
-            timestamp: 2,
-        } as unknown as AgentMessage;
-        const chunks = splitMessagesIntoChunks([branchSummary, bashExec], 700);
-        assert.equal(chunks.length, 2, "non-content messages must not be counted as 0 tokens");
-    });
-});
-
-describe("addUsage", () => {
-    it("preserves cacheWrite1h and reasoning breakdowns when aggregating usage", () => {
-        const left: Usage = {
-            ...fakeUsage(100, 40),
-            cacheWrite1h: 25,
-            reasoning: 15,
-        };
-        const right: Usage = {
-            ...fakeUsage(80, 30),
-            cacheWrite1h: 10,
-            reasoning: 20,
-        };
-        const merged = addUsage(left, right);
-        assert.equal(merged.cacheWrite1h, 35);
-        assert.equal(merged.reasoning, 35);
-        assert.equal(merged.totalTokens, 250);
-    });
-});
-
-describe("resolveSummaryReasoning", () => {
-    it("omits reasoning for non-reasoning and standard disable-capable reasoning models", () => {
-        assert.equal(resolveSummaryReasoning({ reasoning: false } as Model<never>), undefined);
-        assert.equal(resolveSummaryReasoning({ reasoning: true } as Model<never>), undefined);
-    });
-
-    it("caps reasoning to low for adaptive-only or supportsThinkingOff=false models", () => {
-        assert.equal(
-            resolveSummaryReasoning({
-                reasoning: true,
-                thinkingLevelMap: { off: null },
-            } as unknown as Model<never>),
-            "low",
-        );
-        assert.equal(
-            resolveSummaryReasoning({
-                reasoning: true,
-                compat: { forceAdaptiveThinking: true },
-            } as unknown as Model<never>),
-            "low",
-        );
     });
 });
 
 describe("summarizeCompaction", () => {
+    it("returns NO_MESSAGES_TO_SUMMARIZE when both message pools are empty", async () => {
+        const model = {
+            id: "claude",
+            reasoning: false,
+            contextWindow: 128_000,
+            maxTokens: 4_096,
+        } as unknown as Model<never>;
+
+        const res = await summarizeCompaction(
+            basePrep({ messagesToSummarize: [], turnPrefixMessages: [] }),
+            {} as Models,
+            model,
+            undefined,
+            undefined,
+            harnessContext,
+            async () => {
+                throw new Error("must not call requester");
+            },
+        );
+        assert.equal(res.ok, false);
+        if (res.ok) return;
+        assert.equal(res.error.message, NO_MESSAGES_TO_SUMMARIZE);
+    });
+
     it("runs rolling chunked summarization when history exceeds model chunk budget", async () => {
         const prompts: string[] = [];
         let call = 0;
@@ -337,9 +257,6 @@ describe("summarizeCompaction", () => {
             return fakeResponse("single-shot-summary");
         };
 
-        // 10 huge ASCII toolResults (50k chars each raw): after 2k-char truncation
-        // each serializes to ~500 tokens (~5k total), comfortably inside the 12k
-        // chunk budget of a 20k window → must stay 1 single LLM call.
         const msgs = Array.from({ length: 10 }, (_, i) =>
             toolResultMsg(`HEAD_${i}_${"x".repeat(50_000)}_TAIL_${i}`),
         );
@@ -362,6 +279,44 @@ describe("summarizeCompaction", () => {
 
         assert.equal(res.ok, true);
         assert.equal(calls, 1, "truncated toolResults should fit in 1 summarization request");
+    });
+
+    it("preserves cacheWrite1h and reasoning usage breakdowns across chunked summaries", async () => {
+        let call = 0;
+        const requester: SummaryRequester = async () => {
+            call++;
+            const response = fakeResponse(`chunk-${call}`, 100, 40);
+            response.usage.cacheWrite1h = call === 1 ? 25 : 10;
+            response.usage.reasoning = call === 1 ? 15 : 20;
+            return response;
+        };
+
+        const prep = basePrep({
+            messagesToSummarize: [
+                textMsg("user", "中".repeat(8_000)),
+                textMsg("assistant", "答".repeat(8_000)),
+            ],
+        });
+        const model = {
+            id: "claude",
+            reasoning: false,
+            contextWindow: 15_000,
+            maxTokens: 4_096,
+        } as unknown as Model<never>;
+
+        const res = await summarizeCompaction(
+            prep,
+            {} as Models,
+            model,
+            undefined,
+            undefined,
+            harnessContext,
+            requester,
+        );
+        assert.equal(res.ok, true);
+        if (!res.ok) return;
+        assert.equal(res.value.usage?.cacheWrite1h, 35);
+        assert.equal(res.value.usage?.reasoning, 35);
     });
 
     it("wraps summary requests in a pi.harness.model_request telemetry span and forwards telemetry", async () => {

@@ -14,7 +14,6 @@ import {
     recordPromptCacheFingerprint,
     resetPromptCacheFingerprints,
 } from "../../src/runtime/harness/promptCacheFingerprint.ts";
-import { capToolResult } from "../../src/runtime/harness/toolResultCap.ts";
 import type {
     AgentLane,
     AgentMessage,
@@ -25,6 +24,11 @@ import type {
     Session,
     TextContent,
 } from "../../src/runtime/pi/types.ts";
+import {
+    AgentHarness,
+    DEFAULT_TOOL_RESULT_CAP_SETTINGS,
+    MemorySessionRepo,
+} from "../../src/runtime/pi/values.ts";
 import { sidecarVersion } from "../../src/runtime/runtimeResources.ts";
 import { MAIN_BRANCH } from "../../src/runtime/session/sessionBranch.ts";
 import { cleanTitle, TitleSummarizer } from "../../src/runtime/session/titleSummarizer.ts";
@@ -702,88 +706,185 @@ describe("promptCacheFingerprint", () => {
     });
 });
 
-describe("toolResultCap", () => {
+describe("toolResultCap (harness integration)", () => {
     type Part = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
     function textOf(parts: readonly Part[] | undefined): string {
         return (parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join("");
     }
 
-    describe("capToolResult", () => {
-        it("leaves a result under the cap untouched", () => {
-            assert.equal(
-                capToolResult({ content: [{ type: "text", text: "ok" }] }, 100),
-                undefined,
-            );
-        });
+    it("lets after_tool hooks inspect full output and spills full output on truncation before persistence", async () => {
+        const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const { join } = await import("node:path");
+        const { createModels } = await import("@earendil-works/pi-ai/compat");
+        const { fauxAssistantMessage, fauxProvider, fauxText } = await import(
+            "@earendil-works/pi-ai/providers/faux"
+        );
+        const { Type } = await import("typebox");
+        const { createToolResultSpiller } = await import(
+            "../../src/runtime/harness/toolResultSpill.ts"
+        );
 
-        it("keeps head and tail of an oversized result within the cap", () => {
-            const text = `HEAD${"x".repeat(50_000)}TAIL`;
-            const patch = capToolResult({ content: [{ type: "text", text }] }, 10_000);
-            const out = textOf(patch?.content as Part[]);
-            assert.ok(out.startsWith("HEAD"));
-            assert.ok(out.endsWith("TAIL"));
-            assert.match(out, /chars omitted/);
-            // The marker adds a short fixed overhead on top of the kept budget.
-            assert.ok(out.length < 10_300, `got ${out.length}`);
-        });
+        const attachmentsDir = mkdtempSync(join(tmpdir(), "taco-spill-"));
+        const rawOutput = `HEAD_${"x".repeat(150_000)}_TAIL`;
+        const bigTool = {
+            name: "big",
+            label: "big",
+            description: "returns oversized output",
+            parameters: Type.Object({}),
+            execute: async () => ({
+                content: [{ type: "text" as const, text: rawOutput }],
+                details: {},
+            }),
+        };
+        const faux = fauxProvider({ provider: "faux", tokensPerSecond: 0 } as never);
+        faux.setResponses([
+            fauxAssistantMessage([{ type: "toolCall", id: "tc-big", name: "big", arguments: {} }]),
+            fauxAssistantMessage([fauxText("done")]),
+        ] as never);
+        const models = createModels();
+        models.setProvider(faux.provider);
 
-        it("keeps a small header part whole while clipping the large body", () => {
-            const header = "exit code: 1";
-            const body = "y".repeat(200_000);
-            const patch = capToolResult(
-                {
-                    content: [
-                        { type: "text", text: header },
-                        { type: "text", text: body },
-                    ],
+        const repo = new MemorySessionRepo();
+        const session = await repo.create({}, harnessContext);
+        const { harness } = await AgentHarness.create(
+            {
+                session,
+                models,
+                model: faux.getModel(),
+                thinkingLevel: "off",
+                systemPrompt: "test",
+                tools: [bigTool] as never,
+                resources: {},
+                toolResultCap: {
+                    ...DEFAULT_TOOL_RESULT_CAP_SETTINGS,
+                    onTruncate: createToolResultSpiller(attachmentsDir),
                 },
-                10_000,
-            );
-            const parts = patch?.content as Part[];
-            assert.equal(parts[0].type === "text" && parts[0].text, header);
-            assert.ok(textOf(parts).length < 10_500);
+            },
+            harnessContext,
+        );
+
+        let seenByHookLength = -1;
+        harness.hooks.on("after_tool", (event) => {
+            seenByHookLength = textOf(event.content as Part[]).length;
+            return undefined;
         });
 
-        it("passes image parts through", () => {
-            const image: Part = { type: "image", data: "AAAA", mimeType: "image/png" };
-            const patch = capToolResult(
-                { content: [image, { type: "text", text: "z".repeat(5_000) }] },
-                1_000,
-            );
-            assert.deepEqual((patch?.content as Part[])[0], image);
-        });
-
-        it("caps CJK output by weighted token budget and preserves surrogate pairs", () => {
-            const text = `头${"中".repeat(29_998)}尾`;
-            const patch = capToolResult({ content: [{ type: "text", text }] });
-            assert.ok(patch !== undefined);
-            const out = textOf(patch.content as Part[]);
-            assert.ok(out.startsWith("头"));
-            assert.ok(out.endsWith("尾"));
-            assert.match(out, /chars omitted/);
-            assert.ok(out.length < 21_000, `expected CJK cap near 20k chars, got ${out.length}`);
-
-            const emojiText = "😀".repeat(2_000);
-            const emojiPatch = capToolResult(
-                { content: [{ type: "text", text: emojiText }] },
-                1_000,
-            );
-            assert.ok(emojiPatch !== undefined);
-            const emojiOut = textOf(emojiPatch.content as Part[]);
-            assert.equal(emojiOut.includes("\uFFFD"), false);
+        try {
+            const lane = await harness.lane(MAIN_BRANCH, { createAt: null }, harnessContext);
+            const result = await lane.prompt("run big", undefined, harnessContext);
+            assert.equal(result.ok, true);
             assert.equal(
-                /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
-                    emojiOut,
-                ),
-                false,
-                "must not leave lone UTF-16 surrogates",
+                seenByHookLength,
+                rawOutput.length,
+                "after_tool hook must observe the full uncapped tool output",
             );
-        });
+
+            const spillPath = join(attachmentsDir, "tool-output", "tc-big.txt");
+            assert.equal(readFileSync(spillPath, "utf8"), rawOutput);
+
+            const entries = await session.findEntries({ type: "message" } as never, harnessContext);
+            const toolEntry = entries.find(
+                (entry) => entry.type === "message" && entry.message.role === "toolResult",
+            );
+            assert.ok(
+                toolEntry &&
+                    toolEntry.type === "message" &&
+                    toolEntry.message.role === "toolResult",
+                "expected persisted toolResult",
+            );
+            const persisted = textOf(toolEntry.message.content as Part[]);
+            assert.match(persisted, /chars omitted/);
+            assert.ok(
+                persisted.includes(spillPath),
+                "persisted toolResult must reference spill path",
+            );
+            assert.ok(
+                persisted.length < 101_000,
+                `expected capped output, got ${persisted.length}`,
+            );
+        } finally {
+            await harness.close(harnessContext);
+            await session.close(harnessContext);
+            rmSync(attachmentsDir, { recursive: true, force: true });
+        }
     });
 
-    describe("wireHarnessHooks — tool result cap", () => {
-        it("registers the cap after extension tool_result hooks", async () => {
+    it("writes owner-only permissions, avoids prefix collisions, and enforces per-session spill quota", async () => {
+        const { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } =
+            await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const { join } = await import("node:path");
+        const { createToolResultSpiller } = await import(
+            "../../src/runtime/harness/toolResultSpill.ts"
+        );
+
+        const attachmentsDir = mkdtempSync(join(tmpdir(), "taco-spill-hardened-"));
+        try {
+            const makeEvent = (toolCallId: string, text: string) => ({
+                lane: MAIN_BRANCH,
+                runId: "run-spill-test",
+                toolName: "shell",
+                toolCallId,
+                originalContent: [{ type: "text" as const, text }],
+                cappedContent: [{ type: "text" as const, text: text.slice(0, 10) }],
+                originalChars: text.length,
+                originalWeightedChars: text.length,
+                cappedChars: 10,
+                originalEstimatedTokens: Math.ceil(text.length / 4),
+                cappedEstimatedTokens: 3,
+            });
+
+            const spill = createToolResultSpiller(attachmentsDir, { maxBytesPerSession: 250 });
+            const sharedPrefix = "a".repeat(80);
+            const id1 = `${sharedPrefix}-one`;
+            const id2 = `${sharedPrefix}-two`;
+            const id3 = `${sharedPrefix}-three`;
+
+            const eff1 = await spill(makeEvent(id1, "1".repeat(100)));
+            assert.ok(eff1?.note);
+            const spillDir = join(attachmentsDir, "tool-output");
+            const files1 = readdirSync(spillDir);
+            assert.equal(files1.length, 1);
+            const file1Path = join(spillDir, files1[0] as string);
+            utimesSync(file1Path, new Date(1_000), new Date(1_000));
+
+            if (process.platform !== "win32") {
+                assert.equal(statSync(spillDir).mode & 0o777, 0o700);
+                assert.equal(statSync(file1Path).mode & 0o777, 0o600);
+            }
+
+            const eff2 = await spill(makeEvent(id2, "2".repeat(100)));
+            assert.ok(eff2?.note);
+            const files2 = readdirSync(spillDir);
+            assert.equal(files2.length, 2, "long ids sharing an 80-char prefix must not collide");
+            const file2Name = files2.find((name) => name !== files1[0]);
+            assert.ok(file2Name);
+            const file2Path = join(spillDir, file2Name);
+            assert.equal(readFileSync(file1Path, "utf8"), "1".repeat(100));
+            assert.equal(readFileSync(file2Path, "utf8"), "2".repeat(100));
+            utimesSync(file2Path, new Date(2_000), new Date(2_000));
+
+            // Adding 100 more bytes exceeds the 250-byte session budget, evicting the oldest file.
+            const eff3 = await spill(makeEvent(id3, "3".repeat(100)));
+            assert.ok(eff3?.note);
+            const files3 = readdirSync(spillDir);
+            assert.equal(files3.length, 2);
+            assert.ok(!files3.includes(files1[0] as string), "oldest spill file must be evicted");
+            assert.ok(files3.includes(file2Name));
+
+            // A single output exceeding the entire budget is skipped without creating a new file.
+            const oversized = await spill(makeEvent("oversized", "x".repeat(300)));
+            assert.equal(oversized, undefined);
+            assert.deepEqual(readdirSync(spillDir).sort(), files3.sort());
+        } finally {
+            rmSync(attachmentsDir, { recursive: true, force: true });
+        }
+    });
+
+    describe("wireHarnessHooks — tool result cap delegated to harness", () => {
+        it("does not register a redundant capping after_tool hook", async () => {
             const { createModels } = await import("@earendil-works/pi-ai/compat");
             const { wireHarnessHooks } = await import("../../src/runtime/harness/hookWiring.ts");
             type AfterTool = (event: Record<string, unknown>) => Promise<unknown>;
@@ -796,7 +897,6 @@ describe("toolResultCap", () => {
                     },
                 },
             };
-            // An extension that inflates the result: the cap must still have the last word.
             const inflate = () => ({
                 content: [{ type: "text" as const, text: "w".repeat(500_000) }],
             });
@@ -817,7 +917,8 @@ describe("toolResultCap", () => {
                 const patch = (await handler(current)) as { content?: unknown } | undefined;
                 if (patch?.content !== undefined) current = { ...current, content: patch.content };
             }
-            assert.ok(textOf(current.content as Part[]).length < 101_000);
+            // Capping now runs inside pi-harness after all after_tool hooks.
+            assert.equal(textOf(current.content as Part[]).length, 500_000);
         });
 
         it("wires after_response diagnostics without throwing or mutating responses", async () => {

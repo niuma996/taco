@@ -8,10 +8,14 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { createModels } from "@earendil-works/pi-ai/compat";
+import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import type { AgentTool } from "@taco-ai/pi-harness";
 import { asSessionId, type SessionId } from "@taco-ai/protocol";
+import { Type } from "typebox";
 import type { ImWorkspacePolicy } from "../../src/channels/imWorkspacePolicy.ts";
 import type { WorkspaceExtensionSet } from "../../src/extensions/index.ts";
+import { harnessContext } from "../../src/lib/harnessContext.ts";
 import { PermissionBroker } from "../../src/permissions/permissionBroker.ts";
 import { createPlanModeState, NoopPlanPushAdapter } from "../../src/plan/planMode.ts";
 import {
@@ -23,6 +27,8 @@ import {
 import { cancelLaneQueued, enqueueLaneMessage } from "../../src/runtime/harness/laneQueue.ts";
 import { NodeExecutionEnv } from "../../src/runtime/pi/node.ts";
 import type { AgentLane } from "../../src/runtime/pi/types.ts";
+import { AgentHarness, MemorySessionRepo } from "../../src/runtime/pi/values.ts";
+import { MAIN_BRANCH } from "../../src/runtime/session/sessionBranch.ts";
 import type { SessionTaskState } from "../../src/runtime/session/sessionTaskState.ts";
 import {
     createWorkspaceToolBuilder,
@@ -259,16 +265,18 @@ describe("laneQueue", () => {
     ): { lane: AgentLane; calls: RecordedEnqueue[] } {
         const calls: RecordedEnqueue[] = [];
         const write = async (method: "steer" | "followUp", text: string) => {
+            if (currentKind !== "run")
+                return { ok: true as const, value: { queued: false as const } };
             calls.push({ method, text });
             if (opts.failWith !== undefined) return { ok: false as const, error: opts.failWith };
-            return { ok: true as const, value: { entryId: opts.entryId ?? "entry-1" } };
+            return {
+                ok: true as const,
+                value: { queued: true as const, entryId: opts.entryId ?? "entry-1" },
+            };
         };
         const lane = {
-            inspectExecution: async () => ({
-                current: currentKind === null ? null : { id: "op-1", kind: currentKind },
-            }),
-            steer: (text: string) => write("steer", text),
-            followUp: (text: string) => write("followUp", text),
+            steerIfRunning: (text: string) => write("steer", text),
+            followUpIfRunning: (text: string) => write("followUp", text),
         } as unknown as AgentLane;
         return { lane, calls };
     }
@@ -325,6 +333,111 @@ describe("laneQueue", () => {
                 cancelQueued: async () => ({ ok: false as const, error: new Error("closed") }),
             } as unknown as AgentLane;
             await assert.rejects(() => cancelLaneQueued(lane, "entry-1"));
+        });
+    });
+
+    describe("enqueueLaneMessage — real AgentLane concurrency", () => {
+        it("returns idle when idle, queues steer during active tool run, and returns idle during compaction", async () => {
+            let releaseTool!: () => void;
+            let enteredTool!: () => void;
+            const toolEntered = new Promise<void>((r) => {
+                enteredTool = r;
+            });
+            const toolGate = new Promise<void>((r) => {
+                releaseTool = r;
+            });
+            let releaseCompact!: () => void;
+            let enteredCompact!: () => void;
+            const compactEntered = new Promise<void>((r) => {
+                enteredCompact = r;
+            });
+            const compactGate = new Promise<void>((r) => {
+                releaseCompact = r;
+            });
+
+            const pauseTool = {
+                name: "pause",
+                label: "pause",
+                description: "blocks until released",
+                parameters: Type.Object({}),
+                execute: async () => {
+                    enteredTool();
+                    await toolGate;
+                    return { content: [{ type: "text" as const, text: "ok" }], details: {} };
+                },
+            };
+            const faux = fauxProvider({ provider: "faux", tokensPerSecond: 0 } as never);
+            faux.setResponses([
+                fauxAssistantMessage([
+                    { type: "toolCall", id: "tc-p", name: "pause", arguments: {} },
+                ]),
+                fauxAssistantMessage([fauxText("after steer")]),
+            ] as never);
+            const models = createModels();
+            models.setProvider(faux.provider);
+
+            const repo = new MemorySessionRepo();
+            const session = await repo.create({}, harnessContext);
+            const { harness } = await AgentHarness.create(
+                {
+                    session,
+                    models,
+                    model: faux.getModel(),
+                    thinkingLevel: "off",
+                    systemPrompt: "test",
+                    tools: [pauseTool] as never,
+                    resources: {},
+                },
+                harnessContext,
+            );
+            harness.hooks.on("before_compaction", async () => {
+                enteredCompact();
+                await compactGate;
+                return { decline: true as const };
+            });
+
+            let runPromise: Promise<unknown> | undefined;
+            let compactPromise: Promise<unknown> | undefined;
+            try {
+                const lane = await harness.lane(MAIN_BRANCH, { createAt: null }, harnessContext);
+
+                // 1) Idle lane -> idle
+                assert.deepEqual(await enqueueLaneMessage(lane, "steer", "early"), {
+                    mode: "idle",
+                });
+
+                // 2) Active run blocked in tool -> queued
+                runPromise = lane.prompt("go", undefined, harnessContext);
+                await toolEntered;
+                const queued = await enqueueLaneMessage(lane, "steer", "redirect");
+                assert.equal(queued.mode, "queued");
+                releaseTool();
+                await runPromise;
+                runPromise = undefined;
+
+                // 3) Compaction occupying lane -> idle and leaves queue empty
+                compactPromise = lane.compact(undefined, harnessContext);
+                await compactEntered;
+                assert.deepEqual(await enqueueLaneMessage(lane, "steer", "during-compact"), {
+                    mode: "idle",
+                });
+                const watch = await lane.watch(harnessContext);
+                try {
+                    assert.equal(watch.snapshot.queues.length, 0);
+                } finally {
+                    watch.unsubscribe();
+                }
+                releaseCompact();
+                await compactPromise;
+                compactPromise = undefined;
+            } finally {
+                releaseTool();
+                releaseCompact();
+                await runPromise?.catch(() => undefined);
+                await compactPromise?.catch(() => undefined);
+                await harness.close(harnessContext);
+                await session.close(harnessContext);
+            }
         });
     });
 });

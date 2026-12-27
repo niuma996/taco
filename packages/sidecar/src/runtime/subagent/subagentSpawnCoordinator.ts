@@ -10,13 +10,9 @@ import type {
 import { harnessContext } from "../../lib/harnessContext.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import type { AgentMessage } from "../pi/types.ts";
-import { uuidv7 } from "../pi/values.ts";
+import { setValue, uuidv7 } from "../pi/values.ts";
 import { findBranchEntries, MAIN_BRANCH } from "../session/sessionBranch.ts";
-import {
-    readSessionFacts,
-    resolveParentDepth,
-    writeSessionFacts,
-} from "../session/sessionFacts.ts";
+import { readSessionFacts, resolveParentDepth, SESSION_FACTS } from "../session/sessionFacts.ts";
 import type { SessionRegistry } from "../session/sessionRegistry.ts";
 import type { AgentConversationRuntime } from "./agentConversationRuntime.ts";
 import type { AgentEngine, EngineRunRequest } from "./engines/types.ts";
@@ -139,8 +135,8 @@ export class SubagentSpawnCoordinator {
             await this.sessionRegistry.createSession(
                 asSessionId(childSessionId),
                 args.parentSessionId,
-                async (session) => {
-                    await writeSessionFacts(session, {
+                [
+                    setValue(SESSION_FACTS, {
                         kind: "subagent",
                         agentType: args.agentType,
                         parentSessionId: args.parentSessionId,
@@ -150,8 +146,8 @@ export class SubagentSpawnCoordinator {
                         ...(args.forkedContext !== undefined
                             ? { forkedContext: args.forkedContext }
                             : {}),
-                    });
-                },
+                    }),
+                ],
             );
         } catch (error) {
             return subagentStartupFailure(args, "create_session", error);

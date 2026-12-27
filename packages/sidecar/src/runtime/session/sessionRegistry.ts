@@ -6,7 +6,7 @@ import { createChatToAgentTool } from "../../tools/chatToAgent.ts";
 import { createListAgentSessionsTool } from "../../tools/listAgentSessions.ts";
 /**
  * SessionRegistry — session lifecycle/state per workspace: repo, attached map, facts cache; list/open/rename/getHistory/delete; attach/detach/attachChild (AgentSpawner); forwards session.* workspace events.
- * Not here: subagent spawn (AgentSpawner), model switching (ModelRegistry), JSONL scan (sessionMetadataReader), id-prefix lookup (sessionLookup).
+ * Not here: subagent spawn (AgentSpawner), model switching (ModelRegistry), JSONL scan (repo.inspect), id-prefix lookup (sessionLookup).
  */
 
 import { EventEmitter } from "node:events";
@@ -65,10 +65,16 @@ import type {
     PromptTemplate,
     Session,
     ThinkingLevel,
+    ValueSetWrite,
 } from "../pi/types.ts";
 import type { WorkspaceToolsBuilder } from "../toolAssembly.ts";
 import { findBranchEntries, findBranchTipId } from "./sessionBranch.ts";
-import { readSessionFacts, type SessionFacts, writeSessionFactsIfAbsent } from "./sessionFacts.ts";
+import {
+    readSessionFacts,
+    SESSION_FACTS,
+    type SessionFacts,
+    writeSessionFactsIfAbsent,
+} from "./sessionFacts.ts";
 import { SessionNotFoundError } from "./sessionLookup.ts";
 import {
     loadSessionMetadataIndex,
@@ -76,9 +82,8 @@ import {
     saveSessionMetadataIndex,
     sessionMetadataIndexPath,
 } from "./sessionMetadataIndex.ts";
-import { readSessionMetadataFromDisk } from "./sessionMetadataReader.ts";
 import { buildSessionTaskState, type SessionTaskState } from "./sessionTaskState.ts";
-import { type TitleSource, writeTitleSource } from "./sessionTitleSource.ts";
+import { SESSION_TITLE_SOURCE, type TitleSource, writeTitleSource } from "./sessionTitleSource.ts";
 
 const log = createLogger("sidecar.sessionRegistry");
 
@@ -658,16 +663,24 @@ export class SessionRegistry extends EventEmitter {
     async createSession(
         id: SessionId,
         parentSessionId: SessionId | undefined,
-        writeFacts: (session: Session) => Promise<void>,
+        /** Atomic initial values for production; callback overload kept for create-slot tests. */
+        initialValues?: readonly ValueSetWrite[] | ((session: Session) => Promise<void>),
     ): Promise<JsonlSessionMetadata> {
+        const atomicValues = Array.isArray(initialValues) ? initialValues : undefined;
+        const postCreate = typeof initialValues === "function" ? initialValues : undefined;
         const metadata = await this.withSlot(id, async () => {
             const session = await this.repo.create(
-                { id, cwd: this.sessionCwd, parentSessionId },
+                {
+                    id,
+                    cwd: this.sessionCwd,
+                    parentSessionId,
+                    ...(atomicValues !== undefined ? { initialValues: atomicValues } : {}),
+                },
                 harnessContext,
             );
             let metadata: JsonlSessionMetadata;
             try {
-                await writeFacts(session);
+                if (postCreate) await postCreate(session);
                 metadata = session.metadata;
             } finally {
                 // The handle owns pi's slot; a failed facts write must not
@@ -689,7 +702,11 @@ export class SessionRegistry extends EventEmitter {
             this.invalidateListCache();
             const meta = (await this.listSessions()).find((entry) => entry.id === sessionId);
             if (!meta) return false;
-            const { activityAt, messageCount } = await readSessionMetadataFromDisk(meta.path);
+            const { activityAt, messageCount = 0 } = await this.repo.inspect(
+                meta,
+                { includeMessageStats: true },
+                harnessContext,
+            );
             if (activityAt !== undefined || messageCount > 0) return false;
             await this.repo.delete(meta, harnessContext);
             this.createdMetadata.delete(asSessionId(meta.id));
@@ -930,8 +947,29 @@ export class SessionRegistry extends EventEmitter {
             this._titleSourceCache.set(sessionId, persisted.titleSource);
             return;
         }
-        const { name, facts, activityAt, titleSource, messageCount } =
-            await readSessionMetadataFromDisk(meta.path);
+        const inspected = await this.repo.inspect(
+            meta,
+            {
+                values: [SESSION_FACTS, SESSION_TITLE_SOURCE],
+                includeMessageStats: true,
+            },
+            harnessContext,
+        );
+        const name = inspected.name?.trim() || undefined;
+        const rawFacts = inspected.getValue(SESSION_FACTS);
+        const facts: SessionFacts =
+            rawFacts !== undefined && typeof rawFacts === "object" && rawFacts !== null
+                ? rawFacts
+                : {};
+        const rawTitleSource = inspected.getValue(SESSION_TITLE_SOURCE);
+        const titleSource: TitleSource | undefined =
+            rawTitleSource === "placeholder" ||
+            rawTitleSource === "summary" ||
+            rawTitleSource === "user"
+                ? rawTitleSource
+                : undefined;
+        const activityAt = inspected.activityAt;
+        const messageCount = inspected.messageCount ?? 0;
         this._nameCache.set(sessionId, name);
         this._factsCache.set(sessionId, facts);
         this._activityCache.set(sessionId, activityAt);
@@ -1184,7 +1222,7 @@ export class SessionRegistry extends EventEmitter {
         for (const attached of this.attached.values()) {
             try {
                 if (patch.systemPrompt !== undefined) {
-                    attached.setSystemPrompt(patch.systemPrompt);
+                    await attached.setSystemPrompt(patch.systemPrompt);
                 }
                 if (
                     patch.thinkingLevel !== undefined &&
@@ -1253,7 +1291,7 @@ export class SessionRegistry extends EventEmitter {
             // were wired at create time, so any run-scoped control the caller
             // brought must be pushed onto the live handle or it is ignored.
             if (systemPrompt !== undefined) {
-                attached.setSystemPrompt(systemPrompt);
+                await attached.setSystemPrompt(systemPrompt);
             }
             if (opts.toolLoadPolicy !== undefined) {
                 await attached.setToolLoadPolicy(opts.toolLoadPolicy);

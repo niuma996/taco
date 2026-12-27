@@ -3,17 +3,46 @@
  * Append-only file scan intentionally includes compacted-away and abandoned-branch entries (user did ask them).
  */
 
-import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import * as readline from "node:readline";
+import { dirname } from "node:path";
+import { harnessContext } from "../../lib/harnessContext.ts";
 import { applyTuiVisibilityToContent } from "../../tags/index.ts";
+import { NodeExecutionEnv } from "../pi/node.ts";
 import type { ImageContent, TextContent } from "../pi/types.ts";
-import { messageTimestamp } from "./sessionMetadataReader.ts";
+import { scanJsonlSessionMessages } from "../pi/values.ts";
 
 export interface UserQuestion {
     /** Epoch milliseconds. */
     readonly at: number;
     readonly text: string;
+}
+
+function parseMessageTimestamp(record: {
+    type?: unknown;
+    timestamp?: unknown;
+}): number | undefined {
+    if (record.type !== "message") return undefined;
+    const raw = record.timestamp;
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+    if (typeof raw === "string") {
+        const parsed = Date.parse(raw);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return undefined;
+}
+
+function visibleUserText(content: unknown): string | undefined {
+    if (typeof content !== "string" && !Array.isArray(content)) return undefined;
+    const visible = applyTuiVisibilityToContent(content as string | (TextContent | ImageContent)[]);
+    const text = (
+        typeof visible === "string"
+            ? visible
+            : visible
+                  .filter((b): b is TextContent => b.type === "text" && typeof b.text === "string")
+                  .map((b) => b.text)
+                  .join("\n")
+    ).trim();
+    return text.length > 0 ? text : undefined;
 }
 
 /**
@@ -26,50 +55,27 @@ export interface UserQuestion {
 export function userQuestionFromRecord(record: unknown): UserQuestion | undefined {
     if (record === null || typeof record !== "object") return undefined;
     const rec = record as { type?: unknown; timestamp?: unknown; message?: unknown };
-    const at = messageTimestamp(rec);
+    const at = parseMessageTimestamp(rec);
     if (at === undefined) return undefined;
     const msg = rec.message as { role?: unknown; content?: unknown } | undefined;
     if (msg?.role !== "user") return undefined;
-    const content = msg.content;
-    if (typeof content !== "string" && !Array.isArray(content)) return undefined;
-    const visible = applyTuiVisibilityToContent(content as string | (TextContent | ImageContent)[]);
-    const text = (
-        typeof visible === "string"
-            ? visible
-            : visible
-                  .filter((b): b is TextContent => b.type === "text" && typeof b.text === "string")
-                  .map((b) => b.text)
-                  .join("\n")
-    ).trim();
-    return text.length > 0 ? { at, text } : undefined;
+    const text = visibleUserText(msg.content);
+    return text !== undefined ? { at, text } : undefined;
 }
 
 /** Every user question in one session file, oldest first. */
 export async function readUserQuestionsFromDisk(path: string): Promise<UserQuestion[]> {
-    // Same fd caveat as readSessionMetadataFromDisk: readline does not close
-    // its input, so the stream is destroyed explicitly.
-    const stream = createReadStream(path, { encoding: "utf8" });
-    const rl = readline.createInterface({ input: stream, crlfDelay: Number.POSITIVE_INFINITY });
+    const scanned = await scanJsonlSessionMessages(
+        new NodeExecutionEnv({ cwd: dirname(path) }),
+        path,
+        { role: "user" },
+        harnessContext,
+    );
     const questions: UserQuestion[] = [];
-    try {
-        for await (const line of rl) {
-            // Cheap pre-filter: only message lines can hold a question.
-            if (!line.includes('"type":"message"') || !line.includes('"role":"user"')) continue;
-            let parsed: unknown;
-            try {
-                parsed = JSON.parse(line);
-            } catch {
-                continue; // torn last line after a crash mid-append
-            }
-            // pi commits multi-write batches as a JSON array on one line.
-            for (const record of Array.isArray(parsed) ? parsed : [parsed]) {
-                const q = userQuestionFromRecord(record);
-                if (q) questions.push(q);
-            }
-        }
-    } finally {
-        rl.close();
-        if (!stream.destroyed) stream.destroy();
+    for (const item of scanned) {
+        if (item.message.role !== "user") continue;
+        const text = visibleUserText(item.message.content);
+        if (text !== undefined) questions.push({ at: item.timestamp, text });
     }
     return questions.sort((a, b) => a.at - b.at);
 }

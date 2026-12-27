@@ -67,6 +67,36 @@ export function isAbortedTurn(error: unknown): boolean {
     return (error as { terminalStatus?: unknown }).terminalStatus === "aborted";
 }
 
+/** Error representing a run stopped because it reached `maxTurns`. */
+export class MaxTurnsReachedError extends Error {
+    readonly _tag = "MaxTurnsReached" as const;
+    readonly maxTurnsReached = true as const;
+
+    constructor(operation: string, operationId: string) {
+        super(`${operation} reached maxTurns (operationId=${operationId})`);
+        this.name = "MaxTurnsReachedError";
+    }
+}
+
+/**
+ * Convert a run that stopped at its `maxTurns` cap into a throwable Error so
+ * callers (such as subagentRunner) can distinguish turn-cap partial completion
+ * from normal completion or failure.
+ */
+export function toMaxTurnsError(operation: string, operationId: string): MaxTurnsReachedError {
+    return new MaxTurnsReachedError(operation, operationId);
+}
+
+/** Whether an error represents a run stopped because it reached `maxTurns`. */
+export function isMaxTurnsReached(error: unknown): boolean {
+    if (error instanceof MaxTurnsReachedError) return true;
+    if (typeof error !== "object" || error === null) return false;
+    return (
+        (error as TaggedLike)._tag === "MaxTurnsReached" ||
+        (error as { maxTurnsReached?: unknown }).maxTurnsReached === true
+    );
+}
+
 /**
  * Whether a value represents pi's "lane is already running something" signal.
  *

@@ -1,13 +1,17 @@
 /**
  * SessionToolState: the shared queue every runtime tool-state change goes
- * through (dynamic loading, per-turn refresh, attach realignment).
+ * through (dynamic loading, per-turn refresh, attach realignment), committing
+ * tools, activeNames, and systemPrompt atomically in a single generation.
  */
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DefaultDeferredToolRegistry } from "../../src/runtime/harness/deferredToolRegistry.ts";
 import { DefaultSessionToolController } from "../../src/runtime/harness/sessionToolController.ts";
-import { SessionToolState } from "../../src/runtime/harness/sessionToolState.ts";
+import {
+    SessionToolState,
+    type ToolStateChange,
+} from "../../src/runtime/harness/sessionToolState.ts";
 import {
     alignActiveTools,
     createToolsetRefresher,
@@ -26,27 +30,17 @@ const fakeTool = (name: string): TacoTool =>
         },
     }) as unknown as TacoTool;
 
-/** Records every write, and lets a test hold the queue at one write. */
+/** Records every atomic commit, and lets a test hold the queue at one commit. */
 class RecordingCollection extends FakeToolCollection {
-    writes: string[] = [];
-    /** Every active name must have a definition at each write — what pi checks per generation. */
+    commits: ToolStateChange[] = [];
+    /** Every active name must have a definition at each commit — what pi checks per generation. */
     violations: string[][] = [];
     gate?: Promise<void>;
 
-    override async setTools(tools: Parameters<FakeToolCollection["setTools"]>[0]) {
+    override async commitConfiguration(change: ToolStateChange): Promise<void> {
         await this.gate;
-        this.writes.push(`tools:${tools.map((t) => t.name).join(",")}`);
-        await super.setTools(tools);
-        this.check();
-    }
-
-    override async setActiveToolNames(names: readonly string[]) {
-        this.writes.push(`active:${names.join(",")}`);
-        await super.setActiveToolNames(names);
-        this.check();
-    }
-
-    private check() {
+        this.commits.push(change);
+        await super.commitConfiguration(change);
         const missing = [...this.active].filter((n) => !this.tools.has(n));
         if (missing.length > 0) this.violations.push(missing);
     }
@@ -80,7 +74,6 @@ describe("SessionToolState", () => {
             toolState: state,
             installed: { tools: workspace, systemPrompt: "p" },
             refresh: () => ({ tools: workspace, systemPrompt: "p" }),
-            setSystemPrompt: () => {},
         });
         workspace = [fakeTool("read"), fakeTool("shell")];
 
@@ -94,7 +87,7 @@ describe("SessionToolState", () => {
         assert.deepEqual(target.violations, []);
     });
 
-    it("narrows the allowlist before retiring a definition", async () => {
+    it("commits retirement of definition and allowlist in a single atomic call", async () => {
         const target = new RecordingCollection([fakeTool("read"), fakeTool("shell")]);
         const state = new SessionToolState(target);
         let workspace = [fakeTool("read"), fakeTool("shell")];
@@ -102,12 +95,16 @@ describe("SessionToolState", () => {
             toolState: state,
             installed: { tools: workspace, systemPrompt: "p" },
             refresh: () => ({ tools: workspace, systemPrompt: "p" }),
-            setSystemPrompt: () => {},
         });
         workspace = [workspace[0]];
         await refresh();
 
-        assert.deepEqual(target.writes, ["active:read", "tools:read"]);
+        assert.equal(target.commits.length, 1);
+        assert.deepEqual(
+            target.commits[0]?.tools?.map((t) => t.name),
+            ["read"],
+        );
+        assert.deepEqual(target.commits[0]?.activeNames, ["read"]);
         assert.deepEqual(target.violations, []);
     });
 
@@ -117,24 +114,19 @@ describe("SessionToolState", () => {
         const controller = new DefaultSessionToolController(registryOf(["pg"]));
         controller.bindHarness(state);
         const workspace = [fakeTool("read")];
-        let prompts = 0;
         const refresh = createToolsetRefresher({
             toolState: state,
             installed: { tools: workspace, systemPrompt: "p" },
             refresh: () => ({ tools: workspace, systemPrompt: "p" }),
-            setSystemPrompt: () => {
-                prompts += 1;
-            },
         });
 
         await controller.addTools(["pg"]);
-        target.writes = [];
+        target.commits = [];
         await controller.addTools(["pg"]);
         await refresh();
         assert.equal(await alignActiveTools(state, ["read"]), false);
 
-        assert.deepEqual(target.writes, []);
-        assert.equal(prompts, 0, "an unchanged toolset must not rewrite the prompt");
+        assert.deepEqual(target.commits, []);
     });
 
     it("does not drop an unrelated stale name as a side effect of addTools", async () => {
@@ -153,28 +145,25 @@ describe("SessionToolState", () => {
 
     it("a failed commit neither blocks the queue nor advances the refresh baseline", async () => {
         const target = new RecordingCollection([fakeTool("read")]);
+        target.systemPrompt = "old";
         const state = new SessionToolState(target);
         let workspace = [fakeTool("read")];
-        let prompt = "old";
         const refresh = createToolsetRefresher({
             toolState: state,
             installed: { tools: workspace, systemPrompt: "old" },
             refresh: () => ({ tools: workspace, systemPrompt: "new" }),
-            setSystemPrompt: (p) => {
-                prompt = p;
-            },
         });
         workspace = [fakeTool("read"), fakeTool("shell")];
 
         target.gate = Promise.reject(new Error("write failed"));
         target.gate.catch(() => {});
         await assert.rejects(refresh(), /write failed/);
-        assert.equal(prompt, "old", "the prompt must not move ahead of the tools");
+        assert.equal(target.systemPrompt, "old", "the prompt must not move ahead of the tools");
 
         target.gate = undefined;
         await refresh();
         assert.ok(target.active.has("shell"), "the next turn retries and converges");
-        assert.equal(prompt, "new");
+        assert.equal(target.systemPrompt, "new");
     });
 });
 
@@ -183,42 +172,40 @@ describe("toolset refresher baseline", () => {
         state: SessionToolState,
         installed: TacoTool[],
         workspace: { tools: TacoTool[]; prompt: string },
-        prompt: { value: string },
+        initialPrompt: string,
     ) =>
         createToolsetRefresher({
             toolState: state,
-            installed: { tools: installed, systemPrompt: prompt.value },
+            installed: { tools: installed, systemPrompt: initialPrompt },
             refresh: () => ({ tools: workspace.tools, systemPrompt: workspace.prompt }),
-            setSystemPrompt: (p) => {
-                prompt.value = p;
-            },
         });
 
-    it("a change between assembly and the first turn is applied, tools and prompt", async () => {
-        // attach installed [read, shell] and the old prompt; the policy then
-        // revoked shell before the first turn.
+    it("a change between assembly and the first turn is applied atomically with the prompt", async () => {
         const installed = [fakeTool("read"), fakeTool("shell")];
         const target = new RecordingCollection(installed);
+        target.systemPrompt = "with shell";
         const state = new SessionToolState(target);
         const workspace = { tools: [fakeTool("read")], prompt: "without shell" };
-        const prompt = { value: "with shell" };
-        const refresh = refresherOver(state, installed, workspace, prompt);
+        const refresh = refresherOver(state, installed, workspace, "with shell");
 
         await refresh();
+        assert.equal(target.commits.length, 1);
         assert.deepEqual([...target.active], ["read"]);
         assert.deepEqual([...target.tools.keys()], ["read"]);
-        assert.equal(prompt.value, "without shell");
+        assert.equal(target.systemPrompt, "without shell");
     });
 
-    it("a prompt rebuilt with the same tool names still reaches the session", async () => {
+    it("a prompt rebuilt with the same tool names commits only systemPrompt", async () => {
         const installed = [fakeTool("read")];
         const target = new RecordingCollection(installed);
+        target.systemPrompt = "stale";
         const state = new SessionToolState(target);
         const workspace = { tools: installed, prompt: "rebuilt" };
-        const prompt = { value: "stale" };
-        await refresherOver(state, installed, workspace, prompt)();
-        assert.equal(prompt.value, "rebuilt");
-        assert.deepEqual(target.writes, [], "a prompt-only change writes no tool state");
+        await refresherOver(state, installed, workspace, "stale")();
+        assert.equal(target.systemPrompt, "rebuilt");
+        assert.equal(target.commits.length, 1);
+        assert.equal(target.commits[0]?.tools, undefined);
+        assert.equal(target.commits[0]?.activeNames, undefined);
     });
 
     it("overlapping refreshes retire against the state the previous one committed", async () => {
@@ -226,8 +213,7 @@ describe("toolset refresher baseline", () => {
         const target = new RecordingCollection(installed);
         const state = new SessionToolState(target);
         const workspace = { tools: installed, prompt: "p" };
-        const prompt = { value: "p" };
-        const refresh = refresherOver(state, installed, workspace, prompt);
+        const refresh = refresherOver(state, installed, workspace, "p");
 
         let release!: () => void;
         target.gate = new Promise((r) => {
@@ -235,7 +221,6 @@ describe("toolset refresher baseline", () => {
         });
         workspace.tools = [fakeTool("read"), fakeTool("shell")];
         const first = refresh();
-        // Let the first plan read state and reach the gated write.
         await new Promise((r) => setImmediate(r));
         workspace.tools = [fakeTool("read"), fakeTool("write")];
         const second = refresh();

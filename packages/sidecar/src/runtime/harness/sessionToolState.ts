@@ -1,5 +1,7 @@
 /**
- * SessionToolState — single serial write queue for session tool state across dynamic load, per-turn refresh, and attach allowlist realignment (reading outside queue then serializing only writes lets refresh overwrite a just-added tool).
+ * SessionToolState — single serial write queue for session tool state across dynamic load,
+ * per-turn refresh, and attach allowlist realignment, committing tools, activeNames, and
+ * systemPrompt atomically through `AgentHarness.setToolConfiguration`.
  */
 
 import { SerialChain } from "../../store/serial.ts";
@@ -7,19 +9,13 @@ import type { AgentHarnessTool, ExecutionToolContext } from "../pi/types.ts";
 
 type Tool = AgentHarnessTool<ExecutionToolContext>;
 
-/**
- * Minimal harness/lane surface — allows a fake for unit tests.
- *
- * pi splits tool state across two objects: the harness owns the tool
- * *definitions* (in memory only) while the lane owns which of them are
- * *active* (persisted in the lane configuration, one entry per write).
- */
+/** Minimal harness/lane surface — allows a fake for unit tests. */
 export interface ToolCollection {
     getTools(): Promise<readonly Tool[]>;
-    setTools(tools: readonly Tool[]): Promise<void>;
     /** Active tool NAMES — pi returns names, not tool objects. */
     getActiveToolNames(): Promise<readonly string[]>;
-    setActiveToolNames(names: readonly string[]): Promise<void>;
+    /** Atomically commit changed tools, active allowlist, and/or systemPrompt as one generation. */
+    commitConfiguration(change: ToolStateChange): Promise<void>;
 }
 
 export interface ToolState {
@@ -27,10 +23,11 @@ export interface ToolState {
     readonly activeNames: readonly string[];
 }
 
-/** The target state; an omitted half is left as it is. */
+/** The target state; any omitted field is left as it is. */
 export interface ToolStateChange {
     readonly tools?: readonly Tool[];
     readonly activeNames?: readonly string[];
+    readonly systemPrompt?: string;
 }
 
 export class SessionToolState {
@@ -69,38 +66,21 @@ export class SessionToolState {
         });
     }
 
-    /**
-     * pi checks at generation time that every active name has a definition, so
-     * a turn running concurrently must never see a name ahead of its tool or a
-     * tool retired under an active name. Hence: narrow the allowlist, swap the
-     * definitions, then widen it — skipping each step that changes nothing, so
-     * the steady state writes no lane config entry at all.
-     */
     private async commit(current: ToolState, change: ToolStateChange): Promise<boolean> {
-        const tools = change.tools ?? current.tools;
-        const active = change.activeNames ?? current.activeNames;
-        const toolsChanged = !sameItems(current.tools, tools);
-        const before = new Set(current.tools.map((t) => t.name));
-        const after = new Set(tools.map((t) => t.name));
-        // Only names gaining a definition in this commit wait for the swap. A
-        // name defined on neither side passes through untouched: it may be a
-        // tool whose load failed this time, and dropping it would lose it.
-        const narrowed = active.filter((name) => before.has(name) || !after.has(name));
+        const nextTools = change.tools ?? current.tools;
+        const nextActive = change.activeNames ?? current.activeNames;
+        const toolsChanged = change.tools !== undefined && !sameItems(current.tools, nextTools);
+        const activeChanged =
+            change.activeNames !== undefined && !sameItems(current.activeNames, nextActive);
+        const promptChanged = change.systemPrompt !== undefined;
+        if (!toolsChanged && !activeChanged && !promptChanged) return false;
 
-        let wrote = false;
-        if (!sameItems(current.activeNames, narrowed)) {
-            await this.target.setActiveToolNames(narrowed);
-            wrote = true;
-        }
-        if (toolsChanged) {
-            await this.target.setTools(tools);
-            wrote = true;
-        }
-        if (!sameItems(narrowed, active)) {
-            await this.target.setActiveToolNames(active);
-            wrote = true;
-        }
-        return wrote;
+        await this.target.commitConfiguration({
+            ...(toolsChanged ? { tools: nextTools } : {}),
+            ...(activeChanged ? { activeNames: nextActive } : {}),
+            ...(promptChanged ? { systemPrompt: change.systemPrompt } : {}),
+        });
+        return true;
     }
 }
 

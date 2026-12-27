@@ -10,7 +10,7 @@ import {
 } from "../config/workspaceConfigSources.ts";
 import { harnessContext } from "../lib/harnessContext.ts";
 import { createLogger } from "../lib/logger.ts";
-import { SlashNormalizedExecutionEnv } from "../runtime/harness/slashNormalizedEnv.ts";
+import { NodeExecutionEnv } from "../runtime/pi/node.ts";
 import { loadSourcedSkills } from "../runtime/pi/values.ts";
 import { dedupeSkillsByNameWithDuplicates } from "./dedupeSkills.ts";
 import {
@@ -75,15 +75,8 @@ export async function loadSkillCatalog(
     // run the identical sequence rather than diverging.
     if (scope === undefined) clearSkillFrontmatterCache();
 
-    // SlashNormalizedExecutionEnv wraps NodeExecutionEnv so listDir /
-    // fileInfo / canonicalPath return forward-slash paths even on
-    // Windows. pi-agent-core's `relativeEnvPath` compares with
-    // `path.startsWith(root + "/")` and falls back to the unchanged
-    // absolute path when separators don't match — on Windows that
-    // makes `ignore` throw "path should be a path.relative()'d
-    // string". Combined with workspace skill dirs (also forward-slash
-    // normalized) both sides of the comparison agree.
-    const skillEnv = new SlashNormalizedExecutionEnv({ cwd: fsCwd });
+    // NodeExecutionEnv works directly with pi-harness's normalized relativeEnvPath.
+    const skillEnv = new NodeExecutionEnv({ cwd: fsCwd });
     // Enabled builtins may ship their own skill dirs (BuiltinManifest
     // .skillDirs). They are appended after workspace skill dirs so a user skill
     // of the same name still wins by first-wins, and a disabled builtin

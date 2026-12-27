@@ -1,6 +1,6 @@
 /**
- * Taco-owned session facts (subagent kind/agentType/depth, forked parent transcript) stored in pi 0.85 key/value store instead of removed free-form metadata bag.
- * Written AFTER session creation (not atomic with it), so interrupted creation may lack facts — every getter defaults rather than throwing.
+ * Taco-owned session facts (subagent kind/agentType/depth, forked parent transcript) stored in the session key/value store.
+ * New child sessions persist facts atomically via `initialValues`; getters and `writeSessionFactsIfAbsent` keep safe fallbacks for legacy pre-0.5.0 child sessions on disk.
  */
 
 import { harnessContext } from "../../lib/harnessContext.ts";
@@ -33,8 +33,6 @@ export interface SessionFacts {
 
 /** Address of the session-facts record. One per session. */
 export const SESSION_FACTS = value<SessionFacts>("taco.session.facts");
-/** Namespace string baked into `SESSION_FACTS`. The JSONL scanner matches this. */
-export const SESSION_FACTS_NAMESPACE = SESSION_FACTS.namespace;
 
 /**
  * Read the sidecar's facts for a session.
@@ -52,8 +50,8 @@ export async function readSessionFacts(
 /**
  * Write the sidecar's facts for a session, replacing any previous record.
  *
- * Called once immediately after `repo.create()`. Not merged: the caller always
- * knows the complete set at spawn time.
+ * New child sessions persist facts atomically via `initialValues`. This helper
+ * replaces the complete facts record when writing explicitly or backfilling.
  */
 export async function writeSessionFacts(
     session: Session,
@@ -66,10 +64,9 @@ export async function writeSessionFacts(
 /**
  * Persist facts only when the session has none yet.
  *
- * Used to backfill a header `parentSessionId` onto a session that pi just
- * upgraded in place. Never overwrites a later, complete record — a concurrent
- * spawn that already wrote `{kind:"subagent",…}` must win over a list-time
- * reconstruction.
+ * Legacy backfill guard for pre-0.5.0 child sessions whose header carries
+ * `parentSessionId` without facts (new child sessions write facts atomically
+ * via `initialValues`). Never overwrites a complete record.
  */
 export async function writeSessionFactsIfAbsent(
     session: Session,
@@ -86,10 +83,10 @@ export async function writeSessionFactsIfAbsent(
  * True when this session must stay off the user-facing list.
  *
  * Hidden if facts.kind is "subagent", or — when kind is absent — if the
- * header or facts carry a parentSessionId (the create→writeSessionFacts
- * window). kind "main" always stays visible. A facts-less session with no
- * parent is a user session, including every pre-0.85 conversation that never
- * wrote facts.
+ * header or facts carry a parentSessionId (legacy pre-0.5.0 child sessions
+ * whose facts write was interrupted). kind "main" always stays visible. A
+ * facts-less session with no parent is a user session, including every
+ * pre-0.85 conversation that never wrote facts.
  */
 export function isHiddenSubagentSession(
     facts: SessionFacts,
@@ -101,13 +98,14 @@ export function isHiddenSubagentSession(
 }
 
 /**
- * Parent depth for the recursion guard, tolerating the non-atomic write.
+ * Parent depth for the recursion guard, tolerating legacy pre-0.5.0 sessions
+ * lacking a depth fact.
  *
  * A user session never writes facts, so `depth` is absent and the answer is
  * 0 — that is the common path, not a failure. Warn only when the parent
  * looks like a subagent (kind or parentSessionId present) yet still has no
- * depth: that is the create→writeSessionFacts window, and defaulting to 0
- * would let a depth-1 child spawn depth-1 grandchildren.
+ * depth: defaulting to 0 would let a depth-1 child spawn depth-1
+ * grandchildren.
  */
 export function resolveParentDepth(facts: SessionFacts, context: Record<string, unknown>): number {
     if (facts.depth !== undefined) return facts.depth;

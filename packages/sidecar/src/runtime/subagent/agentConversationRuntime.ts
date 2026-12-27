@@ -232,6 +232,30 @@ export class AgentConversationRuntime {
                                 isError: false,
                             };
                             record.queuedDuringRunId = undefined;
+                        } else if (result?.partial && !consumed) {
+                            if (record.queueEntryId && queued.has(record.queueEntryId)) {
+                                const attached = this.options.registry.getAttached(id);
+                                await attached
+                                    ?.cancelQueued?.(record.queueEntryId)
+                                    .catch((error: unknown) => {
+                                        log.warn(
+                                            "failed to cancel queued agent message after turn limit",
+                                            {
+                                                id,
+                                                entryId: record.queueEntryId,
+                                                error: String(error),
+                                            },
+                                        );
+                                    });
+                            }
+                            record.receipt = {
+                                ...receipt,
+                                status: "aborted",
+                                resultText:
+                                    "The run reached its turn limit before this message was consumed.",
+                                isError: false,
+                            };
+                            record.queuedDuringRunId = undefined;
                         } else if (record.queuedDuringRunId === runId) {
                             record.queuedDuringRunId = undefined;
                         } else if (record.queueEntryId && queued.has(record.queueEntryId)) {

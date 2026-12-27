@@ -64,7 +64,7 @@ export function resolveWorkspaceConfigSources(
     resolveAssociatedDirs?: () => AssociatedConfigDirs,
     options?: WorkspaceConfigSourcesOptions,
 ): WorkspaceConfigSources {
-    // pi's relativeEnvPath compares against forward slashes even on Windows.
+    // Normalize skill root paths to forward slashes for consistent cross-platform comparison.
     const fwd = (path: string) => path.replace(/\\/g, "/");
     const home = homedir();
     const userTaco = tacoHome();

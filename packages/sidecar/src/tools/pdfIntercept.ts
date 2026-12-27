@@ -3,12 +3,6 @@
  * Result is real text with file-like offset/limit semantics.
  */
 
-import { open } from "node:fs/promises";
-
-import { normalizeBuiltinToolPath } from "../permissions/workspaceBoundary.ts";
-import type { FileError, Result } from "../runtime/pi/node.ts";
-import type { Context } from "../runtime/pi/types.ts";
-import { getOrThrow } from "../runtime/pi/values.ts";
 import { openPdfDocument, readPdfText } from "./pdfRead.ts";
 import {
     canvasInstallCommand,
@@ -39,12 +33,6 @@ const PDF_MAX_LINES = 2000;
 const PDF_MAX_BYTES = 50 * 1024;
 /** `formatSize(50 * 1024)` in pi's truncation note. */
 const PDF_BYTE_LIMIT_LABEL = "50.0KB";
-
-/** The slice of pi's execution env a read needs. */
-interface ReadEnv {
-    absolutePath(path: string, context: Context): Promise<Result<string, FileError>>;
-    readBinaryFile(path: string, context: Context): Promise<Result<Uint8Array, FileError>>;
-}
 
 /**
  * Whether a file is a PDF.
@@ -235,43 +223,5 @@ export async function renderScan(
         };
     } finally {
         await proxy?.loadingTask.destroy();
-    }
-}
-
-/**
- * readPdfBytes — returns PDF bytes or undefined (unresolvable/unreadable/non-PDF). Non-PDF/unreadable returns undefined so pi's own familiar error reaches model.
- * No env ranged read, so magic probed via path absolutePath already resolved (probe isn't permission gate — readBinaryFile reads same path; avoids loading text files twice).
- */
-export async function readPdfBytes(
-    env: ReadEnv,
-    path: string,
-    context: Context,
-): Promise<Uint8Array | undefined> {
-    let resolved: string;
-    try {
-        resolved = getOrThrow(await env.absolutePath(normalizeBuiltinToolPath(path), context));
-    } catch {
-        return undefined;
-    }
-    const head = await readHead(resolved);
-    if (!head || !isPdfBytes(head)) return undefined;
-    try {
-        return getOrThrow(await env.readBinaryFile(resolved, context));
-    } catch {
-        return undefined;
-    }
-}
-
-async function readHead(path: string): Promise<Uint8Array | undefined> {
-    let handle: Awaited<ReturnType<typeof open>> | undefined;
-    try {
-        handle = await open(path, "r");
-        const buf = Buffer.alloc(MAGIC_WINDOW);
-        const { bytesRead } = await handle.read(buf, 0, MAGIC_WINDOW, 0);
-        return buf.subarray(0, bytesRead);
-    } catch {
-        return undefined;
-    } finally {
-        await handle?.close();
     }
 }
