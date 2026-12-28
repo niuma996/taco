@@ -1,31 +1,14 @@
 /**
- * App shell — assembles workspace/session state (useWorkspaces), sidecar push
- * routing (useSidecarStream), configuration page controllers, ChatPane UI
- * state (useChatInputState), and the cross-pane restartSidecar shared by
- * Settings + Plugins. Layout + top-level view switching only; page domain
- * logic lives in the controllers and hooks.
+ * App shell — top-level composition root assembling workspace/session state
+ * (useWorkspaces), sidecar push routing (useSidecarStream), mode navigation,
+ * and top-level layout (topbar, sidebar, active stage, drawers, modal, dialogs).
+ * Chat-scoped state lives inside AppChatStage; dialog state lives in AppDialogs.
  */
 
 import type { BotGroupProfile, SessionTarget } from "@taco-ai/protocol";
-import {
-    asSessionId,
-    asWorkspaceId,
-    BOT_CWD_PREFIX,
-    ErrorCodes,
-    IM_CWD_PREFIX,
-    makeBotCwd,
-    RPC,
-} from "@taco-ai/protocol";
+import { asWorkspaceId, BOT_CWD_PREFIX, IM_CWD_PREFIX, makeBotCwd, RPC } from "@taco-ai/protocol";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-    type CSSProperties,
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    useSyncExternalStore,
-} from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppBotGroupStage } from "./components/AppBotGroupStage";
 import { AppChatStage } from "./components/AppChatStage";
 import { AppConfigModal } from "./components/AppConfigModal";
@@ -38,14 +21,12 @@ import { FilesDrawer } from "./components/FilesDrawer";
 import { ModeStagePlaceholder } from "./components/ModeStagePlaceholder";
 import { WindowControls } from "./components/WindowControls";
 import { useChatInputState } from "./hooks/primitives/useChatInputState";
-import { useStableCallback } from "./hooks/primitives/useStableCallback";
 import { useTheme } from "./hooks/primitives/useTheme";
 import { useToast } from "./hooks/primitives/useToast";
 import { useAppLifecycle } from "./hooks/useAppLifecycle";
 import { useBotCluster } from "./hooks/useBotCluster";
 import { useBotDmNavigation } from "./hooks/useBotDmNavigation";
 import { useChannelAvailability } from "./hooks/useChannelAvailability";
-import { useCheckpointsPane } from "./hooks/useCheckpointsPane";
 import { useCommandPermissionResolve } from "./hooks/useCommandPermissionResolve";
 import { useConfigModalState } from "./hooks/useConfigModalState";
 import { useConversationActivity } from "./hooks/useConversationActivity";
@@ -58,8 +39,6 @@ import { useLlmDump } from "./hooks/useLlmDump";
 import { useManagementQuerySync } from "./hooks/useManagementQuerySync";
 import { useProviders } from "./hooks/useProviders";
 import { useRightPanel } from "./hooks/useRightPanel";
-import { useRightPanelAutoOpen } from "./hooks/useRightPanelAutoOpen";
-import { useSessionContextInfo } from "./hooks/useSessionContextInfo";
 import { useSessionSearches } from "./hooks/useSessionSearch";
 import {
     getSessionRecoveryTargets,
@@ -72,18 +51,14 @@ import { useWorkspaceModels } from "./hooks/useWorkspaceModels";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOwningWorkspaceCwd } from "./hooks/useWorktrees";
 import { useT, useUiLanguage } from "./i18n/useI18n";
-import type { UiMessage } from "./lib/chat/chatUtils";
 import type { ConversationTarget } from "./lib/chat/conversationDrafts";
-import { getSessionState, type SessionState } from "./lib/chat/sessionState";
-import { createSubagentSelector } from "./lib/chat/subagentList";
 import {
     readPersistedSidebarCollapsed,
     writePersistedSidebarCollapsed,
 } from "./lib/clientSettings";
 import { TacoClient } from "./lib/clients/tacoClient.ts";
-import { writeToClipboard } from "./lib/clipboard";
 import { modeForCwd } from "./lib/conversationMode";
-import { defaultModelForNewSession, loadGlobalConfig } from "./lib/globalConfig";
+import { loadGlobalConfig } from "./lib/globalConfig";
 import { createLatestRequestGuard } from "./lib/latestRequest";
 import type { MemoryEditState } from "./lib/memoryPaneTypes";
 import { type AppNotification, toastsOnArrival } from "./lib/notifications";
@@ -91,22 +66,8 @@ import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { resolveTopbarContext } from "./lib/topbarContext";
 import { getDefaultCwd, persistExpandedWorkspaces } from "./lib/workspaceStorage.js";
 
-const EMPTY_MESSAGES: UiMessage[] = [];
-const EMPTY_BACKGROUND_SUBAGENTS: SessionState["backgroundSubagents"] = {};
-const EMPTY_BACKGROUND_RUN_IDS: SessionState["backgroundRunIds"] = {};
-
 export default function App() {
     const [client] = useState(() => new TacoClient());
-    const supportsInterruptAndSend = useSyncExternalStore(
-        useCallback((listener: () => void) => client.onConnectionReady(listener), [client]),
-        useCallback(
-            () =>
-                client
-                    .getServerCapabilities()
-                    ?.methods.includes(RPC.sessionInterruptAndSendQueued) ?? false,
-            [client],
-        ),
-    );
     const queryClient = useQueryClient();
     useManagementQuerySync(client);
     const wsApi = useWorkspaces(client);
@@ -134,8 +95,9 @@ export default function App() {
         report();
         return client.onConnectionReady(report);
     }, [client, openedLocalRootsKey, wsApi.defaultCwdSettled]);
+
     const drafts = useConversationDrafts(wsApi.composerTarget);
-    const { input, setInput, attachments, setAttachments, quotes, setQuotes } = drafts;
+    const { input, attachments, quotes } = drafts;
     const pendingNewDraft = useRef<ConversationTarget | null>(null);
     useEffect(
         () =>
@@ -148,19 +110,11 @@ export default function App() {
         () => wsApi.onSessionRemoved((target) => drafts.release({ kind: "session", ...target })),
         [wsApi.onSessionRemoved, drafts.release],
     );
-    // Sidebar collapse state — collapsed sidebar shrinks to a rail with only the
-    // expand button, letting ChatPane fill the main area. Chat view only.
-    // Persisted to localStorage so the layout survives restarts.
-    // Declared above useRightPanel, which needs it to bound the panel's width.
+
     const [sidebarCollapsed, setSidebarCollapsed] = useState(
         () => readPersistedSidebarCollapsed() ?? false,
     );
-    // Outer shell always remains on the live chat view; configuration opens in
-    // ConfigModal without tearing down right-side drawers.
     const rightPanel = useRightPanel(sidebarCollapsed);
-    // Selected child session for SubagentPanel; pushed in via the SubagentProvider's
-    // openInPanel callback when an agent card is opened. SubagentPanel below reads it.
-    const [selectedSubSessionId, setSelectedSubSessionId] = useState<string | null>(null);
     useTheme();
     const { t } = useT();
     const uiLanguage = useUiLanguage();
@@ -169,7 +123,6 @@ export default function App() {
         workspaces,
         activeCwd,
         activeWs: ws,
-        activeModel,
         notifications,
         defaultCwdSettled,
         dispatch,
@@ -183,12 +136,8 @@ export default function App() {
         openNewSession,
         openImConversation,
         openBotWorkspace,
-        loadSubagentHistory,
     } = wsApi;
 
-    // The bell hands over every new row; only replies to a user action get the
-    // toast (see `toastsOnArrival`). Stable so the bell's arrival effect does
-    // not re-run on every App render.
     const toastNewNotification = useCallback(
         (n: AppNotification) => {
             if (toastsOnArrival(n)) showToast(n.text, n.level);
@@ -221,205 +170,26 @@ export default function App() {
         [],
     );
     const worktreeTriggerRef = useRef<HTMLButtonElement | null>(null);
-    const activeRuntime = activeSid ? getSessionState(ws, activeSid) : undefined;
-    const messages = activeRuntime?.messages ?? EMPTY_MESSAGES;
-    const backgroundSubagents = activeRuntime?.backgroundSubagents ?? EMPTY_BACKGROUND_SUBAGENTS;
-    const backgroundRunIds = activeRuntime?.backgroundRunIds ?? EMPTY_BACKGROUND_RUN_IDS;
     const { resolveIn: resolveCommandPermissionIn, resolveActive: resolveCommandPermission } =
         useCommandPermissionResolve(client, activeCwd);
-    // runInFlight = the active session has a turn in flight (run_start without
-    // its run_end). busy additionally covers agent-tool cards streaming from
-    // background sessions, but only runInFlight enables in-run steering.
-    const runInFlight = Boolean(activeSid && activeRuntime?.pending);
-    const busy =
-        runInFlight ||
-        (activeRuntime !== undefined && Object.keys(activeRuntime.agentToolPending).length > 0);
-    const liveContextInfo = useSessionContextInfo(client, activeCwd, activeSid);
-    const operationCompacting =
-        activeRuntime?.sync === "current" && activeRuntime.operation?.kind === "compaction";
-    const contextInfo = useMemo(
-        () => ({
-            info: liveContextInfo.info,
-            loading: liveContextInfo.loading,
-            compacting: liveContextInfo.compacting || operationCompacting,
-            lastCompactionFinished: liveContextInfo.lastCompactionFinished,
-            clearCompactionToast: liveContextInfo.clearCompactionToast,
-            refresh: liveContextInfo.refresh,
-        }),
-        [
-            liveContextInfo.info,
-            liveContextInfo.loading,
-            liveContextInfo.compacting,
-            operationCompacting,
-            liveContextInfo.lastCompactionFinished,
-            liveContextInfo.clearCompactionToast,
-            liveContextInfo.refresh,
-        ],
-    );
-    // Sidebar session search. Server-side, so it covers the whole workspace
-    // and not just the page the sidebar has loaded.
     const sessionSearches = useSessionSearches(client);
 
-    // Manual compact from the context-usage popover. The outcome comes from the
-    // compaction_finished push; this only covers the RPC not starting (session
-    // not attached). Fire-and-forget so the popover can
-    // close immediately and the ring can switch to the compacting state.
-    const compactSession = useCallback(() => {
-        if (!activeCwd || !activeSid) return;
-        void client
-            .sessionCompact({
-                workspace: asWorkspaceId(activeCwd),
-                sessionId: asSessionId(activeSid),
-            })
-            .catch((e: unknown) => {
-                if ((e as { code?: string } | null)?.code === ErrorCodes.InvalidState) {
-                    pushNotification(t("context.compactFailedNotAttached"));
-                    return;
-                }
-                console.error("[taco] sessionCompact failed:", e);
-            });
-    }, [activeCwd, activeSid, client, pushNotification, t]);
-
-    // Subagent list shared by the session-bar awareness dot and SubagentPanel.
-    // Gated by subagentInputVersion so streaming text/thinking deltas preserve
-    // the array reference and skip re-deriving subagent entries.
-    const selectSubagentsRef = useRef<ReturnType<typeof createSubagentSelector> | null>(null);
-    if (selectSubagentsRef.current === null) {
-        selectSubagentsRef.current = createSubagentSelector();
-    }
-    const subagentEntries = selectSubagentsRef.current(
-        activeRuntime?.subagentInputVersion ?? 0,
-        messages,
-        backgroundSubagents,
-        backgroundRunIds,
-    );
-
-    // Drop the panel's selection when the session or workspace changes: the id
-    // belongs to the session that produced it, and keeping it would silently
-    // re-select a stale child on return. Same composite-key + ref guard as the
-    // LLM dump reset below. Panel-open state is deliberately left alone —
-    // switching mainView away and back should restore the panel as it was.
-    const subagentSessionKey = activeCwd && activeSid ? `${activeCwd} ${activeSid}` : null;
-    const prevSubagentSessionKeyRef = useRef<string | null>(subagentSessionKey);
-    useEffect(() => {
-        if (prevSubagentSessionKeyRef.current === subagentSessionKey) return;
-        prevSubagentSessionKeyRef.current = subagentSessionKey;
-        setSelectedSubSessionId(null);
-    }, [subagentSessionKey]);
-
-    // Stable identities for the SubagentProvider context value. Inline arrows
-    // here would be new on every render, invalidating the provider's useMemo
-    // and re-rendering every useSubagent() consumer on any workspace update.
-    const sessionStatesById = ws?.sessionStatesById;
-    const liveMessagesFor = useCallback(
-        (subSessionId: string) => sessionStatesById?.[subSessionId]?.messages ?? EMPTY_MESSAGES,
-        [sessionStatesById],
-    );
-    const historyMessagesFor = useCallback(
-        (subSessionId: string) => {
-            const session = sessionStatesById?.[subSessionId];
-            return session?.historyLoaded ? session.messages : EMPTY_MESSAGES;
-        },
-        [sessionStatesById],
-    );
-    const stableLoadSubagentHistory = useStableCallback(loadSubagentHistory);
-    const openInPanel = useCallback(
-        (subSessionId: string) => {
-            rightPanel.show("subagents");
-            setSelectedSubSessionId(subSessionId);
-        },
-        [rightPanel.show],
-    );
-
-    const showTasksPanel = useCallback(() => rightPanel.show("tasks"), [rightPanel.show]);
-    useRightPanelAutoOpen({
-        sessionKey: subagentSessionKey,
-        runInFlight,
-        subagentEntries,
-        activeTaskListId:
-            (activeSid && ws?.sessionStatesById[activeSid]?.taskSnapshot?.active?.id) || null,
-        showTasks: showTasksPanel,
-        showSubagent: openInPanel,
-    });
-
-    // An IM conversation has no filesystem to browse, so the file drawer has
-    // nothing to list — it would read the `im://` URL as a path and show a
-    // raw error. Close it instead, like the task/subagent panels do.
+    // An IM conversation has no filesystem to browse, so close the file drawer if open.
     useEffect(() => {
         if (activeCwd.startsWith(IM_CWD_PREFIX) && rightPanel.panel === "files") {
             rightPanel.close();
         }
     }, [activeCwd, rightPanel.panel, rightPanel.close]);
 
-    // Compaction-finished push → refresh ratio + clear one-shot state, and
-    // report a failure. Input is frozen while compaction runs, so the user is
-    // waiting on the outcome either way (auto or manual); a failure is reported
-    // as a client notification so it toasts. Success needs no toast: the ring
-    // drops and the input unfreezes in front of the user.
-    // See useSessionContextInfo.lastCompactionFinished.
-    const lastReportedCompactionIdRef = useRef<number | undefined>(undefined);
-    useEffect(() => {
-        const tagged = contextInfo.lastCompactionFinished;
-        if (!tagged) return;
-        if (lastReportedCompactionIdRef.current === tagged.id) return;
-        lastReportedCompactionIdRef.current = tagged.id;
-
-        const finished = tagged.result;
-        if (finished.failed && !finished.silent) {
-            const seconds = (finished.durationMs / 1000).toFixed(1);
-            // Prefer the localized copy keyed off `reason`; `failureMessage` is
-            // English-only diagnostic text and only appears when there is no
-            // classified reason to render instead.
-            const REASON_KEYS: Record<string, string> = {
-                aborted: "context.compactFailedAborted",
-                timeout: "context.compactFailedTimeout",
-                cancelled: "context.compactFailedCancelled",
-                busy: "context.compactFailedBusy",
-                nothing: "context.compactFailedNothing",
-            };
-            const reasonKey = finished.reason ? REASON_KEYS[finished.reason] : undefined;
-            const headline = reasonKey ? t(reasonKey) : t("context.compactFailed");
-            const detail =
-                !reasonKey && finished.failureMessage ? `: ${finished.failureMessage}` : "";
-            pushNotification(`${headline}${detail} (${seconds}s)`);
-        }
-        void contextInfo.refresh();
-        contextInfo.clearCompactionToast();
-    }, [
-        contextInfo.lastCompactionFinished,
-        pushNotification,
-        t,
-        contextInfo.refresh,
-        contextInfo.clearCompactionToast,
-    ]);
-
-    // sidecar push routing: normalize + dedup → reducer action
-    const llmDump = useLlmDump();
-    const { clear: clearLlmDump } = llmDump;
-
-    // Reset the LLM dump (buffer + dock UI) when leaving a session: switching
-    // sessions/workspaces or starting a new session clears it. The null →
-    // allocated-sid transition keeps it, so a new session's first LLM call
-    // stays visible instead of being wiped right after sending. The epoch
-    // remounts the dock so an open panel closes on the same boundary.
     const dumpSessionKey = activeCwd && activeSid ? `${activeCwd} ${activeSid}` : null;
-    const prevDumpSessionKeyRef = useRef<string | null>(dumpSessionKey);
-    const [llmDumpEpoch, setLlmDumpEpoch] = useState(0);
-    useEffect(() => {
-        if (prevDumpSessionKeyRef.current === dumpSessionKey) return;
-        const hadSession = prevDumpSessionKeyRef.current !== null;
-        prevDumpSessionKeyRef.current = dumpSessionKey;
-        if (!hadSession) return;
-        clearLlmDump();
-        setLlmDumpEpoch((n) => n + 1);
-    }, [dumpSessionKey, clearLlmDump]);
+    const llmDump = useLlmDump(dumpSessionKey);
+    const [contextRefreshEpoch, setContextRefreshEpoch] = useState(0);
+
     const { options: modelOptions, refresh: refreshModels } = useWorkspaceModels(
         client,
         activeCwd ? asWorkspaceId(activeCwd) : null,
         Boolean(ws),
     );
-    // Picker only offers models from providers with a configured key —
-    // useProviders supplies the configured flag, key changes trigger a refresh.
     const { providers } = useProviders(
         client,
         activeCwd ? asWorkspaceId(activeCwd) : null,
@@ -453,10 +223,9 @@ export default function App() {
     );
     const refreshModelCatalog = () => {
         void invalidateCatalogQueries(queryClient, client, activeCwd);
-        void contextInfo.refresh();
+        setContextRefreshEpoch((n) => n + 1);
     };
 
-    // Mount-time lifecycle: init, config, update check, FS scope, globalConfig subscription.
     const lifecycle = useAppLifecycle(activeCwd, initFromStorage);
     const [expandedWorkspaces, setExpandedWorkspaces] = useState<string[] | undefined>(() =>
         Array.isArray(lifecycle.desktopConfig?.workspaces?.expanded)
@@ -489,8 +258,6 @@ export default function App() {
         [wsApi.onSessionRemoved, conversationActivity.release],
     );
 
-    // The channel list is shared with the channels pane — same query key, so
-    // this costs no extra RPC and the status push keeps both in sync.
     const transportCwd = defaultCwdSettled ? getDefaultCwd() : undefined;
     const channelAvailability = useChannelAvailability(client, activeCwd || transportCwd);
     const botCluster = useBotCluster(client, activeCwd || transportCwd);
@@ -510,70 +277,33 @@ export default function App() {
         }
     }, [conversationMode, rightPanel.panel, rightPanel.close]);
 
-    // Fallback: activeModel (per-session) → sessionModel from contextInfo → settings defaultModel → first catalog option → null.
-    // sessionModel precedes the global default because a session keeps its creation-time model and only the sidecar reports it.
     const globalConfigState = lifecycle.globalConfigState;
-    const defaultModel = defaultModelForNewSession(globalConfigState.global);
-    const sessionModel = contextInfo.info?.modelId
-        ? { provider: contextInfo.info.provider, id: contextInfo.info.modelId }
-        : null;
-    const activeModelWithFallback =
-        activeModel ??
-        sessionModel ??
-        (defaultModel ? { provider: defaultModel.provider, id: defaultModel.id } : null) ??
-        filteredOptions[0] ??
-        null;
 
     const { clearCursors } = useSidecarStream(client, {
         onAction: dispatch,
         onSnapshotRequired: wsApi.restoreSessionSnapshot,
         getRecoveryTargets: () => getSessionRecoveryTargets(workspaces, activeCwd),
-        // The sidecar's own stream: it arrives unprompted, so it goes to the
-        // bell without a toast — a daemon retrying a dead channel would
-        // otherwise toast every tick. Warns are degradations, kept apart by
-        // level so the list can tell them from failures.
         onLogLine: (line) => pushNotification(line, { source: "sidecar" }),
         onWarningLine: (line) => pushNotification(line, { source: "sidecar", level: "warn" }),
         onLlmDumpLine: llmDump.push,
         onWorktreeHandoff: (params) => void wsApi.acceptWorktreeHandoff(params),
     });
 
-    // Chat input + modal orchestration lives in its own hook (eight sibling
-    // useStates that don't interact with each other; bundling keeps App.tsx
-    // from re-accreting a useState every time someone adds a chip or modal).
     const chatInput = useChatInputState();
     const {
-        setCopiedSessionId,
         setConfirmNewSession,
         setPendingNewSessionCwd,
         setPendingDeleteSession,
         setPendingRenameSession,
     } = chatInput;
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    function autoResizeTextarea() {
-        const el = textareaRef.current;
-        if (!el) return;
-        el.style.height = "auto";
-        el.style.height = `${el.scrollHeight}px`;
-    }
-
-    // DebugTab restart: dispose → restart all workspaces so the new sidecar
-    // process picks up the current debugMode from `~/.taco/desktop.json`
-    // (Rust reads disk at spawn time — prewarm, reconnect, and this path
-    // all funnel through `workspace_ensure`). Clear cursors first — a new
-    // sidecar resets session seq to 1, so stale cursors would drop new
-    // frames as dupes. Reload settings + global config + workspaces after:
-    // dispose() clears ensuredCwds, and old attached session IDs are stale
-    // in the new process.
+    // Clear cursors first: a new sidecar resets session seq to 1, so stale
+    // cursors would drop new frames as dupes. dispose() clears ensuredCwds and
+    // invalidates old attached session IDs, so reload config and workspaces after.
     const restartSidecar = async (): Promise<void> => {
         const cwds = Object.keys(workspaces);
         await client.dispose();
         clearCursors();
-        // The listener is the same one we set up at mount; awaiting it here
-        // is a cheap re-check that it's still up (re-resolves immediately)
-        // so the restarted sidecar's first lines aren't lost to a torn-down
-        // listener that React is still reattaching.
         await sidecarLogListenerReady;
         await Promise.all(cwds.map((cwd) => client.start(asWorkspaceId(cwd))));
         try {
@@ -583,16 +313,9 @@ export default function App() {
         }
         await reloadAllWorkspaces();
         llmDump.clear();
-        // No success toast: every caller (Debug / Updates / MCP / Plugins /
-        // Channels) already shows its own "restarting…" state inline, which
-        // clears right here in front of the user.
     };
 
-    // Secondary pane state + domain logic live in dedicated hooks. Each hook
-    // gates its fetch on `mainView === "<view>"` so inactive panes stay idle.
     const [configModalWantsConversations, setConfigModalWantsConversations] = useState(false);
-    // The memory pane owns its draft; the config modal guards its close path
-    // with this report, and discards through the handle the pane hands back.
     const [memoryEdits, setMemoryEdits] = useState<MemoryEditState>({
         dirty: false,
         discard: () => {},
@@ -762,11 +485,6 @@ export default function App() {
         },
         [openImConversation],
     );
-    /**
-     * Shared route for sidebar chats, Works, approvals and channel conversations.
-     * IM conversations already have a full path; a filesystem session opens
-     * directly into its loading state without flashing a previous chat.
-     */
     const openSessionTarget = useCallback(
         ({ workspace, sessionId }: SessionTarget): void => {
             cancelPendingModeNavigation();
@@ -814,38 +532,6 @@ export default function App() {
                 .catch(() => []),
         [client],
     );
-    const checkpointsActive =
-        conversationMode === "workspace" && Boolean(effectiveCwd && effectiveSid);
-    const checkpoints = useCheckpointsPane(
-        client,
-        checkpointsActive,
-        effectiveCwd,
-        effectiveSid,
-        pushNotification,
-    );
-
-    useEffect(() => {
-        if (conversationMode === "workspace" && effectiveSid && !runInFlight) checkpoints.refresh();
-    }, [conversationMode, effectiveSid, runInFlight, checkpoints.refresh]);
-
-    // Chat auto-scroll lives in ChatPane: observer + scroll listener lifecycles
-    // follow ChatPane mount/unmount. App never unmounts and <main> is swapped by
-    // conditional render, so the logic can't live here.
-
-    async function copySessionId(sessionId: string): Promise<void> {
-        try {
-            if (!(await writeToClipboard(sessionId))) {
-                throw new Error("clipboard access was denied");
-            }
-            setCopiedSessionId(sessionId);
-            window.setTimeout(() => {
-                setCopiedSessionId((cur: string | null) => (cur === sessionId ? null : cur));
-            }, 1200);
-        } catch (err) {
-            console.error("[taco] copy session id failed", err);
-            pushNotification(`Copy failed: ${(err as Error).message}`);
-        }
-    }
 
     // A failed or superseded navigation must leave the original draft intact.
     async function startNewSession(
@@ -873,35 +559,6 @@ export default function App() {
             return;
         }
         void startNewSession(cwd);
-    }
-
-    async function submitComposer(): Promise<void> {
-        const snapshot = drafts.beginSubmission();
-        if (
-            !snapshot ||
-            (!snapshot.input.trim() &&
-                snapshot.attachments.length === 0 &&
-                snapshot.quotes.length === 0)
-        ) {
-            if (snapshot) drafts.completeSubmission(snapshot, false);
-            return;
-        }
-        setInput("");
-        setAttachments([]);
-        setQuotes([]);
-        if (textareaRef.current) textareaRef.current.style.height = "auto";
-        const outcome = await wsApi.submitPrompt(
-            snapshot.target,
-            snapshot.input,
-            undefined,
-            snapshot.attachments,
-            runInFlight,
-            snapshot.quotes,
-        );
-        drafts.completeSubmission(
-            snapshot,
-            outcome === "unknown" ? "unknown" : outcome === "accepted",
-        );
     }
 
     const topbarContext = useMemo(
@@ -936,11 +593,6 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            {/* Custom window controls — only used when the OS draws none. On
-               macOS we use the native overlay title bar (rounded corners +
-               native traffic lights), so the custom component must not
-               render there; on Windows/Linux the window is frameless
-               (decorations:false) and this provides min/max/close. */}
             {document.documentElement.dataset.platform !== "macos" && <WindowControls />}
             <div className="app-main">
                 <AppTopbar
@@ -1033,40 +685,20 @@ export default function App() {
                                 drafts={drafts}
                                 chatInput={chatInput}
                                 t={t}
+                                conversationMode={conversationMode}
                                 activeCwd={effectiveCwd}
                                 activeSid={effectiveSid}
                                 owningWorkspaceCwd={effectiveOwningWorkspaceCwd}
                                 hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                                 conversations={conversations}
-                                busy={busy}
-                                runInFlight={runInFlight}
-                                supportsInterruptAndSend={supportsInterruptAndSend}
-                                subagentEntries={subagentEntries}
-                                selectedSubSessionId={selectedSubSessionId}
-                                setSelectedSubSessionId={setSelectedSubSessionId}
-                                liveMessagesFor={liveMessagesFor}
-                                historyMessagesFor={historyMessagesFor}
-                                loadSubagentHistory={stableLoadSubagentHistory}
-                                openInPanel={openInPanel}
-                                checkpoints={checkpoints}
-                                contextInfo={contextInfo}
                                 globalConfigState={globalConfigState}
-                                onCompact={compactSession}
-                                activeModel={activeModelWithFallback}
                                 modelOptions={filteredOptions}
                                 onRefreshModels={refreshModels}
-                                textareaRef={textareaRef}
-                                onInputChange={(v) => {
-                                    setInput(v);
-                                    autoResizeTextarea();
-                                }}
-                                onSend={submitComposer}
-                                onCopySessionId={(sid) => void copySessionId(sid)}
+                                contextRefreshEpoch={contextRefreshEpoch}
                                 onNewSession={requestNewSession}
                                 worktreeTriggerRef={worktreeTriggerRef}
                                 onManageWorktrees={openWorktrees}
                                 llmDump={llmDump}
-                                llmDumpEpoch={llmDumpEpoch}
                                 onCommandPermission={resolveCommandPermission}
                                 topSubBar={
                                     activeDrawerBot && botDmTabs.length > 1 ? (
@@ -1099,7 +731,6 @@ export default function App() {
                                 onNewBot={openBotCreate}
                             />
                         )}
-                        {/* Inline right-side panel (same layer as TaskPanel). Renders nothing while closed. */}
                         <FilesDrawer
                             client={
                                 !effectiveCwd || effectiveCwd.startsWith(IM_CWD_PREFIX)
