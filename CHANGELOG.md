@@ -8,6 +8,45 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.6] — 2026-12-28
+
+This release lets workspaces and IM sessions dispatch to bots and bot groups,
+recovers WeChat quoted replies and expired logins, and keeps session event
+streams consistent across restarts.
+
+### Added
+
+- Bot and group dispatch from workspaces and channels: workspace and IM session
+  agents can list active bots and groups, send them tasks, and receive a
+  consolidated reply when done; external IM group chats omit group history and
+  work tools and redact peer details. — `sidecar`
+
+### Changed
+
+- Oversized tool output spills in full to the session's `tool-output` folder so
+  the model can read or grep omitted parts. — `sidecar`
+- Context compaction counts CJK text accurately. — `sidecar`
+- IM askUser prompts follow the UI locale and include the assistant message. —
+  `sidecar`
+- Upgraded `@taco-ai/pi-harness` 0.5.0, Tauri 2.13, wechatbot 2.4.0, and other
+  dependencies. — `sidecar` + `all`
+
+### Fixed
+
+- WeChat quoted replies recover quoted text from the SDK cache or a persisted
+  recent-message index, including partial quotes. — `sidecar`
+- Expired WeChat logins return to unbound instead of retrying the expired token.
+  — `sidecar`
+- Session event streams heal gapped or corrupt push tails, hydrate before live
+  pushes, and reset cleanly when the cursor is ahead. — `sidecar`
+
+### Upgrade notes
+
+- Wire protocol stays `3.0` (compatible with `0.5.5`); `session.event` replay
+  returns `resetRequired: true` when `afterSeq > lastSeq`. — `all`
+- The WeChat channel declares `@wechatbot/wechatbot` 2.4.0; update a
+  hand-installed vendor copy. — `sidecar`
+
 ## [0.5.5] — 2026-12-26
 
 This release reworks scheduled tasks around their execution target, with a
