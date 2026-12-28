@@ -10,7 +10,6 @@ import { createListAgentSessionsTool } from "../../tools/listAgentSessions.ts";
  */
 
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
 import type {
     InstructionsConfig,
     McpServerConfig,
@@ -31,8 +30,6 @@ import type { ResolvedCompaction } from "../../config/config.ts";
 import type { SessionExtensionSet, WorkspaceExtensionSet } from "../../extensions/index.ts";
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
-import { stableJson } from "../../lib/stableJson.ts";
-import { SessionMcpToolRegistry } from "../../mcp/sessionMcpRegistry.ts";
 import type { MemoryStore } from "../../memory/index.ts";
 import type {
     MutationGateUnattendedMode,
@@ -73,21 +70,12 @@ import type {
 } from "../pi/types.ts";
 import type { WorkspaceToolsBuilder } from "../toolAssembly.ts";
 import { findBranchEntries, findBranchTipId } from "./sessionBranch.ts";
-import {
-    readSessionFacts,
-    SESSION_FACTS,
-    type SessionFacts,
-    writeSessionFactsIfAbsent,
-} from "./sessionFacts.ts";
+import { SessionEphemeralMcpManager } from "./sessionEphemeralMcp.ts";
+import { readSessionFacts, type SessionFacts, writeSessionFactsIfAbsent } from "./sessionFacts.ts";
 import { SessionNotFoundError } from "./sessionLookup.ts";
-import {
-    loadSessionMetadataIndex,
-    type PersistedSessionMetadata,
-    saveSessionMetadataIndex,
-    sessionMetadataIndexPath,
-} from "./sessionMetadataIndex.ts";
+import { SessionMetadataCache } from "./sessionMetadataCache.ts";
 import { buildSessionTaskState, type SessionTaskState } from "./sessionTaskState.ts";
-import { SESSION_TITLE_SOURCE, type TitleSource, writeTitleSource } from "./sessionTitleSource.ts";
+import { type TitleSource, writeTitleSource } from "./sessionTitleSource.ts";
 
 const log = createLogger("sidecar.sessionRegistry");
 
@@ -392,64 +380,14 @@ export class SessionRegistry extends EventEmitter {
     /** Own successful creates already know their path; sibling cache invalidation must not lose it. */
     private readonly createdMetadata = new Map<SessionId, JsonlSessionMetadata>();
 
-    /**
-     * sessionId → user-defined title (last name value written).
-     * Same lifecycle as _metadataCache: create/delete go through
-     * invalidateListCache; rename updates a single entry in place via
-     * renameSession (avoids N repo.open calls on next list).
-     */
-    private readonly _nameCache = new Map<SessionId, string | undefined>();
     private readonly shouldAbortOperation?: SessionRegistryOptions["shouldAbortOperation"];
-
-    /**
-     * sessionId → last facts record written. Populated together with the
-     * name cache by the single-pass JSONL scan, so `session.list` pays one
-     * stream scan per session rather than one for the title and another for
-     * the facts.
-     */
-    private readonly _factsCache = new Map<SessionId, SessionFacts>();
-
-    /**
-     * sessionId → who last set the session's title ("auto" truncation/summary
-     * vs explicit "user" rename). Same single-pass scan as name/facts.
-     * `undefined` (cache miss aside) means no provenance was ever recorded —
-     * treated as "user" by callers so a pre-existing title from before this
-     * feature shipped is never silently overwritten.
-     */
-    private readonly _titleSourceCache = new Map<SessionId, TitleSource | undefined>();
-
-    /**
-     * sessionId → last user-visible message timestamp (epoch ms). Same scan
-     * as name/facts; the list sorts on this instead of file mtime, which a
-     * v3→v4 rewrite would otherwise bump.
-     */
-    private readonly _activityCache = new Map<SessionId, number | undefined>();
-
-    /** sessionId → message records in the file. Same scan; see getSessionMessageCount. */
-    private readonly _messageCountCache = new Map<SessionId, number>();
-
-    /**
-     * Disk-backed copy of the scan caches above, loaded lazily and validated
-     * per entry against the session file's current mtime, so a cold daemon
-     * only rescans files that changed since the last run. See
-     * sessionMetadataIndex.ts for the trust model.
-     */
-    private _metadataIndexPromise: Promise<Map<SessionId, PersistedSessionMetadata>> | undefined;
-    private _metadataIndex: Map<SessionId, PersistedSessionMetadata> | undefined;
-    private _metadataIndexSaveTimer: ReturnType<typeof setTimeout> | undefined;
-    private _metadataIndexDirty = false;
+    private readonly metadataCache: SessionMetadataCache;
 
     /** Currently attached session map. */
     private readonly attached = new Map<SessionId, AttachedSession>();
 
-    /**
-     * Session-scoped MCP overlays (the ACP bridge's per-session `mcpServers`).
-     * Kept beside `attached` because their lifetime is the attach, not the
-     * workspace: the lease's transports close on detach.
-     */
-    private readonly ephemeralRegistries = new Map<SessionId, SessionMcpToolRegistry>();
-    /** The server list each live overlay was built from, for idempotent re-attach. */
-    private readonly ephemeralServers = new Map<SessionId, readonly McpServerConfig[]>();
+    /** Session-scoped MCP overlays (the ACP bridge's per-session `mcpServers`). */
+    private readonly ephemeralMcp: SessionEphemeralMcpManager;
 
     /**
      * Connections holding an attach reference, per session. A session stays
@@ -568,6 +506,17 @@ export class SessionRegistry extends EventEmitter {
         this.getLiteModel = options.getLiteModel;
         this.toolsBuilder = options.toolsBuilder;
         this.refreshToolset = options.refreshToolset;
+        this.metadataCache = new SessionMetadataCache({
+            sessionsRoot: this.sessionsRoot,
+            sessionCwd: this.sessionCwd,
+            repo: this.repo,
+            openSession: (sessionId) => this.openSession(sessionId),
+            getCachedListIds: () =>
+                this._metadataCache
+                    ? new Set<string>(this._metadataCache.map((m) => m.id))
+                    : undefined,
+        });
+        this.ephemeralMcp = new SessionEphemeralMcpManager(this.toolRegistry, this.env.cwd);
     }
 
     getListingTools(): TacoTool[] {
@@ -622,11 +571,7 @@ export class SessionRegistry extends EventEmitter {
 
     invalidateListCache(): void {
         this._metadataCache = null;
-        this._nameCache.clear();
-        this._factsCache.clear();
-        this._activityCache.clear();
-        this._titleSourceCache.clear();
-        this._messageCountCache.clear();
+        this.metadataCache.clear();
     }
 
     /** Get an existing session instance by id. */
@@ -769,7 +714,10 @@ export class SessionRegistry extends EventEmitter {
                     : undefined;
             if (facts !== undefined) {
                 const wrote = await writeSessionFactsIfAbsent(session, facts);
-                this._factsCache.set(sessionId, wrote ? facts : await readSessionFacts(session));
+                this.metadataCache.setFacts(
+                    sessionId,
+                    wrote ? facts : await readSessionFacts(session),
+                );
             }
             return session;
         } catch (error) {
@@ -864,8 +812,7 @@ export class SessionRegistry extends EventEmitter {
             await session.setName(name, harnessContext);
             await writeTitleSource(session, source, harnessContext);
         });
-        this._nameCache.set(sessionId, name);
-        this._titleSourceCache.set(sessionId, source);
+        this.metadataCache.setTitle(sessionId, name, source);
         // Same forward-to-facade path as the other session.* events: the server
         // turns this into a `session.renamed` push. Emitted for every source,
         // including "user" — a second client window did not make that rename
@@ -875,163 +822,28 @@ export class SessionRegistry extends EventEmitter {
     }
 
     /** Read the current title of a session (last name value), or undefined. Cache-hit avoids disk I/O. */
-    async getSessionName(sessionId: SessionId): Promise<string | undefined> {
-        if (this._nameCache.has(sessionId)) {
-            return this._nameCache.get(sessionId);
-        }
-        await this.hydrateSessionMetadata(sessionId);
-        return this._nameCache.get(sessionId);
+    getSessionName(sessionId: SessionId): Promise<string | undefined> {
+        return this.metadataCache.getName(sessionId);
     }
 
-    /** Who last set this session's title — see `_titleSourceCache` for the `undefined` contract. */
-    async getTitleSource(sessionId: SessionId): Promise<TitleSource | undefined> {
-        if (this._titleSourceCache.has(sessionId)) {
-            return this._titleSourceCache.get(sessionId);
-        }
-        await this.hydrateSessionMetadata(sessionId);
-        return this._titleSourceCache.get(sessionId);
+    /** Who last set this session's title — see `SessionMetadataCache` for the `undefined` contract. */
+    getTitleSource(sessionId: SessionId): Promise<TitleSource | undefined> {
+        return this.metadataCache.getTitleSource(sessionId);
     }
 
-    /**
-     * Read the sidecar's durable facts for a session (kind / agentType / depth /
-     * parent linkage).
-     *
-     * pi 0.85 fixed the session metadata shape, so these live in the value
-     * store on disk and are read via the same JSONL stream as the session
-     * title. Both populate a per-session cache so a `session.list` that needs
-     * both pays one scan per session rather than two.
-     */
-    async getSessionFacts(sessionId: SessionId): Promise<SessionFacts> {
-        if (this._factsCache.has(sessionId)) {
-            return this._factsCache.get(sessionId) ?? {};
-        }
-        await this.hydrateSessionMetadata(sessionId);
-        return this._factsCache.get(sessionId) ?? {};
+    /** Read the sidecar's durable facts for a session (kind / agentType / depth / parent linkage). */
+    getSessionFacts(sessionId: SessionId): Promise<SessionFacts> {
+        return this.metadataCache.getFacts(sessionId);
     }
 
-    /**
-     * Last user-visible message timestamp for a session, in epoch ms.
-     *
-     * Used as `updatedAt` on the session list so a format rewrite cannot
-     * masquerade as recent activity. `undefined` when the file has no
-     * messages — callers fall back to `createdAt`.
-     */
-    async getSessionActivityAt(sessionId: SessionId): Promise<number | undefined> {
-        if (this._activityCache.has(sessionId)) {
-            return this._activityCache.get(sessionId);
-        }
-        await this.hydrateSessionMetadata(sessionId);
-        return this._activityCache.get(sessionId);
+    /** Last user-visible message timestamp for a session, in epoch ms. */
+    getSessionActivityAt(sessionId: SessionId): Promise<number | undefined> {
+        return this.metadataCache.getActivityAt(sessionId);
     }
 
-    /**
-     * Message records in the session file, from the same scan. An estimate
-     * for client loading placeholders: it counts abandoned branches too.
-     */
-    async getSessionMessageCount(sessionId: SessionId): Promise<number | undefined> {
-        if (this._messageCountCache.has(sessionId)) {
-            return this._messageCountCache.get(sessionId);
-        }
-        await this.hydrateSessionMetadata(sessionId);
-        return this._messageCountCache.get(sessionId);
-    }
-
-    /** One JSONL scan fills name, facts, activity, title-source and count caches together. */
-    private async hydrateSessionMetadata(sessionId: SessionId): Promise<void> {
-        const meta = await this.openSession(sessionId);
-        // Persisted index hit: every mutation path bumps the file mtime, so an
-        // entry recorded with the file's current mtime cannot be stale. meta
-        // comes from repo.list / fileInfo captured before this scan would run,
-        // so its mtime is never newer than the content — a mid-scan mutation
-        // lands in the safe direction (mismatch → rescan next time).
-        const index = await this.metadataIndex();
-        const persisted = index.get(sessionId);
-        if (persisted && persisted.modifiedAt === meta.modifiedAt) {
-            this._nameCache.set(sessionId, persisted.name);
-            this._factsCache.set(sessionId, persisted.facts);
-            this._activityCache.set(sessionId, persisted.activityAt);
-            this._messageCountCache.set(sessionId, persisted.messageCount);
-            this._titleSourceCache.set(sessionId, persisted.titleSource);
-            return;
-        }
-        const inspected = await this.repo.inspect(
-            meta,
-            {
-                values: [SESSION_FACTS, SESSION_TITLE_SOURCE],
-                includeMessageStats: true,
-            },
-            harnessContext,
-        );
-        const name = inspected.name?.trim() || undefined;
-        const rawFacts = inspected.getValue(SESSION_FACTS);
-        const facts: SessionFacts =
-            rawFacts !== undefined && typeof rawFacts === "object" && rawFacts !== null
-                ? rawFacts
-                : {};
-        const rawTitleSource = inspected.getValue(SESSION_TITLE_SOURCE);
-        const titleSource: TitleSource | undefined =
-            rawTitleSource === "placeholder" ||
-            rawTitleSource === "summary" ||
-            rawTitleSource === "user"
-                ? rawTitleSource
-                : undefined;
-        const activityAt = inspected.activityAt;
-        const messageCount = inspected.messageCount ?? 0;
-        this._nameCache.set(sessionId, name);
-        this._factsCache.set(sessionId, facts);
-        this._activityCache.set(sessionId, activityAt);
-        this._messageCountCache.set(sessionId, messageCount);
-        this._titleSourceCache.set(sessionId, titleSource);
-        index.set(sessionId, {
-            name,
-            facts,
-            activityAt,
-            titleSource,
-            messageCount,
-            modifiedAt: meta.modifiedAt,
-        });
-        this.scheduleMetadataIndexSave();
-    }
-
-    private metadataIndex(): Promise<Map<SessionId, PersistedSessionMetadata>> {
-        // Single shared promise: session.list hydrates every session
-        // concurrently, and each must await the same one-file read rather
-        // than pile up N reads of the same index.
-        this._metadataIndexPromise ??= loadSessionMetadataIndex(
-            sessionMetadataIndexPath(this.sessionsRoot, this.sessionCwd),
-        ).then((map) => {
-            this._metadataIndex = map;
-            return map;
-        });
-        return this._metadataIndexPromise;
-    }
-
-    /**
-     * Debounced, unref'd persist: a session.list scan marks hundreds of
-     * entries dirty in one tick, and the daemon must be able to exit without
-     * flushing (a lost write only means the next cold start rescans).
-     */
-    private scheduleMetadataIndexSave(): void {
-        this._metadataIndexDirty = true;
-        if (this._metadataIndexSaveTimer) return;
-        this._metadataIndexSaveTimer = setTimeout(() => {
-            this._metadataIndexSaveTimer = undefined;
-            if (!this._metadataIndexDirty || !this._metadataIndex) return;
-            this._metadataIndexDirty = false;
-            // Prune entries whose session file is gone — deletes never rewrite
-            // the file, so mtime validation alone keeps them forever. The
-            // cached list is the full set when present; without it we keep
-            // everything rather than risk dropping live entries.
-            const keepIds = this._metadataCache
-                ? new Set<string>(this._metadataCache.map((m) => m.id))
-                : undefined;
-            void saveSessionMetadataIndex(
-                sessionMetadataIndexPath(this.sessionsRoot, this.sessionCwd),
-                this._metadataIndex,
-                keepIds,
-            ).catch((err) => log.warn("failed to persist session metadata index", err));
-        }, 250);
-        this._metadataIndexSaveTimer.unref?.();
+    /** Message records in the session file, from the same scan. */
+    getSessionMessageCount(sessionId: SessionId): Promise<number | undefined> {
+        return this.metadataCache.getMessageCount(sessionId);
     }
 
     /** Get the full chat tree history (from session leaf up to root). */
@@ -1063,7 +875,7 @@ export class SessionRegistry extends EventEmitter {
                 ) {
                     throw new Error("connection closed during session attach");
                 }
-                this.warnIgnoredEphemeral(sessionId, opts);
+                this.ephemeralMcp.warnIfIgnored(sessionId, opts.ephemeralMcpServers);
                 this.addAttachRef(sessionId, opts.connectionId);
                 return existing;
             }
@@ -1292,7 +1104,7 @@ export class SessionRegistry extends EventEmitter {
         slotHeld = false,
     ): Promise<AttachedSession> {
         const updateExisting = async (attached: AttachedSession): Promise<void> => {
-            this.warnIgnoredEphemeral(sessionId, opts);
+            this.ephemeralMcp.warnIfIgnored(sessionId, opts.ephemeralMcpServers);
             await attached.syncAgentCommunicationTools?.(tools);
             // A resume re-attaches to the mounted session. The harness hooks
             // were wired at create time, so any run-scoped control the caller
@@ -1339,7 +1151,7 @@ export class SessionRegistry extends EventEmitter {
             // Warm the session's MCP overlay before opening the pi handle: a
             // discovery failure must not leave the handle open (later attaches
             // would fail with "Session is already open").
-            const ephemeral = await this.createEphemeralRegistry(opts.ephemeralMcpServers);
+            const ephemeral = await this.ephemeralMcp.prepare(opts.ephemeralMcpServers);
             let session: Session;
             try {
                 session = await this.openPersistedSession(sessionId);
@@ -1444,8 +1256,7 @@ export class SessionRegistry extends EventEmitter {
 
             this.attached.set(sessionId, attached);
             if (ephemeral) {
-                this.ephemeralRegistries.set(sessionId, ephemeral.registry);
-                this.ephemeralServers.set(sessionId, ephemeral.servers);
+                this.ephemeralMcp.mount(sessionId, ephemeral);
             }
 
             // Forward harness events to workspace-level events
@@ -1542,7 +1353,7 @@ export class SessionRegistry extends EventEmitter {
 
     /** Tear down an unheld, idle session that carries an ephemeral MCP overlay. */
     private async reapIfIdle(sessionId: SessionId): Promise<void> {
-        if (!this.ephemeralRegistries.has(sessionId)) return;
+        if (!this.ephemeralMcp.has(sessionId)) return;
         await this.withSlot(sessionId, async () => {
             if (this.attachRefs.has(sessionId)) return;
             if (!this.attached.has(sessionId)) return;
@@ -1577,9 +1388,7 @@ export class SessionRegistry extends EventEmitter {
         const attached = this.attached.get(sessionId);
         this.attachRefs.delete(sessionId);
         if (!attached) return;
-        const ephemeral = this.ephemeralRegistries.get(sessionId);
-        this.ephemeralRegistries.delete(sessionId);
-        this.ephemeralServers.delete(sessionId);
+        const ephemeral = this.ephemeralMcp.take(sessionId);
         // A failing harness dispose must not strand the MCP lease or leave the
         // entry attached — neither would ever be retried.
         try {
@@ -1595,52 +1404,7 @@ export class SessionRegistry extends EventEmitter {
 
     /** True when the session's live overlay was built from exactly this server list. */
     ephemeralServersMatch(sessionId: SessionId, servers: readonly McpServerConfig[]): boolean {
-        const mounted = this.ephemeralServers.get(sessionId);
-        return mounted !== undefined && sameServerList(mounted, this.withDefaultMcpCwd(servers));
-    }
-
-    /**
-     * Build and warm the session-scoped MCP overlay. Discovery runs before the
-     * harness is constructed so always-loaded ephemeral tools join the initial
-     * toolset instead of being pruned as missing.
-     */
-    private async createEphemeralRegistry(
-        servers: readonly McpServerConfig[] | undefined,
-    ): Promise<
-        { registry: SessionMcpToolRegistry; servers: readonly McpServerConfig[] } | undefined
-    > {
-        if (!servers || servers.length === 0) return undefined;
-        const normalized = this.withDefaultMcpCwd(servers);
-        const registry = new SessionMcpToolRegistry(this.toolRegistry, normalized, { log });
-        try {
-            await registry.prepare();
-        } catch (error) {
-            await registry.dispose().catch(() => undefined);
-            throw error;
-        }
-        return { registry, servers: normalized };
-    }
-
-    /** A workspace directory that no longer exists must not make every stdio
-     *  child fail with ENOENT — default to the execution cwd, matching the
-     *  workspace registry. */
-    private withDefaultMcpCwd(servers: readonly McpServerConfig[]): McpServerConfig[] {
-        const usableCwd = existsSync(this.env.cwd) ? this.env.cwd : undefined;
-        return servers.map((server) =>
-            server.cwd === undefined && usableCwd !== undefined
-                ? { ...server, cwd: usableCwd }
-                : server,
-        );
-    }
-
-    private warnIgnoredEphemeral(sessionId: SessionId, opts: AttachOptions): void {
-        if (!opts.ephemeralMcpServers || opts.ephemeralMcpServers.length === 0) return;
-        // Re-attaching the same list is the bridge's idempotent "make sure my
-        // servers are still mounted" path — not something to warn about.
-        if (this.ephemeralServersMatch(sessionId, opts.ephemeralMcpServers)) return;
-        log.warn(
-            `session ${sessionId} is already attached; ephemeral MCP servers from this request are ignored`,
-        );
+        return this.ephemeralMcp.serversMatch(sessionId, servers);
     }
 
     /** Delete a session: detach first (if attached) to release the harness, then delete the underlying .jsonl. */
@@ -1689,10 +1453,7 @@ export class SessionRegistry extends EventEmitter {
 
     /** Let a non-harness child (claude-code) mark itself as a subagent for push routing. */
     noteSessionKind(sessionId: SessionId, kind: "main" | "subagent"): void {
-        this._factsCache.set(sessionId, {
-            ...(this._factsCache.get(sessionId) ?? {}),
-            kind,
-        });
+        this.metadataCache.noteSessionKind(sessionId, kind);
     }
 
     /**
@@ -1707,7 +1468,7 @@ export class SessionRegistry extends EventEmitter {
         // its kind only lives in the facts cache, populated when the spawner
         // writes facts or when a read path hydrates the session. Fall back to
         // it so frames pushed for that session still route as "subagent".
-        const facts = this._factsCache.get(sessionId);
+        const facts = this.metadataCache.getCachedFacts(sessionId);
         if (facts?.kind === "subagent") return "subagent";
         return "main";
     }
@@ -1736,9 +1497,4 @@ export class SessionRegistry extends EventEmitter {
             },
         ]);
     }
-}
-
-/** Compare two ephemeral server lists regardless of object key insertion order. */
-function sameServerList(a: readonly McpServerConfig[], b: readonly McpServerConfig[]): boolean {
-    return stableJson(a) === stableJson(b);
 }

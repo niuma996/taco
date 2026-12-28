@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import { resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import type {
     BotProfile,
@@ -16,12 +15,9 @@ import type {
     WorkspaceAssociationResolution,
     WorkspaceId,
 } from "@taco-ai/protocol";
-import { asSessionId, deriveImChatType } from "@taco-ai/protocol";
+import { asSessionId } from "@taco-ai/protocol";
 import type { AgentDefinition, SubagentContextMode } from "../agents/types.ts";
 import type { ArtifactStore } from "../artifacts/artifactStore.ts";
-import { isImBridgeSessionId } from "../bots/botPaths.ts";
-import { currentBotTurnGovernance, resolveEffectiveBotGovernance } from "../bots/botTurnContext.ts";
-import { isMasterBot } from "../bots/masterAccessPolicy.ts";
 import {
     DEFAULT_IM_WORKSPACE_POLICY,
     type ImWorkspacePolicy,
@@ -64,11 +60,7 @@ import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
 import { createWorkspaceSandboxResolvers } from "../sandbox/policyResolver.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
-import type {
-    AssociatedWorkspacesContextSnapshot,
-    AvailableBotsSnapshot,
-    ImChannelContext,
-} from "../tags/index.ts";
+import type { AvailableBotsSnapshot, ImChannelContext } from "../tags/index.ts";
 import {
     NoopTaskPushAdapter,
     type TaskPushAdapter,
@@ -79,18 +71,13 @@ import { WorkspaceFileAccess } from "../tools/fileAccess.ts";
 import type { TacoTool } from "../tools/index.ts";
 import { orderTools, toolNamesKey } from "../tools/toolOrder.ts";
 import type { BackgroundWorkHooks } from "../work/workHooks.ts";
-import { containsWorkspacePath, workspaceAccessPath } from "../workspace/pathIdentity.ts";
 import {
     createWorkspaceStores,
     resolveWorkspaceResourceOwners,
     type WorkspaceResourceOwners,
     type WorkspaceStores,
 } from "../workspace/workspaceResources.ts";
-import {
-    createWorkspaceScope,
-    isVirtualScope,
-    type WorkspaceScope,
-} from "../workspace/workspaceScope.ts";
+import { createWorkspaceScope, type WorkspaceScope } from "../workspace/workspaceScope.ts";
 import type { WorktreeStart } from "../worktree/worktreeContext.ts";
 import { worktreeCapabilityFromInventory } from "../worktree/worktreeContext.ts";
 import type { AttachedSession } from "./harness/attachedSession.ts";
@@ -128,6 +115,7 @@ import {
     renderParentInstructionsBlock,
     type WorkspacePromptAssembly,
 } from "./workspaceAssembly.ts";
+import { createWorkspaceScopePolicy, type WorkspaceScopePolicy } from "./workspaceScopePolicy.ts";
 
 const log = createLogger("workspace");
 
@@ -523,29 +511,16 @@ export class WorkspaceRuntime extends EventEmitter {
         return this.scope.kind === "im" ? this.scope.route : undefined;
     }
 
+    private readonly scopePolicy: WorkspaceScopePolicy;
+
     /** Channels and bots opt in through policy; filesystem workspaces never inherit it here. */
     inheritsManagedGlobalMemory(): boolean {
-        if (this.scope.kind === "im") {
-            return this.resolveImPolicy()?.memory?.inheritManagedGlobal ?? false;
-        }
-        if (this.scope.kind === "bot") {
-            return this.resolveBotProfile()?.inheritGlobalMemory ?? false;
-        }
-        return false;
-    }
-
-    /** Unified tool-access policy for both IM and bot scopes. */
-    private resolveToolPolicy(): ToolAccessPolicy | undefined {
-        const im = this.resolveImPolicy();
-        if (im) return { fsTools: im.tools.fsTools, shell: im.tools.shell };
-        const bot = this.resolveBotProfile();
-        if (bot) return bot.toolsPolicy;
-        return undefined;
+        return this.scopePolicy.inheritsManagedGlobalMemory();
     }
 
     /** Expose the active IM/bot tool-access policy for live introspection (e.g. `tools.list`). */
     getToolPolicy(): ToolAccessPolicy | undefined {
-        return this.resolveToolPolicy();
+        return this.scopePolicy.resolveToolPolicy();
     }
 
     constructor(options: WorkspaceRuntimeOptions) {
@@ -615,31 +590,20 @@ export class WorkspaceRuntime extends EventEmitter {
         // workspace and every test wants.
         this.resolveImPolicy = options.resolveImPolicy ?? (() => imPolicy);
         this.resolveBotProfile = options.resolveBotProfile ?? (() => undefined);
-        this.resolveAssociations = () => {
-            const resolved = options.resolveAssociations?.() ?? { roots: [], entries: [] };
-            if (
-                isVirtualScope(this.scope) ||
-                resolve(this.executionCwd) === resolve(this.scope.projectRoot)
-            ) {
-                return resolved;
-            }
-            const main = workspaceAccessPath(this.scope.projectRoot);
-            const worktree = workspaceAccessPath(this.executionCwd);
-            const keep = (root: string): boolean => {
-                const grant = workspaceAccessPath(root);
-                // A nested worktree is inside main, but granting that subtree is safe.
-                return (
-                    containsWorkspacePath(worktree, grant) ||
-                    (!containsWorkspacePath(main, grant) && !containsWorkspacePath(grant, main))
-                );
-            };
-            // Roots and entries are filtered together: an entry whose root is
-            // dropped must not keep its grants, or the directory would still
-            // contribute configuration.
-            const entries = resolved.entries.filter((e) => keep(e.path));
-            const roots = resolved.roots.filter(keep);
-            return { roots, entries };
-        };
+        const scopePolicy = createWorkspaceScopePolicy({
+            scope: this.scope,
+            executionCwd: this.executionCwd,
+            workspaceKey: this.workspaceKey,
+            resolveImPolicy: () => this.resolveImPolicy(),
+            resolveBotProfile: () => this.resolveBotProfile(),
+            resolveRawAssociations: options.resolveAssociations,
+            resolveImChannel: options.resolveImChannel,
+            resolveImChatType: options.resolveImChatType,
+            isSessionPlanActive: (sessionId) =>
+                this.sessionRegistry.getAttached(sessionId)?.planState.active === true,
+        });
+        this.scopePolicy = scopePolicy;
+        this.resolveAssociations = scopePolicy.resolveAssociations;
         this.resolveManagedGlobalMemoryRoots =
             options.resolveManagedGlobalMemoryRoots ?? (() => []);
         const sandboxResolvers = createWorkspaceSandboxResolvers({
@@ -648,12 +612,10 @@ export class WorkspaceRuntime extends EventEmitter {
             getAssociatedRoots: () => this.associatedRoots(),
             getSessionKind: (sessionId) => this.getSessionKind(asSessionId(sessionId)),
             isIm,
-            isBotScope: this.scope.kind === "bot",
-            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
-            isReadOnlyTurn: () =>
-                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode === "read-only",
-            isUnattendedTurn: () =>
-                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive",
+            isBotScope: scopePolicy.isBotScope,
+            isMasterBot: scopePolicy.isMasterBot,
+            isReadOnlyTurn: scopePolicy.isReadOnlyTurn,
+            isUnattendedTurn: scopePolicy.isUnattendedTurn,
             getImSandboxPolicy: () => this.resolveImPolicy()?.sandbox,
         });
         this.permissionBroker = createWorkspacePermissionBroker({
@@ -664,23 +626,11 @@ export class WorkspaceRuntime extends EventEmitter {
             executionCwd: this.executionCwd,
             resolveAssociatedRoots: () => this.associatedRoots(),
             hasApprover: options.hasApprover,
-            isReadOnlyTurn: () =>
-                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode === "read-only",
-            isUnattendedTurn: () =>
-                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive",
-            isMasterBot: () => isMasterBot(this.resolveBotProfile()),
-            resolveGovernance: () => resolveEffectiveBotGovernance(this.resolveBotProfile()),
-            refuseApprovals: () => {
-                if (isIm) return "im_channel";
-                const gov = resolveEffectiveBotGovernance(this.resolveBotProfile());
-                if (gov.mode === "interactive") return false;
-                // Only park for desktop approval when this turn is backed by a
-                // Work record (delegations & scheduled jobs) so WorkPane shows
-                // a waiting jump target; untracked turns (e.g. group turns)
-                // refuse immediately instead of stalling for 10 minutes.
-                if (gov.mode === "queue-approval" && gov.workTracked) return false;
-                return "unattended_bot";
-            },
+            isReadOnlyTurn: scopePolicy.isReadOnlyTurn,
+            isUnattendedTurn: scopePolicy.isUnattendedTurn,
+            isMasterBot: scopePolicy.isMasterBot,
+            resolveGovernance: scopePolicy.resolveGovernance,
+            refuseApprovals: scopePolicy.refuseApprovals,
             commandDecisionReviewer: createCommandDecisionReviewer({
                 models: this.models,
                 resolveSessionModel: (sid) =>
@@ -705,7 +655,7 @@ export class WorkspaceRuntime extends EventEmitter {
             permissionBroker: this.permissionBroker,
             extensions: this.extensions,
             resolveImPolicy: () => this.resolveImPolicy(),
-            resolveToolPolicy: () => this.resolveToolPolicy(),
+            resolveToolPolicy: scopePolicy.resolveToolPolicy,
             botClusterBridge: options.botClusterBridge,
             isWorktreeAvailable: () => this.worktreeAvailable,
             artifactStore: options.artifactStore,
@@ -722,7 +672,7 @@ export class WorkspaceRuntime extends EventEmitter {
             fileAccess: this.fileAccess,
         });
         const getDeferredToolCatalog = () =>
-            listVisibleDeferredTools(this.toolRegistry, () => this.resolveToolPolicy());
+            listVisibleDeferredTools(this.toolRegistry, scopePolicy.resolveToolPolicy);
         const { tools, policyBlocked, toolsBuilder } = assembleWorkspaceTools({
             ...toolOptions,
             fileAccess: this.fileAccess,
@@ -749,19 +699,7 @@ export class WorkspaceRuntime extends EventEmitter {
             extensions: this.extensions,
             productName: this.productName,
             hideWorkspacePath: isIm,
-            resolveBotIdentity: () => {
-                const bot = this.resolveBotProfile();
-                return bot
-                    ? {
-                          id: bot.id,
-                          name: bot.name,
-                          handle: bot.handle,
-                          description: bot.description,
-                          isMaster: bot.isMaster,
-                          unattendedPolicy: bot.toolsPolicy.unattendedPolicy ?? "read-only",
-                      }
-                    : undefined;
-            },
+            resolveBotIdentity: scopePolicy.resolveBotIdentity,
             getTools: () => this.tools,
             getWorktreeAvailable: () => this.worktreeAvailable,
             getAgentCatalog: () => this.agentCatalog,
@@ -844,20 +782,13 @@ export class WorkspaceRuntime extends EventEmitter {
                 context: a.context,
             })),
             skills,
-            // Subagent access is re-resolved on every attach: a delegated run
-            // may carry a stricter ceiling than the workspace's own policy,
-            // and a bot workspace answers from `toolsPolicy.subagents`.
-            resolveSubagentAccess: () => {
-                const delegated = currentBotTurnGovernance()?.subagents;
-                if (delegated !== undefined) return delegated === "allow";
-                return this.resolveToolPolicy()?.subagents !== "deny";
-            },
+            resolveSubagentAccess: scopePolicy.resolveSubagentAccess,
             isConnectionActive: options.isConnectionActive,
             memoryStore: this.memoryStore,
             memoryContextStore: this.memoryContextStore,
             isIm,
-            isBotScope: this.scope.kind === "bot",
-            isMasterBot: isMasterBot(this.resolveBotProfile()),
+            isBotScope: scopePolicy.isBotScope,
+            isMasterBot: scopePolicy.isMasterBot(),
             getLiteModel: (scenario) => resolveLiteModel(this.models, scenario),
             checkpointStore: this.checkpointStore,
             toolRegistry: this.toolRegistry,
@@ -871,72 +802,13 @@ export class WorkspaceRuntime extends EventEmitter {
                     systemPrompt: this.systemPrompt,
                 };
             },
-            // Thunk reads the current value of `instructionsConfig` — bound
-            // to the workspace field, so `updateInstructionsConfig()` can
-            // hot-reload without re-constructing the registry. `undefined`
-            // here means "use defaults" (resolveInstructions handles it).
             getInstructionsConfig: () => this.instructionsConfig,
             configSources: this.configSources,
-            // Per-turn tool context (workspace, call, actor). The harness
-            // invokes this once per turn; returning a fresh snapshot lets
-            // future hot-reload flows (e.g. imRouting change) take effect.
             getToolContext: toolContext,
-            // For IM workspaces only: resolve the route's channelId to its
-            // channel identity plus chatType ("single" | "group") and chatId.
-            // Filesystem workspaces yield undefined — the hook is a no-op there.
-            getImChannelContext:
-                this.scope.kind === "im"
-                    ? () => {
-                          const route = this.scope.kind === "im" ? this.scope.route : undefined;
-                          if (!route) return undefined;
-                          const base = options.resolveImChannel?.(route.channelId);
-                          if (!base) return undefined;
-                          return {
-                              ...base,
-                              chatType:
-                                  options.resolveImChatType?.(this.workspaceKey) ??
-                                  deriveImChatType(route),
-                              chatId: route.chatId,
-                          };
-                      }
-                    : undefined,
-            getAvailableBots: this.scope.kind !== "bot" ? options.getAvailableBots : undefined,
-            // The workspace's associated directories — the `<associated_workspaces>`
-            // tag names them for the model, the permission broker's
-            // allowedRoots lets a shell command `cd` into them, and the
-            // mutation gate lets a write target land in them. On IM sessions
-            // where both fsTools and shell are denied, withhold filesystem paths
-            // from the model while keeping associated-workspace memory intact.
-            getAssociatedRoots: () => {
-                const policy = this.resolveToolPolicy();
-                if (policy && policy.fsTools === "deny" && policy.shell === "deny") {
-                    return [];
-                }
-                return this.associatedRoots();
-            },
-            // Mode-aware `<associated_workspaces>` rendering: channels receive
-            // minimal disambiguated names (`names-only` when fs+shell are denied,
-            // `labeled-paths` when tools are enabled) while desktop surfaces keep
-            // the original `paths` format unchanged.
-            getAssociatedWorkspacesContext: (sessionId): AssociatedWorkspacesContextSnapshot => {
-                const allRoots = this.associatedRoots();
-                if (allRoots.length === 0) return { mode: "paths", roots: [] };
-                const policy = this.resolveToolPolicy();
-                const toolsDenied = Boolean(
-                    policy && policy.fsTools === "deny" && policy.shell === "deny",
-                );
-                const isChannelSurface =
-                    isIm ||
-                    isImBridgeSessionId(sessionId) ||
-                    currentBotTurnGovernance()?.origin === "im-bridge";
-                if (isChannelSurface) {
-                    return {
-                        mode: toolsDenied ? "names-only" : "labeled-paths",
-                        roots: allRoots,
-                    };
-                }
-                return { mode: "paths", roots: toolsDenied ? [] : allRoots };
-            },
+            getImChannelContext: scopePolicy.getImChannelContext,
+            getAvailableBots: !scopePolicy.isBotScope ? options.getAvailableBots : undefined,
+            getAssociatedRoots: scopePolicy.getModelAssociatedRoots,
+            getAssociatedWorkspacesContext: scopePolicy.getAssociatedWorkspacesContext,
             // Plan mode is read-only except for the plan document. A write
             // outside it is put to the user through the same prompt channel
             // shell commands use, so "the user asked for this file" is decided
@@ -952,47 +824,15 @@ export class WorkspaceRuntime extends EventEmitter {
                 });
                 return { approved: decision.approved, reason: decision.denialReason };
             },
-            resolveUnattendedMode: () =>
-                resolveEffectiveBotGovernance(this.resolveBotProfile()).mode,
+            resolveUnattendedMode: scopePolicy.resolveUnattendedMode,
         });
 
         this.agentSpawner = new AgentSpawner({
             cwd: this.sessionCwd,
             workspaceKey: this.workspaceKey,
             sessionsRoot: this.sessionsRoot,
-            getAllowedCwds: () => {
-                const policy = this.resolveToolPolicy();
-                if (policy && policy.fsTools === "deny" && policy.shell === "deny") {
-                    return [this.executionCwd];
-                }
-                return [this.executionCwd, ...this.associatedRoots()];
-            },
-            checkAcpAllowed: (parentSessionId) => {
-                if (this.scope.kind === "im") {
-                    return "ACP subagents are disabled in IM workspaces because external ACP processes run outside Taco's channel sandbox.";
-                }
-                if (
-                    resolveEffectiveBotGovernance(this.resolveBotProfile()).mode !== "interactive"
-                ) {
-                    return "ACP subagents are disabled during unattended bot turns.";
-                }
-                const policy = this.resolveToolPolicy();
-                if (
-                    policy &&
-                    (policy.fsTools === "deny" ||
-                        policy.fsTools === "read-only" ||
-                        policy.shell === "deny")
-                ) {
-                    return "ACP subagents require full workspace filesystem and shell access under the active tool policy.";
-                }
-                if (
-                    parentSessionId !== undefined &&
-                    this.sessionRegistry.getAttached(parentSessionId)?.planState.active === true
-                ) {
-                    return "ACP subagents are disabled while plan mode is active.";
-                }
-                return undefined;
-            },
+            getAllowedCwds: scopePolicy.getAllowedSubagentCwds,
+            checkAcpAllowed: scopePolicy.checkAcpAllowed,
             env: this.env,
             models: this.models,
             getTools: () => this.tools,

@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import type { BotStatusParams } from "@taco-ai/protocol";
 import { BotActivityTracker } from "../../src/bots/botActivityTracker.ts";
-import { mapBotSessionEventToState } from "../../src/server/botSubsystems.ts";
+import { mapBotSessionEventToState } from "../../src/server/botNoticeFormatters.ts";
 
 describe("BotActivityTracker", () => {
     it("aggregates concurrent slots by priority (error > speaking > thinking > idle) and deduplicates", () => {

@@ -23,24 +23,15 @@ import {
 } from "@taco-ai/protocol";
 import { loadAgents } from "../agents/loadAgents.ts";
 import { ArtifactChannelSettings } from "../artifacts/artifactChannelSettings.ts";
-import { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
+import type { ArtifactDeliverer } from "../artifacts/artifactDelivery.ts";
 import { isActiveArtifactOutput } from "../artifacts/artifactOrigin.ts";
 import { ArtifactStore } from "../artifacts/artifactStore.ts";
-import type { ChannelBindStatus } from "../channels/channelBindBroker.ts";
-import { ChannelBindBroker } from "../channels/channelBindBroker.ts";
+import type { ChannelBindBroker, ChannelBindStatus } from "../channels/channelBindBroker.ts";
 import { FileChannelConfigStore } from "../channels/channelConfigStore.ts";
-import { ChannelFactory } from "../channels/channelFactory.ts";
-import {
-    type ChannelTypeRegistry,
-    createBuiltinChannelTypeRegistry,
-    registerExtensionChannelTypes,
-} from "../channels/channelTypeRegistry.ts";
+import type { ChannelFactory } from "../channels/channelFactory.ts";
+import type { ChannelTypeRegistry } from "../channels/channelTypeRegistry.ts";
 import { ConversationRouter } from "../channels/conversationRouter.ts";
-import {
-    hasReadyArtifactChatOverride,
-    type ImRoute,
-    resolveChannelDefaultFromDocument,
-} from "../channels/imWorkspacePolicy.ts";
+import type { ImRoute } from "../channels/imWorkspacePolicy.ts";
 import { ImWorkspacePolicyStore } from "../channels/imWorkspacePolicyStore.ts";
 import { DefaultChannelContext } from "../channels/ingress.ts";
 import type { ChannelConfig } from "../channels/registry.ts";
@@ -50,7 +41,7 @@ import { defaultSessionsRoot } from "../config/config.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 import { resolveAgentDirs } from "../config/workspaceConfigSources.ts";
 import type { ExtensionRegistry, WorkspaceExtensionSet } from "../extensions/index.ts";
-import { InboxStore } from "../inbox/inboxStore.ts";
+import type { InboxStore } from "../inbox/inboxStore.ts";
 import { disposeInOrder } from "../lib/async.ts";
 import { createLogger } from "../lib/logger.ts";
 import { McpScope } from "../mcp/mcpScope.ts";
@@ -67,36 +58,32 @@ import type {
 } from "../runtime/serverRpcSurface.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import { promptTitle } from "../tags/policy/visibility.ts";
-import { workRuntimeAdapter } from "../work/workRuntimeAdapter.ts";
-import type { QueueScheduledWork } from "../work/workService.ts";
-import { WorkService } from "../work/workService.ts";
+import type { QueueScheduledWork, WorkService } from "../work/workService.ts";
 import { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
-import { AssociationCoordinator } from "./associationCoordinator.ts";
-import { type BotSubsystems, createBotSubsystems } from "./botSubsystems.ts";
-import { type ChannelControlSurface, createChannelControl } from "./channelControl.ts";
+import type { AssociationCoordinator } from "./associationCoordinator.ts";
+import type { BotSubsystems } from "./botSubsystems.ts";
+import type { ChannelControlSurface } from "./channelControl.ts";
 import { ClientSinkRegistry } from "./clientSinkRegistry.ts";
 import { CommandIdempotencyGate } from "./commandIdempotency.ts";
 import { ConnectionServer } from "./connectionServer.ts";
 import type { DurablePushLog } from "./durablePushLog.ts";
-import { submitSessionAnswers } from "./handlers/sessionTurn.ts";
-import { ImAskUserBridge } from "./imAskUserBridge.ts";
-import { ImPolicyCoordinator, imToolsEnabledNotice } from "./imPolicyCoordinator.ts";
+import type { ImAskUserBridge } from "./imAskUserBridge.ts";
+import type { ImPolicyCoordinator } from "./imPolicyCoordinator.ts";
 import { listRegisteredMethods } from "./methodRegistry.ts";
 import { registerBuiltinMethods } from "./methods.ts";
-import { SIDECAR_INSTANCE_ID } from "./push.ts";
-import { RpcDispatcher } from "./rpcDispatch.ts";
+import type { RpcDispatcher } from "./rpcDispatch.ts";
 import type { CommandResponse } from "./rpcTypes.ts";
 import { RuntimeConfiguration, type RuntimeConfigurationOptions } from "./runtimeConfiguration.ts";
-import { ServerBroadcasts } from "./serverBroadcasts.ts";
-import { SessionEventLog } from "./sessionEventLog.ts";
+import { bootstrapServerSubsystems } from "./serverBootstrap.ts";
+import type { ServerBroadcasts } from "./serverBroadcasts.ts";
+import type { SessionEventLog } from "./sessionEventLog.ts";
 import { StdioTransport } from "./stdioTransport.ts";
 import type { Transport } from "./transport.ts";
-import { WorkPushAdapter } from "./workPushAdapter.ts";
-import { WorkQueueExecutor } from "./workQueueExecutor.ts";
+import type { WorkPushAdapter } from "./workPushAdapter.ts";
 import { collectWorkspaceCleanupRoots, WorkspaceCleanupService } from "./workspaceCleanup.ts";
 import { WorkspaceCleanupGate } from "./workspaceCleanupGate.ts";
-import { WorkspaceFactory } from "./workspaceFactory.ts";
-import { WorkspacePush } from "./workspacePush.ts";
+import type { WorkspaceFactory } from "./workspaceFactory.ts";
+import type { WorkspacePush } from "./workspacePush.ts";
 import { WorkspaceRegistry } from "./workspaceRegistry.ts";
 import { createWorktreeControl } from "./worktreeControl.ts";
 import { createWorktreeHandoff } from "./worktreeHandoff.ts";
@@ -157,7 +144,6 @@ export class SidecarServer implements ServerRpcSurface {
      * undoes its own mount, so a dead connection never pins a session.
      */
     private readonly activeConnections = new Set<string>();
-    private readonly workQueueExecutor: WorkQueueExecutor;
     private readonly broadcasts: ServerBroadcasts;
     readonly artifacts: ArtifactStore;
     private readonly artifactDeliverer: ArtifactDeliverer;
@@ -360,9 +346,6 @@ export class SidecarServer implements ServerRpcSurface {
             isOutputActive: isActiveArtifactOutput,
         });
         this.startupTransport = options.transport;
-        // WorkspaceFactory is wired below because it depends on Work, channel
-        // controls and push hooks. WorkspaceRegistry only invokes this callback
-        // from its deferred ensure() build, never during construction.
         this.workspaces =
             options.workspaceRegistry ??
             new WorkspaceRegistry((cwd) => this.workspaceFactory.build(cwd));
@@ -377,241 +360,74 @@ export class SidecarServer implements ServerRpcSurface {
         this.mcpScope = options.mcpScope ?? new McpScope();
         this.imPolicyStore = new ImWorkspacePolicyStore();
         this.associationStore = new WorkspaceAssociationStore();
-        this.associationCoordinator = new AssociationCoordinator({
-            store: this.associationStore,
-            workspaces: this.workspaces,
-            emitPush: (workspace, key) =>
-                this.workspacePush.emit(
-                    PushMethods.WorkspaceAssociationsChanged,
-                    workspace,
-                    undefined,
-                    { key },
-                ),
-        });
-        this.associations = this.associationCoordinator.control;
         this.channelRegistry = new ChannelRegistry();
-        this.botSubsystems = createBotSubsystems({
+        this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
+        this.conversationRouter = options.conversationRouter;
+
+        const subsystems = bootstrapServerSubsystems({
+            server: this,
+            configuration: this.configuration,
+            artifacts: this.artifacts,
+            artifactSettings: this.artifactSettings,
             workspaces: this.workspaces,
-            associations: this.associationStore,
+            idempotency: this.idempotency,
+            cleanupGate: this.cleanupGate,
+            extensionRegistry: this.extensionRegistry,
+            providerKeyStore: this.providerKeyStore,
+            mcpScope: this.mcpScope,
+            imPolicyStore: this.imPolicyStore,
+            associationStore: this.associationStore,
+            channelRegistry: this.channelRegistry,
+            clientSinkRegistry: this.clientSinkRegistry,
+            activeConnections: this.activeConnections,
+            worktreeHandoff: this.worktreeHandoff,
+            pushLog: options.pushLog,
+            getTransport: () => this.transport,
+            getConversationRouter: () => this.conversationRouter,
+            getChannelConfigs: () => this.channelConfigs,
+            getFailedChannels: () => this.failedChannels,
+            getJobs: () => this.jobs,
+            getRequestUiLocale: () => this.requestUiLocale,
             ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
             disposeWorkspace: (cwd) => this.disposeWorkspace(cwd),
             createWorktree: (cwd, name, base) => this.worktrees.create(cwd, name, base),
             removeWorktree: (cwd, path) =>
                 this.worktrees.remove(cwd, path, true).then(() => undefined),
-            getWork: () => this.work,
-            getJobs: () => this.jobs,
-            enqueueInboundWork: (req) => this.imAskUserBridge.enqueueInbound(req),
-            channels: this.channelRegistry,
-            listKnownConversations: () => this.conversationRouter?.listAll() ?? [],
-            resolveImChatType: (workspace) => this.conversationRouter?.lookupChatType(workspace),
-            dispatchRpc: (req) => this.handleRpcRequest(req),
-            getFallbackDefaults: () => this.configuration.workspaceDefaults,
-            getBroadcasts: () => this.broadcasts,
+            canQueueArtifactDelivery: (channelId) => this.canQueueArtifactDelivery(channelId),
+            managedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
+            handleRpcRequest: (req) => this.handleRpcRequest(req),
+            broadcastChannelStatus: (channel) => this.broadcastChannelStatus(channel),
+            broadcastImPolicyChanged: (channelId) => this.broadcastImPolicyChanged(channelId),
+            broadcastMemoryChanged: (dirKey) => this.broadcastMemoryChanged(dirKey),
+            broadcastConversationsChanged: () => this.broadcastConversationsChanged(),
         });
+        this.sessionEvents = subsystems.sessionEvents;
+        this.channelTypes = subsystems.channelTypes;
+        this.associationCoordinator = subsystems.associationCoordinator;
+        this.associations = subsystems.associationCoordinator.control;
+        this.botSubsystems = subsystems.botSubsystems;
         ({
             bots: this.bots,
             botGroups: this.botGroups,
             botTemplates: this.botTemplates,
             botChannels: this.botChannels,
             reportOpenedWorkspaces: this.reportOpenedWorkspaces,
-        } = this.botSubsystems);
-        this.sessionEvents = new SessionEventLog(512, options.pushLog);
-        this.clientSinkRegistry = options.clientSinkRegistry ?? new ClientSinkRegistry();
-        this.channelTypes = createBuiltinChannelTypeRegistry();
-        if (this.extensionRegistry) {
-            registerExtensionChannelTypes(
-                this.channelTypes,
-                this.extensionRegistry.listChannelTypes(),
-            );
-        }
-        this.artifactDeliverer = new ArtifactDeliverer(
-            this.artifacts,
-            this.channelRegistry,
-            (record) => this.imPolicyCoordinator.canDeliverArtifact(record, this.artifactSettings),
-        );
-        this.channelBindBroker = new ChannelBindBroker();
-        this.conversationRouter = options.conversationRouter;
-        this.workspacePush = new WorkspacePush({
-            events: this.sessionEvents,
-            clientSinks: this.clientSinkRegistry,
-            getTransport: () => this.transport,
-            getSessionKind: (workspace, session) =>
-                this.workspaces.get(workspace)?.getSessionKind(session),
-            work: {
-                ownsInboundReply: (workspace, session) =>
-                    this.work.ownsInboundReply(workspace, session),
-                controller: {
-                    isHoldingReplies: (session, workspace) =>
-                        this.work.controller.isHoldingReplies(session, workspace),
-                },
-            },
-            pushChannel: (channelId, frame) => this.channelRegistry.push(channelId, frame),
-        });
-        this.broadcasts = new ServerBroadcasts({
-            workspaces: this.workspaces,
-            workspacePush: this.workspacePush,
-            managedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
-        });
-        this.workPush = new WorkPushAdapter((frame) => this.workspacePush.sendToClients(frame));
-        this.workQueueExecutor = new WorkQueueExecutor({
-            dispatchRpc: (req) => this.dispatchRpc(req),
-        });
-        this.work = new WorkService({
-            operations: workRuntimeAdapter((workspace) =>
-                this.ensureWorkspace(asWorkspaceId(workspace)),
-            ),
-            root: join(tacoHome(), "work"),
-            instanceId: SIDECAR_INSTANCE_ID,
-            channels: this.channelRegistry,
-            // Work records carry their workspace, so routing is scoped to it:
-            // a bare session-id scan could pick a route another conversation
-            // recreated. The bare scan stays only for records old enough to
-            // have no workspace at all.
-            resolveRoute: (sessionId, workspace) =>
-                workspace !== undefined
-                    ? this.conversationRouter?.findRouteByWorkspace(workspace, sessionId)
-                    : this.conversationRouter?.findRouteBySessionId(sessionId),
-            onChange: () => this.workPush.changed(),
-            onProjectionChange: () => this.workPush.changed(),
-            resolveTargetState: async (workspace, sessionId) => {
-                // Target reconciliation is intentionally bounded to Work's
-                // distinct workspace keys and happens after normal runtime
-                // startup, so a missing session can be distinguished from a
-                // transient read failure.
-                const runtime = await this.ensureWorkspace(asWorkspaceId(workspace)).catch(
-                    () => undefined,
-                );
-                if (!runtime) return "unknown";
-                const sessions = await runtime.listSessions().catch(() => undefined);
-                if (!sessions) return "unknown";
-                return sessions.some((session) => session.id === sessionId)
-                    ? "available"
-                    : "missing";
-            },
-            queue: {
-                root: join(tacoHome(), "work-queue"),
-                execute: (entry) => this.workQueueExecutor.execute(entry),
-                recover: (entry) => this.workQueueExecutor.recover(entry),
-            },
-        });
-        this.imAskUserBridge = new ImAskUserBridge({
-            ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
-            enqueueInbound: (req) => this.work.enqueueInbound(req),
-            isInteractionInvalidated: (target, toolCallId) =>
-                this.work.store.isInteractionInvalidated(target, toolCallId),
-            submitAnswers: (input) => submitSessionAnswers({ server: this, ...input }),
-        });
-        this.inbox = new InboxStore(join(tacoHome(), "inbox"));
-        this.channelFactory = new ChannelFactory(
-            {
-                broker: this.channelBindBroker,
-                // Resolved at push time: the router only knows a route once the
-                // peer's first message has created the session.
-                //
-                // findRouteBySessionId already returns the full (channelId,
-                // peerId, chatId) triple; channels consume the slice they need
-                // (wechat → peerId, wecom → chatId). Keeping one resolver avoids
-                // the two overlapping seams a separate resolvePeer would create.
-                resolveRoute: (sessionId) =>
-                    this.conversationRouter?.findRouteBySessionId(sessionId),
-                // Broadcast a workspace-dimensioned notice (e.g. the policy
-                // interrupt notice) to every peer routed through a channel.
-                listPeers: (channelId) =>
-                    this.conversationRouter?.listAll(channelId).map((e) => e.peerId) ?? [],
-            },
-            this.channelTypes,
-        );
-        this.channelControl = createChannelControl({
-            channelRegistry: this.channelRegistry,
-            channelBindBroker: this.channelBindBroker,
-            channelTypes: this.channelTypes,
-            getConversationRouter: () => this.conversationRouter,
-            getChannelConfigs: () => this.channelConfigs,
-            getFailedChannels: () => this.failedChannels,
-            artifactSettings: this.artifactSettings,
-            resolveChannelPolicy: (channelId) => {
-                const doc = this.imPolicyStore.readDocument(channelId);
-                return {
-                    channelDefault: resolveChannelDefaultFromDocument(doc),
-                    hasReadyChatOverride: hasReadyArtifactChatOverride(doc),
-                };
-            },
-            onArtifactDeliveryChanged: async (channel) => {
-                // Main sessions rebuild their tools on the next turn; sending checks the live setting.
-                this.broadcastChannelStatus(channel);
-                void this.artifactDeliverer.drain();
-            },
-        });
-        this.channels = this.channelControl.channels;
-        this.imPolicyCoordinator = new ImPolicyCoordinator({
-            store: this.imPolicyStore,
-            channelRegistry: this.channelRegistry,
-            extensionRegistry: this.extensionRegistry,
-            getConversationRouter: () => this.conversationRouter,
-            disposeWorkspace: (cwd) => this.disposeWorkspace(cwd),
-            emitWorkspacesInvalidated: (workspace, channelId) =>
-                // `interruptedCount` is 1 because each IM workspace currently hosts a single
-                // live conversation; if parallel turns are ever added, count from sessionEvents.
-                this.workspacePush.emit(PushMethods.ImWorkspacesInvalidated, workspace, undefined, {
-                    channelId,
-                    interruptedCount: 1,
-                }),
-            broadcastPolicyChanged: (channelId) => this.broadcastImPolicyChanged(channelId),
-            broadcastChannelStatusForId: (channelId) =>
-                this.broadcastChannelStatus(
-                    this.channelControl.toStatusEntry(this.channelBindBroker.status(channelId)),
-                ),
-        });
-        this.imPolicy = this.imPolicyCoordinator.control;
-        this.rpcDispatcher = new RpcDispatcher({
-            idempotency: this.idempotency,
-            cleanupGate: this.cleanupGate,
-            server: this,
-            ensureWorkspace: (cwd) => this.ensureWorkspace(cwd),
-        });
-        this.workspaceFactory = new WorkspaceFactory({
-            getDefaults: () => this.configuration.workspaceDefaults,
-            providerKeyStore: this.providerKeyStore,
-            imPolicyStore: this.imPolicyStore,
-            extensionRegistry: this.extensionRegistry,
-            mcpScope: this.mcpScope,
-            runtimeHooks: {
-                resolveManagedGlobalMemoryRoots: () => this.managedGlobalMemoryRoots(),
-                hasApprover: () => this.clientSinkRegistry.hasClient(),
-                resolveImChannel: (channelId) => this.channelControl.resolveImChannel(channelId),
-                resolveImChatType: (workspace) =>
-                    this.conversationRouter?.lookupChatType(workspace),
-                workHooks: this.work,
-                dispatchRpc: (req) => this.handleRpcRequest(req),
-                isConnectionActive: (connectionId) => this.activeConnections.has(connectionId),
-                worktreeStart: this.worktreeHandoff,
-                artifactStore: this.artifacts,
-            },
-            botSubsystems: this.botSubsystems,
-            resolveAssociations: (key) => this.associationStore.resolve(key),
-            isImArtifactDeliveryEnabled: (channelId) => this.canQueueArtifactDelivery(channelId),
-            trackImWorkspace: (channelId, key) =>
-                this.channelRegistry.trackWorkspace(channelId, key),
-            onMemoryChanged: (dirKey) => this.broadcastMemoryChanged(dirKey),
-            onImToolsEnabled: (key) =>
-                this.workspacePush.emit(PushMethods.ImToolsEnabled, key, undefined, {
-                    text: imToolsEnabledNotice(this.requestUiLocale),
-                }),
-            emitPush: (method, workspace, session, params) =>
-                this.workspacePush.emit(method, workspace, session, params),
-            wirePush: (runtime, key) =>
-                this.workspacePush.wire(runtime, key, {
-                    work: this.work,
-                    uiLocale: () => this.requestUiLocale,
-                    onImSessionRenamed: () => this.broadcastConversationsChanged(),
-                    onBotSessionEvent: (botId, sessionId, event) =>
-                        this.botSubsystems.reportSessionEvent(botId, sessionId, event),
-                    onBotSessionError: (botId, sessionId, message) =>
-                        this.botSubsystems.reportSessionError(botId, sessionId, message),
-                    onBotSessionEnded: (botId, sessionId) =>
-                        this.botSubsystems.reportSessionEnded(botId, sessionId),
-                }),
-        });
+        } = subsystems.botSubsystems);
+        this.artifactDeliverer = subsystems.artifactDeliverer;
+        this.channelBindBroker = subsystems.channelBindBroker;
+        this.workspacePush = subsystems.workspacePush;
+        this.broadcasts = subsystems.broadcasts;
+        this.workPush = subsystems.workPush;
+        this.work = subsystems.work;
+        this.imAskUserBridge = subsystems.imAskUserBridge;
+        this.inbox = subsystems.inbox;
+        this.channelFactory = subsystems.channelFactory;
+        this.channelControl = subsystems.channelControl;
+        this.channels = subsystems.channelControl.channels;
+        this.imPolicyCoordinator = subsystems.imPolicyCoordinator;
+        this.imPolicy = subsystems.imPolicyCoordinator.control;
+        this.rpcDispatcher = subsystems.rpcDispatcher;
+        this.workspaceFactory = subsystems.workspaceFactory;
         // Explicitly register all builtin method handlers instead of relying on module-level side-effect imports.
         registerBuiltinMethods();
     }

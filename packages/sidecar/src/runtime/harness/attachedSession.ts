@@ -1,11 +1,9 @@
-import type { MemoryContextSource } from "../../memory/types.ts";
 /**
  * AttachedSession — binds one session to AgentHarness: forwards event/error, wraps prompt/steer/abort/setModel, delegates compaction to CompactionController and usage to ContextInfoService.
- * Hook wiring in hookWiring.ts, event/bookkeeping in turnBookkeeping.ts, recovery in sessionRecovery.ts, tool convergence in toolsetRefresh.ts, header checks in requestHeaders.ts. dispose() aborts harness and releases listeners/subscriptions.
+ * Hook wiring in hookWiring.ts, hook/service assembly in sessionHookOptions.ts, tool bootstrap in sessionToolBootstrap.ts, event/bookkeeping in turnBookkeeping.ts, recovery in sessionRecovery.ts, tool convergence in toolsetRefresh.ts, header checks in requestHeaders.ts. dispose() aborts harness and releases listeners/subscriptions.
  */
 
 import { EventEmitter } from "node:events";
-import { join } from "node:path";
 import type {
     InstructionsConfig,
     AgentMessage as ProtocolAgentMessage,
@@ -17,15 +15,11 @@ import type {
 } from "@taco-ai/protocol";
 import { asSessionId } from "@taco-ai/protocol";
 import type { AgentToolPolicy } from "../../agents/filterTools.ts";
-import { activeArtifactOutput, revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
+import { revokeArtifactExecution } from "../../artifacts/artifactOrigin.ts";
 import { sessionArtifactStagingDir } from "../../artifacts/artifactStaging.ts";
-import { isImBridgeSessionId } from "../../bots/botPaths.ts";
-import { currentBotTurnGovernance } from "../../bots/botTurnContext.ts";
-import { resolveMasterTacoHomeAccess } from "../../bots/masterAccessPolicy.ts";
 import { CheckpointManager } from "../../checkpoints/manager.ts";
 import type { CheckpointStore } from "../../checkpoints/store.ts";
 import type { ResolvedCompaction } from "../../config/config.ts";
-import { tacoHome } from "../../config/tacoHome.ts";
 import type { WorkspaceConfigSources } from "../../config/workspaceConfigSources.ts";
 import type { SessionExtensionSet } from "../../extensions/activation.ts";
 import type {
@@ -38,7 +32,8 @@ import { contextFor, harnessContext } from "../../lib/harnessContext.ts";
 import { createLogger } from "../../lib/logger.ts";
 import { textBlocks } from "../../lib/textBlocks.ts";
 import { createTopicUsageTracker } from "../../memory/dream/usageTracker.ts";
-import { MemoryExtractorImpl, type MemoryStore } from "../../memory/index.ts";
+import type { MemoryExtractorImpl, MemoryStore } from "../../memory/index.ts";
+import type { MemoryContextSource } from "../../memory/types.ts";
 import type {
     MutationGateUnattendedMode,
     PlanWriteApprover,
@@ -46,7 +41,6 @@ import type {
 import type { PlanModeState } from "../../plan/planMode.ts";
 import type { SkillReinjectorHandle } from "../../skills/skillReinjector.ts";
 import type { TacoSkill } from "../../skills/tacoSkill.ts";
-import { currentBotGroupTurnContext } from "../../tags/botGroupContext.ts";
 import type {
     AssociatedWorkspacesContextSnapshot,
     AvailableBotsSnapshot,
@@ -54,9 +48,7 @@ import type {
 } from "../../tags/index.ts";
 import type { SubagentBudgetState } from "../../tags/subagentBudget.ts";
 import type { TaskStore } from "../../tasks/taskTypes.ts";
-import { createAddToolsTool } from "../../tools/addTools.ts";
 import type { TacoToolContext, TacoToolContextBase } from "../../tools/context.ts";
-import { isFsToolDenied } from "../../tools/fileAccess.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import {
     COMPACTION_END_EVENT,
@@ -88,15 +80,13 @@ import {
     AgentHarness,
     DEFAULT_TOOL_RESULT_CAP_SETTINGS,
     isOperationReplyEntry,
-    laneConfig,
     NoActiveOperation,
     resolveOperationReplyEntry,
-    value,
 } from "../pi/values.ts";
 import { findBranchEntries, MAIN_BRANCH } from "../session/sessionBranch.ts";
 import { type RecoveryOutcome, resumeOpenOperations } from "../session/sessionRecovery.ts";
-import { TitleSummarizer } from "../session/titleSummarizer.ts";
-import { type DeferredToolRegistry, loadToolCandidate } from "./deferredToolRegistry.ts";
+import type { TitleSummarizer } from "../session/titleSummarizer.ts";
+import type { DeferredToolRegistry } from "./deferredToolRegistry.ts";
 import { isBusyError, toHarnessError, toMaxTurnsError, toTerminalError } from "./harnessErrors.ts";
 import { wireHarnessHooks } from "./hookWiring.ts";
 import {
@@ -113,61 +103,17 @@ import {
     type PromptExecutionOptions,
     type PromptOperation,
 } from "./operationExecution.ts";
+import { buildSessionHookOptions, createSessionAuxiliaryServices } from "./sessionHookOptions.ts";
 import {
-    ADD_TOOLS_TOOL_NAME,
-    DefaultSessionToolController,
-    loadableCandidates,
-    type SessionToolController,
-} from "./sessionToolController.ts";
-import { SessionToolState } from "./sessionToolState.ts";
+    assembleInitialTools,
+    createPerTurnToolsetRefresher,
+    ensureLiveLaneModel,
+    reconcileInitialToolState,
+} from "./sessionToolBootstrap.ts";
+import type { SessionToolController } from "./sessionToolController.ts";
+import type { SessionToolState } from "./sessionToolState.ts";
 import { createToolResultSpiller } from "./toolResultSpill.ts";
-import {
-    alignActiveTools,
-    createToolsetRefresher,
-    pruneDeniedFsTools,
-    pruneLoadRefusedTools,
-    pruneUndefinedTools,
-} from "./toolsetRefresh.ts";
 import { wireTurnBookkeeping } from "./turnBookkeeping.ts";
-
-const MEMORY_EXTRACTION_CURSOR = value<string>("taco.memory.extractionCursor");
-const MEMORY_EXTRACTION_GATE = value<import("../../memory/types.ts").MemoryExtractionGateState>(
-    "taco.memory.extractionGate",
-);
-/**
- * Tool names whose definitions were missing when the session attached. They are
- * removed from the lane allowlist (pi rejects a generation otherwise) but kept
- * here so the next attach can retry them; bounded so repeated renames cannot
- * grow the session file without limit.
- */
-const PENDING_TOOL_NAMES = value<string[]>("taco.toolRestore.pending");
-const PENDING_TOOL_NAMES_LIMIT = 64;
-
-async function readPendingToolNames(session: Session): Promise<string[]> {
-    return (await session.getValue(PENDING_TOOL_NAMES, harnessContext))?.value ?? [];
-}
-
-/**
- * Record names whose definitions are still missing.
- *
- * Only a value that actually changed is written: the steady state must not add
- * a write to every attach or turn.
- */
-async function rememberUnavailableTools(
-    session: Session,
-    toolState: SessionToolState,
-    unavailable: readonly string[],
-): Promise<void> {
-    if (unavailable.length === 0) return;
-    const stored = await readPendingToolNames(session);
-    const { tools } = await toolState.read();
-    const defined = new Set(tools.map((tool) => tool.name));
-    const next = [...new Set([...stored, ...unavailable])]
-        .filter((name) => !defined.has(name))
-        .slice(-PENDING_TOOL_NAMES_LIMIT);
-    if (next.length === stored.length && next.every((name, i) => name === stored[i])) return;
-    await session.setValue(PENDING_TOOL_NAMES, next, harnessContext);
-}
 
 const log = createLogger("attachedSession");
 
@@ -546,121 +492,19 @@ export class AttachedSession extends EventEmitter {
             );
         }
 
-        const resolveExtension = args.toolRegistry?.resolveExtensionFileAccess;
-        // The session's own tools are resident too: a deferred candidate of
-        // the same name can never be loaded, so its declaration must not
-        // reach the tool that won.
-        args.toolRegistry?.declareResidentToolNames?.([
-            ...args.tools.map(({ name }) => name),
-            ADD_TOOLS_TOOL_NAME,
-        ]);
+        // 1. Dynamic-tool assembly (before harness to avoid construction cycle).
+        const { initialTools, toolController, restored } = await assembleInitialTools({
+            session: args.session,
+            tools: args.tools,
+            toolRegistry: args.toolRegistry,
+            toolLoadPolicy: args.toolLoadPolicy,
+            getToolContext: args.getToolContext,
+        });
 
-        // Dynamic-tool assembly (before harness to avoid construction cycle).
-        let toolController: SessionToolController | undefined;
-        let initialTools = args.tools;
-        let restored: TacoTool[] = [];
-        if (args.toolRegistry) {
-            const controller = new DefaultSessionToolController(args.toolRegistry, {
-                // The load-time gate reads the same tool-context signal the
-                // execution-time refusals (`refuseInIm`) see, so the two
-                // verdicts cannot disagree.
-                fsToolsDenied: () => {
-                    const ctx = args.getToolContext();
-                    return ctx.fsToolsMode ?? ctx.fsToolsDenied === true;
-                },
-                // A subagent may only load what its profile declared.
-                ...(args.toolLoadPolicy !== undefined ? { loadPolicy: args.toolLoadPolicy } : {}),
-            });
-            // The active-tool list lives in the lane's persisted configuration.
-            // Read it straight off the session: the lane itself does not exist
-            // until the harness is built, and the harness needs these tools in
-            // its initial set.
-            const storedConfig = await args.session.getValue(
-                laneConfig(MAIN_BRANCH),
-                harnessContext,
-            );
-            const persistedActiveNames = storedConfig?.value.activeToolNames ?? [];
-            // A release can promote a deferred candidate into the resident set.
-            // Restoring that persisted name as well would install two definitions
-            // and make harness construction fail before the session can continue.
-            // The resident definition owns the name; the allowlist keeps it.
-            const residentRestoreNames = new Set([
-                ...args.tools.map((tool) => tool.name),
-                ADD_TOOLS_TOOL_NAME,
-            ]);
-            // `pendingToolNames` were pruned from the allowlist by an earlier
-            // attach because their definitions were missing then (an MCP server
-            // down during discovery). Discovery never re-runs in a process, so
-            // this attach is the retry.
-            restored = await controller.restoreTools(
-                [
-                    ...new Set([
-                        ...persistedActiveNames,
-                        ...(await readPendingToolNames(args.session)),
-                    ]),
-                ].filter((name) => !residentRestoreNames.has(name)),
-            );
+        // Deferred reference for callbacks created before `attached` exists.
+        const attachedCell: { current: AttachedSession | undefined } = { current: undefined };
 
-            // `addTools` is only worth installing when something is loadable.
-            // A read-only profile with no deferred tools in its whitelist would
-            // otherwise hold a tool whose every call is refused.
-            const loadableDeferred = loadableCandidates(
-                args.toolRegistry.listDeferred(),
-                controller,
-            );
-            const includeAddTools =
-                args.toolLoadPolicy === undefined || loadableDeferred.length > 0;
-            const addTools = createAddToolsTool(controller);
-
-            // Always candidates are part of the session-start contract: a
-            // builtin/MCP candidate's failure is fatal. A refused candidate is
-            // skipped, not fatal — `alwaysLoaded` MCP tools are configured
-            // workspace-wide, but a subagent's profile still bounds what it may
-            // hold.
-            const alwaysCandidates = loadableCandidates(args.toolRegistry.listAlways(), controller);
-            // An extension candidate may not take the whole attach down with
-            // it. A name colliding with the resident set is dropped before it
-            // trips the harness's duplicate-name validation (deferred
-            // candidates need no guard — addTools skips defined names), and a
-            // failed load is skipped with a warning, the same treatment
-            // restoreTools gives deferred candidates.
-            const residentNames = new Set(args.tools.map((tool) => tool.name));
-            if (includeAddTools) residentNames.add(addTools.name);
-            for (const tool of restored) residentNames.add(tool.name);
-            const alwaysEntries = await Promise.all(
-                alwaysCandidates.map(async (candidate) => {
-                    if (residentNames.has(candidate.name)) {
-                        log.warn(
-                            `skipping always tool candidate "${candidate.name}" from "${candidate.extensionName ?? "unknown"}": a resident tool already owns the name`,
-                        );
-                        return undefined;
-                    }
-                    if (candidate.source !== "extension") {
-                        return [candidate.name, await loadToolCandidate(candidate)] as const;
-                    }
-                    try {
-                        return [candidate.name, await loadToolCandidate(candidate)] as const;
-                    } catch (error) {
-                        log.warn(
-                            `skipping always tool candidate "${candidate.name}" from "${candidate.extensionName ?? "unknown"}": ${error instanceof Error ? error.message : String(error)}`,
-                        );
-                        return undefined;
-                    }
-                }),
-            );
-            const alwaysToolMap = new Map(alwaysEntries.filter((entry) => entry !== undefined));
-            initialTools = [
-                ...args.tools,
-                ...(includeAddTools ? [addTools] : []),
-                ...restored,
-                ...alwaysToolMap.values(),
-            ];
-            toolController = controller;
-        }
-
-        // `AgentHarness.create` restores suspended operations off the session,
-        // so it is async and may report work that was interrupted mid-run by a
-        // previous daemon exit.
+        // 2. Construct AgentHarness and open/adopt the main lane.
         const { harness, open } = await AgentHarness.create<TacoToolContext>(
             {
                 session: args.session,
@@ -682,10 +526,6 @@ export class AttachedSession extends EventEmitter {
                     args.model.provider,
                 ),
                 toolContext: async () => {
-                    // The workspace supplies the environment and the self-RPC
-                    // entry; the session identity is added here, because a
-                    // tool that changes global state must know WHO is asking —
-                    // an IM conversation and a subagent are both refused.
                     const base = await args.getToolContext();
                     const uiLocale = attachedCell.current?.getUiLocale() ?? args.defaultUiLocale;
                     return {
@@ -701,13 +541,6 @@ export class AttachedSession extends EventEmitter {
         );
 
         if (open.length > 0) {
-            // A run was in flight when the previous process was killed. pi
-            // leaves it resumable rather than rolling it back, and a restored
-            // operation still occupies `state.operation` — the same field
-            // `lane.prompt()` rejects on with LaneBusy. Left undriven the
-            // session is permanently unusable, so this is logged here and
-            // resumed once the event/hook wiring is live (see
-            // `resumeOpenOperations` at the end of create()).
             log.warn("session has interrupted operations from a previous run", {
                 sessionId: args.session.metadata.id,
                 count: open.length,
@@ -715,138 +548,31 @@ export class AttachedSession extends EventEmitter {
             });
         }
 
-        // One lane per session. `createAt: null` roots a fresh branch when the
-        // session has no history; an existing branch is adopted as-is.
         const lane = await harness.lane(MAIN_BRANCH, { createAt: null }, harnessContext);
-
-        // The lane's persisted model identity outranks the attach-time seed —
-        // pi restores it from the session file — so a catalog that moved on
-        // (extra model renamed, static model hidden, provider deleted) leaves
-        // the lane pointing at a model that no longer exists. Every turn then
-        // fails with `model_unavailable` and the context panel reports an
-        // empty model name and a zero window. Re-point the lane at a live
-        // model when the persisted one is dead.
-        const laneModel = await lane.getModel(harnessContext);
-        if (laneModel === undefined) {
-            // Missing model fallback: prefer same-provider model (getModels(provider)[0]) before catalog first — renamed/hidden model usually keeps provider+endpoint; jumping provider unnecessarily moves endpoint.
-            // Provider fully gone falls back to catalog first (like WorkspaceRuntime.lookupDefaultModel) rather than first provider with key in ProviderKeyStore (env-keyed providers invisible to store and would be skipped).
-            const live =
-                args.models.getModel(args.model.provider, args.model.id) ??
-                args.models.getModels(args.model.provider)[0] ??
-                args.models.getModels()[0];
-            if (live === undefined) {
-                log.error("session model is gone and the catalog is empty", {
-                    sessionId: args.session.metadata.id,
-                    modelId: args.model.id,
-                    provider: args.model.provider,
-                });
-            } else {
-                const { configuredModel } = await lane.inspectExecution(harnessContext);
-                log.warn("session model is no longer in the catalog — re-pointed", {
-                    sessionId: args.session.metadata.id,
-                    was: `${configuredModel.provider}/${configuredModel.modelId}`,
-                    now: `${live.provider}/${live.id}`,
-                });
-                await lane.setModel({ provider: live.provider, modelId: live.id }, harnessContext);
-            }
-        }
-
-        // Every runtime change to the session's tools goes through this one
-        // queue — dynamic loading, per-turn refresh, and attach realignment.
-        const toolState = new SessionToolState({
-            getTools: () => harness.getTools(harnessContext),
-            getActiveToolNames: () => lane.getActiveTools(harnessContext),
-            commitConfiguration: (change) =>
-                harness.setToolConfiguration(
-                    {
-                        ...(change.tools !== undefined ? { tools: [...change.tools] } : {}),
-                        ...(change.systemPrompt !== undefined
-                            ? { systemPrompt: change.systemPrompt }
-                            : {}),
-                        ...(change.activeNames !== undefined
-                            ? { activeTools: { [MAIN_BRANCH]: [...change.activeNames] } }
-                            : {}),
-                    },
-                    harnessContext,
-                ),
+        await ensureLiveLaneModel({
+            lane,
+            sessionId: args.session.metadata.id,
+            models: args.models,
+            seedModel: args.model,
         });
 
-        // A denied deferred fs tool is not restored, while an always candidate
-        // may still have a definition. Neither may remain visible under the
-        // policy. Prune before the alignment below adds anything back.
-        const initialCtx = args.getToolContext();
-        const fsToolsPolicy = initialCtx.fsToolsMode ?? initialCtx.fsToolsDenied === true;
-        if (await pruneDeniedFsTools(toolState, fsToolsPolicy, resolveExtension)) {
-            log.info("pruned policy-denied fs tools from the persisted allowlist", {
-                sessionId: args.session.metadata.id,
-            });
-        }
+        // 3. Reconcile persisted active tool allowlist and bind tool controller.
+        const toolState = await reconcileInitialToolState({
+            session: args.session,
+            harness,
+            lane,
+            tools: args.tools,
+            restored,
+            toolController,
+            toolRegistry: args.toolRegistry,
+            toolLoadPolicy: args.toolLoadPolicy,
+            getToolContext: args.getToolContext,
+        });
 
-        // A tool this session may not load is not restored (see restoreTools),
-        // so the allowlist would name it with no definition behind it — the
-        // same failure the fs prune above prevents. Only a session with a
-        // load policy can refuse anything, so a main session skips the walk.
-        if (
-            toolController &&
-            args.toolLoadPolicy !== undefined &&
-            (await pruneLoadRefusedTools(
-                toolState,
-                (name) => toolController.loadRefusal(name) !== undefined,
-            ))
-        ) {
-            log.info("pruned load-refused tools from the persisted allowlist", {
-                sessionId: args.session.metadata.id,
-            });
-        }
-
-        // A resident tool can be renamed or removed by a release, and a deferred
-        // or MCP candidate can fail to restore. No persisted name may remain
-        // active without a definition: the harness rejects the whole generation.
-        const unavailable = await pruneUndefinedTools(toolState);
-        if (unavailable.length > 0) {
-            log.info(
-                "pruned tools unavailable in the current process from the persisted allowlist",
-                {
-                    sessionId: args.session.metadata.id,
-                    tools: unavailable,
-                },
-            );
-            // Keep the names on the session so a later attach can retry them.
-            // Without a registry nothing can ever load them again; the
-            // alignment below restores a resident tool that comes back.
-            if (toolController) {
-                await rememberUnavailableTools(args.session, toolState, unavailable);
-            }
-        }
-
-        // The lane's persisted allowlist predates this process's toolset;
-        // converge it before the first turn rather than waiting on a refresh
-        // that only fires when the workspace set changes mid-process. Restored
-        // pending names are not in the allowlist yet, so they are realigned too.
-        if (
-            await alignActiveTools(toolState, [
-                ...args.tools.map((t) => t.name),
-                ...restored.map((tool) => tool.name),
-            ])
-        ) {
-            log.info("realigned persisted active tools with the workspace toolset", {
-                sessionId: args.session.metadata.id,
-            });
-        }
-
-        // Controller constructed first, bound after: breaks the cycle.
-        toolController?.bindHarness(toolState);
-
+        // 4. Context info, compaction controller, and AttachedSession handle.
         const branchEntries = await findBranchEntries(args.session);
         const pinOnceConsumer = new PinOnceConsumer(branchEntries);
-
-        // ContextInfoService must be constructed first — CompactionController reuses
-        // its getContextUsage path so the two do not each build context + estimateTokens.
         const contextInfo = new ContextInfoService({ session: args.session, lane });
-        // Deferred reference — the controller is constructed before `attached`,
-        // but its lifecycle sink must publish onto `attached`'s event stream.
-        // Same deferred-evaluation pattern as the skill reinjector cell below.
-        const attachedCell: { current: AttachedSession | undefined } = { current: undefined };
         const compactionController = new CompactionController({
             harness,
             lane,
@@ -854,10 +580,6 @@ export class AttachedSession extends EventEmitter {
             getContextUsage: () => contextInfo.getContextUsage(),
             pinOnceConsumer,
             getSessionEntries: () => findBranchEntries(args.session),
-            // Publish the paired compaction lifecycle onto the same "event"
-            // stream the harness feeds, so the push adapter's interlock sees a
-            // guaranteed start/end pair carrying inline `compaction_end` figures
-            // (`committed` / classified `reason`).
             onLifecycle: (signal) => {
                 const event: CompactionLifecycleEvent =
                     signal.phase === "start"
@@ -882,8 +604,7 @@ export class AttachedSession extends EventEmitter {
                       args.session.metadata.id,
                   )
                 : undefined;
-        // The `attached` reference must exist before wireHarnessHooks — the
-        // getUiLocale / getCompactionThreshold thunks close over it.
+
         const attached = new AttachedSession(
             args.session,
             harness,
@@ -902,69 +623,22 @@ export class AttachedSession extends EventEmitter {
         attached.agentToolState = toolState;
         attached.extensionSession = args.extensionSession;
         attached.subagentBudgetThunk = args.getSubagentBudget;
-        // Per-turn toolset convergence commits tools, active allowlist, and
-        // systemPrompt atomically through `harness.setToolConfiguration`. Policy
-        // pruning runs for subagents too: their workspace set is deliberately
-        // not refreshed, but a loaded dynamic file tool must still be hidden on
-        // the next turn after an IM policy revocation.
-        const refreshToolset = args.refreshToolset
-            ? createToolsetRefresher({
-                  toolState,
-                  installed: {
-                      tools: args.workspaceTools ?? args.tools,
-                      systemPrompt: args.systemPrompt,
-                  },
-                  refresh: args.refreshToolset,
-              })
-            : undefined;
-        attached.applyToolsetRefresh = async () => {
-            await refreshToolset?.();
-            const refreshCtx = args.getToolContext();
-            const fsDenied = refreshCtx.fsToolsMode ?? refreshCtx.fsToolsDenied === true;
-            await pruneDeniedFsTools(toolState, fsDenied, resolveExtension);
-            const persistentNames = new Set<string>();
-            if (!refreshToolset) {
-                // A subagent's static profile is not rebuilt from the parent
-                // workspace. Re-activate its retained definitions after a
-                // deny→allow cycle without widening the original profile.
-                for (const tool of args.tools) persistentNames.add(tool.name);
-            }
-            if (args.toolRegistry) {
-                // `always` is a residency contract, not a deferred catalog entry.
-                // Once a file-policy revocation is lifted, restore its active seat
-                // automatically; failed or colliding candidates have no definition
-                // and alignActiveTools leaves those names alone.
-                for (const candidate of args.toolRegistry.listAlways()) {
-                    persistentNames.add(candidate.name);
-                }
-            }
-            if (persistentNames.size > 0) {
-                const allowedPersistent = [...persistentNames].filter(
-                    (name) =>
-                        !isFsToolDenied(name, fsDenied, resolveExtension) &&
-                        toolController?.loadRefusal(name) === undefined,
-                );
-                await alignActiveTools(toolState, allowedPersistent);
-            }
-            // Keep the active-name invariant even if a future dynamic-tool path
-            // installs definitions without going through the attach-time prune.
-            // A workspace tool retired during this process is remembered the
-            // same way, so a later attach retries it.
-            const unavailable = await pruneUndefinedTools(toolState);
-            if (unavailable.length > 0 && toolController) {
-                await rememberUnavailableTools(args.session, toolState, unavailable);
-            }
-        };
+        attached.applyToolsetRefresh = createPerTurnToolsetRefresher({
+            session: args.session,
+            tools: args.tools,
+            workspaceTools: args.workspaceTools,
+            systemPrompt: args.systemPrompt,
+            toolState,
+            toolController,
+            toolRegistry: args.toolRegistry,
+            getToolContext: args.getToolContext,
+            refreshToolset: args.refreshToolset,
+        });
 
-        // Per-session task/plan state must be assigned before wireHarnessHooks —
-        // hook thunks read attached.taskStore / planState / tasksDir at context build.
+        // Per-session task/plan/checkpoint state must be assigned before wireHarnessHooks.
         attached.taskStore = args.taskStore;
         attached.planState = args.planState;
         attached.tasksDir = args.tasksDir;
-
-        // Per-session manager over the workspace-shared store, so snapshots
-        // carry the session that produced them. Must be assigned before
-        // wireHarnessHooks — the mutation gate closes over it.
         attached.checkpoints = args.checkpointStore
             ? new CheckpointManager({
                   store: args.checkpointStore,
@@ -972,213 +646,66 @@ export class AttachedSession extends EventEmitter {
               })
             : undefined;
 
-        // Register all hooks (protocol context + extension + debug) — see hookWiring.ts
+        // 5. Wire harness hooks, auxiliary services, and turn bookkeeping.
         const { unsubscribe: unwireHooks, skillReinjector } = await wireHarnessHooks(
             harness,
             lane,
-            {
+            buildSessionHookOptions({
                 cwd: args.env.cwd,
+                session: args.session,
+                lane,
                 models: args.models,
                 sessionKind: args.sessionKind,
+                isIm: args.isIm,
+                isBotScope: args.isBotScope,
+                isMasterBot: args.isMasterBot,
                 instructionsInSystemPrompt: args.instructionsInSystemPrompt,
-                getThinkingLevel: () => attached.getThinkingLevel(),
-                getUiLocale: () => attached.uiLocale,
-                // Lazy accessor — the workspace holds the resolved InstructionsConfig
-                // and re-reads `taco.json` on every settings.write, so the hook
-                // picks up hot-reload without re-attaching the session.
-                getInstructionsConfig: () => attached.getInstructionsConfig(),
                 configSources: args.configSources,
-                // Lazy accessor — yields undefined for non-IM workspaces; the
-                // im_channel hook injects nothing there. Attach the current
-                // Taco sessionId so the model knows its own session identity.
-                ...(args.getImChannelContext
-                    ? {
-                          getImChannelContext: () => {
-                              const ctx = args.getImChannelContext?.();
-                              return ctx
-                                  ? { ...ctx, sessionId: ctx.sessionId ?? args.session.metadata.id }
-                                  : undefined;
-                          },
-                      }
-                    : {}),
-                ...(args.sessionKind === "main" && args.getAvailableBots
-                    ? { getAvailableBots: args.getAvailableBots }
-                    : {}),
-                ...(args.sessionKind === "main"
-                    ? {
-                          getImReplyGuidance: async () => {
-                              const mode: "im" | "im-bridge" | undefined = args.isIm
-                                  ? "im"
-                                  : isImBridgeSessionId(args.session.metadata.id) ||
-                                      currentBotTurnGovernance()?.origin === "im-bridge" ||
-                                      currentBotGroupTurnContext()?.causalTag?.startsWith("im:")
-                                    ? "im-bridge"
-                                    : undefined;
-                              if (!mode) return undefined;
-                              const { activeNames } = await toolState.read();
-                              return {
-                                  mode,
-                                  hasAgent: activeNames.includes("agent"),
-                                  hasPublishArtifact: activeNames.includes("publishArtifact"),
-                              };
-                          },
-                      }
-                    : {}),
-                // Lazy accessor — yields the active turn's relative artifact
-                // output directory while an authorized IM turn is running.
-                ...(artifactWorkspace
-                    ? {
-                          getArtifactOutputDir: () =>
-                              activeArtifactOutput(artifactWorkspace, args.session.metadata.id),
-                      }
-                    : {}),
-                // The workspace's associated directories — the `<associated_workspaces>`
-                // tag names them for the model.
-                getAssociatedRoots: args.getAssociatedRoots,
-                getAssociatedWorkspacesContext: args.getAssociatedWorkspacesContext,
-                // Session-private artifact staging dir for local main sessions so
-                // visual HTML reports can be written without dirtying the workspace.
-                ...(artifactStagingDir ? { getArtifactStagingDir: () => artifactStagingDir } : {}),
-                resolveExtensionFileAccess: resolveExtension,
+                attachmentsDir: args.attachmentsDir,
+                artifactWorkspace,
+                artifactStagingDir,
+                toolState,
+                toolRegistry: args.toolRegistry,
                 extensionContextHooks: args.extensionContextHooks,
                 extensionToolCallHooks: args.extensionToolCallHooks,
                 extensionToolResultHooks: args.extensionToolResultHooks,
                 getSkills: args.getSkills,
-                memoryStore: args.memoryContextStore ?? args.memoryStore,
-                getActiveTasksState: () => ({
-                    store: attached.taskStore,
-                    planActive: attached.planState.active,
-                    planState: attached.planState,
-                }),
-                // A subagent session's run budget. Read through the handle so
-                // a resumed run's replacement thunk is seen without re-attach.
-                ...(args.getSubagentBudget !== undefined
-                    ? { getSubagentBudget: () => attached.subagentBudgetThunk?.() }
-                    : {}),
-                // Same root the tools resolve against — write/edit targets must stay
-                // inside it, and plan mode refuses mutations at dispatch.
-                mutationGateRoot: args.env.cwd,
-                // Skill and agent authoring writes to $TACO_HOME. Granted to
-                // local main sessions only: an IM session is driven by a third
-                // party, and a subagent acts without the user watching. A
-                // skill or agent written here enters every later session's
-                // system prompt, which is why it is not handed out more widely.
-                // $TACO_HOME itself (taco.json) stays out of reach.
-                mutationGateExtraWriteRoots:
-                    args.sessionKind === "main" && !args.isIm
-                        ? args.isMasterBot
-                            ? resolveMasterTacoHomeAccess().writableRoots
-                            : !args.isBotScope
-                              ? [join(tacoHome(), "skills"), join(tacoHome(), "agents")]
-                              : undefined
-                        : undefined,
-                mutationGateAcpProtectedAgentsDir: join(tacoHome(), "agents"),
-                mutationGatePlanSafeWriteRoots: artifactStagingDir
-                    ? [artifactStagingDir]
-                    : undefined,
-                // The workspace's associated directories — they widen the set
-                // of directories a write may target and a shell command may
-                // `cd` into. Subagents inherit them: the grant belongs to the
-                // workspace, not to one session.
-                getMutationGateAssociatedRoots: args.getAssociatedRoots,
-                // Both IM and bot conversations can be driven by third parties
-                // or unattended triggers, so their reads are fenced to the
-                // workspace's own directory plus explicitly associated roots.
-                // Master Bot additionally receives tiered `$TACO_HOME` access
-                // (sessions/bots/groups/work/policies read-only; workspace/skills/agents/memory writable)
-                // while credential files (`taco.json`, `channels/`) stay fenced out.
-                mutationGateReadRoots:
-                    args.isIm || args.isBotScope
-                        ? {
-                              primary: args.env.cwd,
-                              getAssociated: args.getAssociatedRoots,
-                              extra: [
-                                  args.attachmentsDir,
-                                  ...(artifactStagingDir ? [artifactStagingDir] : []),
-                                  ...(args.isMasterBot
-                                      ? (() => {
-                                            const access = resolveMasterTacoHomeAccess();
-                                            return [
-                                                ...access.writableRoots,
-                                                ...access.readOnlyPaths,
-                                            ];
-                                        })()
-                                      : []),
-                              ],
-                          }
-                        : undefined,
-                // Plan mode's one escape hatch: the user approves a write
-                // outside the plan document through the desktop prompt.
+                memoryStore: args.memoryStore,
+                memoryContextStore: args.memoryContextStore,
+                getImChannelContext: args.getImChannelContext,
+                getAvailableBots: args.getAvailableBots,
+                getAssociatedRoots: args.getAssociatedRoots,
+                getAssociatedWorkspacesContext: args.getAssociatedWorkspacesContext,
+                hasSubagentBudget: args.getSubagentBudget !== undefined,
                 requestPlanWriteApproval: args.requestPlanWriteApproval,
                 resolveUnattendedMode: args.resolveUnattendedMode,
-                checkpointManager: attached.checkpoints,
-                // Passed through, not currently read: keeps the pinOnce wiring
-                // live end-to-end so a future pinOnce tag only touches its hook.
                 pinOnceConsumer,
-                fingerprintKey: `${args.session.metadata.id}:${lane.name}`,
-            },
+                accessors: {
+                    getThinkingLevel: () => attached.getThinkingLevel(),
+                    getExplicitUiLocale: () => attached.uiLocale,
+                    getInstructionsConfig: () => attached.getInstructionsConfig(),
+                    getSubagentBudget: () => attached.subagentBudgetThunk?.(),
+                    getTaskStore: () => attached.taskStore,
+                    getPlanState: () => attached.planState,
+                    getCheckpoints: () => attached.checkpoints,
+                },
+            }),
         );
         attached.skillReinjector = skillReinjector;
 
-        // Main sessions only: subagents share the injected memory context, but
-        // their task-specific transcripts must not create target memories.
-        // IM extraction writes to that channel's own partition; inherited layers
-        // remain read-only through the current store.
-        attached.memoryExtractor =
-            args.memoryStore?.enabled && args.model && args.sessionKind === "main"
-                ? new MemoryExtractorImpl(
-                      args.models,
-                      args.model,
-                      args.memoryStore,
-                      args.session.metadata.id,
-                      () => args.getLiteModel?.("memory"),
-                      {
-                          read: async () =>
-                              (
-                                  await args.session.getValue(
-                                      MEMORY_EXTRACTION_CURSOR,
-                                      harnessContext,
-                                  )
-                              )?.value,
-                          write: async (entryId) => {
-                              await args.session.setValue(
-                                  MEMORY_EXTRACTION_CURSOR,
-                                  entryId,
-                                  harnessContext,
-                              );
-                          },
-                          readGate: async () =>
-                              (await args.session.getValue(MEMORY_EXTRACTION_GATE, harnessContext))
-                                  ?.value,
-                          writeGate: async (state) => {
-                              await args.session.setValue(
-                                  MEMORY_EXTRACTION_GATE,
-                                  state,
-                                  harnessContext,
-                              );
-                          },
-                      },
-                  )
-                : undefined;
+        const aux = createSessionAuxiliaryServices({
+            session: args.session,
+            models: args.models,
+            model: args.model,
+            sessionKind: args.sessionKind,
+            isIm: args.isIm,
+            memoryStore: args.memoryStore,
+            setSummaryTitle: args.setSummaryTitle,
+            getLiteModel: args.getLiteModel,
+        });
+        attached.memoryExtractor = aux.memoryExtractor;
+        attached.titleSummarizer = aux.titleSummarizer;
 
-        // Build title summarizer: main sessions only (subagent titles are
-        // never shown — session.list hides them) and non-IM (IM sessions
-        // display the peer/chat identity, not `pi.session.name`).
-        attached.titleSummarizer =
-            args.setSummaryTitle && args.model && args.sessionKind === "main" && !args.isIm
-                ? new TitleSummarizer(
-                      args.models,
-                      args.model,
-                      asSessionId(args.session.metadata.id),
-                      args.setSummaryTitle,
-                      () => args.getLiteModel?.("title"),
-                  )
-                : undefined;
-
-        // Republish the harness events the desktop consumes, plus per-turn
-        // bookkeeping (checkpoint window close, incremental memory extraction,
-        // one-shot title summarization).
-        // Subagent reads count too: opening a topic is use, whoever does it.
         const topicDir =
             args.memoryStore?.enabled && !args.isIm ? args.memoryStore.topicDir : undefined;
         const disposers = wireTurnBookkeeping({
@@ -1194,21 +721,11 @@ export class AttachedSession extends EventEmitter {
                 : undefined,
         });
 
-        // Push the derived settings onto pi before any run can start, so the
-        // first turn-boundary check already uses the user's threshold rather
-        // than pi's defaults. Awaited: a resumed run below may compact.
+        // 6. Sync compaction settings, subscribe lifecycle, and kick off crash recovery last.
         await compactionController.syncSettings();
-
-        // Auto-compaction scheduling, plus maintaining the pinOnce consumed set
-        // for pinOnce tenants (e.g. `skill_body` — see wireHooks.pinOnceConsumer).
         disposers.push(...compactionController.subscribe());
-
         attached.unsubscribe = () => disposeInOrder([...disposers, unwireHooks]);
 
-        // Deliberately last: resume drives a real run, which emits immediately.
-        // Every subscriber, hook and the tool surface must already be wired or
-        // the recovered turn's output is lost. Not awaited — a resumed run can
-        // take as long as a normal turn, and attach must not block on it.
         if (open.length > 0) {
             attached.recovery = resumeOpenOperations({
                 lane,

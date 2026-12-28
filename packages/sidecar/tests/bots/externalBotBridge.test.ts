@@ -25,10 +25,10 @@ import { GroupWaveTracker } from "../../src/bots/groupWaveTracker.ts";
 import { ProviderKeyStore } from "../../src/runtime/models/providerKeyStore.ts";
 import type { AgentMessage } from "../../src/runtime/pi/types.ts";
 import {
-    createBotSubsystems,
     formatExternalDmSettlementNotice,
     formatExternalGroupWaveSettlementNotice,
-} from "../../src/server/botSubsystems.ts";
+} from "../../src/server/botNoticeFormatters.ts";
+import { createBotSubsystems } from "../../src/server/botSubsystems.ts";
 import { NullTransport } from "../../src/server/nullTransport.ts";
 import { SidecarServer } from "../../src/server/server.ts";
 import { buildAvailableBotsContextHook, tagRegistry } from "../../src/tags/index.ts";
