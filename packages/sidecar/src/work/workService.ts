@@ -12,6 +12,7 @@ import {
     type ImRoute,
     type SessionId,
     type SessionTarget,
+    type SupportedLocale,
     WORK_REASON_MERGED,
     WORK_RESULT_TEXT_LIMIT,
     type WorkCancelResult,
@@ -81,6 +82,7 @@ export interface WorkServiceOptions {
      */
     readonly resolveRoute: (sessionId: string, workspace?: string) => ImRoute | undefined;
     readonly clock?: DeliveryClock;
+    readonly getUiLocale?: () => SupportedLocale | undefined;
     readonly onChange?: (workId: string) => void;
     readonly onProjectionChange?: () => void;
     readonly resolveTargetState?: (
@@ -166,6 +168,8 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
             instanceId: options.instanceId,
             now: () => clock.now(),
             onChange: options.onChange,
+            getUiLocale: options.getUiLocale,
+            readWaitingPreamble: options.operations?.readWaitingPreamble,
         });
         this.parentNotices = new WorkParentNotice(this.store, options.instanceId, () =>
             clock.now(),

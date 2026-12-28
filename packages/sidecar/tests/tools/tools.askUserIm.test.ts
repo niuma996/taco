@@ -6,7 +6,11 @@ import {
     formatAskUserContextBody,
     wrapAskUserContext,
 } from "../../src/tools/askUserInjectionText.ts";
-import { formatAskUserImMessage, mapImTextToAnswers } from "../../src/tools/askUserTextAnswer.ts";
+import {
+    extractAskUserPreamble,
+    formatAskUserImMessage,
+    mapImTextToAnswers,
+} from "../../src/tools/askUserTextAnswer.ts";
 
 const single: AskUserQuestion = {
     question: "Pick a color",
@@ -30,12 +34,76 @@ const multi: AskUserQuestion = {
 };
 
 describe("askUser IM formatting and mapping", () => {
-    it("formats question, options, and custom-answer hint into one chat message", () => {
+    it("formats header, question, options, and custom-answer hint into one chat message", () => {
         const text = formatAskUserImMessage([single]);
-        assert.match(text, /Pick a color/);
+        assert.match(text, /\[color\] Pick a color/);
         assert.match(text, /Red: Warm/);
         assert.match(text, /Blue: Cool/);
         assert.match(text, /own answer/i);
+    });
+
+    it("uses Chinese copy, includes header, and prepends preamble for Chinese questions", () => {
+        const zhQuestion: AskUserQuestion = {
+            question: "这个冷笑话好不好笑？",
+            header: "笑话反馈",
+            multiSelect: false,
+            options: [
+                { label: "好笑", description: "笑了，下次可以再来一个" },
+                { label: "太冷了", description: "一点不好笑，想撤回" },
+            ],
+        };
+        const text = formatAskUserImMessage([zhQuestion], {
+            preamble: "为什么程序员分不清万圣节和圣诞节？因为 Oct 31 == Dec 25。",
+        });
+        assert.ok(text.startsWith("为什么程序员分不清万圣节和圣诞节？因为 Oct 31 == Dec 25。\n\n"));
+        assert.match(text, /需要你确认一个问题/);
+        assert.match(text, /1\. 【笑话反馈】这个冷笑话好不好笑？/);
+        assert.match(text, /- 好笑：笑了，下次可以再来一个/);
+        assert.match(text, /直接在此对话回复即可。/);
+        assert.doesNotMatch(text, /A question needs your input|Reply directly in this chat/);
+    });
+
+    it("uses fallbackLocale when question has no CJK and renders multi-select in Chinese", () => {
+        const text = formatAskUserImMessage([multi], { fallbackLocale: "zh" });
+        assert.match(text, /【features】Pick features（可多选）/);
+        assert.match(text, /直接在此对话回复即可。/);
+    });
+
+    it("extractAskUserPreamble returns prose only from the matching askUser assistant entry", () => {
+        const entries = [
+            {
+                type: "message",
+                message: {
+                    role: "assistant",
+                    content: [
+                        { type: "text", text: "Earlier tool narration" },
+                        { type: "toolCall", id: "shell-1", name: "shell", arguments: {} },
+                    ],
+                },
+            },
+            {
+                type: "message",
+                message: {
+                    role: "assistant",
+                    content: [
+                        { type: "thinking", thinking: "hidden" },
+                        { type: "text", text: "Here is the cold joke." },
+                        { type: "toolCall", id: "ask-1", name: "askUser", arguments: {} },
+                    ],
+                },
+            },
+            {
+                type: "message",
+                message: {
+                    role: "toolResult",
+                    toolCallId: "ask-1",
+                    toolName: "askUser",
+                    content: [{ type: "text", text: "Please answer" }],
+                },
+            },
+        ];
+        assert.equal(extractAskUserPreamble(entries, "ask-1"), "Here is the cold joke.");
+        assert.equal(extractAskUserPreamble(entries, "ask-missing"), undefined);
     });
 
     it("maps option label, numeric index, and custom text for a single question", () => {

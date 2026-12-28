@@ -19,6 +19,7 @@ import {
     parseImCwd,
     type RpcCall,
     type SessionId,
+    type SupportedLocale,
     type WorkspaceId,
     type WorktreeBase,
 } from "@taco-ai/protocol";
@@ -121,6 +122,7 @@ export interface CreateBotSubsystemsDeps {
     readonly getJobs?: () => JobsControl | undefined;
     readonly enqueueInboundWork?: (request: QueueInboundWork) => Promise<{ queueId: string }>;
     readonly channels: BotChannelRegistryPort;
+    readonly getUiLocale?: () => SupportedLocale | undefined;
     readonly listKnownConversations?: () => readonly ImConversationEntry[];
     readonly resolveImChatType?: (workspace: WorkspaceId) => ImChatType | undefined;
     readonly dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
@@ -386,6 +388,7 @@ export function createBotSubsystems(deps: CreateBotSubsystemsDeps): BotSubsystem
             ),
         enqueueInboundWork: deps.enqueueInboundWork,
         channels: deps.channels,
+        getUiLocale: deps.getUiLocale,
         listKnownConversations: deps.listKnownConversations,
         emitBindingsUpdated: (params) => deps.getBroadcasts().botChannelBindingsUpdated(params),
     });

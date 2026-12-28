@@ -16,6 +16,7 @@ import { submitSessionAnswers } from "../../src/server/handlers/sessionTurn.ts";
 import { ImAskUserBridge } from "../../src/server/imAskUserBridge.ts";
 import { rehydrateAskUserDetails } from "../../src/tags/askUserRehydrate.ts";
 import { createAskUserTool } from "../../src/tools/askUser.ts";
+import { workRuntimeAdapter } from "../../src/work/workRuntimeAdapter.ts";
 import { WorkService } from "../../src/work/workService.ts";
 
 async function waitFor(check: () => Promise<boolean>): Promise<void> {
@@ -40,6 +41,7 @@ it("IM askUser round-trip: parks Work, delivers question text, resumes on IM rep
     ];
     provider.setResponses([
         fauxAssistantMessage([
+            { type: "text", text: "Here is context before the question." },
             {
                 type: "toolCall",
                 id: "question-1",
@@ -90,6 +92,14 @@ it("IM askUser round-trip: parks Work, delivers question text, resumes on IM rep
     const workService = new WorkService({
         root: join(root, "work"),
         instanceId: "test-instance",
+        operations: workRuntimeAdapter(
+            async () =>
+                ({
+                    repo,
+                    sessionRegistry: { openSession: async () => session.metadata },
+                    getAttached: () => attached,
+                }) as never,
+        ),
         channels: {
             sendText: async (_channel, _route, text) => {
                 sent.push(text);
@@ -132,7 +142,8 @@ it("IM askUser round-trip: parks Work, delivers question text, resumes on IM rep
             async () =>
                 (await workService.store.get(work.workId))?.delivery?.status === "confirmed",
         );
-        assert.match(sent.join("\n"), /Choose\?/);
+        assert.match(sent.join("\n"), /Here is context before the question\./);
+        assert.match(sent.join("\n"), /\[Choice\] Choose\?/);
         assert.match(sent.join("\n"), /B: Second/);
 
         const emitted: unknown[] = [];

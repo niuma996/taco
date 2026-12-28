@@ -6,7 +6,7 @@
 import { harnessContext } from "../../lib/harnessContext.ts";
 import { textBlocks } from "../../lib/textBlocks.ts";
 import { applyTuiVisibilityToContent } from "../../tags/index.ts";
-import type { AgentMessage, Context, Entry, Session } from "../pi/types.ts";
+import type { AgentMessage, Context, Entry, ReadOnlySession, Session } from "../pi/types.ts";
 import {
     buildContextEntries,
     isContextMessage,
@@ -20,7 +20,7 @@ export const MAIN_BRANCH = "main";
  * findBranchEntries — oldest-first entries on main branch (Branch.findEntries defaults newestFirst, so explicit oldestFirst avoids reversing). Returns [] when branch tip not yet created.
  */
 export async function findBranchEntries(
-    session: Session,
+    session: ReadOnlySession,
     context: Context = harnessContext,
 ): Promise<Entry[]> {
     const branch = await session.branch(MAIN_BRANCH, context);

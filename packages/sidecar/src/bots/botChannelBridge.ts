@@ -17,6 +17,7 @@ import {
     type ImRoute,
     makeBotCwd,
     type SessionId,
+    type SupportedLocale,
     type WorkspaceId,
 } from "@taco-ai/protocol";
 import { stageMedia, withUndeliveredNote } from "../channels/ingress.ts";
@@ -29,7 +30,7 @@ import { resolveWaitingInteraction } from "../runtime/session/waitingInteraction
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import { KeyedQueue } from "../store/serial.ts";
 import { tagWrap } from "../tags/builder.ts";
-import { formatAskUserImMessage } from "../tools/askUserTextAnswer.ts";
+import { extractAskUserPreamble, formatAskUserImMessage } from "../tools/askUserTextAnswer.ts";
 import type { QueueInboundWork } from "../work/workService.ts";
 import { BotChannelBindingStore, type BotChannelsControl } from "./botChannelBindingStore.ts";
 import { makeBotGroupCwd } from "./botGroupPaths.ts";
@@ -81,6 +82,7 @@ export interface BotChannelBridgeDeps {
     /** Optional per-(channelId, chatId) inbound rate cap per minute (defaults to 12). */
     readonly inboundRateLimitPerMinute?: number;
     readonly channels: BotChannelRegistryPort;
+    readonly getUiLocale?: () => SupportedLocale | undefined;
     listKnownConversations?: () => readonly ImConversationEntry[];
     emitBindingsUpdated(params: BotChannelBindingsUpdatedParams): void;
 }
@@ -392,9 +394,16 @@ export class BotChannelBridge {
             if (!replyText) {
                 const waiting = resolveWaitingInteraction(reply, sessionId);
                 if (waiting?.toolName === "askUser" && waiting.questions) {
+                    const preamble = await runtime
+                        .getHistory(sessionId)
+                        .then((hist) => extractAskUserPreamble(hist.entries, waiting.toolCallId))
+                        .catch(() => undefined);
                     await this.sendChunkedText(
                         route,
-                        formatAskUserImMessage(waiting.questions),
+                        formatAskUserImMessage(waiting.questions, {
+                            fallbackLocale: this.deps.getUiLocale?.(),
+                            preamble,
+                        }),
                         message.bindingId,
                     );
                 }

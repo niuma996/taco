@@ -319,6 +319,12 @@ export interface SessionRegistryOptions {
      * getToolContext thunk — workspace-level TacoToolContext snapshot threaded to AttachedSession harness (called once per turn to resolve tool context); session identity added by AttachedSession.
      */
     readonly getToolContext: () => TacoToolContextBase;
+    /**
+     * Called right before a session mounts or emits a non-mounted session push
+     * (`session.attached`, `session.renamed`, `session.deleted`) so the server's
+     * replay ring hydrates from disk before allocating the next sequence number.
+     */
+    readonly beforeSessionEvent?: (sessionId: SessionId) => Promise<void>;
 }
 
 export class SessionRegistry extends EventEmitter {
@@ -381,6 +387,7 @@ export class SessionRegistry extends EventEmitter {
     private readonly createdMetadata = new Map<SessionId, JsonlSessionMetadata>();
 
     private readonly shouldAbortOperation?: SessionRegistryOptions["shouldAbortOperation"];
+    private readonly beforeSessionEvent?: SessionRegistryOptions["beforeSessionEvent"];
     private readonly metadataCache: SessionMetadataCache;
 
     /** Currently attached session map. */
@@ -488,6 +495,7 @@ export class SessionRegistry extends EventEmitter {
         this.requestPlanWriteApproval = options.requestPlanWriteApproval;
         this.resolveUnattendedMode = options.resolveUnattendedMode;
         this.getToolContext = options.getToolContext;
+        this.beforeSessionEvent = options.beforeSessionEvent;
         this.spawnSubagent = options.spawnSubagent;
         this.chatAgent = options.chatToAgent;
         this.listAgentInstances = options.listAgentSessions;
@@ -808,6 +816,12 @@ export class SessionRegistry extends EventEmitter {
             this.getTitleSource(sessionId),
         ]);
         if (currentName === name && currentSource === source) return false;
+        await this.beforeSessionEvent?.(sessionId).catch((error: unknown) => {
+            log.warn("failed to hydrate session events before rename", {
+                sessionId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        });
         await this.withSession(sessionId, async (session) => {
             await session.setName(name, harnessContext);
             await writeTitleSource(session, source, harnessContext);
@@ -1244,6 +1258,9 @@ export class SessionRegistry extends EventEmitter {
                         this.shouldAbortOperation?.(sessionId, operationId) ??
                         Promise.resolve(false),
                 });
+                // Hydrate the server's replay ring inside the rollback guard
+                // before exposing the mounted session or emitting events.
+                await this.beforeSessionEvent?.(sessionId);
             } catch (error) {
                 await extensionSession?.dispose();
                 await ephemeral?.registry.dispose().catch(() => undefined);
@@ -1409,6 +1426,15 @@ export class SessionRegistry extends EventEmitter {
 
     /** Delete a session: detach first (if attached) to release the harness, then delete the underlying .jsonl. */
     async deleteSession(sessionId: SessionId): Promise<void> {
+        // Hydrate before deleting so the terminal `session.deleted` tombstone
+        // continues the stream's persisted sequence without blocking deletion on
+        // a best-effort push-log read failure.
+        await this.beforeSessionEvent?.(sessionId).catch((error: unknown) => {
+            log.warn("failed to hydrate session events before delete", {
+                sessionId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        });
         // Detach and removal share one slot: releasing it between them lets an
         // attach queued behind the detach reopen the handle, and pi's `delete`
         // then throws "Session is open".

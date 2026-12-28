@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { asWorkspaceId, makeBotCwd } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId, makeBotCwd } from "@taco-ai/protocol";
 import { botGroupWorkspaceSubdir } from "../../src/bots/botGroupPaths.ts";
 import { BotGroupStore } from "../../src/bots/botGroupStore.ts";
 import { BotStore } from "../../src/bots/botStore.ts";
@@ -164,6 +164,51 @@ test("bot associated roots include group shared workspaces scoped by turn, with 
         assert.deepEqual(runtime.associatedRoots(), [rootOf(g2.id)]);
         await groupStore.delete(g2.id);
         assert.deepEqual(runtime.associatedRoots(), []);
+    } finally {
+        await runtime.dispose();
+    }
+});
+
+test("workspaceFactory wires beforeSessionEvent hydration ahead of attach, rename, and delete pushes", async (t) => {
+    const cwd = asWorkspaceId(await mkdtemp(join(tmpdir(), "taco-workspace-factory-hydrate-")));
+    const sessionsRoot = join(cwd, ".sessions");
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    const trace: string[] = [];
+    const factory = new WorkspaceFactory({
+        getDefaults: () => ({ memoryEnabled: false, mcpServers: [], sessionsRoot }),
+        providerKeyStore: new ProviderKeyStore({}),
+        imPolicyStore: new ImWorkspacePolicyStore(),
+        mcpScope: new McpScope(),
+        hydrateSessionEvents: async (workspace, sessionId) => {
+            trace.push(`hydrate:${workspace}:${sessionId}`);
+        },
+        wirePush: (ws) => {
+            ws.on("session.attached", (e: { sessionId: string }) =>
+                trace.push(`attached:${e.sessionId}`),
+            );
+            ws.on("session.renamed", (e: { sessionId: string }) =>
+                trace.push(`renamed:${e.sessionId}`),
+            );
+            ws.on("session.deleted", (e: { sessionId: string }) =>
+                trace.push(`deleted:${e.sessionId}`),
+            );
+        },
+    });
+    const runtime = await factory.build(cwd);
+    try {
+        const sid = asSessionId("hydrate-root-test");
+        await runtime.createSession(sid);
+        await runtime.attach(sid);
+        await runtime.renameSession(sid, "Renamed");
+        await runtime.deleteSession(sid);
+        assert.deepEqual(trace, [
+            `hydrate:${cwd}:${sid}`,
+            `attached:${sid}`,
+            `hydrate:${cwd}:${sid}`,
+            `renamed:${sid}`,
+            `hydrate:${cwd}:${sid}`,
+            `deleted:${sid}`,
+        ]);
     } finally {
         await runtime.dispose();
     }

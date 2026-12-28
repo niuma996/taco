@@ -605,14 +605,16 @@ interface SessionEventReplay {
     events: ServerPush[];        // events with seq > afterSeq
     firstSeq: number;            // current ring's first seq (1 if stream empty)
     lastSeq: number;             // highest seq currently buffered (0 if stream empty)
-    resetRequired: boolean;      // true when afterSeq < firstSeq - 1
+    resetRequired: boolean;      // true when afterSeq < firstSeq - 1 or afterSeq > lastSeq
 }
 ```
 
 - `resetRequired: false`, `events` non-empty → apply incrementally.
 - `resetRequired: false`, `events` empty → already up to date.
-- `resetRequired: true` → ring no longer covers the requested range; reset
-  state and reload from `firstSeq` (or, for deletes, treat as fresh session).
+- `resetRequired: true` → ring no longer covers the requested range (cursor
+  predates `firstSeq - 1`, or cursor exceeds `lastSeq` after a stream reset /
+  missing tail); reset state and reload from a fresh snapshot (or, for deletes,
+  treat as fresh session).
 
 **`session.snapshot.get` recovery.** A snapshot returns history, main-session
 task/plan state, and `snapshotSeq`. When `runtime` is present it replaces all

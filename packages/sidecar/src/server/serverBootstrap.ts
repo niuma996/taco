@@ -185,6 +185,7 @@ export function bootstrapServerSubsystems(
         getJobs: deps.getJobs,
         enqueueInboundWork: (req) => imAskUserBridge.enqueueInbound(req),
         channels: deps.channelRegistry,
+        getUiLocale: deps.getRequestUiLocale,
         listKnownConversations: () => deps.getConversationRouter()?.listAll() ?? [],
         resolveImChatType: (workspace) => deps.getConversationRouter()?.lookupChatType(workspace),
         dispatchRpc: deps.handleRpcRequest,
@@ -209,6 +210,7 @@ export function bootstrapServerSubsystems(
         root: join(tacoHome(), "work"),
         instanceId: SIDECAR_INSTANCE_ID,
         channels: deps.channelRegistry,
+        getUiLocale: deps.getRequestUiLocale,
         resolveRoute: (sessionId, workspace) =>
             workspace !== undefined
                 ? deps.getConversationRouter()?.findRouteByWorkspace(workspace, sessionId)
@@ -329,6 +331,8 @@ export function bootstrapServerSubsystems(
             }),
         emitPush: (method, workspace, session, params) =>
             workspacePush.emit(method, workspace, session, params),
+        hydrateSessionEvents: (workspace, sessionId) =>
+            deps.server.hydrateSessionEvents(workspace, sessionId),
         wirePush: (runtime, key) =>
             workspacePush.wire(runtime, key, {
                 work,

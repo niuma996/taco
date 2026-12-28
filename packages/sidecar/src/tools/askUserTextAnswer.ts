@@ -4,22 +4,113 @@
  * the user's own words otherwise).
  */
 
-import type { AskUserQuestion } from "@taco-ai/protocol";
+import type { AskUserQuestion, SupportedLocale } from "@taco-ai/protocol";
+import { textBlocks } from "../lib/textBlocks.ts";
 
-export function formatAskUserImMessage(questions: readonly AskUserQuestion[]): string {
-    const lines = [
-        questions.length === 1
-            ? "A question needs your input — reply with an option number, option text, or your own answer:"
-            : `We need your input on ${questions.length} questions — reply line by line, or with your own answers:`,
-    ];
+export interface FormatAskUserImOptions {
+    /** Explicit locale override. When omitted, CJK text selects "zh", else fallbackLocale / "en". */
+    readonly locale?: SupportedLocale;
+    /** Fallback locale used when the question content itself has no CJK characters. */
+    readonly fallbackLocale?: SupportedLocale;
+    /** Assistant prose emitted in the same turn before the askUser tool call. */
+    readonly preamble?: string;
+}
+
+const CJK_RE = /[\u3400-\u9fff]/;
+
+function hasCjk(questions: readonly AskUserQuestion[], preamble?: string): boolean {
+    if (preamble && CJK_RE.test(preamble)) return true;
+    return questions.some(
+        (q) =>
+            CJK_RE.test(q.question) ||
+            CJK_RE.test(q.header) ||
+            q.options.some((opt) => CJK_RE.test(opt.label) || CJK_RE.test(opt.description)),
+    );
+}
+
+function resolveImAskUserLocale(
+    questions: readonly AskUserQuestion[],
+    options?: FormatAskUserImOptions,
+): SupportedLocale {
+    if (options?.locale) return options.locale;
+    if (hasCjk(questions, options?.preamble)) return "zh";
+    return options?.fallbackLocale ?? "en";
+}
+
+export function formatAskUserImMessage(
+    questions: readonly AskUserQuestion[],
+    options?: FormatAskUserImOptions,
+): string {
+    const locale = resolveImAskUserLocale(questions, options);
+    const isZh = locale === "zh";
+    const lines: string[] = [];
+    const preamble = options?.preamble?.trim();
+    if (preamble) {
+        lines.push(preamble, "");
+    }
+    lines.push(
+        isZh
+            ? questions.length === 1
+                ? "需要你确认一个问题，可直接回复序号、选项名或你的想法："
+                : `需要你确认以下 ${questions.length} 个问题，可逐行回复序号、选项名或你的想法：`
+            : questions.length === 1
+              ? "A question needs your input — reply with an option number, option text, or your own answer:"
+              : `We need your input on ${questions.length} questions — reply line by line, or with your own answers:`,
+    );
     questions.forEach((q, i) => {
-        lines.push("", `${i + 1}. ${q.question}${q.multiSelect ? " (multi-select)" : ""}`);
+        const header = q.header?.trim();
+        const question = q.question.trim();
+        const prefix =
+            header && header !== question ? (isZh ? `【${header}】` : `[${header}] `) : "";
+        const multiTag = q.multiSelect ? (isZh ? "（可多选）" : " (multi-select)") : "";
+        lines.push("", `${i + 1}. ${prefix}${question}${multiTag}`);
         q.options.forEach((opt) => {
-            lines.push(`   - ${opt.label}${opt.description ? `: ${opt.description}` : ""}`);
+            const desc = opt.description
+                ? isZh
+                    ? `：${opt.description}`
+                    : `: ${opt.description}`
+                : "";
+            lines.push(`   - ${opt.label}${desc}`);
         });
     });
-    lines.push("", "Reply directly in this chat when you're ready.");
+    lines.push(
+        "",
+        isZh ? "直接在此对话回复即可。" : "Reply directly in this chat when you're ready.",
+    );
     return lines.join("\n");
+}
+
+interface EntryLike {
+    readonly type?: string;
+    readonly message?: {
+        readonly role?: unknown;
+        readonly content?: unknown;
+    };
+}
+
+/**
+ * Extract assistant text emitted alongside the `askUser` tool call identified by
+ * `toolCallId`, so IM chats receive the assistant's preamble before the options.
+ */
+export function extractAskUserPreamble(
+    entries: readonly EntryLike[],
+    toolCallId: string,
+): string | undefined {
+    for (let i = entries.length - 1; i >= 0; i--) {
+        const msg = entries[i]?.type === "message" ? entries[i]?.message : undefined;
+        if (msg?.role !== "assistant" || !Array.isArray(msg.content)) continue;
+        const matchesToolCall = msg.content.some(
+            (block) =>
+                typeof block === "object" &&
+                block !== null &&
+                (block as { type?: unknown }).type === "toolCall" &&
+                (block as { id?: unknown }).id === toolCallId,
+        );
+        if (!matchesToolCall) continue;
+        const text = textBlocks(msg.content).join("\n").trim();
+        return text || undefined;
+    }
+    return undefined;
 }
 
 function optionByLabel(options: AskUserQuestion["options"], text: string): string | undefined {

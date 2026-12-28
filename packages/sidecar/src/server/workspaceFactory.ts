@@ -118,6 +118,7 @@ interface WorkspaceFactoryOptions {
         session: SessionId,
         params: PushParams<M>,
     ): void;
+    hydrateSessionEvents?(workspace: WorkspaceId, sessionId: SessionId): Promise<void>;
     wirePush(ws: WorkspaceRuntime, key: WorkspaceId): void;
 }
 
@@ -469,6 +470,10 @@ export class WorkspaceFactory {
                 planPushAdapter: new PlanPushAdapter((method, workspace, session, params) =>
                     this.options.emitPush?.(method, workspace, session, params),
                 ),
+                beforeSessionEvent: (() => {
+                    const hydrate = this.options.hydrateSessionEvents;
+                    return hydrate ? (sessionId) => hydrate(scope.key, sessionId) : undefined;
+                })(),
             });
 
             this.options.wirePush(ws, scope.key);

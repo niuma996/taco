@@ -4,12 +4,12 @@
  */
 
 import { chunkText } from "@taco-ai/builtin-channels/reply";
-import type { SessionTarget } from "@taco-ai/protocol";
+import type { SessionTarget, SupportedLocale } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import { formatAskUserImMessage } from "../tools/askUserTextAnswer.ts";
 import { PARENT_REPLY_GRACE_MS, type WorkDeliverer } from "./workDelivery.ts";
-import type { WorkOperationRef } from "./workOperationTypes.ts";
+import type { WorkOperationRef, WorkOperationRuntime } from "./workOperationTypes.ts";
 import {
     completenessFor,
     expireWaiting,
@@ -127,6 +127,8 @@ export interface WorkControllerOptions {
     readonly instanceId: string;
     readonly now?: () => number;
     readonly onChange?: (workId: string) => void;
+    readonly getUiLocale?: () => SupportedLocale | undefined;
+    readonly readWaitingPreamble?: WorkOperationRuntime["readWaitingPreamble"];
 }
 
 export class WorkController {
@@ -135,6 +137,8 @@ export class WorkController {
     private readonly instanceId: string;
     private readonly now: () => number;
     private readonly onChange: (workId: string) => void;
+    private readonly getUiLocale?: () => SupportedLocale | undefined;
+    private readonly readWaitingPreamble?: WorkOperationRuntime["readWaitingPreamble"];
 
     /**
      * Notice runs in flight, by Work. Keyed per Work rather than per session so
@@ -152,6 +156,8 @@ export class WorkController {
         this.instanceId = options.instanceId;
         this.now = options.now ?? (() => Date.now());
         this.onChange = options.onChange ?? (() => undefined);
+        this.getUiLocale = options.getUiLocale;
+        this.readWaitingPreamble = options.readWaitingPreamble;
     }
 
     /**
@@ -407,6 +413,26 @@ export class WorkController {
         waiting: import("../runtime/session/waitingInteraction.ts").WaitingInteraction,
         attemptId?: string,
     ): Promise<WorkRecord | undefined> {
+        let preamble: string | undefined;
+        if (
+            waiting.toolName === "askUser" &&
+            waiting.questions &&
+            waiting.questions.length > 0 &&
+            this.readWaitingPreamble
+        ) {
+            const current = await this.store.get(workId);
+            if (
+                current?.deliveryTarget?.bindingId &&
+                current.workspace &&
+                (attemptId === undefined || current.attempt.attemptId === attemptId)
+            ) {
+                preamble = await this.readWaitingPreamble({
+                    workspace: current.workspace,
+                    sessionId: waiting.sessionId,
+                    toolCallId: waiting.toolCallId,
+                }).catch(() => undefined);
+            }
+        }
         const res = await this.store.mutate(workId, (current) => {
             if (attemptId !== undefined && current.attempt.attemptId !== attemptId)
                 return undefined;
@@ -421,7 +447,10 @@ export class WorkController {
                 waiting.questions.length > 0 &&
                 next.deliveryTarget?.bindingId
             ) {
-                const text = formatAskUserImMessage(waiting.questions);
+                const text = formatAskUserImMessage(waiting.questions, {
+                    fallbackLocale: this.getUiLocale?.(),
+                    preamble,
+                });
                 const delivery = buildDelivery({
                     route: next.deliveryTarget,
                     now,

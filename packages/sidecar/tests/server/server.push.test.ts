@@ -656,6 +656,220 @@ describe("sessionEventLog", () => {
             assert.equal(emit(restarted, ws, sid).seq, 3);
         });
 
+        it("heals a non-monotonic disk tail so replay never deadlocks with firstSeq > lastSeq", async () => {
+            const ws = asWorkspaceId("/ws");
+            const sid = asSessionId("non-monotonic-hydrate");
+            const dir = await mkdtemp(join(tmpdir(), "taco-event-log-corrupt-"));
+            try {
+                const seed = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                const seedOwner = {};
+                seed.scheduleAppend(
+                    {
+                        jsonrpc: "2.0",
+                        method: "session.detached",
+                        workspace: ws,
+                        session: sid,
+                        seq: 578,
+                        params: {},
+                    },
+                    seedOwner,
+                );
+                await seed.flush();
+                const files = await readdir(dir);
+                const path = join(dir, files[0] as string);
+                const corruptTail =
+                    (await readFile(path, "utf8")) +
+                    `${JSON.stringify({ jsonrpc: "2.0", method: "session.attached", workspace: ws, session: sid, seq: 1, params: {} })}\n` +
+                    `${JSON.stringify({ jsonrpc: "2.0", method: "session.attached", workspace: ws, session: sid, seq: 2, params: {} })}\n`;
+                await writeFile(path, corruptTail, "utf8");
+
+                const disk = new DurablePushLog(dir, { flushDelayMs: 1 });
+                const log = new SessionEventLog(512, disk);
+                await log.hydrate(ws, sid);
+
+                assert.equal(log.lastSeq(ws, sid), 2);
+                const atTip = log.replay(ws, sid, 2);
+                assert.equal(atTip.resetRequired, false);
+                assert.equal(atTip.firstSeq, 1);
+                assert.equal(atTip.lastSeq, 2);
+                assert.deepEqual(atTip.events, []);
+                // A client holding a stale high cursor from the old epoch must be told to reset.
+                const ahead = log.replay(ws, sid, 578);
+                assert.equal(ahead.resetRequired, true);
+                assert.equal(ahead.firstSeq, 1);
+                assert.equal(ahead.lastSeq, 2);
+                assert.deepEqual(ahead.events, []);
+
+                assert.equal(emit(log, ws, sid).seq, 3);
+                await log.flushDurable();
+            } finally {
+                await rm(dir, { recursive: true, force: true });
+            }
+        });
+
+        it("truncates interior sequence gaps on hydrate so clients reset instead of stalling", async () => {
+            const ws = asWorkspaceId("/ws");
+            const sid = asSessionId("gapped-hydrate");
+            const dir = await mkdtemp(join(tmpdir(), "taco-event-log-gap-"));
+            try {
+                const seed = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                seed.scheduleAppend(
+                    {
+                        jsonrpc: "2.0",
+                        method: "session.event",
+                        workspace: ws,
+                        session: sid,
+                        seq: 1,
+                        params: {},
+                    },
+                    {},
+                );
+                await seed.flush();
+                const files = await readdir(dir);
+                const path = join(dir, files[0] as string);
+                await writeFile(
+                    path,
+                    `${await readFile(path, "utf8")}${JSON.stringify({ jsonrpc: "2.0", method: "session.event", workspace: ws, session: sid, seq: 2, params: {} })}\n${JSON.stringify({ jsonrpc: "2.0", method: "session.event", workspace: ws, session: sid, seq: 4, params: {} })}\n`,
+                    "utf8",
+                );
+
+                const disk = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                const log = new SessionEventLog(512, disk);
+                await log.hydrate(ws, sid);
+
+                assert.equal(log.lastSeq(ws, sid), 4);
+                const fromTwo = log.replay(ws, sid, 2);
+                assert.equal(fromTwo.resetRequired, true);
+                assert.equal(fromTwo.firstSeq, 4);
+                assert.equal(fromTwo.lastSeq, 4);
+                const fromThree = log.replay(ws, sid, 3);
+                assert.equal(fromThree.resetRequired, false);
+                assert.deepEqual(
+                    fromThree.events.map((e) => e.seq),
+                    [4],
+                );
+                await log.flushDurable();
+            } finally {
+                await rm(dir, { recursive: true, force: true });
+            }
+        });
+
+        it("deduplicates concurrent hydrate calls and never overwrites live events arriving mid-read", async () => {
+            const ws = asWorkspaceId("/ws");
+            const sid = asSessionId("hydrate-race");
+            let loadCalls = 0;
+            let releaseRead!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                releaseRead = resolve;
+            });
+            const slowDisk = {
+                loadTail: async () => {
+                    loadCalls++;
+                    await gate;
+                    return [
+                        {
+                            jsonrpc: "2.0" as const,
+                            method: "session.event" as const,
+                            workspace: ws,
+                            session: sid,
+                            seq: 578,
+                            params: {},
+                        },
+                    ];
+                },
+                scheduleAppend: () => {},
+                remove: () => {},
+                flush: async () => {},
+                releaseOwner: () => {},
+            } as unknown as DurablePushLog;
+
+            const log = new SessionEventLog(512, slowDisk);
+            const h1 = log.hydrate(ws, sid);
+            const h2 = log.hydrate(ws, sid);
+            assert.equal(
+                loadCalls,
+                1,
+                "concurrent hydrate calls for the same stream share one read",
+            );
+
+            // A live event arrives while loadTail is still pending.
+            const live = emit(log, ws, sid);
+            assert.equal(live.seq, 1);
+
+            releaseRead();
+            await Promise.all([h1, h2]);
+
+            // Hydrate must not clobber the live stream with seq 578.
+            assert.equal(log.lastSeq(ws, sid), 1);
+            const next = emit(log, ws, sid);
+            assert.equal(next.seq, 2);
+        });
+
+        it("clearing an unrelated session or workspace does not invalidate another session's in-flight hydrate", async () => {
+            const wsA = asWorkspaceId("/ws-a");
+            const wsB = asWorkspaceId("/ws-b");
+            const sidA = asSessionId("sess-a");
+            const sidB = asSessionId("sess-b");
+            const sidC = asSessionId("sess-c");
+            let releaseB!: () => void;
+            let releaseC!: () => void;
+            const gateB = new Promise<void>((resolve) => {
+                releaseB = resolve;
+            });
+            const gateC = new Promise<void>((resolve) => {
+                releaseC = resolve;
+            });
+            const slowDisk = {
+                loadTail: async (_ws: unknown, sid: unknown) => {
+                    if (sid === sidB) {
+                        await gateB;
+                        return [
+                            {
+                                jsonrpc: "2.0" as const,
+                                method: "session.event" as const,
+                                workspace: wsB,
+                                session: sidB,
+                                seq: 578,
+                                params: {},
+                            },
+                        ];
+                    }
+                    await gateC;
+                    return [
+                        {
+                            jsonrpc: "2.0" as const,
+                            method: "session.event" as const,
+                            workspace: wsA,
+                            session: sidC,
+                            seq: 99,
+                            params: {},
+                        },
+                    ];
+                },
+                scheduleAppend: () => {},
+                remove: () => {},
+                flush: async () => {},
+                releaseOwner: () => {},
+            } as unknown as DurablePushLog;
+
+            const log = new SessionEventLog(512, slowDisk);
+            const hydrateB = log.hydrate(wsB, sidB);
+            const hydrateC = log.hydrate(wsA, sidC);
+
+            // Clearing unrelated session A and workspace A must not affect B,
+            // while C (in workspace A) must be invalidated.
+            log.clearSession(wsB, sidA);
+            log.clearWorkspace(wsA);
+
+            releaseB();
+            releaseC();
+            await Promise.all([hydrateB, hydrateC]);
+
+            assert.equal(log.lastSeq(wsB, sidB), 578);
+            assert.equal(emit(log, wsB, sidB).seq, 579);
+            assert.equal(log.lastSeq(wsA, sidC), 0);
+        });
+
         it("without a DurablePushLog hydrate is a no-op", async () => {
             const ws = asWorkspaceId("/ws");
             const sid = asSessionId("nodisk");
@@ -862,6 +1076,40 @@ describe("durablePushLog", () => {
             }
         });
 
+        it("heals non-monotonic and gapped prefixes on loadTail and rewrites the file", async () => {
+            const sid = asSessionId("non-monotonic-load");
+            const dir = await mkdtemp(join(tmpdir(), "taco-push-log-"));
+            try {
+                const seed = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                seed.scheduleAppend(frame(sid, 578), ring());
+                await seed.flush();
+                const path = await soleFile(dir);
+                await writeFile(
+                    path,
+                    `${await readFile(path, "utf8")}${JSON.stringify(frame(sid, 1))}\n${JSON.stringify(frame(sid, 2))}\n`,
+                    "utf8",
+                );
+
+                const disk = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                const reader = ring();
+                const tail = await disk.loadTail(WS, sid, 512, reader);
+                assert.deepEqual(
+                    tail.map((e) => e.seq),
+                    [1, 2],
+                );
+                // Rewritten on disk so subsequent appends stay contiguous.
+                disk.scheduleAppend(frame(sid, 3), reader);
+                await disk.flush();
+                const persisted = (await readFile(path, "utf8"))
+                    .split("\n")
+                    .filter((l) => l !== "")
+                    .map((l) => (JSON.parse(l) as { seq: number }).seq);
+                assert.deepEqual(persisted, [1, 2, 3]);
+            } finally {
+                await rm(dir, { recursive: true, force: true });
+            }
+        });
+
         it("drops a torn tail left by a crash before appending to it", async () => {
             const sid = asSessionId("torn-append");
             const dir = await mkdtemp(join(tmpdir(), "taco-push-log-"));
@@ -873,16 +1121,27 @@ describe("durablePushLog", () => {
                 const path = await soleFile(dir);
                 await writeFile(path, `${await readFile(path, "utf8")}{"seq":2,"tor`);
 
-                // A restarted writer appends without hydrating first.
+                // Contiguous continuation after the torn line keeps [1, 2].
                 const second = new DurablePushLog(dir, { flushDelayMs: 60_000 });
-                second.scheduleAppend(frame(sid, 3), owner);
+                second.scheduleAppend(frame(sid, 2), owner);
                 await second.flush();
 
                 const seqs = (await readFile(path, "utf8"))
                     .split("\n")
                     .filter((line) => line !== "")
                     .map((line) => (JSON.parse(line) as { seq: number }).seq);
-                assert.deepEqual(seqs, [1, 3]);
+                assert.deepEqual(seqs, [1, 2]);
+
+                // A torn line that leaves a sequence gap trims to the latest contiguous suffix.
+                await writeFile(path, `${await readFile(path, "utf8")}{"seq":3,"tor`);
+                const third = new DurablePushLog(dir, { flushDelayMs: 60_000 });
+                third.scheduleAppend(frame(sid, 4), owner);
+                await third.flush();
+                const afterGap = (await readFile(path, "utf8"))
+                    .split("\n")
+                    .filter((line) => line !== "")
+                    .map((line) => (JSON.parse(line) as { seq: number }).seq);
+                assert.deepEqual(afterGap, [4]);
             } finally {
                 await rm(dir, { recursive: true, force: true });
             }

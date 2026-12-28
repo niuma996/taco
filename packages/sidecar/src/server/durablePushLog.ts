@@ -123,20 +123,37 @@ export class DurablePushLog {
                 await writeFile(this.pathFor(key), complete, "utf8");
                 state.disk = undefined;
             }
-            const frames: ServerPush[] = [];
+            const parsedFrames: ServerPush[] = [];
+            let droppedInvalidOrStale = false;
             for (const line of complete.split("\n")) {
                 if (line === "") continue;
                 try {
                     const parsed = JSON.parse(line) as ServerPush & { id?: unknown };
-                    if (typeof parsed.seq !== "number") continue;
+                    if (!isValidSeq(parsed.seq)) {
+                        droppedInvalidOrStale = true;
+                        continue;
+                    }
                     // Tails written before the JSON-RPC envelope lack `jsonrpc`
                     // and may carry a push `id`. A notification with an id makes
                     // a strict client answer it, so normalize on read.
                     const { id: _id, ...rest } = parsed;
-                    frames.push({ ...rest, jsonrpc: "2.0" });
+                    parsedFrames.push({ ...rest, jsonrpc: "2.0" });
                 } catch {
                     // Unparseable interior line: skip, keep the rest.
+                    droppedInvalidOrStale = true;
                 }
+            }
+            const frames = latestContiguousSuffix(parsedFrames, (frame) => frame.seq);
+            if (frames.length !== parsedFrames.length) {
+                droppedInvalidOrStale = true;
+            }
+            if (droppedInvalidOrStale) {
+                // Heal non-contiguous or corrupt prefixes in place so later
+                // appends cannot keep a gapped or `firstSeq > lastSeq` tail on disk.
+                const repaired =
+                    frames.length > 0 ? `${frames.map((f) => JSON.stringify(f)).join("\n")}\n` : "";
+                await writeTextAtomic(this.pathFor(key), repaired);
+                state.disk = undefined;
             }
             return frames.slice(-limit);
         });
@@ -284,10 +301,11 @@ export class DurablePushLog {
         // Clear first: a failed write below leaves the counters re-measured, not stale.
         state.disk = undefined;
         let torn = false;
+        let existingRaw: string | undefined;
         if (!disk) {
-            const raw = await readTail(path);
-            torn = raw !== "" && !raw.endsWith("\n");
-            disk = this.measure(raw);
+            existingRaw = await readTail(path);
+            torn = existingRaw !== "" && !existingRaw.endsWith("\n");
+            disk = this.measure(existingRaw);
         }
         const batch = `${lines.join("\n")}\n`;
         if (
@@ -295,12 +313,16 @@ export class DurablePushLog {
             disk.lines + lines.length > 2 * this.keep ||
             disk.size + batch.length > disk.budget
         ) {
-            // Compact: keep only the most recent `keep` lines across the
-            // existing file plus this batch. Temp file + rename keeps the
+            // Compact: keep only the most recent contiguous `keep` lines across
+            // the existing file plus this batch. Temp file + rename keeps the
             // replacement atomic against concurrent readers, and drops a torn
             // tail before new JSON could be welded onto it.
-            const merged = [...completeLines(await readTail(path)), ...lines];
-            const kept = `${merged.slice(-this.keep).join("\n")}\n`;
+            const existing = existingRaw ?? (await readTail(path));
+            const merged = latestContiguousSuffix(
+                [...completeLines(existing), ...lines],
+                parseLineSeq,
+            );
+            const kept = merged.length > 0 ? `${merged.slice(-this.keep).join("\n")}\n` : "";
             await writeTextAtomic(path, kept);
             state.disk = this.measure(kept);
             return;
@@ -365,4 +387,44 @@ function readTail(path: string): Promise<string> {
         if (error.code === "ENOENT") return "";
         throw error;
     });
+}
+
+function isValidSeq(seq: unknown): seq is number {
+    return typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0;
+}
+
+function parseLineSeq(line: string): number | undefined {
+    if (!line) return undefined;
+    try {
+        const parsed = JSON.parse(line) as { seq?: unknown };
+        return isValidSeq(parsed.seq) ? parsed.seq : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Keep only the latest strictly contiguous sequence run (`seq === prev + 1`).
+ * Truncates both non-monotonic epoch resets (`[578, 1, 2]` -> `[1, 2]`) and
+ * interior sequence gaps (`[1, 2, 4]` -> `[4]`) so replay never exposes a gap
+ * or `firstSeq > lastSeq` deadlock.
+ */
+export function latestContiguousSuffix<T>(
+    items: readonly T[],
+    getSeq: (item: T) => number | undefined,
+): T[] {
+    const valid: Array<{ item: T; seq: number }> = [];
+    for (const item of items) {
+        const seq = getSeq(item);
+        if (isValidSeq(seq)) valid.push({ item, seq });
+    }
+    if (valid.length <= 1) return valid.map((entry) => entry.item);
+    let start = 0;
+    let prev = valid[0]?.seq ?? 0;
+    for (let i = 1; i < valid.length; i++) {
+        const seq = valid[i]?.seq ?? 0;
+        if (seq !== prev + 1) start = i;
+        prev = seq;
+    }
+    return valid.slice(start).map((entry) => entry.item);
 }

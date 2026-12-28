@@ -231,6 +231,8 @@ interface WorkspaceRuntimeConfig {
     taskPushAdapter?: TaskPushAdapter;
     /** Entry point for `plan.state.updated` pushes; defaults to NoopPlanPushAdapter. */
     planPushAdapter?: PlanPushAdapter;
+    /** Hydrate the server's per-session push replay ring before mount/rename/delete pushes. */
+    beforeSessionEvent?: (sessionId: SessionId) => Promise<void>;
     /**
      * Resolved IM workspace policy. Absent for non-IM workspaces (nothing
      * filtered). When present, `executionCwd` is used for tool execution
@@ -784,6 +786,7 @@ export class WorkspaceRuntime extends EventEmitter {
             skills,
             resolveSubagentAccess: scopePolicy.resolveSubagentAccess,
             isConnectionActive: options.isConnectionActive,
+            beforeSessionEvent: options.beforeSessionEvent,
             memoryStore: this.memoryStore,
             memoryContextStore: this.memoryContextStore,
             isIm,

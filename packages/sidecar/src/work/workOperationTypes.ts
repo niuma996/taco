@@ -36,4 +36,10 @@ export interface WorkOperationRuntime {
     abort(
         ref: WorkOperationRef,
     ): Promise<{ outcome: "accepted" | "mismatch" | "deferred"; newlyRequested: boolean }>;
+    /** Read assistant prose emitted in the same turn right before a waiting askUser call. */
+    readWaitingPreamble?(target: {
+        readonly workspace: string;
+        readonly sessionId: string;
+        readonly toolCallId: string;
+    }): Promise<string | undefined>;
 }

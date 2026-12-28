@@ -3,8 +3,10 @@ import { type AgentMessage, asSessionId } from "@taco-ai/protocol";
 import { harnessContext } from "../lib/harnessContext.ts";
 import type { ReadOnlySession } from "../runtime/pi/types.ts";
 import { resolveOperationReplyEntry } from "../runtime/pi/values.ts";
+import { findBranchEntries } from "../runtime/session/sessionBranch.ts";
 import { SessionNotFoundError } from "../runtime/session/sessionLookup.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
+import { extractAskUserPreamble } from "../tools/askUserTextAnswer.ts";
 import type { WorkOperationObservation, WorkOperationRuntime } from "./workOperationTypes.ts";
 
 /** Reads persisted lane state without acquiring an exclusive session slot or creating a harness/recovery driver. */
@@ -61,6 +63,23 @@ export function workRuntimeAdapter(
             const attached = workspace.getAttached(asSessionId(ref.sessionId));
             if (!attached) return { outcome: "deferred", newlyRequested: false };
             return attached.requestOperationAbort(ref.operationId);
+        },
+        readWaitingPreamble: async (target) => {
+            try {
+                const workspace = await resolve(target.workspace);
+                const meta = await workspace.sessionRegistry.openSession(
+                    asSessionId(target.sessionId),
+                );
+                const session = await workspace.repo.openReadOnly(meta, harnessContext);
+                try {
+                    const entries = await findBranchEntries(session);
+                    return extractAskUserPreamble(entries, target.toolCallId);
+                } finally {
+                    await session.close(harnessContext);
+                }
+            } catch {
+                return undefined;
+            }
         },
     };
 }
