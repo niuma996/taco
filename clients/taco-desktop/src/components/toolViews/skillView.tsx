@@ -1,12 +1,14 @@
 /**
- * skill summary — name of loaded skill (avoids default JSON dump of { skill, args }).
- * Prefers details.skillName (set on every branch incl not-found), falls back to args.skill while running before result lands.
- * Surfaces runAs:'subagent' since those run in a child session instead of injecting into current one.
+ * skill inline view — resolved skill name as one plain line. Surfaces
+ * runAs:'subagent' since those run in a child session instead of injecting into
+ * the current one; a not-found result (status ok, details.found false) gets
+ * warning tone instead of a green check.
  */
 
+import { useT } from "../../i18n/useI18n";
 import type { UiToolCall } from "../../lib/chat/chatUtils";
-import { truncate } from "./_util";
-import { toolViews } from "./registry";
+import { fallbackInlineText, truncate } from "./_util";
+import { type ToolViewProps, type ToolViewTone, toolViews } from "./registry";
 
 interface SkillToolDetailsShape {
     skillName?: unknown;
@@ -30,6 +32,25 @@ function summarizeSkill(tool: UiToolCall): string {
     return details.runAs === "subagent" ? `${head} · subagent` : head;
 }
 
-// Summary only: the body is the tool's own activation message, which already
-// reads as a sentence and needs no special rendering.
-toolViews.skill = { summary: summarizeSkill };
+function skillTone(tool: UiToolCall): ToolViewTone {
+    if (tool.status !== "ok") return "default";
+    const details = (tool.details ?? {}) as SkillToolDetailsShape;
+    return details.found === false ? "warning" : "default";
+}
+
+function SkillInlineView({ tool }: ToolViewProps) {
+    const { t } = useT();
+    const name = summarizeSkill(tool);
+    const details = (tool.details ?? {}) as SkillToolDetailsShape;
+    let text: string;
+    if (tool.status === "running") {
+        text = name ? t("activity.skillLoading", { name }) : fallbackInlineText(tool);
+    } else if (tool.status === "ok" && details.found === false) {
+        text = t("activity.skillNotFound", { name: name || fallbackInlineText(tool) });
+    } else {
+        text = name ? t("activity.skillLoaded", { name }) : fallbackInlineText(tool);
+    }
+    return <span title={text}>{text}</span>;
+}
+
+toolViews.skill = { presentation: "inline", body: SkillInlineView, tone: skillTone };

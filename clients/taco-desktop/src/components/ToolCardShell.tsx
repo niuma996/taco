@@ -1,20 +1,17 @@
 /**
- * ToolCardShell — the tool card. Owns every region and resolves each one
- * against the tool's registry entry, falling back to that region's default.
- *
- * Callers pass only extra content (today: the command-permission prompt), so
- * "what regions a card has" is defined here and nowhere else. Which regions are
- * overridable, and why the icon and name are not, is documented on
- * toolViews/registry.
+ * ToolCardShell — the tool card. Owns outer chrome (presentation preset, status
+ * icon, raw input disclosure, error summary) and resolves body/summary overrides
+ * from toolViews/registry. Callers pass only extra content (e.g. permission prompts).
  */
 
-import { ChevronRight, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleX, LoaderCircle, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useT } from "../i18n/useI18n";
 import type { UiToolCall } from "../lib/chat/chatUtils";
 import { HighlightedCode } from "./HighlightedCode";
+import { truncate } from "./toolViews/_util";
 import { DefaultToolBody, defaultSummary } from "./toolViews/defaults";
-import { resolveToolView } from "./toolViews/registry";
+import { resolveToolView, type ToolViewTone } from "./toolViews/registry";
 import { IconButton } from "./ui/IconButton";
 import { IconSwap } from "./ui/IconSwap";
 
@@ -36,18 +33,36 @@ function formatRawArgs(args: unknown): string {
     }
 }
 
+function statusIconIndex(isRunning: boolean, isError: boolean, tone: ToolViewTone): number {
+    if (isRunning) return 0;
+    if (isError || tone === "danger") return 2;
+    if (tone === "warning") return 3;
+    return 1;
+}
+
+function NonCardStatusIcon({ active }: { active: number }) {
+    return (
+        <IconSwap
+            className="tool-card-icon"
+            icons={[
+                <LoaderCircle size={14} key="running" aria-hidden="true" className="spin" />,
+                <CircleCheck size={14} key="ok" aria-hidden="true" />,
+                <CircleX size={14} key="error" aria-hidden="true" />,
+                <TriangleAlert size={14} key="warning" aria-hidden="true" />,
+            ]}
+            active={active}
+        />
+    );
+}
+
 export function ToolCardShell({ tool, children }: ToolCardShellProps) {
     const { t } = useT();
     const [rawOpen, setRawOpen] = useState(false);
     const spec = resolveToolView(tool.name);
-    const summary = spec?.summary ? spec.summary(tool) : defaultSummary(tool);
+    const presentation = spec?.presentation ?? "card";
     const Body = spec?.body ?? DefaultToolBody;
 
-    // Every card gets the raw-args toggle, whatever its summary and body chose
-    // to show: the digests above are lossy by design, so the exact input the
-    // model sent has to stay reachable from the card that sent it. Serialized
-    // only while open — a long session holds hundreds of collapsed cards, some
-    // with file-sized write/edit arguments.
+    // Serialized only while open — a long session holds hundreds of collapsed cards, some with file-sized write/edit arguments.
     const hasRawArgs = tool.args !== undefined && tool.args !== "";
     const rawArgs = rawOpen ? formatRawArgs(tool.args) : "";
 
@@ -58,6 +73,141 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
         : isError
           ? "tool-card error"
           : "tool-card ok";
+
+    if (presentation !== "card") {
+        const tone = tool.status === "ok" ? (spec?.tone?.(tool) ?? "default") : "default";
+        const iconIndex = statusIconIndex(isRunning, isError, tone);
+        const hasResult = Boolean(tool.resultText);
+        const hasDetails = hasRawArgs || hasResult;
+        const inspectToggle = hasDetails ? (
+            <IconButton
+                size="sm"
+                className="tool-details-toggle"
+                onClick={() => setRawOpen((v) => !v)}
+                aria-expanded={rawOpen}
+                aria-label={t("activity.toolDetails")}
+                title={t("activity.toolDetails")}
+            >
+                <ChevronRight
+                    size={12}
+                    aria-hidden="true"
+                    className={`tool-card-raw-chevron ${rawOpen ? "tool-card-raw-chevron--open" : ""}`}
+                />
+            </IconButton>
+        ) : null;
+        const detailsPanel =
+            rawOpen && hasDetails ? (
+                <div className="tool-details-panel">
+                    {hasRawArgs && (
+                        <div className="tool-details-section">
+                            <div className="tool-details-label">{t("activity.toolInputLabel")}</div>
+                            <HighlightedCode
+                                code={rawArgs}
+                                lang={typeof tool.args === "object" ? "json" : "text"}
+                                className="tool-card-raw tool-details-code"
+                            />
+                        </div>
+                    )}
+                    {hasResult && tool.resultText && (
+                        <div className="tool-details-section">
+                            <div className="tool-details-label">
+                                {t("activity.toolResultLabel")}
+                            </div>
+                            <pre className="tool-card-result tool-details-result">
+                                {truncate(tool.resultText, 4000)}
+                            </pre>
+                        </div>
+                    )}
+                </div>
+            ) : null;
+        const firstErrorLine = tool.resultText
+            ?.split("\n")
+            .find((line) => line.trim().length > 0)
+            ?.trim();
+        const errorHeadline = firstErrorLine
+            ? truncate(firstErrorLine, 120)
+            : t("activity.toolInterrupted");
+
+        if (presentation === "frameless") {
+            return (
+                <div
+                    className={`tool-presentation-frameless${
+                        tone !== "default" ? ` tool-tone-${tone}` : ""
+                    }`}
+                    data-tool-id={tool.id}
+                    aria-busy={isRunning}
+                >
+                    {isRunning ? (
+                        <>
+                            <div className="tool-frameless-status">
+                                <NonCardStatusIcon active={iconIndex} />
+                                <span className="tool-frameless-status-name">{tool.name}</span>
+                                {inspectToggle}
+                            </div>
+                            {detailsPanel}
+                        </>
+                    ) : isError ? (
+                        <>
+                            <div className="tool-frameless-error" role="alert">
+                                <NonCardStatusIcon active={iconIndex} />
+                                <span className="tool-frameless-error-text">{errorHeadline}</span>
+                                {inspectToggle}
+                            </div>
+                            {detailsPanel}
+                        </>
+                    ) : (
+                        <>
+                            <div className="tool-frameless-stage">
+                                <Body tool={tool} />
+                                <div
+                                    className={`tool-hover-bar${
+                                        rawOpen ? " tool-hover-bar--pinned" : ""
+                                    }`}
+                                >
+                                    <NonCardStatusIcon active={iconIndex} />
+                                    <span className="tool-hover-bar-name">{tool.name}</span>
+                                    {inspectToggle}
+                                </div>
+                            </div>
+                            {detailsPanel}
+                        </>
+                    )}
+                    {children}
+                </div>
+            );
+        }
+
+        const toneClass = isError
+            ? " tool-presentation-inline--error"
+            : tone !== "default"
+              ? ` tool-presentation-inline--${tone}`
+              : "";
+        return (
+            <div
+                className={`tool-presentation-inline${toneClass}`}
+                data-tool-id={tool.id}
+                aria-busy={isRunning}
+            >
+                <div className="tool-inline-row">
+                    <NonCardStatusIcon active={iconIndex} />
+                    <div className="tool-inline-content">
+                        {isError ? (
+                            <span className="tool-inline-error-text" role="alert">
+                                {errorHeadline}
+                            </span>
+                        ) : (
+                            <Body tool={tool} />
+                        )}
+                    </div>
+                    {inspectToggle}
+                </div>
+                {detailsPanel}
+                {children}
+            </div>
+        );
+    }
+
+    const summary = spec?.summary ? spec.summary(tool) : defaultSummary(tool);
 
     return (
         <div className={statusClass} data-tool-id={tool.id} aria-busy={isRunning}>

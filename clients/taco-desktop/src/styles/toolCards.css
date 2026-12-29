@@ -278,6 +278,19 @@
 
 .artifact-card .tool-card-read {
     flex-wrap: wrap;
+    /* Artifact rows align with their own preview edge and enclosing card
+       content, not with the old status-icon column (breaks planExit alignment). */
+    margin-left: 0;
+}
+
+.artifact-card .artifact-inline-error,
+.artifact-card .artifact-inline-image-btn,
+.artifact-card .artifact-inline-state {
+    margin-left: 0;
+}
+
+.artifact-card .artifact-inline-image-btn {
+    max-width: 100%;
 }
 
 .artifact-card-actions {
@@ -626,4 +639,11 @@
     border-radius: var(--r-sm);
     color: var(--danger);
     font-size: var(--text-xs);
+}
+
+/* Inline artifact load failure shown in place (e.g. expired snapshot), outside the modal. */
+.artifact-inline-state {
+    margin: var(--space-2) 0 0 1.4rem;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
 }

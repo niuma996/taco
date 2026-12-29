@@ -107,6 +107,177 @@
 .tool-card-result.streaming {
     color: var(--text-primary);
 }
+
+/* ── non-card presentations (frameless / inline) ── */
+/* Both keep shared chrome (status, inspect toggle, details panel, error line)
+   in ToolCardShell so tool bodies only render their own content. */
+.tool-presentation-frameless {
+    position: relative;
+    margin-top: var(--space-1-5);
+    min-width: 0;
+    font-size: var(--text-sm);
+}
+/* Stage isolates the bar's offset parent from detailsPanel: opening details
+   below the stage never shifts the bar away from the cursor. */
+.tool-frameless-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.tool-frameless-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+}
+.tool-frameless-status .tool-card-icon {
+    color: var(--accent-control);
+}
+.tool-frameless-status-name {
+    flex: 1;
+    min-width: 0;
+}
+.tool-frameless-error {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-primary);
+}
+.tool-frameless-error .tool-card-icon {
+    color: var(--danger);
+}
+.tool-frameless-error-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+/* Overlays cleanly inside the artifact's bottom-right corner (fully inside,
+   never straddling the bottom edge) with an opaque surface for contrast. */
+.tool-hover-bar {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-pill);
+    background: var(--bg-panel);
+    box-shadow: var(--shadow-pill);
+    line-height: 1;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+        opacity var(--duration-hover) var(--ease-out),
+        visibility var(--duration-hover);
+}
+/* Non-previewable artifacts and collapsed inline previews only have the header
+   row (whose right side holds Save / Details / Open): place the bar outside in
+   the outer flow below that row so it never overlaps those buttons. */
+.tool-frameless-stage:not(
+        :has(
+            .artifact-inline-image-btn,
+            .artifact-inline-frame-wrap,
+            .artifact-inline-md-wrap,
+            .artifact-inline-csv-wrap
+        )
+    )
+    .tool-hover-bar {
+    position: static;
+    align-self: flex-end;
+    margin-top: var(--space-1);
+}
+.tool-presentation-frameless:hover .tool-hover-bar,
+.tool-presentation-frameless:focus-within .tool-hover-bar,
+.tool-hover-bar.tool-hover-bar--pinned {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+@media (hover: none) {
+    .tool-hover-bar {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+    }
+}
+.tool-hover-bar .tool-card-icon {
+    color: var(--ok);
+}
+.tool-presentation-frameless.tool-tone-warning .tool-hover-bar .tool-card-icon {
+    color: var(--warn);
+}
+.tool-presentation-frameless.tool-tone-danger .tool-hover-bar .tool-card-icon {
+    color: var(--danger);
+}
+.tool-hover-bar-name {
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+}
+
+.tool-presentation-inline {
+    margin-top: var(--space-1-5);
+    min-width: 0;
+    font-size: var(--text-sm);
+}
+.tool-inline-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+.tool-presentation-inline .tool-inline-row > .tool-card-icon {
+    color: var(--ok);
+}
+.tool-presentation-inline[aria-busy="true"] .tool-inline-row > .tool-card-icon {
+    color: var(--accent-control);
+}
+.tool-inline-content {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+}
+.tool-presentation-inline--warning .tool-inline-row > .tool-card-icon,
+.tool-presentation-inline--warning .tool-inline-content {
+    color: var(--warn);
+}
+.tool-presentation-inline--danger .tool-inline-row > .tool-card-icon,
+.tool-presentation-inline--danger .tool-inline-content,
+.tool-presentation-inline--error .tool-inline-row > .tool-card-icon {
+    color: var(--danger);
+}
+.tool-inline-error-text {
+    color: var(--danger);
+}
+.tool-details-toggle {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.tool-details-panel {
+    margin: var(--space-1-5) 0;
+}
+.tool-details-section + .tool-details-section {
+    margin-top: var(--space-2);
+}
+.tool-details-label {
+    margin-bottom: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+}
+.tool-details-panel .tool-details-code,
+.tool-details-panel .tool-details-result {
+    margin: 0;
+    max-height: 20rem;
+    overflow: auto;
+}
+
 .tool-card-permission {
     margin: 0.4rem 0 0 1.4rem;
     color: var(--text-primary);

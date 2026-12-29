@@ -412,6 +412,11 @@ export function ArtifactCard({
                     {t("artifact.saveFailed")}
                 </p>
             )}
+            {!open && inline && state && "expired" in state && (
+                <p className="artifact-inline-state" role="status">
+                    {t(state.expired ? "artifact.expired" : "artifact.loadFailed")}
+                </p>
+            )}
             {image && (
                 <button
                     type="button"
@@ -636,6 +641,6 @@ function ArtifactToolView({ tool }: ToolViewProps) {
 }
 
 toolViews.publishArtifact = {
-    summary: (tool) => extractArtifactSummary(tool.details)?.title ?? null,
+    presentation: "frameless",
     body: ArtifactToolView,
 };

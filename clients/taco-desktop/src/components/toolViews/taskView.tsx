@@ -1,11 +1,13 @@
 /**
- * todoWrite / taskCreate / taskUpdate summaries — progress counts replacing unreadable truncated JSON of nested args.
- * Data-only strings (counts, ids, task text), no prose: summary is a plain function without useT/i18n context.
+ * todoWrite / taskCreate / taskUpdate inline views — progress counts and task
+ * status as one plain line instead of raw JSON. taskCreate flags an active-list
+ * refusal (status ok, details.listId null) as warning.
  */
 
+import { useT } from "../../i18n/useI18n";
 import type { UiToolCall } from "../../lib/chat/chatUtils";
-import { truncate } from "./_util";
-import { toolViews } from "./registry";
+import { fallbackInlineText, truncate } from "./_util";
+import { type ToolViewProps, type ToolViewTone, toolViews } from "./registry";
 
 interface TodoItem {
     content?: unknown;
@@ -60,6 +62,59 @@ function summarizeTaskUpdate(tool: UiToolCall): string {
     return id === "" ? status : `${id} · ${status}`;
 }
 
-toolViews.todoWrite = { summary: summarizeTodoWrite };
-toolViews.taskCreate = { summary: summarizeTaskCreate };
-toolViews.taskUpdate = { summary: summarizeTaskUpdate };
+function isTaskCreateBlocked(tool: UiToolCall): boolean {
+    if (tool.status !== "ok") return false;
+    const details = tool.details as { listId?: unknown } | undefined;
+    return Boolean(details && typeof details === "object" && details.listId === null);
+}
+
+function taskCreateTone(tool: UiToolCall): ToolViewTone {
+    return isTaskCreateBlocked(tool) ? "warning" : "default";
+}
+
+function TodoWriteInlineView({ tool }: ToolViewProps) {
+    const { t } = useT();
+    const summary = summarizeTodoWrite(tool);
+    const text = summary ? t("activity.todoProgress", { summary }) : fallbackInlineText(tool);
+    return <span title={text}>{text}</span>;
+}
+
+function TaskCreateInlineView({ tool }: ToolViewProps) {
+    const { t } = useT();
+    if (isTaskCreateBlocked(tool)) {
+        const text = t("activity.taskCreateBlocked");
+        return <span title={text}>{text}</span>;
+    }
+    const summary = summarizeTaskCreate(tool);
+    if (summary === "") {
+        const fallback = fallbackInlineText(tool);
+        return <span title={fallback}>{fallback}</span>;
+    }
+    const text =
+        tool.status === "running"
+            ? t("activity.taskCreateRunning", { summary })
+            : t("activity.taskCreateDone", { summary });
+    return <span title={text}>{text}</span>;
+}
+
+function TaskUpdateInlineView({ tool }: ToolViewProps) {
+    const { t } = useT();
+    const summary = summarizeTaskUpdate(tool);
+    if (summary === "") {
+        const fallback = fallbackInlineText(tool);
+        return <span title={fallback}>{fallback}</span>;
+    }
+    const text =
+        tool.status === "running"
+            ? t("activity.taskUpdateRunning", { summary })
+            : t("activity.taskUpdateDone", { summary });
+    return <span title={text}>{text}</span>;
+}
+
+toolViews.todoWrite = { presentation: "inline", body: TodoWriteInlineView };
+toolViews.taskCreate = {
+    presentation: "inline",
+    body: TaskCreateInlineView,
+    tone: taskCreateTone,
+};
+toolViews.taskUpdate = { presentation: "inline", body: TaskUpdateInlineView };
