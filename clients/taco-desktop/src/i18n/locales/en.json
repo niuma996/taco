@@ -124,6 +124,7 @@
     "historyFailed": "Failed to load history",
     "retry": "Retry",
     "promptLabel": "Prompt",
+    "open": "Open subagent",
     "loading": "Loading…",
     "stop": "Stop subagent",
     "status": {

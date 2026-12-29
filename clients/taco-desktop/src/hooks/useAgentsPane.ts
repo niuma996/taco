@@ -22,6 +22,7 @@ import {
     filterAgentScope,
     layerFilterFor,
 } from "../lib/configurationScope";
+import { agentsListQuery } from "../lib/queries/agentsQueries";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { useAutoClearError } from "./primitives/useAutoClearError";
 
@@ -106,6 +107,13 @@ export function useAgentsPane(
         // The compatibility directories are not a server-side layer, so that
         // view reads the effective catalog and filters it here.
         const serverScope = scope === "compat" ? "effective" : scope;
+        if (serverScope === "effective" && dir === undefined) {
+            return {
+                ...agentsListQuery(client, activeCwd),
+                enabled: enabled && Boolean(activeCwd),
+                staleTime: 0,
+            };
+        }
         return {
             queryKey: resourceQueryKey(
                 client,

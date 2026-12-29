@@ -164,7 +164,8 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    padding: 0 var(--space-1) 0 var(--space-2);
+    min-height: var(--control-height-xs);
+    padding: 0 var(--space-2);
     border: 1px solid var(--border-soft);
     border-radius: var(--r-pill);
     background: var(--bg-panel);
@@ -173,6 +174,27 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--duration-hover) var(--ease-out);
+}
+/* With details to inspect the whole pill is the toggle button (not just the
+   chevron), so the entire floating bar is clickable. */
+button.tool-hover-bar {
+    transition:
+        opacity var(--duration-hover) var(--ease-out),
+        background-color var(--duration-hover) var(--ease-out);
+}
+button.tool-hover-bar:hover {
+    background: var(--bg-tonal);
+}
+button.tool-hover-bar:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: var(--space-px);
+}
+.tool-hover-bar .tool-card-raw-chevron {
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
+button.tool-hover-bar:hover .tool-card-raw-chevron {
+    color: var(--text-primary);
 }
 /* Frameless bodies without an overlayable preview surface (e.g. header-only or
    collapsed artifacts) dock the bar to the right of the body in the same row:

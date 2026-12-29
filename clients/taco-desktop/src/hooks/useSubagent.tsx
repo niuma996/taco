@@ -4,6 +4,7 @@
  * inline agent cards do not re-render on every workspace event.
  */
 
+import type { AgentRuntime } from "@taco-ai/protocol";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { UiMessage } from "../lib/chat/chatUtils";
 import type { SubagentEntry } from "../lib/chat/subagentList";
@@ -17,6 +18,8 @@ export interface SubagentActionsContextValue {
      */
     openInPanel: (subSessionId: string) => void;
     agentTypeFor: (subSessionId: string) => string | undefined;
+    /** Engine runtime of a subagent definition, resolved from the workspace catalog. */
+    agentRuntimeFor: (agentType: string) => AgentRuntime | undefined;
     /** Keep the selected child's cache alive until the returned release runs. */
     holdSubagentSession?: (subSessionId: string) => () => void;
 }
@@ -49,10 +52,13 @@ export interface SubagentProviderProps {
     liveMessagesFor: (subSessionId: string) => UiMessage[];
     historyMessagesFor: (subSessionId: string) => UiMessage[];
     openInPanel: (subSessionId: string) => void;
+    agentRuntimeFor?: (agentType: string) => AgentRuntime | undefined;
     holdSubagentSession?: (subSessionId: string) => () => void;
     children: ReactNode;
     entries?: readonly SubagentEntry[];
 }
+
+const noAgentRuntimeFor = (): AgentRuntime | undefined => undefined;
 
 export function SubagentProvider({
     cwd,
@@ -60,6 +66,7 @@ export function SubagentProvider({
     liveMessagesFor,
     historyMessagesFor,
     openInPanel,
+    agentRuntimeFor = noAgentRuntimeFor,
     holdSubagentSession,
     children,
     entries,
@@ -72,8 +79,9 @@ export function SubagentProvider({
             holdSubagentSession,
             agentTypeFor: (id: string) =>
                 entries?.find((entry) => entry.subSessionId === id)?.agentType,
+            agentRuntimeFor,
         }),
-        [cwd, loadSubagentHistory, openInPanel, holdSubagentSession, entries],
+        [cwd, loadSubagentHistory, openInPanel, agentRuntimeFor, holdSubagentSession, entries],
     );
     const streamsValue = useMemo<SubagentStreamsContextValue>(
         () => ({

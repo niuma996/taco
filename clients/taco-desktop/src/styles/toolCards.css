@@ -17,27 +17,45 @@
     gap: 0.5rem;
     width: 100%;
     padding: 0.5rem 0.6rem;
-    background: transparent;
+    /* One quiet step back down to the surface, matching .tool-card-raw and
+       .tool-card-result inside the tonal-2 .tool-card. */
+    background: var(--bg-surface);
     border: none;
-    /* The hover wash fills the whole header block; square corners read as a
+    /* The row's fill spans the whole header block; square corners read as a
        hard-edged slab inside the rounded tool card. */
     border-radius: var(--r-xs);
     cursor: pointer;
     color: var(--text-primary);
     text-align: left;
     font: inherit;
+    transition: background-color var(--duration-hover) var(--ease-out);
 }
-.agent-card-header:hover {
-    background: var(--bg-hover);
+.agent-card-header:hover:not(:disabled) {
+    background: var(--bg-tonal);
+}
+.agent-card-header:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: calc(-1 * var(--focus-outline-width));
 }
 /* A detached agent call has no child session to open. */
 .agent-card-header:disabled {
     cursor: default;
     opacity: 0.6;
 }
-.agent-card-type {
-    font-weight: 600;
-    color: var(--accent-text);
+/* Name and runtime are both badges; fills come directly from Badge. */
+.agent-card-type,
+.agent-card-runtime {
+    flex-shrink: 0;
+}
+/* Persistent enter affordance: a diagonal arrow marks "open in panel" without
+   repeating the card head's horizontal disclosure chevron. */
+.agent-card-open {
+    flex-shrink: 0;
+    color: var(--text-muted);
+    transition: color var(--duration-hover) var(--ease-out);
+}
+.agent-card-header:hover:not(:disabled) .agent-card-open {
+    color: var(--text-primary);
 }
 .agent-card-desc {
     color: var(--text-muted);

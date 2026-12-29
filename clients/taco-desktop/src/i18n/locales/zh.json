@@ -124,6 +124,7 @@
     "historyFailed": "历史记录加载失败",
     "retry": "重试",
     "promptLabel": "提示词",
+    "open": "打开子代理",
     "loading": "加载中…",
     "stop": "停止子代理",
     "status": {

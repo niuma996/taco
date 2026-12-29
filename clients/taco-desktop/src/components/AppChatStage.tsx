@@ -9,6 +9,7 @@
  */
 
 import {
+    type AgentRuntime,
     asSessionId,
     asWorkspaceId,
     BOT_CWD_PREFIX,
@@ -17,6 +18,7 @@ import {
     makeImCwd,
     RPC,
 } from "@taco-ai/protocol";
+import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ComponentProps, RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -44,6 +46,7 @@ import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { writeToClipboard } from "../lib/clipboard";
 import type { WorkspaceMode } from "../lib/conversationMode";
 import { defaultModelForNewSession } from "../lib/globalConfig";
+import { agentsListQuery } from "../lib/queries/agentsQueries";
 import { ChatPane } from "../views/ChatPane";
 import { ChatWorkspaceContext } from "./ChatWorkspaceContext";
 import { LlmDumpDock } from "./LlmDumpPanel";
@@ -253,6 +256,19 @@ export function AppChatStage(props: AppChatStageProps) {
         backgroundSubagents,
         backgroundRunIds,
     );
+    // Same query key as the capability counter, so the chat reuses the cached
+    // catalog instead of paying a second agents.list per workspace switch.
+    // activeCwd is App's effectiveCwd (empty in bot-group or mismatched-mode
+    // views); normalize "" to undefined so the key matches capabilityTargetCwd.
+    const agentsCatalogQuery = useQuery(agentsListQuery(client, activeCwd || undefined));
+    const agentRuntimeFor = useMemo(() => {
+        const runtimes = new Map<string, AgentRuntime>();
+        for (const agent of agentsCatalogQuery.data?.agents ?? []) {
+            if (agent.shadowed || runtimes.has(agent.agentType)) continue;
+            runtimes.set(agent.agentType, agent.runtime ?? "standard");
+        }
+        return (agentType: string) => runtimes.get(agentType);
+    }, [agentsCatalogQuery.data]);
 
     // Drop selection when the session or workspace changes so returning never
     // re-selects a stale child belonging to the previous session.
@@ -427,6 +443,7 @@ export function AppChatStage(props: AppChatStageProps) {
             <SubagentProvider
                 cwd={activeCwd}
                 entries={subagentEntries}
+                agentRuntimeFor={agentRuntimeFor}
                 loadSubagentHistory={stableLoadSubagentHistory}
                 liveMessagesFor={liveMessagesFor}
                 historyMessagesFor={historyMessagesFor}

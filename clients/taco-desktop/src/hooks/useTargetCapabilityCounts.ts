@@ -11,8 +11,9 @@ import { asWorkspaceId } from "@taco-ai/protocol";
 import { useQuery } from "@tanstack/react-query";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { filterAgentScope, filterSkillScope } from "../lib/configurationScope";
+import { agentsListQuery } from "../lib/queries/agentsQueries";
 import { jobsListQuery } from "../lib/queries/jobsQueries";
-import { resourceQueryKey } from "../lib/queries/queryClient";
+import { catalogQueryPolicy, resourceQueryKey } from "../lib/queries/queryClient";
 import { autoDisabled, isJobForTarget, jobDimension } from "../lib/scheduleModel";
 
 export interface TargetCapabilityCounts {
@@ -25,8 +26,6 @@ export interface TargetCapabilityCounts {
     loading: boolean;
 }
 
-const CAPABILITY_STALE_MS = 30_000;
-
 export function useTargetCapabilityCounts(
     client: TacoClient,
     targetCwd: string | undefined,
@@ -35,21 +34,15 @@ export function useTargetCapabilityCounts(
     const active = enabled && Boolean(targetCwd);
 
     const agentsQuery = useQuery({
-        queryKey: resourceQueryKey(client, "agents", targetCwd, "effective"),
+        ...agentsListQuery(client, targetCwd),
         enabled: active,
-        retry: false,
-        staleTime: CAPABILITY_STALE_MS,
-        queryFn: ({ signal }) => {
-            signal.throwIfAborted();
-            return client.agentsList({ workspace: asWorkspaceId(targetCwd as string) });
-        },
     });
 
     const skillsQuery = useQuery({
         queryKey: resourceQueryKey(client, "skills", targetCwd, "effective", undefined),
         enabled: active,
         retry: false,
-        staleTime: CAPABILITY_STALE_MS,
+        staleTime: catalogQueryPolicy.staleTime,
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
             return client.skillsList({ workspace: asWorkspaceId(targetCwd as string) });
@@ -60,7 +53,7 @@ export function useTargetCapabilityCounts(
         queryKey: resourceQueryKey(client, "memory", targetCwd),
         enabled: active,
         retry: false,
-        staleTime: CAPABILITY_STALE_MS,
+        staleTime: catalogQueryPolicy.staleTime,
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
             return client.memoryList({ workspace: asWorkspaceId(targetCwd as string) });
@@ -71,7 +64,7 @@ export function useTargetCapabilityCounts(
         queryKey: resourceQueryKey(client, "tools", targetCwd),
         enabled: active,
         retry: false,
-        staleTime: CAPABILITY_STALE_MS,
+        staleTime: catalogQueryPolicy.staleTime,
         queryFn: ({ signal }) => {
             signal.throwIfAborted();
             return client.toolsList({ workspace: asWorkspaceId(targetCwd as string) });
@@ -81,7 +74,7 @@ export function useTargetCapabilityCounts(
     const jobsQuery = useQuery({
         ...jobsListQuery(client),
         enabled: active,
-        staleTime: CAPABILITY_STALE_MS,
+        staleTime: catalogQueryPolicy.staleTime,
     });
 
     if (!active || !targetCwd) {

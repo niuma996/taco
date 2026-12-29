@@ -33,6 +33,7 @@ import { Callout } from "../components/ui/Callout";
 import { EmptyState } from "../components/ui/EmptyState";
 import type { AgentSaveInput } from "../hooks/useAgentsPane";
 import { useT } from "../i18n/useI18n";
+import { agentRuntimeLabelKey } from "../lib/agentRuntime";
 import { catalogEntryKey, editableLayer, entryLayer } from "../lib/configurationScope";
 
 export interface AgentsPaneProps {
@@ -241,13 +242,7 @@ export function AgentsPane({
                                         )}
                                         <span className="ui-list-row__meta agents-list-item-meta">
                                             <Badge tone="neutral" size="xs">
-                                                {a.runtime === "claude-code"
-                                                    ? t("agents.runtimeCc")
-                                                    : a.runtime === "codex"
-                                                      ? t("agents.runtimeCodex")
-                                                      : a.runtime === "acp"
-                                                        ? t("agents.runtimeAcp")
-                                                        : t("agents.runtimeStandard")}
+                                                {t(agentRuntimeLabelKey(a.runtime))}
                                             </Badge>
                                             <CatalogLayerBadge layer={ref} />
                                             {dir && (
@@ -325,13 +320,7 @@ export function AgentsPane({
                             </div>
                             <div className="agents-detail-meta">
                                 <Badge tone="neutral" size="xs">
-                                    {selectedAgent.runtime === "claude-code"
-                                        ? t("agents.runtimeCc")
-                                        : selectedAgent.runtime === "codex"
-                                          ? t("agents.runtimeCodex")
-                                          : selectedAgent.runtime === "acp"
-                                            ? t("agents.runtimeAcp")
-                                            : t("agents.runtimeStandard")}
+                                    {t(agentRuntimeLabelKey(selectedAgent.runtime))}
                                 </Badge>
                                 <Badge
                                     tone={

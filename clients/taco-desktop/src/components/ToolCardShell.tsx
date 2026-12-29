@@ -62,6 +62,10 @@ function StatusIcon({ active }: { active: number }) {
     );
 }
 
+function rawChevronClass(open: boolean): string {
+    return `tool-card-raw-chevron ${open ? "tool-card-raw-chevron--open" : ""}`;
+}
+
 function DetailsToggleButton({
     open,
     onToggle,
@@ -82,11 +86,7 @@ function DetailsToggleButton({
             aria-label={label}
             title={label}
         >
-            <ChevronRight
-                size={12}
-                aria-hidden="true"
-                className={`tool-card-raw-chevron ${open ? "tool-card-raw-chevron--open" : ""}`}
-            />
+            <ChevronRight size={12} aria-hidden="true" className={rawChevronClass(open)} />
         </IconButton>
     );
 }
@@ -186,15 +186,30 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                         <>
                             <div className="tool-frameless-stage">
                                 <Body tool={tool} />
-                                <div
-                                    className={`tool-hover-bar${
-                                        rawOpen ? " tool-hover-bar--pinned" : ""
-                                    }`}
-                                >
-                                    <StatusIcon active={iconIndex} />
-                                    <span className="tool-hover-bar-name">{tool.name}</span>
-                                    {inspectToggle}
-                                </div>
+                                {hasDetails ? (
+                                    <button
+                                        type="button"
+                                        className={`tool-hover-bar${
+                                            rawOpen ? " tool-hover-bar--pinned" : ""
+                                        }`}
+                                        aria-expanded={rawOpen}
+                                        title={t("activity.toolDetails")}
+                                        onClick={() => setRawOpen((v) => !v)}
+                                    >
+                                        <StatusIcon active={iconIndex} />
+                                        <span className="tool-hover-bar-name">{tool.name}</span>
+                                        <ChevronRight
+                                            size={12}
+                                            aria-hidden="true"
+                                            className={rawChevronClass(rawOpen)}
+                                        />
+                                    </button>
+                                ) : (
+                                    <div className="tool-hover-bar">
+                                        <StatusIcon active={iconIndex} />
+                                        <span className="tool-hover-bar-name">{tool.name}</span>
+                                    </div>
+                                )}
                             </div>
                             {detailsPanel}
                         </>

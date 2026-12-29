@@ -124,6 +124,44 @@ describe("ToolCardShell regions", () => {
         assert.deepEqual(openInPanel.mock.calls, [["sub-1"]]);
     });
 
+    it("shows the subagent runtime badge and an open affordance on agent cards", async () => {
+        const openInPanel = vi.fn();
+        const { container } = render(
+            <SubagentProvider
+                cwd="/proj"
+                agentRuntimeFor={(agentType) => (agentType === "reviewer" ? "codex" : undefined)}
+                loadSubagentHistory={async () => {}}
+                liveMessagesFor={() => []}
+                historyMessagesFor={() => []}
+                openInPanel={openInPanel}
+            >
+                <ToolCardShell
+                    tool={call({
+                        name: "agent",
+                        args: { subagent_type: "reviewer", description: "Inspect implementation" },
+                        details: {
+                            status: "error",
+                            agentType: "reviewer",
+                            subSessionId: "sub-1",
+                        },
+                        status: "error",
+                    })}
+                />
+            </SubagentProvider>,
+        );
+
+        assert.equal(
+            container.querySelector(".agent-card-runtime")?.textContent,
+            "agents.runtimeCodex",
+        );
+        assert.ok(container.querySelector(".agent-card-type.ui-badge"));
+        assert.ok(container.querySelector(".agent-card-open"));
+        await userEvent
+            .setup({ delay: null })
+            .click(container.querySelector(".agent-card-header") as HTMLButtonElement);
+        assert.deepEqual(openInPanel.mock.calls, [["sub-1"]]);
+    });
+
     it("appends caller children below the body", () => {
         const { container } = render(
             <ToolCardShell tool={call({ resultText: "body text" })}>

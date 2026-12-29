@@ -77,11 +77,14 @@ describe("ToolCardShell frameless presentation", () => {
         assert.ok(bar, "hover bar exists inside the frameless container");
         assert.equal(bar.textContent?.includes("publishArtifact"), true);
 
-        const toggle = screen.getByRole("button", { name: "activity.toolDetails" });
+        // Accessible name comes from the visible tool name (Label in Name), not
+        // a generic "details" label that would be identical across cards.
+        const toggle = screen.getByRole("button", { name: "publishArtifact" });
+        assert.equal(toggle, bar, "the whole hover bar is the details toggle button");
         assert.equal(toggle.getAttribute("aria-expanded"), "false");
         assert.equal(container.querySelector(".tool-details-panel"), null);
 
-        await userEvent.click(toggle);
+        await userEvent.click(bar.querySelector(".tool-hover-bar-name") as HTMLElement);
 
         assert.equal(toggle.getAttribute("aria-expanded"), "true");
         assert.ok(bar.classList.contains("tool-hover-bar--pinned"));
