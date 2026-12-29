@@ -56,6 +56,7 @@ export interface AppSidebarProps {
     hiddenWorkspaceCwds: ReadonlySet<string>;
     capabilityCounts: TargetCapabilityCounts;
     hasUpdateBadge: boolean;
+    focusSearchSeq?: number;
     openBotDm: (bot: BotProfile) => void;
     openSessionTarget: (target: SessionTarget) => void;
     requestNewSession: (cwd: string) => void;
@@ -88,6 +89,7 @@ export function AppSidebar(props: AppSidebarProps) {
         hiddenWorkspaceCwds,
         capabilityCounts,
         hasUpdateBadge,
+        focusSearchSeq,
         openBotDm,
         openSessionTarget,
         requestNewSession,
@@ -144,10 +146,12 @@ export function AppSidebar(props: AppSidebarProps) {
                     }
                     onEditGroup={onEditGroup}
                     onRetry={() => void botCluster.refresh()}
+                    focusSearchSeq={focusSearchSeq}
                 />
             ) : (
                 <ConversationSidebar
                     mode={conversationMode}
+                    focusSearchSeq={focusSearchSeq}
                     channelsConnected={
                         channelAvailability.settled ? channelAvailability.hasConnected : undefined
                     }

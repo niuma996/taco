@@ -2,7 +2,7 @@
 import type { Job } from "@taco-ai/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { type Control, Controller, useForm, useFormState } from "react-hook-form";
-import { useT } from "../../i18n/useI18n.ts";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n.ts";
 import { isValidDreamDraft } from "../../lib/dreamDraft.ts";
 import { sessionStrategyKey } from "../../lib/scheduleModel.ts";
 import { isScheduleEditorValid } from "../../lib/scheduleSpecDraft.ts";
@@ -67,7 +67,15 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
         control,
         handleSubmit,
         trigger,
-        formState: { errors, isValid, isSubmitting, dirtyFields, touchedFields, isSubmitted },
+        formState: {
+            errors,
+            isValid,
+            isSubmitting,
+            isDirty,
+            dirtyFields,
+            touchedFields,
+            isSubmitted,
+        },
     } = useForm<ScheduleDraft>({
         defaultValues: scheduleDefaults(existing),
         mode: "onChange",
@@ -108,6 +116,8 @@ function ScheduleForm(props: ScheduleFormDialogProps) {
         <Modal
             open={open}
             onClose={onCancel}
+            dirty={!isLegacy && !saving && isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={title}
             className="schedules-modal"
             actions={

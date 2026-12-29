@@ -5,7 +5,7 @@ import type {
     BotProfile,
 } from "@taco-ai/protocol";
 import { useEffect, useRef, useState } from "react";
-import { useT } from "../../i18n/useI18n";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
 import { Modal } from "../ui/Modal";
@@ -44,24 +44,52 @@ export function BotGroupDialog({
 
     const botsRef = useRef(bots);
     botsRef.current = bots;
+    const initialSnapshotRef = useRef<{
+        name: string;
+        description: string;
+        memberIds: string[];
+        relayLimit: string;
+        allowExternalWrites: boolean;
+    } | null>(null);
 
     useEffect(() => {
-        if (!open) return;
-        if (editingGroup) {
-            setName(editingGroup.name);
-            setDescription(editingGroup.description);
-            setMemberIds([...editingGroup.memberBotIds]);
-            setRelayLimit(String(editingGroup.relayLimit));
-            setAllowExternalWrites(Boolean(editingGroup.allowExternalWrites));
-        } else {
-            setName("");
-            setDescription("");
-            setMemberIds(botsRef.current.slice(0, 2).map((b) => b.id));
-            setRelayLimit("4");
-            setAllowExternalWrites(false);
+        if (!open) {
+            initialSnapshotRef.current = null;
+            return;
         }
+        const snapshot = editingGroup
+            ? {
+                  name: editingGroup.name,
+                  description: editingGroup.description,
+                  memberIds: [...editingGroup.memberBotIds],
+                  relayLimit: String(editingGroup.relayLimit),
+                  allowExternalWrites: Boolean(editingGroup.allowExternalWrites),
+              }
+            : {
+                  name: "",
+                  description: "",
+                  memberIds: botsRef.current.slice(0, 2).map((b) => b.id),
+                  relayLimit: "4",
+                  allowExternalWrites: false,
+              };
+        initialSnapshotRef.current = snapshot;
+        setName(snapshot.name);
+        setDescription(snapshot.description);
+        setMemberIds(snapshot.memberIds);
+        setRelayLimit(snapshot.relayLimit);
+        setAllowExternalWrites(snapshot.allowExternalWrites);
         setError(null);
     }, [open, editingGroup]);
+
+    const initial = initialSnapshotRef.current;
+    const isDirty =
+        initial !== null &&
+        (name !== initial.name ||
+            description !== initial.description ||
+            relayLimit !== initial.relayLimit ||
+            allowExternalWrites !== initial.allowExternalWrites ||
+            memberIds.length !== initial.memberIds.length ||
+            memberIds.some((id, idx) => id !== initial.memberIds[idx]));
 
     const toggleMember = (botId: string) => {
         setMemberIds((prev) =>
@@ -113,6 +141,8 @@ export function BotGroupDialog({
             open={open}
             onClose={onClose}
             dismissible={!saving}
+            dirty={isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={editingGroup ? t("bots.editGroupTitle") : t("bots.createGroupTitle")}
             size="md"
             actions={

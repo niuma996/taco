@@ -11,7 +11,7 @@ import type { McpServerConfig, McpTransportKind } from "@taco-ai/protocol";
 import { MCP_TRANSPORT_KINDS } from "@taco-ai/protocol";
 import { useRef } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { useT } from "../../i18n/useI18n.ts";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n.ts";
 import { Button } from "../ui/Button.tsx";
 import { FormField } from "../ui/FormField.tsx";
 import { Modal } from "../ui/Modal.tsx";
@@ -56,7 +56,7 @@ export function McpServerForm(props: McpServerFormProps) {
         control,
         handleSubmit,
         trigger,
-        formState: { errors, isValid, isSubmitting },
+        formState: { errors, isValid, isSubmitting, isDirty },
     } = useForm<McpServerDraft>({
         defaultValues: mcpServerDefaults(props.existing),
         resolver: mcpServerResolver(props.existingIds, isEdit),
@@ -83,6 +83,9 @@ export function McpServerForm(props: McpServerFormProps) {
         <Modal
             open
             onClose={props.onCancel}
+            dismissible={!saving}
+            dirty={isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={isEdit ? t("settings.mcpServerEdit") : t("settings.mcpServerAdd")}
             className="mcp-server-modal"
             actions={

@@ -8,7 +8,7 @@
 import type { AgentRuntime, AgentScope, AgentsRuntimeStatusResult } from "@taco-ai/protocol";
 import { useRef } from "react";
 import { useForm } from "react-hook-form";
-import { useT } from "../../i18n/useI18n.ts";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n.ts";
 import { Button } from "../ui/Button.tsx";
 import { Callout } from "../ui/Callout.tsx";
 import { Modal } from "../ui/Modal.tsx";
@@ -74,7 +74,7 @@ export function AgentForm(props: AgentFormProps) {
         control,
         watch,
         handleSubmit,
-        formState: { isValid, isSubmitting, errors },
+        formState: { isValid, isSubmitting, isDirty, errors },
     } = useForm<AgentFormDraft>({
         defaultValues: agentFormDefaults(
             props.existing,
@@ -143,6 +143,8 @@ export function AgentForm(props: AgentFormProps) {
             open
             onClose={props.onCancel}
             dismissible={!saving}
+            dirty={isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={title}
             className="agent-form-modal"
             actions={

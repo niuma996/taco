@@ -79,6 +79,7 @@ export interface AppChatStageProps {
     onManageWorktrees: () => void;
     llmDump: UseLlmDump;
     onCommandPermission: ComponentProps<typeof ChatPane>["onCommandPermission"];
+    onAbortSession: () => void;
     topSubBar?: ComponentProps<typeof ChatPane>["topSubBar"];
 }
 
@@ -105,6 +106,7 @@ export function AppChatStage(props: AppChatStageProps) {
         onManageWorktrees,
         llmDump,
         onCommandPermission,
+        onAbortSession,
         topSubBar,
     } = props;
 
@@ -494,15 +496,7 @@ export function AppChatStage(props: AppChatStageProps) {
                             onCompact: compactSession,
                             sessionBusy: runInFlight,
                         }}
-                        onAbort={() => {
-                            const target = wsApi.composerTarget;
-                            if (target.kind !== "session") return;
-                            void wsApi
-                                .abortPrompt(target, (discardedQuotes) =>
-                                    draftStore.restoreQuotes(target, discardedQuotes),
-                                )
-                                .then((texts) => draftStore.restoreTexts(target, texts));
-                        }}
+                        onAbort={onAbortSession}
                         activeLevel={wsApi.activeLevel}
                         onLevelChange={(next) => void wsApi.setSessionLevel(next)}
                         activeModel={activeModelWithFallback}

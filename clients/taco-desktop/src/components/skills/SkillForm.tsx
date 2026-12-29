@@ -5,7 +5,7 @@
 
 import type { AgentScope, EditableLayerRef } from "@taco-ai/protocol";
 import { useMemo, useState } from "react";
-import { useT } from "../../i18n/useI18n";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
 import { Modal } from "../ui/Modal";
@@ -58,22 +58,41 @@ export function SkillForm(props: SkillFormProps) {
     const { t } = useT();
     const isEdit = props.existing !== undefined;
     const locationLocked = isEdit || props.fixedScope !== undefined;
-    const [scope, setScope] = useState<AgentScope>(
-        props.existing?.layer.layer ?? props.fixedScope ?? "workspace",
-    );
-    const [dir, setDir] = useState(
+    const initialScope = props.existing?.layer.layer ?? props.fixedScope ?? "workspace";
+    const initialDir =
         props.existing?.layer.layer === "associated"
             ? props.existing.layer.associatedDir
-            : (props.associatedDirs?.[0] ?? ""),
-    );
-    const [name, setName] = useState(props.existing?.name ?? "");
-    const [description, setDescription] = useState(props.existing?.description ?? "");
-    const [whenToUse, setWhenToUse] = useState(props.existing?.whenToUse ?? "");
-    const [runAs, setRunAs] = useState<"inline" | "subagent">(props.existing?.runAs ?? "inline");
-    const [inlineOnly, setInlineOnly] = useState(props.existing?.inlineOnly ?? false);
-    const [tools, setTools] = useState(props.existing?.allowedTools?.join(", ") ?? "");
-    const [model, setModel] = useState(props.existing?.model ?? "");
-    const [body, setBody] = useState(props.existing?.body ?? "");
+            : (props.associatedDirs?.[0] ?? "");
+    const initialName = props.existing?.name ?? "";
+    const initialDescription = props.existing?.description ?? "";
+    const initialWhenToUse = props.existing?.whenToUse ?? "";
+    const initialRunAs = props.existing?.runAs ?? "inline";
+    const initialInlineOnly = props.existing?.inlineOnly ?? false;
+    const initialTools = props.existing?.allowedTools?.join(", ") ?? "";
+    const initialModel = props.existing?.model ?? "";
+    const initialBody = props.existing?.body ?? "";
+
+    const [scope, setScope] = useState<AgentScope>(initialScope);
+    const [dir, setDir] = useState(initialDir);
+    const [name, setName] = useState(initialName);
+    const [description, setDescription] = useState(initialDescription);
+    const [whenToUse, setWhenToUse] = useState(initialWhenToUse);
+    const [runAs, setRunAs] = useState<"inline" | "subagent">(initialRunAs);
+    const [inlineOnly, setInlineOnly] = useState(initialInlineOnly);
+    const [tools, setTools] = useState(initialTools);
+    const [model, setModel] = useState(initialModel);
+    const [body, setBody] = useState(initialBody);
+    const isDirty =
+        scope !== initialScope ||
+        dir !== initialDir ||
+        name !== initialName ||
+        description !== initialDescription ||
+        whenToUse !== initialWhenToUse ||
+        runAs !== initialRunAs ||
+        inlineOnly !== initialInlineOnly ||
+        tools !== initialTools ||
+        model !== initialModel ||
+        body !== initialBody;
 
     const scopes = useMemo<AgentScope[]>(
         () =>
@@ -133,6 +152,8 @@ export function SkillForm(props: SkillFormProps) {
             open
             onClose={props.onCancel}
             dismissible={!props.saving}
+            dirty={isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={isEdit ? t("skills.form.editTitle") : t("skills.form.newTitle")}
             description={t("skills.form.description")}
             className="skill-form-modal"

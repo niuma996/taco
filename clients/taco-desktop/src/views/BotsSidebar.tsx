@@ -11,7 +11,7 @@ import {
     makeBotCwd,
 } from "@taco-ai/protocol";
 import { Plus, Settings2, SlidersHorizontal } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar } from "../components/bots/BotAvatar";
 import { BotGroupAvatar } from "../components/bots/BotGroupAvatar";
 import { Badge } from "../components/ui/Badge";
@@ -43,6 +43,7 @@ export interface BotsSidebarProps {
     onConfigureBot?: (botId: string) => void;
     onEditGroup: (group: BotGroupProfile) => void;
     onRetry: () => void;
+    focusSearchSeq?: number;
 }
 
 export function BotsSidebar({
@@ -63,13 +64,24 @@ export function BotsSidebar({
     onConfigureBot,
     onEditGroup,
     onRetry,
+    focusSearchSeq,
 }: BotsSidebarProps) {
     const { t } = useT();
     const [query, setQuery] = useState("");
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const prevFocusSearchSeqRef = useRef(focusSearchSeq ?? 0);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const previousQueryRef = useRef(query);
     const lastRevealedTargetRef = useRef<string | null>(null);
     const normalized = query.trim().toLowerCase();
+
+    useEffect(() => {
+        const next = focusSearchSeq ?? 0;
+        if (next <= prevFocusSearchSeqRef.current) return;
+        prevFocusSearchSeqRef.current = next;
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+    }, [focusSearchSeq]);
 
     useLayoutEffect(() => {
         if (previousQueryRef.current === query) return;
@@ -121,6 +133,7 @@ export function BotsSidebar({
         <aside className="conversation-sidebar bots-sidebar" aria-label={t("workspaceMode.bot")}>
             <div className="bots-sidebar__search">
                 <SearchInput
+                    inputRef={searchInputRef}
                     value={query}
                     onValueChange={setQuery}
                     placeholder={t("bots.searchPlaceholder")}

@@ -29,3 +29,13 @@ export function useUiLanguage(): SupportedUiLanguage {
     }, []);
     return lng;
 }
+
+/** Localized labels for `Modal`'s `dirtyConfirm` prop so `ui/Modal` stays i18n-free. */
+export function dirtyModalConfirm(t: (key: string) => string) {
+    return {
+        title: t("modal.unsavedTitle"),
+        message: t("modal.unsavedBody"),
+        confirmLabel: t("modal.unsavedDiscard"),
+        cancelLabel: t("modal.unsavedStay"),
+    };
+}

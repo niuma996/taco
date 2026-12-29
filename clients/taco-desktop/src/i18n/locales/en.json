@@ -1944,6 +1944,15 @@
       "dirRequired": "Pick the associated directory the skill lives in."
     }
   },
+  "shortcuts": {
+    "pressEscAgainToStop": "Press Esc again to stop"
+  },
+  "modal": {
+    "unsavedTitle": "Discard unsaved changes?",
+    "unsavedBody": "Your edits have not been saved yet. Closing now will discard them.",
+    "unsavedDiscard": "Discard changes",
+    "unsavedStay": "Keep editing"
+  },
   "shell": {
     "configDockLabel": "Configuration dock",
     "configDockTitle": "Current scope",
@@ -1954,6 +1963,7 @@
     "noActiveTarget": "No target selected",
     "workQueueTitle": "Queue & approvals",
     "workQueueApprovals": "Pending approvals",
+    "workQueueJumpToSession": "Open source chat",
     "configureTarget": "Configure {{name}}"
   },
   "configModal": {

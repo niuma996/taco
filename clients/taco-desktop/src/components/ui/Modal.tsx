@@ -5,17 +5,29 @@
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { createContext, type ReactNode, useContext, useRef } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Button } from "./Button.tsx";
 
 const ModalNestingContext = createContext(0);
 
 type ModalSize = "sm" | "md" | "lg" | "config";
+
+interface ModalDirtyConfirmLabels {
+    readonly title?: string;
+    readonly message?: string;
+    readonly confirmLabel?: string;
+    readonly cancelLabel?: string;
+}
 
 export interface ModalProps {
     open: boolean;
     onClose: () => void;
     /** When false, Escape and scrim clicks are ignored (busy states). */
     dismissible?: boolean;
+    /** When true, Escape, scrim click, and header close prompt before discarding. */
+    dirty?: boolean;
+    /** Optional localized copy for the unsaved-changes discard confirmation dialog. */
+    dirtyConfirm?: ModalDirtyConfirmLabels;
     title: ReactNode;
     /** Secondary line under the title, linked as the dialog's description. */
     description?: ReactNode;
@@ -52,6 +64,8 @@ export function Modal(props: ModalProps) {
         open,
         onClose,
         dismissible = true,
+        dirty = false,
+        dirtyConfirm,
         title,
         description,
         size,
@@ -67,6 +81,21 @@ export function Modal(props: ModalProps) {
         actions,
         children,
     } = props;
+    const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+    const stayButtonRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!open || !dirty) setConfirmingDiscard(false);
+    }, [open, dirty]);
+
+    const requestClose = () => {
+        if (!dismissible) return;
+        if (dirty) {
+            setConfirmingDiscard(true);
+            return;
+        }
+        onClose();
+    };
+
     // Radix restores focus only to a Dialog.Trigger, and our modals are
     // controlled without one (close would otherwise dump focus on <body>).
     // Capture the pre-open element at open-autofocus time — before Radix
@@ -90,71 +119,109 @@ export function Modal(props: ModalProps) {
         .filter(Boolean)
         .join(" ");
     return (
-        <Dialog.Root
-            open={open}
-            onOpenChange={(next) => {
-                if (!next && dismissible) onClose();
-            }}
-        >
-            <Dialog.Portal>
-                <Dialog.Overlay className={overlayClasses} />
-                <Dialog.Content
-                    className={modalClasses}
-                    data-modal-layer={isNested ? "nested" : "default"}
-                    onOpenAutoFocus={(e) => {
-                        restoreFocusToRef.current = document.activeElement;
-                        onOpenAutoFocus?.(e);
-                    }}
-                    onCloseAutoFocus={(e) => {
-                        e.preventDefault();
-                        const preferred = restoreFocusTo?.();
-                        const target = preferred?.isConnected
-                            ? preferred
-                            : restoreFocusToRef.current;
-                        if (target?.isConnected) (target as HTMLElement).focus();
-                    }}
-                >
-                    {/* `bare` dialogs draw their own header, but Radix still needs
-                        a Title to label the dialog — hide it rather than drop it. */}
-                    <ModalNestingContext.Provider value={depth + 1}>
-                        {bare ? (
-                            <Dialog.Title className="sr-only">{title}</Dialog.Title>
-                        ) : showClose ? (
-                            <div className="ui-modal-header">
+        <>
+            <Dialog.Root
+                open={open}
+                onOpenChange={(next) => {
+                    if (!next && !confirmingDiscard) requestClose();
+                }}
+            >
+                <Dialog.Portal>
+                    <Dialog.Overlay className={overlayClasses} />
+                    <Dialog.Content
+                        className={modalClasses}
+                        data-modal-layer={isNested ? "nested" : "default"}
+                        onOpenAutoFocus={(e) => {
+                            restoreFocusToRef.current = document.activeElement;
+                            onOpenAutoFocus?.(e);
+                        }}
+                        onCloseAutoFocus={(e) => {
+                            e.preventDefault();
+                            const preferred = restoreFocusTo?.();
+                            const target = preferred?.isConnected
+                                ? preferred
+                                : restoreFocusToRef.current;
+                            if (target?.isConnected) (target as HTMLElement).focus();
+                        }}
+                    >
+                        {/* `bare` dialogs draw their own header, but Radix still needs
+                            a Title to label the dialog — hide it rather than drop it. */}
+                        <ModalNestingContext.Provider value={depth + 1}>
+                            {bare ? (
+                                <Dialog.Title className="sr-only">{title}</Dialog.Title>
+                            ) : showClose ? (
+                                <div className="ui-modal-header">
+                                    <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
+                                    <button
+                                        type="button"
+                                        className="ui-modal-close"
+                                        aria-label={closeLabel}
+                                        disabled={!dismissible}
+                                        onClick={requestClose}
+                                    >
+                                        <X size={16} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            ) : (
                                 <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
-                                <button
-                                    type="button"
-                                    className="ui-modal-close"
-                                    aria-label={closeLabel}
-                                    disabled={!dismissible}
-                                    onClick={() => {
-                                        if (dismissible) onClose();
-                                    }}
+                            )}
+                            {!bare && description !== undefined && (
+                                <Dialog.Description className="ui-modal-message">
+                                    {description}
+                                </Dialog.Description>
+                            )}
+                            {bare ? (
+                                children
+                            ) : (
+                                <div
+                                    className={`ui-modal-body${noBodyPadding ? " ui-modal-body--flush" : ""}`}
                                 >
-                                    <X size={16} aria-hidden="true" />
-                                </button>
-                            </div>
-                        ) : (
-                            <Dialog.Title className="ui-modal-title">{title}</Dialog.Title>
-                        )}
-                        {!bare && description !== undefined && (
-                            <Dialog.Description className="ui-modal-message">
-                                {description}
-                            </Dialog.Description>
-                        )}
-                        {bare ? (
-                            children
-                        ) : (
-                            <div
-                                className={`ui-modal-body${noBodyPadding ? " ui-modal-body--flush" : ""}`}
+                                    {children}
+                                </div>
+                            )}
+                            {actions !== undefined && (
+                                <div className="ui-modal-actions">{actions}</div>
+                            )}
+                        </ModalNestingContext.Provider>
+                    </Dialog.Content>
+                </Dialog.Portal>
+            </Dialog.Root>
+            {dirty && (
+                <Modal
+                    open={confirmingDiscard}
+                    onClose={() => setConfirmingDiscard(false)}
+                    layer="nested"
+                    title={dirtyConfirm?.title ?? "Discard unsaved changes?"}
+                    description={
+                        dirtyConfirm?.message ??
+                        "Your edits have not been saved yet. Closing now will discard them."
+                    }
+                    onOpenAutoFocus={(e) => {
+                        e.preventDefault();
+                        stayButtonRef.current?.focus();
+                    }}
+                    actions={
+                        <>
+                            <Button
+                                ref={stayButtonRef}
+                                variant="ghost"
+                                onClick={() => setConfirmingDiscard(false)}
                             >
-                                {children}
-                            </div>
-                        )}
-                        {actions !== undefined && <div className="ui-modal-actions">{actions}</div>}
-                    </ModalNestingContext.Provider>
-                </Dialog.Content>
-            </Dialog.Portal>
-        </Dialog.Root>
+                                {dirtyConfirm?.cancelLabel ?? "Keep editing"}
+                            </Button>
+                            <Button
+                                variant="danger"
+                                onClick={() => {
+                                    setConfirmingDiscard(false);
+                                    onClose();
+                                }}
+                            >
+                                {dirtyConfirm?.confirmLabel ?? "Discard changes"}
+                            </Button>
+                        </>
+                    }
+                />
+            )}
+        </>
     );
 }

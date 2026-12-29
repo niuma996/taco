@@ -145,6 +145,64 @@ describe("Topbar runtime popovers", () => {
         expect(onOpenChange).toHaveBeenCalledWith(false);
         expect(onManageSchedules).toHaveBeenCalledTimes(1);
     });
+
+    it("WorkQueuePopover jumps to the approval source session and closes itself", async () => {
+        const onOpenChange = vi.fn();
+        const onOpenSession = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        const fakeWs = {
+            cwd: "/repo/taco",
+            sessions: [{ id: "parent-1", name: "Main chat", createdAt: 0, updatedAt: 0 }],
+            sessionStatesById: {},
+            pendingCommandPermissions: {
+                "req-1": {
+                    requestId: "req-1",
+                    sessionId: "child-9",
+                    displaySessionId: "parent-1",
+                    command: "rm -rf build",
+                    reason: "Needs approval",
+                    evaluation: {
+                        risk: "high",
+                        reason: "Needs approval",
+                        matchedList: "none",
+                        persistentAllowed: true,
+                    },
+                },
+            },
+        } as unknown as WorkspaceState;
+
+        render(
+            <QueryClientProvider
+                client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+            >
+                <WorkQueuePopover
+                    open
+                    onOpenChange={onOpenChange}
+                    client={{ workList: vi.fn(), workGet: vi.fn() } as never}
+                    workspaces={{ "/repo/taco": fakeWs }}
+                    overview={{
+                        state: { ...EMPTY_WORK_STATE, loaded: true },
+                        loading: false,
+                        loadingMore: false,
+                        error: null,
+                        retryingId: null,
+                        refresh: vi.fn(),
+                        loadMore: vi.fn(),
+                        retryDelivery: vi.fn(async () => {}),
+                    }}
+                    onResolvePermission={() => {}}
+                    onOpenSession={onOpenSession}
+                />
+            </QueryClientProvider>,
+        );
+
+        await user.click(await screen.findByRole("button", { name: /Main chat/ }));
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+        expect(onOpenSession).toHaveBeenCalledWith({
+            workspace: "/repo/taco",
+            sessionId: "parent-1",
+        });
+    });
 });
 
 describe("useTargetCapabilityCounts", () => {

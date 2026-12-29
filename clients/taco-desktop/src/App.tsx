@@ -35,6 +35,7 @@ import { useConversationMode } from "./hooks/useConversationMode";
 import { useConversationModeNavigation } from "./hooks/useConversationModeNavigation";
 import { useConversationsPane } from "./hooks/useConversationsPane";
 import { useLinkedWorktreePaths } from "./hooks/useGitWorkspace";
+import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useLlmDump } from "./hooks/useLlmDump";
 import { useManagementQuerySync } from "./hooks/useManagementQuerySync";
 import { useProviders } from "./hooks/useProviders";
@@ -52,6 +53,7 @@ import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOwningWorkspaceCwd } from "./hooks/useWorktrees";
 import { useT, useUiLanguage } from "./i18n/useI18n";
 import type { ConversationTarget } from "./lib/chat/conversationDrafts";
+import { getSessionState } from "./lib/chat/sessionState";
 import {
     readPersistedSidebarCollapsed,
     writePersistedSidebarCollapsed,
@@ -591,6 +593,48 @@ export default function App() {
         ],
     );
 
+    const [focusSearchSeq, setFocusSearchSeq] = useState(0);
+    const canAbortActive = activeGroup
+        ? Object.values(botCluster.memberStatusByGroup[activeGroup.id] ?? {}).some(
+              (s) => s.state === "thinking" || s.state === "speaking",
+          )
+        : Boolean(effectiveSid && getSessionState(ws, effectiveSid)?.pending);
+
+    const abortActiveSession = useCallback(() => {
+        const target = wsApi.composerTarget;
+        if (target.kind !== "session") return;
+        void wsApi
+            .abortPrompt(target, (discardedQuotes) =>
+                draftStore.restoreQuotes(target, discardedQuotes),
+            )
+            .then((texts) => draftStore.restoreTexts(target, texts));
+    }, [draftStore, wsApi]);
+
+    useGlobalShortcuts({
+        onNewSession: () => {
+            if (!activeGroup && effectiveCwd && !effectiveCwd.startsWith(IM_CWD_PREFIX)) {
+                requestNewSession(effectiveCwd);
+            }
+        },
+        onToggleSidebar: toggleSidebar,
+        onFocusSearch: () => {
+            if (sidebarCollapsed) {
+                setSidebarCollapsed(false);
+                writePersistedSidebarCollapsed(false);
+            }
+            setFocusSearchSeq((n) => n + 1);
+        },
+        canAbort: () => canAbortActive,
+        onEscHint: () => showToast(t("shortcuts.pressEscAgainToStop"), "info"),
+        onAbort: () => {
+            if (activeGroup) {
+                void botCluster.abortGroup(activeGroup.id);
+                return;
+            }
+            abortActiveSession();
+        },
+    });
+
     return (
         <div className="app-shell">
             {document.documentElement.dataset.platform !== "macos" && <WindowControls />}
@@ -647,6 +691,7 @@ export default function App() {
                             hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                             capabilityCounts={capabilityCounts}
                             hasUpdateBadge={lifecycle.updateStatus.available !== null}
+                            focusSearchSeq={focusSearchSeq}
                             openBotDm={(bot) => {
                                 cancelPendingModeNavigation();
                                 openBotDm(bot);
@@ -700,6 +745,7 @@ export default function App() {
                                 onManageWorktrees={openWorktrees}
                                 llmDump={llmDump}
                                 onCommandPermission={resolveCommandPermission}
+                                onAbortSession={abortActiveSession}
                                 topSubBar={
                                     activeDrawerBot && botDmTabs.length > 1 ? (
                                         <BotDmSessionTabs

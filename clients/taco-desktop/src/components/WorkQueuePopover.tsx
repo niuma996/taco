@@ -14,7 +14,7 @@ import {
     IM_CWD_PREFIX,
     parseImCwd,
 } from "@taco-ai/protocol";
-import { Activity, CalendarClock, RefreshCw } from "lucide-react";
+import { Activity, ArrowUpRight, CalendarClock, RefreshCw } from "lucide-react";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
@@ -141,11 +141,25 @@ export function WorkQueuePopover({
                                             }
                                             className="pending-approval"
                                         >
-                                            <div className="pending-approval-source">
-                                                {t("session.pendingPermissionsFrom")}:{" "}
-                                                {approvalWorkspaceLabel(cwd, nameMap)} ·{" "}
-                                                {sessionLabel}
-                                            </div>
+                                            <button
+                                                type="button"
+                                                className="pending-approval-source pending-approval-source--link"
+                                                title={t("shell.workQueueJumpToSession")}
+                                                onClick={() => {
+                                                    onOpenChange(false);
+                                                    onOpenSession({
+                                                        workspace: cwd,
+                                                        sessionId: sid,
+                                                    });
+                                                }}
+                                            >
+                                                <span>
+                                                    {t("session.pendingPermissionsFrom")}:{" "}
+                                                    {approvalWorkspaceLabel(cwd, nameMap)} ·{" "}
+                                                    {sessionLabel}
+                                                </span>
+                                                <ArrowUpRight size={12} aria-hidden="true" />
+                                            </button>
                                         </CommandPermissionPrompt>
                                     </li>
                                 );

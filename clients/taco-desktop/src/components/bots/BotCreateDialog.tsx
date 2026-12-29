@@ -5,8 +5,8 @@ import {
     type BotUnattendedPolicy,
     DEFAULT_BOT_TOOLS_POLICY,
 } from "@taco-ai/protocol";
-import { useEffect, useState } from "react";
-import { useT } from "../../i18n/useI18n";
+import { useEffect, useRef, useState } from "react";
+import { dirtyModalConfirm, useT } from "../../i18n/useI18n";
 import { pickDefaultBotAvatar } from "../../lib/botAvatar";
 import { formatJobSchedule } from "../../lib/formatJobSchedule";
 import { Button } from "../ui/Button";
@@ -48,6 +48,7 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
     const [includeDefaultJobs, setIncludeDefaultJobs] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const initialAvatarRef = useRef<string | null>(null);
 
     const selectedTemplate =
         templateId !== BLANK_TEMPLATE
@@ -56,11 +57,16 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
     const templateJobs = selectedTemplate?.defaultJobs ?? [];
 
     useEffect(() => {
-        if (!open) return;
+        if (!open) {
+            initialAvatarRef.current = null;
+            return;
+        }
+        const nextAvatar = pickDefaultBotAvatar();
+        initialAvatarRef.current = nextAvatar;
         setTemplateId(BLANK_TEMPLATE);
         setName("");
         setHandle("");
-        setAvatar(pickDefaultBotAvatar());
+        setAvatar(nextAvatar);
         setDescription("");
         setFsTools(DEFAULT_BOT_TOOLS_POLICY.fsTools);
         setShell(DEFAULT_BOT_TOOLS_POLICY.shell);
@@ -69,6 +75,19 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
         setIncludeDefaultJobs(true);
         setError(null);
     }, [open]);
+
+    const isDirty =
+        initialAvatarRef.current !== null &&
+        (templateId !== BLANK_TEMPLATE ||
+            name !== "" ||
+            handle !== "" ||
+            avatar !== initialAvatarRef.current ||
+            description !== "" ||
+            fsTools !== DEFAULT_BOT_TOOLS_POLICY.fsTools ||
+            shell !== DEFAULT_BOT_TOOLS_POLICY.shell ||
+            subagents !== DEFAULT_BOT_TOOLS_POLICY.subagents ||
+            unattendedPolicy !== DEFAULT_BOT_TOOLS_POLICY.unattendedPolicy ||
+            !includeDefaultJobs);
 
     const handleTemplateChange = (next: string) => {
         setTemplateId(next);
@@ -124,6 +143,8 @@ export function BotCreateDialog({ open, templates, onClose, onCreate }: BotCreat
             open={open}
             onClose={onClose}
             dismissible={!saving}
+            dirty={isDirty}
+            dirtyConfirm={dirtyModalConfirm(t)}
             title={t("bots.createTitle")}
             description={t("bots.createDesc")}
             size="lg"

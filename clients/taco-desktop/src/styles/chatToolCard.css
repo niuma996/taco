@@ -230,6 +230,23 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
 }
+.pending-approval-source--link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    border-radius: var(--r-xs);
+    text-align: left;
+    cursor: pointer;
+    transition: color var(--duration-hover) var(--ease-out);
+}
+.pending-approval-source--link:hover {
+    color: var(--text-primary);
+}
+.pending-approval-source--link:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: 2px;
+}
 
 /* Approval rows are wider than a notification row: each carries a command
    and its own allow/deny buttons. */

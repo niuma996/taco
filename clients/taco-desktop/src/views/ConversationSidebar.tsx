@@ -64,6 +64,7 @@ export interface ConversationSidebarProps {
     onConfigureWorkspace?: (cwd: string) => void;
     onRetryConversations: () => void;
     onManageChannels: () => void;
+    focusSearchSeq?: number;
 }
 
 export const ConversationSidebar = memo(function ConversationSidebar(
@@ -75,6 +76,7 @@ export const ConversationSidebar = memo(function ConversationSidebar(
     // single shared ref would be nulled when any one of them unmounts.
     const searchInputRefs = useRef(new Map<string, HTMLInputElement>());
     const pendingSearchFocusRef = useRef<string | null>(null);
+    const prevFocusSearchSeqRef = useRef(props.focusSearchSeq ?? 0);
     const searchVisible = (groupCwd: string): boolean => openSearches.has(groupCwd);
 
     useEffect(() => {
@@ -212,6 +214,41 @@ export const ConversationSidebar = memo(function ConversationSidebar(
                 return new Set(current).add(preferred.key);
             });
     }, [workspaceGroups, props.activeCwd, props.expandedWorkspaces, props.mode]);
+
+    useEffect(() => {
+        const next = props.focusSearchSeq ?? 0;
+        if (next <= prevFocusSearchSeqRef.current) return;
+        prevFocusSearchSeqRef.current = next;
+        if (props.mode !== "workspace") return;
+        const preferred =
+            workspaceGroups.find((group) => group.cwd === props.activeCwd) ?? workspaceGroups[0];
+        if (!preferred) return;
+        const wasCollapsed = !expandedGroupKeys.has(preferred.key);
+        if (wasCollapsed) {
+            setExpandedGroupKeys((current) => new Set(current).add(preferred.key));
+        }
+        const existingInput = searchInputRefs.current.get(preferred.cwd);
+        if (existingInput && !wasCollapsed) {
+            existingInput.focus();
+            existingInput.select();
+            return;
+        }
+        pendingSearchFocusRef.current = preferred.cwd;
+        setOpenSearches((current) => {
+            if (current.has(preferred.cwd)) return current;
+            return new Set(current).add(preferred.cwd);
+        });
+        if (wasCollapsed) {
+            requestAnimationFrame(() => {
+                const node = searchInputRefs.current.get(preferred.cwd);
+                if (node) {
+                    pendingSearchFocusRef.current = null;
+                    node.focus();
+                    node.select();
+                }
+            });
+        }
+    }, [expandedGroupKeys, props.activeCwd, props.focusSearchSeq, props.mode, workspaceGroups]);
 
     useEffect(() => {
         if (props.expandedWorkspaces === undefined) return;
