@@ -142,24 +142,30 @@ async function readAllowedChatSenders(
 
 type LaneSnapshot = Awaited<ReturnType<AttachedSession["watchSnapshot"]>>["snapshot"];
 
-function shallowCopyLaneSnapshot(snapshot: LaneSnapshot): LaneSnapshot {
-    // Avoid deep structuredClone on multi-MB transcripts containing base64 images;
-    // copying the container arrays protects iteration until beforeSeq === afterSeq verifies stability.
-    return {
-        ...snapshot,
-        transcript: [...snapshot.transcript],
-        queues: [...snapshot.queues],
-        ...(snapshot.operation
-            ? {
-                  operation: {
-                      ...snapshot.operation,
-                      ...(snapshot.operation.runningTools
-                          ? { runningTools: [...snapshot.operation.runningTools] }
-                          : {}),
-                  },
-              }
-            : {}),
-    };
+function cloneLaneSnapshot(snapshot: LaneSnapshot): LaneSnapshot {
+    return cloneLaneValue(snapshot);
+}
+
+/**
+ * Copy the mutable object graph while sharing immutable strings, so multi-MB
+ * transcripts with base64 images stay cheap and later source mutations stay invisible.
+ */
+function cloneLaneValue<T>(value: T): T {
+    if (Array.isArray(value)) {
+        const copy = new Array(value.length);
+        for (let i = 0; i < value.length; i++) copy[i] = cloneLaneValue(value[i]);
+        return copy as T;
+    }
+    if (value !== null && typeof value === "object") {
+        const proto = Object.getPrototypeOf(value);
+        if (proto !== Object.prototype && proto !== null) {
+            return structuredClone(value) as T;
+        }
+        const copy: Record<string, unknown> = proto === null ? Object.create(null) : {};
+        for (const [key, entry] of Object.entries(value)) copy[key] = cloneLaneValue(entry);
+        return copy as T;
+    }
+    return value;
 }
 
 export function registerSessionReadHandlers(): void {
@@ -214,7 +220,7 @@ export function registerSessionReadHandlers(): void {
                 watch?.start(() => {
                     changed = true;
                 });
-                const source = watch ? shallowCopyLaneSnapshot(watch.snapshot) : undefined;
+                const source = watch ? cloneLaneSnapshot(watch.snapshot) : undefined;
                 // Lane snapshots stop at the latest compaction. Keep the
                 // existing full-history contract when that boundary is present.
                 const historySource =

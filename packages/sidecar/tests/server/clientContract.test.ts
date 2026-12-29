@@ -186,6 +186,15 @@ test("every facade method serializes a payload accepted by its registered schema
     await client.worktreeCleanup({ workspace, maxAgeDays: 14, maxCount: 15 });
     await client.sessionList({ workspace });
     await client.sessionCreate({ workspace });
+    await client.sessionFork({ workspace, sessionId: id, entryId: "entry" });
+    await client.sessionFork({
+        workspace,
+        sessionId: id,
+        entryId: "entry",
+        position: "before",
+        title: "Forked",
+        uiLocale: "en",
+    });
     await client.sessionAttach({ workspace, sessionId: id });
     await client.sessionDetach({ workspace, sessionId: id });
     await client.sessionDelete({ workspace, sessionId: id });

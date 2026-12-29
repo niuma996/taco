@@ -20,6 +20,7 @@ describe("BotGroupCoordinator", () => {
     let groupStore: BotGroupStore;
     let messages: BotGroupMessage[];
     let statuses: BotGroupMemberStatusParams[];
+    let coordinators: BotGroupCoordinator[];
 
     beforeEach(() => {
         home = mkdtempSync(join(tmpdir(), "taco-groupcoord-"));
@@ -27,9 +28,16 @@ describe("BotGroupCoordinator", () => {
         groupStore = new BotGroupStore({ home });
         messages = [];
         statuses = [];
+        coordinators = [];
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        for (const coord of coordinators) {
+            coord.stop();
+        }
+        for (const coord of coordinators) {
+            await coord.drain();
+        }
         rmSync(home, { recursive: true, force: true });
     });
 
@@ -42,18 +50,24 @@ describe("BotGroupCoordinator", () => {
                 members: readonly import("@taco-ai/protocol").BotProfile[];
                 recentMessages: readonly BotGroupMessage[];
             }) => Promise<readonly string[] | undefined>;
+            onGroupMessage?: (message: BotGroupMessage) => void;
         },
     ): BotGroupCoordinator {
-        return new BotGroupCoordinator({
+        const coord = new BotGroupCoordinator({
             botStore,
             groupStore,
             executor,
             ...(opts?.maxConcurrency !== undefined ? { maxConcurrency: opts.maxConcurrency } : {}),
             ...(opts?.routeAmbientMembers ? { routeAmbientMembers: opts.routeAmbientMembers } : {}),
             emitGroupUpdated: () => undefined,
-            emitGroupMessage: ({ message }) => messages.push(message),
+            emitGroupMessage: ({ message }) => {
+                messages.push(message);
+                opts?.onGroupMessage?.(message);
+            },
             emitMemberStatus: (status) => statuses.push(status),
         });
+        coordinators.push(coord);
+        return coord;
     }
 
     it("wakes only explicitly @mentioned bot and does not broadcast bot replies without @mentions", async () => {
@@ -279,13 +293,20 @@ describe("BotGroupCoordinator", () => {
         const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
         const started: string[] = [];
         const finishers = new Map<string, () => void>();
+        let resolveBothStarted: (() => void) | undefined;
+        const bothStarted = new Promise<void>((resolve) => {
+            resolveBothStarted = resolve;
+        });
 
         const coord = makeCoordinator({
             runGroupTurn: ({ botId, signal }) =>
                 new Promise((resolve) => {
                     started.push(botId);
                     finishers.set(botId, () => resolve({ text: "done", noReply: false }));
-                    signal.addEventListener("abort", () => resolve({ text: "", noReply: true }));
+                    if (started.length === 2) resolveBothStarted?.();
+                    signal.addEventListener("abort", () => resolve({ text: "", noReply: true }), {
+                        once: true,
+                    });
                 }),
             runDirectMessageTurn: async () => undefined,
         });
@@ -294,7 +315,7 @@ describe("BotGroupCoordinator", () => {
             memberBotIds: [a.id, b.id],
         });
         const sendTask = coord.control.send({ groupId: group.id, text: "@a @b go" });
-        await new Promise((r) => setTimeout(r, 20));
+        await bothStarted;
         assert.deepEqual(started.sort(), [a.id, b.id].sort());
 
         const res = coord.control.abort(group.id, a.id);
@@ -464,6 +485,7 @@ describe("BotGroupCoordinator", () => {
                 });
             },
         });
+        coordinators.push(coord);
 
         const bridge = coord.createToolBridge(a.id);
 
@@ -510,29 +532,48 @@ describe("BotGroupCoordinator", () => {
         const c = (await botStore.create({ name: "Bot C", handle: "c" })).bot;
 
         let releaseC: (() => void) | undefined;
+        let resolveCStarted: (() => void) | undefined;
+        const cStarted = new Promise<void>((resolve) => {
+            resolveCStarted = resolve;
+        });
+        let resolveLatched: (() => void) | undefined;
+        const latched = new Promise<void>((resolve) => {
+            resolveLatched = resolve;
+        });
         let aTurns = 0;
         let bTurns = 0;
         let cTurns = 0;
 
-        const coord = makeCoordinator({
-            runGroupTurn: async ({ botId }) => {
-                if (botId === c.id) {
-                    cTurns++;
-                    // Hold C until A -> B has already hit relayLimit = 2 and latched the group.
-                    await new Promise<void>((resolve) => {
-                        releaseC = resolve;
-                    });
-                    return { text: "C finishing late, ping @a @b", noReply: false };
-                }
-                if (botId === a.id) {
-                    aTurns++;
-                    return { text: "A to @b", noReply: false };
-                }
-                bTurns++;
-                return { text: "B to @a", noReply: false };
+        const coord = makeCoordinator(
+            {
+                runGroupTurn: async ({ botId, signal }) => {
+                    if (botId === c.id) {
+                        cTurns++;
+                        resolveCStarted?.();
+                        // Hold C until A -> B has already hit relayLimit = 2 and latched the group.
+                        await new Promise<void>((resolve) => {
+                            releaseC = resolve;
+                            signal.addEventListener("abort", () => resolve(), { once: true });
+                        });
+                        return { text: "C finishing late, ping @a @b", noReply: false };
+                    }
+                    if (botId === a.id) {
+                        aTurns++;
+                        return { text: "A to @b", noReply: false };
+                    }
+                    bTurns++;
+                    return { text: "B to @a", noReply: false };
+                },
+                runDirectMessageTurn: async () => undefined,
             },
-            runDirectMessageTurn: async () => undefined,
-        });
+            {
+                onGroupMessage: (message) => {
+                    if (message.sender.kind === "system" && message.relayTruncated === true) {
+                        resolveLatched?.();
+                    }
+                },
+            },
+        );
 
         const { group } = await coord.control.create({
             name: "LatchTest",
@@ -542,7 +583,7 @@ describe("BotGroupCoordinator", () => {
 
         // User wakes A and C concurrently. A -> B hits relayLimit = 2 while C is still running.
         await coord.control.send({ groupId: group.id, text: "@a @c start" });
-        await new Promise((r) => setTimeout(r, 30));
+        await Promise.all([cStarted, latched]);
 
         // Now C finishes and mentions @a @b; because the group is latched, neither A nor B should wake.
         releaseC?.();
@@ -850,10 +891,11 @@ describe("BotGroupCoordinator", () => {
             canWrite: boolean | undefined;
         }> = [];
         const coord = makeCoordinator({
-            runGroupTurn: async ({ promptText, groupContext }) => {
+            runGroupTurn: async ({ promptText, groupContext, signal }) => {
                 turns++;
                 if (turns === 1) {
                     markFirstStarted?.();
+                    signal.addEventListener("abort", () => releaseFirst?.(), { once: true });
                     await firstGate;
                 } else {
                     seen.push({

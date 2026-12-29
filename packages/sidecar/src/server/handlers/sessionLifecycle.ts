@@ -607,7 +607,9 @@ async function buildSessionEntry(
         typeof activityAt === "number" && Number.isFinite(activityAt) ? activityAt : 0;
     const forkedTs =
         typeof md.forkedAt === "number" && Number.isFinite(md.forkedAt) ? md.forkedAt : 0;
-    const updatedAtSource = Math.max(activityTs, forkedTs, m.createdAt);
+    const rawCreatedAt = new Date(m.createdAt).getTime();
+    const createdAtTs = Number.isFinite(rawCreatedAt) ? rawCreatedAt : 0;
+    const updatedAtSource = Math.max(activityTs, forkedTs, createdAtTs);
     const updatedAt = new Date(updatedAtSource).toISOString();
     // Served from the scan getSessionActivityAt just ran, so no extra I/O.
     // A size hint must never fail the list — hence the catch, and `?.` for
@@ -621,7 +623,7 @@ async function buildSessionEntry(
         id: asSessionId(m.id),
         cwd: asWorkspaceId(m.cwd),
         filePath: m.path,
-        createdAt: new Date(m.createdAt).toISOString(),
+        createdAt: new Date(createdAtTs).toISOString(),
         updatedAt,
         kind: md.kind ?? "main",
         agentType: md.agentType,
