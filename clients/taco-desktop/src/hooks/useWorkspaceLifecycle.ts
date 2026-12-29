@@ -3,7 +3,7 @@
  * Prompt/turn path (sendPrompt/abortPrompt, composer pending semantics, lazy-create guard) stays in useWorkspaces; shared state (reducer, activeCwd, notifications) passed in so useWorkspaces owns declarations.
  */
 
-import type { SessionListResult, SupportedLocale } from "@taco-ai/protocol";
+import type { ForkSessionResult, SessionListResult, SupportedLocale } from "@taco-ai/protocol";
 import {
     asSessionId,
     asWorkspaceId,
@@ -84,6 +84,16 @@ export interface UseWorkspaceLifecycleApi {
     /** Delete a session; resolves false when the transcript could not be removed. */
     deleteSession: (cwd: string, sid: string) => Promise<boolean>;
     renameSession: (cwd: string, sid: string, name: string) => Promise<void>;
+    /** Fork a session at or before `entryId` and insert the new session in the sidebar. */
+    forkSession: (
+        cwd: string,
+        sourceSessionId: string,
+        opts: {
+            readonly entryId: string;
+            readonly position: "at" | "before";
+            readonly uiLocale?: SupportedLocale;
+        },
+    ) => Promise<ForkSessionResult>;
     /**
      * True once `initDefaultCwd()` has settled — on success AND on failure.
      * Gates UI that pre-fills from `getDefaultCwd()`: reading it earlier yields
@@ -1256,6 +1266,43 @@ export function useWorkspaceLifecycle({
         [client, refreshSessionList, pushNotification],
     );
 
+    const forkSession = useCallback(
+        async (
+            cwd: string,
+            sourceSessionId: string,
+            opts: {
+                readonly entryId: string;
+                readonly position: "at" | "before";
+                readonly uiLocale?: SupportedLocale;
+            },
+        ): Promise<ForkSessionResult> => {
+            const result = await client.sessionFork({
+                workspace: asWorkspaceId(cwd),
+                sessionId: asSessionId(sourceSessionId),
+                entryId: opts.entryId,
+                position: opts.position,
+                ...(opts.uiLocale ? { uiLocale: opts.uiLocale } : {}),
+            });
+            dispatchWs({
+                type: "ADD_SESSION",
+                cwd,
+                session: toSessionMeta({
+                    id: result.sessionId,
+                    cwd: asWorkspaceId(cwd),
+                    filePath: result.filePath,
+                    createdAt: result.createdAt,
+                    updatedAt: result.updatedAt,
+                    kind: "main",
+                    name: result.name,
+                    messageCount: result.messageCount,
+                }),
+                makeActive: false,
+            });
+            return result;
+        },
+        [client, dispatchWs],
+    );
+
     return {
         markNavigationIntent,
         getNavigationVersion,
@@ -1272,6 +1319,7 @@ export function useWorkspaceLifecycle({
         restoreSessionSnapshot,
         deleteSession,
         renameSession,
+        forkSession,
         defaultCwdSettled,
         refreshSessionList,
         ensureWorkspaceSessions,

@@ -32,13 +32,15 @@ export interface AttachOutcome {
 }
 
 /** The two ways a file reaches `attachment.stage`. */
-export type StageInput = { path: string } | { name: string; data: string; mimeType?: string };
+export type StageInput =
+    { path: string; name?: string } | { name: string; data: string; mimeType?: string };
 
 /**
  * A source as the UI holds it. Pasted bytes stay a Blob until the size check
  * passes, so an oversized paste is refused before it is base64'd.
  */
-export type StageSource = { path: string } | { name: string; blob: Blob; mimeType?: string };
+export type StageSource =
+    { path: string; name?: string } | { name: string; blob: Blob; mimeType?: string };
 
 export type StageFn = (source: StageInput) => Promise<AttachmentStageResult>;
 

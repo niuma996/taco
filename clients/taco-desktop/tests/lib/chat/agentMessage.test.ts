@@ -19,6 +19,7 @@ describe("agent message provenance", () => {
         ]);
         assert.deepEqual(messages[0], {
             id: "entry-1",
+            entryId: "entry-1",
             kind: "user",
             text: "continue",
             ts: 1000,

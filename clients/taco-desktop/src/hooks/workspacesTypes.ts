@@ -1,5 +1,6 @@
 import type {
     AttachmentStageResult,
+    ForkSessionResult,
     ImageInput,
     MessageQuoteInput,
     SessionTarget,
@@ -81,7 +82,9 @@ export interface UseWorkspacesApi {
     browseAndOpen: () => Promise<void>;
     /** Switch to a local workspace and enter its draft, reusing any unsent draft id. */
     switchWorkspace: (cwd: string) => Promise<void>;
-    attachSession: (cwd: string, sid: string) => Promise<boolean>;
+    /** Capture a guard that turns false once the user navigates away from `(cwd, sid)`. */
+    captureNavigationGuard: (cwd: string, sid: string | undefined) => () => boolean;
+    attachSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<boolean>;
     /** Open a session in a local workspace, entering its loading state synchronously without flashing the previous chat. */
     openWorkspaceSession: (cwd: string, sid: string, isCurrent?: () => boolean) => Promise<boolean>;
     /** Navigate a live source conversation to its managed handoff; stale notices are ignored. */
@@ -126,6 +129,16 @@ export interface UseWorkspacesApi {
     /** Delete a session; resolves false when the transcript could not be removed. */
     deleteSession: (cwd: string, sid: string) => Promise<boolean>;
     renameSession: (cwd: string, sid: string, name: string) => Promise<void>;
+    /** Fork a session at or before `entryId` and insert the new session in the sidebar. */
+    forkSession: (
+        cwd: string,
+        sourceSessionId: string,
+        opts: {
+            readonly entryId: string;
+            readonly position: "at" | "before";
+            readonly uiLocale?: SupportedLocale;
+        },
+    ) => Promise<ForkSessionResult>;
 
     // ── session lifecycle ──
     /** Switch workspace and create a fresh draft only if no newer navigation supersedes the request. */

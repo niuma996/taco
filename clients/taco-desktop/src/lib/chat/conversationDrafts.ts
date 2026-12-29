@@ -307,6 +307,21 @@ export class ConversationDrafts {
         handle.setQuotes((current) => mergeQuotes([...quotes], current));
     };
 
+    seedDraft = (
+        target: ConversationTarget,
+        patch: {
+            readonly input?: string;
+            readonly quotes?: readonly MessageQuoteInput[];
+            readonly attachments?: readonly StagedAttachment[];
+        },
+    ): void => {
+        if (this.disposed) return;
+        const handle = this.bind(target);
+        if (patch.input !== undefined) handle.setInput(patch.input);
+        if (patch.quotes !== undefined) handle.setQuotes([...patch.quotes]);
+        if (patch.attachments !== undefined) handle.setAttachments([...patch.attachments]);
+    };
+
     migrateDraft = (workspace: string, draftId: string, sessionId: string): void => {
         if (this.disposed) return;
         const from: ConversationTarget = { kind: "draft", workspace, draftId };

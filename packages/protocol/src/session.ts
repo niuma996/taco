@@ -20,6 +20,7 @@ import type {
     sessionDeleteSchema,
     sessionDetachSchema,
     sessionEventsGetSchema,
+    sessionForkSchema,
     sessionHistorySchema,
     sessionListModelsSchema,
     sessionListSchema,
@@ -80,6 +81,10 @@ export interface SessionListEntry {
     parentSessionId?: SessionId;
     parentToolCallId?: string;
     depth?: number;
+    /** Source main session id when this session was created by `session.fork`. */
+    forkedFromSessionId?: SessionId;
+    /** Entry id on the source session where this fork branched off. */
+    forkedFromEntryId?: string;
     /** User-defined title from the most recent session_info event. */
     name?: string;
     /**
@@ -200,6 +205,19 @@ export interface CreateSessionResult {
     assistantMessage: AgentMessage | null;
     /** Present only when the request carried `ephemeralMcpServers`. */
     ephemeralMcpState?: EphemeralMcpState;
+}
+
+export type ForkSessionParams = ParamsOf<typeof sessionForkSchema>;
+
+export interface ForkSessionResult {
+    sessionId: SessionId;
+    filePath: string;
+    name?: string;
+    createdAt: string;
+    updatedAt: string;
+    forkedFromSessionId: SessionId;
+    forkedFromEntryId: string;
+    messageCount?: number;
 }
 
 export type AttachParams = ParamsOf<typeof sessionAttachSchema>;

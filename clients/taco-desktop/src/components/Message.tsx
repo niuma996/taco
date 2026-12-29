@@ -119,6 +119,8 @@ export const Message = memo(function Message({
     runInFlight,
     workspaceCwd,
     onQuote,
+    onFork,
+    forking,
     onJumpToMessage,
 }: {
     m: UiMessage;
@@ -158,6 +160,8 @@ export const Message = memo(function Message({
     runInFlight?: boolean;
     workspaceCwd?: string;
     onQuote?: (quote: MessageQuoteInput) => void;
+    onFork?: (message: UiMessage) => void;
+    forking?: boolean;
     onJumpToMessage?: (messageId: string) => void;
 }) {
     const { t } = useT();
@@ -244,6 +248,10 @@ export const Message = memo(function Message({
                                 ? () => onQuote({ role: "user", messageId: m.id, text: copyText })
                                 : undefined
                         }
+                        onFork={
+                            onFork && m.entryId && !m.agentProvenance ? () => onFork(m) : undefined
+                        }
+                        forking={forking}
                     />
                 )}
             </div>
@@ -304,6 +312,16 @@ export const Message = memo(function Message({
                             ? () => onQuote({ role: "assistant", messageId: m.id, text: m.text })
                             : undefined
                     }
+                    onFork={
+                        onFork &&
+                        m.entryId &&
+                        m.stopReason !== "error" &&
+                        m.stopReason !== "aborted" &&
+                        m.stopReason !== "deferred"
+                            ? () => onFork(m)
+                            : undefined
+                    }
+                    forking={forking}
                     checkpoint={checkpoint}
                     onRestoreCheckpoint={onRestoreCheckpoint}
                     checkpointRestoringId={checkpointRestoringId}

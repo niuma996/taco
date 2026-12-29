@@ -263,7 +263,8 @@
     font-variant-numeric: tabular-nums;
 }
 .message-meta__copy,
-.message-meta__quote {
+.message-meta__quote,
+.message-meta__fork {
     /* Match the visual weight of the timestamp; size is governed by the
        inner lucide icon (13px) so the button stays a hair smaller than the
        surrounding text. */
@@ -278,15 +279,21 @@
     border-radius: var(--r-sm);
 }
 .message-meta__copy:hover,
-.message-meta__quote:hover {
+.message-meta__quote:hover,
+.message-meta__fork:hover:not(:disabled) {
     color: var(--text-primary);
 }
 .message-meta__copy:focus-visible,
-.message-meta__quote:focus-visible {
+.message-meta__quote:focus-visible,
+.message-meta__fork:focus-visible {
     /* Same contract as .user-message-guide__marker below: the ring is a
        box-shadow, so it cannot be built into an outline. */
     outline: none;
     box-shadow: 0 0 0 2px var(--focus-ring-strong);
+}
+.message-meta__fork:disabled {
+    opacity: 0.5;
+    cursor: wait;
 }
 .message-meta__copy[data-state="copied"] {
     color: var(--ok);

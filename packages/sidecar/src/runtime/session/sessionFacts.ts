@@ -29,10 +29,21 @@ export interface SessionFacts {
     parentSessionId?: string;
     /** Parent tool-call id that spawned this session. */
     parentToolCallId?: string;
+    /** Source main session id when created via `session.fork`. */
+    forkedFromSessionId?: string;
+    /** Entry id on the source session where this fork branched off. */
+    forkedFromEntryId?: string;
+    /** Timestamp when this fork was created (used to sort new forks to the top). */
+    forkedAt?: number;
+    /** Ancestor main session ids whose attachments/subagent-results this fork may reference. */
+    inheritedSessionIds?: string[];
 }
 
 /** Address of the session-facts record. One per session. */
 export const SESSION_FACTS = value<SessionFacts>("taco.session.facts");
+
+/** Cursor marking the last entry processed by memory extraction on this branch. */
+export const MEMORY_EXTRACTION_CURSOR = value<string>("taco.memory.extractionCursor");
 
 /**
  * Read the sidecar's facts for a session.

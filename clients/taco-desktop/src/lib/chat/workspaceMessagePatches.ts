@@ -146,7 +146,9 @@ export function mergeAssistantFinal(messages: UiMessage[], reply: AgentMessage):
     const ts = String((m as { timestamp?: unknown }).timestamp ?? Date.now());
     const id = `final-asst-${ts}`;
     let next: UiMessage[] = [...messages];
-    const liveIdx = next.findIndex((x) => x.kind === "assistant" && x.id === `live-asst-${ts}`);
+    const liveIdx = next.findIndex(
+        (x) => x.kind === "assistant" && (x.id === `live-asst-${ts}` || x.id === id),
+    );
     if (liveIdx >= 0) {
         // Shallow-clone before overwriting — the element shares its reference
         // with the input array, so direct assignment would pollute reducer input.
@@ -156,6 +158,8 @@ export function mergeAssistantFinal(messages: UiMessage[], reply: AgentMessage):
             text,
             thinking,
             ts: parseEntryTimestamp(m.timestamp, live.ts),
+            ...(live.entryId ? { entryId: live.entryId } : {}),
+            ...(m.stopReason ? { stopReason: m.stopReason } : {}),
         };
         if (errorText !== null && isEmptyAssistant(merged)) next.splice(liveIdx, 1);
         else next[liveIdx] = merged;
@@ -167,6 +171,7 @@ export function mergeAssistantFinal(messages: UiMessage[], reply: AgentMessage):
             ts: parseEntryTimestamp(m.timestamp, Date.now()),
             tools: [],
             thinking,
+            ...(m.stopReason ? { stopReason: m.stopReason } : {}),
         };
         if (errorText === null || !isEmptyAssistant(bubble)) next.push(bubble);
     }

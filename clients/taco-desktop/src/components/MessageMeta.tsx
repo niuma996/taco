@@ -4,7 +4,7 @@
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
-import { Quote, RotateCcw } from "lucide-react";
+import { GitFork, Quote, RotateCcw } from "lucide-react";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -23,6 +23,10 @@ export interface MessageMetaProps {
     text: string;
     /** Quote this message into the composer. */
     onQuote?: () => void;
+    /** Fork a new session from this message. */
+    onFork?: () => void;
+    /** Disable the fork control while a fork request is in flight. */
+    forking?: boolean;
     checkpoint?: CheckpointEntry;
     onRestoreCheckpoint?: UseCheckpointsPaneResult["restore"];
     checkpointRestoringId?: string | null;
@@ -34,6 +38,8 @@ export function MessageMeta({
     ts,
     text,
     onQuote,
+    onFork,
+    forking = false,
     checkpoint,
     onRestoreCheckpoint,
     checkpointRestoringId = null,
@@ -74,6 +80,18 @@ export function MessageMeta({
                         title={t("message.quoteAction")}
                     >
                         <Quote size={12} aria-hidden="true" />
+                    </button>
+                )}
+                {onFork && (
+                    <button
+                        type="button"
+                        className="message-meta__fork"
+                        onClick={onFork}
+                        disabled={forking}
+                        aria-label={t("message.forkAction")}
+                        title={t("message.forkAction")}
+                    >
+                        <GitFork size={12} aria-hidden="true" />
                     </button>
                 )}
                 {canRestore && checkpoint && onRestoreCheckpoint && (

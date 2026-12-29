@@ -1173,12 +1173,26 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             beginPendingNewSession(cwd);
             return true;
         },
-        attachSession: async (cwd, sid) => {
+        captureNavigationGuard: (cwd, sid) => {
+            const navVersion = navigationVersion.current;
+            const lifeVersion = lifecycle.getNavigationVersion();
+            return () =>
+                navigationVersion.current === navVersion &&
+                lifecycle.getNavigationVersion() === lifeVersion &&
+                workspacesRef.current[cwd]?.active === true &&
+                workspacesRef.current[cwd]?.activeSession === sid;
+        },
+        attachSession: async (cwd, sid, isCurrent) => {
+            if (isCurrent && !isCurrent()) return false;
             const version = ++navigationVersion.current;
             const target: ConversationTarget = { kind: "session", workspace: cwd, sessionId: sid };
             selectedTargetsRef.current.set(cwd, target);
             try {
-                return await lifecycle.attachSession(cwd, sid);
+                return await lifecycle.attachSession(
+                    cwd,
+                    sid,
+                    () => version === navigationVersion.current,
+                );
             } finally {
                 if (
                     version === navigationVersion.current &&
@@ -1200,6 +1214,7 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             return deleted;
         },
         renameSession: lifecycle.renameSession,
+        forkSession: lifecycle.forkSession,
         beginPendingNewSession,
         sendPrompt,
         steerPrompt,

@@ -1230,6 +1230,10 @@
       "unavailable": "Content unavailable"
     },
     "quoteAction": "Quote message",
+    "forkAction": "Fork session from here",
+    "forkedSuccess": "Forked into a new session",
+    "forkFailed": "Failed to fork session: {{error}}",
+    "forkAttachmentUnavailable": "Some original attachments are no longer available and were skipped",
     "removeQuote": "Remove quote",
     "guideQuoteOnly": "Quoted message",
     "guideEmpty": "Empty message",

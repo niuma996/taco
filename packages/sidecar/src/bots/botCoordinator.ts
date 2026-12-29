@@ -28,6 +28,7 @@ import { asSessionId, MASTER_BOT_ID, makeBotCwd } from "@taco-ai/protocol";
 import { createLogger } from "../lib/logger.ts";
 import type { ThinkingLevel } from "../runtime/pi/types.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
+import { isHiddenSubagentSession } from "../runtime/session/sessionFacts.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import type { WorkspaceRegistry } from "../server/workspaceRegistry.ts";
 import type { WorkspaceAssociationStore } from "../workspace/associationStore.ts";
@@ -300,15 +301,18 @@ export class BotCoordinator {
             : undefined;
         if (runtime) {
             const groupSessions = this.deps.listGroupSessionIds?.(botId) ?? new Set<SessionId>();
-            const dmSessions = (await runtime.listSessions()).filter((s) => {
+            const listedSessions = await runtime.listSessions();
+            const dmSessions: typeof listedSessions = [];
+            for (const s of listedSessions) {
                 const sid = asSessionId(s.id);
-                if (s.parentSessionId) return false;
-                if (isBotGroupSessionId(s.id) || groupSessions.has(sid)) return false;
-                if (isImBridgeSessionId(s.id)) return false;
-                if (bot.peerDmSessionId && s.id === bot.peerDmSessionId) return false;
-                if (s.id.startsWith("peer-")) return false;
-                return true;
-            });
+                if (isBotGroupSessionId(s.id) || groupSessions.has(sid)) continue;
+                if (isImBridgeSessionId(s.id)) continue;
+                if (bot.peerDmSessionId && s.id === bot.peerDmSessionId) continue;
+                if (s.id.startsWith("peer-")) continue;
+                const facts = (await runtime.getSessionFacts?.(sid).catch(() => undefined)) ?? {};
+                if (isHiddenSubagentSession(facts, s.parentSessionId)) continue;
+                dmSessions.push(s);
+            }
             // Determine readiness strictly by whether any DM chat history already exists:
             // a completed onboarding greeting or user exchange has at least 2 messages
             // (trigger/user + assistant reply); empty or failed sessions have 0-1.

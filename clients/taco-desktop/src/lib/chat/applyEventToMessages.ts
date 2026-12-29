@@ -243,6 +243,7 @@ function handleMessageEnd(
         });
         const row: UiMessage = {
             id,
+            ...(ev.entryId ? { entryId: ev.entryId } : {}),
             kind: "user",
             ts: parseEntryTimestamp(m.timestamp, opts.now),
             ...fields,
@@ -257,24 +258,31 @@ function handleMessageEnd(
     if (m.role === "assistant") {
         const ts = String(m.timestamp ?? "no-ts");
         const id = `live-asst-${ts}`;
-        const idx = messages.findIndex((x) => x.kind === "assistant" && x.id === id);
+        const finalId = `final-asst-${ts}`;
+        const idx = messages.findIndex(
+            (x) => x.kind === "assistant" && (x.id === id || x.id === finalId),
+        );
         if (idx < 0) {
             // We narrowed m.role === "assistant" above; the function internally
             // checks role again, so the wider MessageLike is safe here.
             const { text, thinking } = extractAssistantTextAndThinking(m as AgentMessage);
             const bubble: AssistantMessage = {
                 id,
+                ...(ev.entryId ? { entryId: ev.entryId } : {}),
                 kind: "assistant",
                 text,
                 ts: parseEntryTimestamp(m.timestamp, opts.now),
                 tools: [],
                 thinking,
+                ...(m.stopReason ? { stopReason: m.stopReason } : {}),
             };
             return { messages: settleAssistant(messages, bubble, m, opts.now) };
         }
         const target = messages[idx];
         if (target?.kind !== "assistant") return { messages };
         const cloned = cloneAssistant(target);
+        if (ev.entryId) cloned.entryId = ev.entryId;
+        if (m.stopReason) cloned.stopReason = m.stopReason;
         cloned.ts = parseEntryTimestamp(m.timestamp, cloned.ts);
         cloned.text = textFromMessage(m);
         for (let i = 0; i < (m.content?.length ?? 0); i++) {

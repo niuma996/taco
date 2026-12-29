@@ -230,10 +230,15 @@ export function createSessionSearchTool(cache: UserQuestionCache): TacoTool {
             let scannedQuestions = 0;
             let earliest: number | undefined;
             let latest: number | undefined;
+            const seenQuestions = new Set<string>();
             for (const { session, questions } of read) {
                 let counted = false;
                 for (const question of questions) {
                     if (!inRange(question.at, since, until)) continue;
+                    // Forked sessions share identical pre-fork user messages; dedupe across branches.
+                    const dedupeKey = `${question.at}\0${question.text}`;
+                    if (seenQuestions.has(dedupeKey)) continue;
+                    seenQuestions.add(dedupeKey);
                     if (!counted) {
                         scannedSessions++;
                         counted = true;

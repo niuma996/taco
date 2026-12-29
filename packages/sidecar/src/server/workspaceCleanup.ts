@@ -22,6 +22,11 @@ import { harnessContext } from "../lib/harnessContext.ts";
 import { NodeExecutionEnv } from "../runtime/pi/node.ts";
 import type { JsonlSessionMetadata } from "../runtime/pi/types.ts";
 import { JsonlSessionRepo } from "../runtime/pi/values.ts";
+import {
+    isHiddenSubagentSession,
+    SESSION_FACTS,
+    type SessionFacts,
+} from "../runtime/session/sessionFacts.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
 import {
     type WorkspaceAssociationStore,
@@ -207,6 +212,13 @@ export class WorkspaceCleanupService {
                     selected.has(meta.parentSessionId) &&
                     !selected.has(meta.id)
                 ) {
+                    if (route) {
+                        const inspected = await repo
+                            .inspect(meta, { values: [SESSION_FACTS] }, harnessContext)
+                            .catch(() => undefined);
+                        const facts = (inspected?.getValue(SESSION_FACTS) ?? {}) as SessionFacts;
+                        if (!isHiddenSubagentSession(facts, meta.parentSessionId)) continue;
+                    }
                     selected.set(meta.id, meta);
                     changed = true;
                 }

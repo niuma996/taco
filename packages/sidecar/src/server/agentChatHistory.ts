@@ -5,7 +5,9 @@ import type { AgentMessageRecord } from "../runtime/subagent/agentConversation.t
 export async function rehydrateAgentChatReceipts(
     history: SessionHistory,
     readMessages: (id: SessionId) => Promise<AgentMessageRecord[]>,
+    allowedSenderIds?: ReadonlySet<string>,
 ): Promise<SessionHistory> {
+    const allowed = allowedSenderIds ?? new Set<string>([history.sessionId]);
     const children = new Map<string, Promise<AgentMessageRecord[]>>();
     const entries = await Promise.all(
         history.entries.map(async (entry) => {
@@ -29,9 +31,10 @@ export async function rehydrateAgentChatReceipts(
             const record = (await pending).find(
                 (message) =>
                     message.messageId === messageId &&
-                    message.senderSessionId === history.sessionId &&
+                    message.senderSessionId !== undefined &&
+                    allowed.has(message.senderSessionId) &&
                     message.invocationId ===
-                        JSON.stringify([history.sessionId, payload.toolCallId]),
+                        JSON.stringify([message.senderSessionId, payload.toolCallId]),
             );
             if (!record?.receipt) return entry;
             const { resultText, isError, ...details } = record.receipt;

@@ -71,7 +71,17 @@ import type {
 import type { WorkspaceToolsBuilder } from "../toolAssembly.ts";
 import { findBranchEntries, findBranchTipId } from "./sessionBranch.ts";
 import { SessionEphemeralMcpManager } from "./sessionEphemeralMcp.ts";
-import { readSessionFacts, type SessionFacts, writeSessionFactsIfAbsent } from "./sessionFacts.ts";
+import {
+    isHiddenSubagentSession,
+    readSessionFacts,
+    type SessionFacts,
+    writeSessionFactsIfAbsent,
+} from "./sessionFacts.ts";
+import {
+    type ForkSessionOptions,
+    type ForkSessionOutcome,
+    forkPersistedSession,
+} from "./sessionFork.ts";
 import { SessionNotFoundError } from "./sessionLookup.ts";
 import { SessionMetadataCache } from "./sessionMetadataCache.ts";
 import { buildSessionTaskState, type SessionTaskState } from "./sessionTaskState.ts";
@@ -654,6 +664,30 @@ export class SessionRegistry extends EventEmitter {
         return metadata;
     }
 
+    /** Fork a main session's branch into a new independent main session. */
+    async forkSession(
+        sourceSessionId: SessionId,
+        opts: ForkSessionOptions,
+    ): Promise<ForkSessionOutcome> {
+        return await forkPersistedSession(
+            {
+                repo: this.repo,
+                sessionsRoot: this.sessionsRoot,
+                openSession: (id) => this.openSession(id),
+                getAttachedSession: (id) => this.attached.get(id)?.session,
+                getSessionFacts: (id) => this.getSessionFacts(id),
+                getSessionName: (id) => this.getSessionName(id),
+                withSlot: (id, task) => this.withSlot(id, task),
+                recordCreated: (id, meta) => {
+                    this.createdMetadata.set(id, meta);
+                },
+                invalidateListCache: () => this.invalidateListCache(),
+            },
+            sourceSessionId,
+            opts,
+        );
+    }
+
     /** Roll back an empty create without publishing a user-visible deletion. */
     async deleteEmptySession(sessionId: SessionId): Promise<boolean> {
         return this.withSlot(sessionId, async () => {
@@ -765,6 +799,9 @@ export class SessionRegistry extends EventEmitter {
             // `parentSessionId` is standard 0.85 metadata; `parentToolCallId`
             // is a taco fact, so it comes from the values store.
             const facts = await this.withSession(current, (session) => readSessionFacts(session));
+            // Forked main sessions carry header.parentSessionId for lineage only;
+            // they are independent top-level display contexts.
+            if (!isHiddenSubagentSession(facts, meta.parentSessionId)) break;
             const parent = (meta.parentSessionId ?? facts.parentSessionId) as SessionId | undefined;
             if (!parent) break;
             if (facts.parentToolCallId) rootToolCallId = facts.parentToolCallId;

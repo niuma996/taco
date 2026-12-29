@@ -1229,6 +1229,10 @@
       "unavailable": "内容不可用"
     },
     "quoteAction": "引用消息",
+    "forkAction": "从此处分叉新会话",
+    "forkedSuccess": "已分叉为新会话",
+    "forkFailed": "分叉会话失败：{{error}}",
+    "forkAttachmentUnavailable": "部分原附件已不可用，已跳过",
     "removeQuote": "移除引用",
     "guideQuoteOnly": "引用消息",
     "guideEmpty": "空消息",

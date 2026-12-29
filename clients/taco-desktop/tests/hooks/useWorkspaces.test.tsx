@@ -2170,3 +2170,153 @@ it("loads a newly upserted workspace immediately when a child useEffect calls en
         assert.equal(latestApi.workspaces["/restored"]?.listTotal, 0);
     });
 });
+
+describe("fork navigation guard", () => {
+    afterEach(cleanup);
+
+    function deferred<T>() {
+        let resolve!: (value: T) => void;
+        const promise = new Promise<T>((finish) => {
+            resolve = finish;
+        });
+        return { promise, resolve };
+    }
+
+    function emptySnapshot(sessionId: string): SessionSnapshot {
+        return {
+            sessionId: asSessionId(sessionId),
+            sessionKind: "main",
+            snapshotSeq: 1,
+            history: { sessionId: asSessionId(sessionId), leafEntryId: null, entries: [] },
+            runtime: {
+                operation: null,
+                tools: [],
+                queues: [],
+                pendingCommandPermissions: [],
+                pendingAskUserToolCallIds: [],
+                inFlightAgentToolCallIds: [],
+                settledBackgroundSubSessionIds: [],
+            },
+        };
+    }
+
+    function setupHook(client: TacoClient) {
+        const rendered = renderHook(() => useWorkspaces(client));
+        const processor = new SessionPushProcessor({
+            getEvents: async () => ({ events: [], firstSeq: 1, lastSeq: 1, resetRequired: false }),
+            recoverSnapshot: (cwd, sid, kind, _after, _target, isCurrent) =>
+                rendered.result.current.restoreSessionSnapshot(cwd, sid, kind, isCurrent),
+            deliver: vi.fn(),
+            reportError: vi.fn(),
+            snapshotRetryDelaysMs: [],
+        });
+        const unbind = bindSessionSynchronization(client, processor);
+        act(() => {
+            const ws = createEmptyWorkspace("/repo", true);
+            ws.activeSession = "src";
+            ws.sessions = [
+                { id: "src", createdAt: "2026-01-01T00:00:00Z" },
+                { id: "other", createdAt: "2026-01-01T00:00:01Z" },
+                { id: "fork-1", createdAt: "2026-01-01T00:00:02Z" },
+                { id: "fork-2", createdAt: "2026-01-01T00:00:03Z" },
+                { id: "fork-3", createdAt: "2026-01-01T00:00:04Z" },
+            ];
+            ws.listTotal = ws.sessions.length;
+            rendered.result.current.dispatchWs({
+                type: "INIT",
+                workspaces: { "/repo": ws },
+            });
+        });
+        return { ...rendered, unbind };
+    }
+
+    it("switches to the forked session when no concurrent navigation happens", async () => {
+        const client = {
+            start: vi.fn(async () => {}),
+            sessionAttach: vi.fn(async () => ({ execution: "idle" })),
+            sessionSnapshotGet: vi.fn(async ({ sessionId }: { sessionId: string }) =>
+                emptySnapshot(sessionId),
+            ),
+            onConnectionReady: vi.fn(() => () => {}),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+        } as unknown as TacoClient;
+        const { result, unbind } = setupHook(client);
+        try {
+            const guard = result.current.captureNavigationGuard("/repo", "src");
+            let attached: boolean | undefined;
+            await act(async () => {
+                attached = await result.current.attachSession("/repo", "fork-1", guard);
+            });
+            assert.equal(attached, true);
+            assert.equal(result.current.workspaces["/repo"]?.activeSession, "fork-1");
+        } finally {
+            unbind();
+        }
+    });
+
+    it("skips attaching when the user navigates away before attachSession starts", async () => {
+        const sessionAttach = vi.fn(async () => ({ execution: "idle" }));
+        const client = {
+            start: vi.fn(async () => {}),
+            sessionAttach,
+            sessionSnapshotGet: vi.fn(async ({ sessionId }: { sessionId: string }) =>
+                emptySnapshot(sessionId),
+            ),
+            onConnectionReady: vi.fn(() => () => {}),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+        } as unknown as TacoClient;
+        const { result, unbind } = setupHook(client);
+        try {
+            const guard = result.current.captureNavigationGuard("/repo", "src");
+            await act(async () => {
+                assert.equal(await result.current.attachSession("/repo", "other"), true);
+            });
+            sessionAttach.mockClear();
+            let attached: boolean | undefined;
+            await act(async () => {
+                attached = await result.current.attachSession("/repo", "fork-2", guard);
+            });
+            assert.equal(attached, false);
+            assert.equal(sessionAttach.mock.calls.length, 0);
+            assert.equal(result.current.workspaces["/repo"]?.activeSession, "other");
+        } finally {
+            unbind();
+        }
+    });
+
+    it("does not steal focus when another navigation starts while fork attach is in flight", async () => {
+        const forkSnapshot = deferred<SessionSnapshot>();
+        const client = {
+            start: vi.fn(async () => {}),
+            sessionAttach: vi.fn(async () => ({ execution: "idle" })),
+            sessionSnapshotGet: vi.fn(({ sessionId }: { sessionId: string }) =>
+                sessionId === "fork-3"
+                    ? forkSnapshot.promise
+                    : Promise.resolve(emptySnapshot(sessionId)),
+            ),
+            onConnectionReady: vi.fn(() => () => {}),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+        } as unknown as TacoClient;
+        const { result, unbind } = setupHook(client);
+        try {
+            const guard = result.current.captureNavigationGuard("/repo", "src");
+            let forkAttach!: Promise<boolean>;
+            act(() => {
+                forkAttach = result.current.attachSession("/repo", "fork-3", guard);
+            });
+            await act(async () => {});
+            await act(async () => {
+                assert.equal(await result.current.attachSession("/repo", "other"), true);
+            });
+            let forkAttached: boolean | undefined;
+            await act(async () => {
+                forkSnapshot.resolve(emptySnapshot("fork-3"));
+                forkAttached = await forkAttach;
+            });
+            assert.equal(forkAttached, false);
+            assert.equal(result.current.workspaces["/repo"]?.activeSession, "other");
+        } finally {
+            unbind();
+        }
+    });
+});

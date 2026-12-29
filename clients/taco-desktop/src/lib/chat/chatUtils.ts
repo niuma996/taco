@@ -225,6 +225,8 @@ export interface UiThinkingBlock {
 export type UiMessage =
     | {
           id: string;
+          /** Persisted JSONL entry id, used as the exact anchor for `session.fork`. */
+          entryId?: string;
           kind: "user";
           text: string;
           ts: number;
@@ -236,12 +238,15 @@ export type UiMessage =
       }
     | {
           id: string;
+          /** Persisted JSONL entry id, used as the exact anchor for `session.fork`. */
+          entryId?: string;
           kind: "assistant";
           text: string;
           ts: number;
           tools: UiToolCall[];
           /** Thinking blocks in arrival order; may be empty (models without thinking). */
           thinking: UiThinkingBlock[];
+          stopReason?: string;
       }
     | { id: string; kind: "tool"; text: string; ts: number } // orphan toolResult fallback render (no matching ToolCall)
     | {
@@ -388,14 +393,21 @@ export function isLastInTurn(messages: UiMessage[], index: number): boolean {
     return !next || next.kind === "user";
 }
 
+function hasNonEmptyAnswers(answers: unknown): boolean {
+    if (answers === null || answers === undefined || typeof answers !== "object") return false;
+    return Object.keys(answers as Record<string, unknown>).length > 0;
+}
+
 /**
  * Whether the turn containing `messages[index]` is still in flight.
  *
  * Combines three signals:
  *   - any running tool card on an assistant bubble (covers shell / agent)
- *   - any askUser / planExit card whose `details.waiting === true` — live
- *     path flips status to "ok" on the first tool_end but the card is still
- *     waiting for user input, so status alone misses it
+ *   - on the tail message only, any askUser / planExit card whose
+ *     `details.waiting === true` and `details.answers` is empty — live path
+ *     flips status to "ok" on the first tool_end without clearing `waiting`
+ *     when the user answers, and reloaded planExit / skipped cards keep
+ *     `waiting: true` forever on historical rows
  *   - the session-wide busy flag (covers the pure-text case where the model
  *     is streaming without any tool)
  *
@@ -412,11 +424,12 @@ export function isTurnInProgress(
 ): boolean {
     const m = messages[index];
     if (m?.kind !== "assistant") return false;
+    const isTail = index === messages.length - 1;
     for (const t of m.tools) {
         if (t.status === "running") return true;
-        if ((t.name === "askUser" || t.name === "planExit") && t.details !== undefined) {
-            const waiting = (t.details as { waiting?: unknown }).waiting;
-            if (waiting === true) return true;
+        if (isTail && (t.name === "askUser" || t.name === "planExit") && t.details !== undefined) {
+            const details = t.details as { waiting?: unknown; answers?: unknown };
+            if (details.waiting === true && !hasNonEmptyAnswers(details.answers)) return true;
         }
     }
     if (!sessionBusy) return false;
@@ -424,6 +437,30 @@ export function isTurnInProgress(
         if (messages[i]?.kind === "user") return false;
     }
     return true;
+}
+
+/**
+ * Whether the message at `index` is the tail assistant turn still awaiting a
+ * user response on an `askUser` / `planExit` card.
+ *
+ * Only inspects the last message so historical turns — including reloaded
+ * `planExit` cards and skipped questions whose persisted `details.waiting` is
+ * never rewritten — remain forkable without invalidating `Message`'s memo.
+ */
+export function isMessageAwaitingInput(
+    messages: UiMessage[],
+    index: number,
+    askUserPending?: Readonly<Record<string, true>>,
+): boolean {
+    if (index !== messages.length - 1) return false;
+    const m = messages[index];
+    if (m?.kind !== "assistant") return false;
+    return m.tools.some((tool) => {
+        if (askUserPending?.[tool.id]) return true;
+        if (tool.name !== "askUser" && tool.name !== "planExit") return false;
+        const details = tool.details as { waiting?: unknown; answers?: unknown } | undefined;
+        return details?.waiting === true && !hasNonEmptyAnswers(details.answers);
+    });
 }
 
 /**
@@ -504,6 +541,7 @@ export function historyToUiMessages(
         if (role === "user") {
             out.push({
                 id: entryId || `user-${ts}`,
+                ...(entryId ? { entryId } : {}),
                 kind: "user",
                 ts,
                 ...userMessageFields(m as MessageLike),
@@ -511,9 +549,18 @@ export function historyToUiMessages(
         } else if (role === "assistant") {
             const { text, tools, thinking } = splitAssistantContent(content);
             const id = entryId || `assistant-${ts}`;
-            const bubble: UiMessage = { id, kind: "assistant", text, ts, tools, thinking };
-            const failure = assistantFailureText(m as { stopReason?: string });
             const stopReason = (m as { stopReason?: string }).stopReason;
+            const bubble: UiMessage = {
+                id,
+                ...(entryId ? { entryId } : {}),
+                kind: "assistant",
+                text,
+                ts,
+                tools,
+                thinking,
+                ...(stopReason ? { stopReason } : {}),
+            };
+            const failure = assistantFailureText(m as { stopReason?: string });
             // Failed / aborted turns are persisted for the transcript; without
             // this a reload resurrects them as empty bubbles.
             const failed = failure !== null || stopReason === "aborted";

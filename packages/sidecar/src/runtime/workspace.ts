@@ -1082,6 +1082,14 @@ export class WorkspaceRuntime extends EventEmitter {
         return await this.sessionRegistry.createSession(sessionId, undefined);
     }
 
+    async forkSession(
+        sourceSessionId: SessionId,
+        opts: Parameters<SessionRegistry["forkSession"]>[1],
+    ): Promise<Awaited<ReturnType<SessionRegistry["forkSession"]>>> {
+        await this.assertExecutionAvailable();
+        return await this.sessionRegistry.forkSession(sourceSessionId, opts);
+    }
+
     async deleteEmptySession(sessionId: SessionId): Promise<boolean> {
         return await this.sessionRegistry.deleteEmptySession(sessionId);
     }
@@ -1399,7 +1407,12 @@ export class WorkspaceRuntime extends EventEmitter {
     }
 
     async settledBackgroundSubSessionIds(parentSessionId: SessionId): Promise<string[]> {
-        return settledSubagentResultIds(parentSessionId, this.sessionsRoot);
+        const facts = await this.getSessionFacts(parentSessionId).catch(() => ({}) as SessionFacts);
+        const ids = [parentSessionId, ...(facts.inheritedSessionIds ?? []).map(asSessionId)];
+        const lists = await Promise.all(
+            ids.map((id) => settledSubagentResultIds(id, this.sessionsRoot)),
+        );
+        return [...new Set(lists.flat())];
     }
 
     /**

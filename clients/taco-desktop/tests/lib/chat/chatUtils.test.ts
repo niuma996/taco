@@ -20,6 +20,7 @@ import {
     type HistoryEntryLike,
     historyToUiMessages,
     isLastInTurn,
+    isMessageAwaitingInput,
     isTurnInProgress,
     type MessageLike,
     parseEntryTimestamp,
@@ -1356,6 +1357,149 @@ describe("isTurnInProgress", () => {
             ];
             assert.equal(isTurnInProgress(msgs, 0), false, `waiting=${String(waiting)}`);
         }
+    });
+
+    it("returns false for live-answered askUser with waiting=true and non-empty answers", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "q1",
+                        name: "askUser",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true, answers: { q: "yes" } },
+                    },
+                ],
+                thinking: [],
+            },
+        ];
+        assert.equal(isTurnInProgress(msgs, 0), false);
+    });
+
+    it("returns false for non-tail askUser or planExit with waiting=true and no answers", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "p1",
+                        name: "planExit",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true },
+                    },
+                ],
+                thinking: [],
+            },
+            { id: "u", kind: "user", text: "follow up", ts: 2 },
+        ];
+        assert.equal(isTurnInProgress(msgs, 0), false);
+    });
+});
+
+describe("isMessageAwaitingInput", () => {
+    it("returns true for tail assistant when tool id is in askUserPending", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "q1",
+                        name: "askUser",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true, answers: { q: "yes" } },
+                    },
+                ],
+                thinking: [],
+            },
+        ];
+        assert.equal(isMessageAwaitingInput(msgs, 0, { q1: true }), true);
+    });
+
+    it("returns true for tail assistant with unanswered waiting=true", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "p1",
+                        name: "planExit",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true },
+                    },
+                ],
+                thinking: [],
+            },
+        ];
+        assert.equal(isMessageAwaitingInput(msgs, 0, {}), true);
+    });
+
+    it("returns false for tail assistant with waiting=true and non-empty answers when not pending", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "q1",
+                        name: "askUser",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true, answers: { q: "yes" } },
+                    },
+                ],
+                thinking: [],
+            },
+        ];
+        assert.equal(isMessageAwaitingInput(msgs, 0, {}), false);
+    });
+
+    it("returns false for non-tail assistant with waiting=true planExit or skipped askUser", () => {
+        const msgs: UiMessage[] = [
+            {
+                id: "a",
+                kind: "assistant",
+                text: "",
+                ts: 1,
+                tools: [
+                    {
+                        id: "p1",
+                        name: "planExit",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true },
+                    },
+                    {
+                        id: "q1",
+                        name: "askUser",
+                        args: {},
+                        status: "ok",
+                        details: { waiting: true },
+                    },
+                ],
+                thinking: [],
+            },
+            { id: "u", kind: "user", text: "skipped", ts: 2 },
+        ];
+        assert.equal(isMessageAwaitingInput(msgs, 0, { p1: true, q1: true }), false);
     });
 });
 

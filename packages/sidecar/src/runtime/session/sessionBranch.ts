@@ -56,8 +56,9 @@ export async function buildBranchContext(
 }
 
 /** Original conversational text and identities, excluding generated summaries and hidden notices. */
-export async function buildMemoryExtractionMessages(session: Session): Promise<AgentMessage[]> {
-    const entries = await findBranchEntries(session);
+export function buildMemoryExtractionMessagesFromEntries(
+    entries: readonly Entry[],
+): AgentMessage[] {
     return entries.flatMap((entry) => {
         if (
             entry.type !== "message" ||
@@ -81,4 +82,17 @@ export async function buildMemoryExtractionMessages(session: Session): Promise<A
               ]
             : [];
     });
+}
+
+/** Last entry id visible to memory extraction on the given branch slice, or `null`. */
+export function findLastMemoryExtractionEntryId(entries: readonly Entry[]): string | null {
+    const messages = buildMemoryExtractionMessagesFromEntries(entries);
+    const last = messages.at(-1) as { memoryEntryId?: unknown } | undefined;
+    return typeof last?.memoryEntryId === "string" ? last.memoryEntryId : null;
+}
+
+/** Original conversational text and identities, excluding generated summaries and hidden notices. */
+export async function buildMemoryExtractionMessages(session: Session): Promise<AgentMessage[]> {
+    const entries = await findBranchEntries(session);
+    return buildMemoryExtractionMessagesFromEntries(entries);
 }

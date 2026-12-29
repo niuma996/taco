@@ -4,12 +4,13 @@
  * Session file ownership and rollback are delegated to the workspace registry.
  */
 
-import { rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readdir, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import type {
     AgentMessage,
     CreateSessionResult,
     EphemeralMcpState,
+    ForkSessionResult,
     McpServerConfig,
     SessionAttachResult,
     SessionDeleteResult,
@@ -190,6 +191,38 @@ export function registerSessionLifecycleHandlers(): void {
                           ),
                       }
                     : {}),
+            };
+            return result;
+        },
+        { command: true },
+    );
+
+    registerMethod(
+        "sessionFork",
+        true,
+        async ({ workspace, params }) => {
+            if (workspace.scope.kind !== "local") {
+                throw new RpcHandlerError(
+                    ErrorCodes.InvalidParams,
+                    "session.fork is only supported in local workspaces",
+                );
+            }
+            const forked = await workspace.forkSession(params.sessionId, {
+                entryId: params.entryId,
+                position: params.position,
+                title: params.title,
+                uiLocale: params.uiLocale,
+            });
+            const forkedIso = new Date(forked.forkedAt).toISOString();
+            const result: ForkSessionResult = {
+                sessionId: asSessionId(forked.metadata.id),
+                filePath: forked.metadata.path,
+                name: forked.name,
+                createdAt: new Date(forked.metadata.createdAt).toISOString(),
+                updatedAt: forkedIso,
+                forkedFromSessionId: forked.forkedFromSessionId,
+                forkedFromEntryId: forked.forkedFromEntryId,
+                messageCount: forked.messageCount,
             };
             return result;
         },
@@ -398,9 +431,38 @@ async function rollbackCreatedSession(
  */
 const STOP_CHILD_TIMEOUT_MS = 5_000;
 
+const PRESERVED_AUX_DIRS = new Set(["attachments", "subagent-results"]);
+
 /**
- * deleteSessionTree — deletes transcript (repo.delete), descendants' transcripts (walked via parentSessionId from listSessions since pi doesn't cascade and session.list hides subagents), and <sessionsRoot>/<sid>/ (tasks/, subagent-results/ siblings of cwd dir outside repo.delete).
- * Children before parent so mid-failure never orphans transcript. Child failing to stop within STOP_CHILD_TIMEOUT_MS is skipped rather than making session undeletable.
+ * Remove a deleted session's aux dir, or keep only `attachments/` and
+ * `subagent-results/` when a surviving fork still references them.
+ */
+async function cleanupAuxDir(auxDir: string, keepSharedDirs: boolean): Promise<void> {
+    if (!keepSharedDirs) {
+        await rm(auxDir, { recursive: true, force: true });
+        return;
+    }
+    let entries: string[];
+    try {
+        entries = await readdir(auxDir);
+    } catch {
+        return;
+    }
+    let kept = 0;
+    for (const entry of entries) {
+        if (PRESERVED_AUX_DIRS.has(entry)) {
+            kept++;
+            continue;
+        }
+        await rm(join(auxDir, entry), { recursive: true, force: true });
+    }
+    if (kept === 0) {
+        await rm(auxDir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * deleteSessionTree — deletes transcript (repo.delete), subagent descendants' transcripts (never forked main sessions), and <sessionsRoot>/<sid>/ (preserving attachments/ and subagent-results/ while referenced by surviving forks, and GC-ing orphaned ancestor aux dirs).
  */
 async function deleteSessionTree(
     workspace: WorkspaceRuntime,
@@ -411,16 +473,43 @@ async function deleteSessionTree(
     // Validate the raw RPC id before anything is deleted, not after.
     sessionAuxDir(workspace.sessionsRoot, sessionId);
 
-    // Post-order list of every descendant: children before their own children.
+    const initialList = await workspace.listSessions();
+    const factsById = new Map<string, SessionFacts>();
+    const readFacts = async (id: string): Promise<SessionFacts> => {
+        const cached = factsById.get(id);
+        if (cached) return cached;
+        const facts =
+            (await workspace.getSessionFacts?.(asSessionId(id)).catch(() => undefined)) ?? {};
+        factsById.set(id, facts);
+        return facts;
+    };
+
+    // Post-order list of subagent descendants only: forked main sessions share
+    // header.parentSessionId for lineage and must never be cascade-deleted.
     const ordered: SessionId[] = [];
+    const seen = new Set<string>();
     const collect = async (id: SessionId): Promise<void> => {
-        const children = (await workspace.listSessions())
-            .filter((meta) => meta.parentSessionId === id)
-            .map((meta) => asSessionId(meta.id));
-        for (const child of children) await collect(child);
+        if (seen.has(id)) return;
+        seen.add(id);
+        const candidates = initialList.filter((meta) => meta.parentSessionId === id);
+        for (const candidate of candidates) {
+            const childFacts = await readFacts(candidate.id);
+            if (!isHiddenSubagentSession(childFacts, candidate.parentSessionId)) continue;
+            await collect(asSessionId(candidate.id));
+        }
         ordered.push(id);
     };
     await collect(sessionId);
+
+    // Capture ancestor references before transcripts disappear so orphaned aux
+    // directories can be garbage-collected once the last fork is gone.
+    const candidateOrphans = new Set<string>();
+    for (const id of ordered) {
+        const facts = await readFacts(id);
+        for (const refId of facts.inheritedSessionIds ?? []) {
+            candidateOrphans.add(refId);
+        }
+    }
 
     // Abort down the whole tree, not just the root: a grandchild is registered
     // against its own parent, so stopping only the direct children would leave
@@ -448,11 +537,39 @@ async function deleteSessionTree(
         await onDeleted(id);
     }
 
+    // Determine which session aux dirs are still referenced by surviving forks.
+    const remaining = await workspace.listSessions();
+    const remainingLiveIds = new Set(remaining.map((meta) => meta.id));
+    const stillReferencedIds = new Set<string>();
+    await Promise.all(
+        remaining.map(async (meta) => {
+            const facts =
+                (await workspace.getSessionFacts?.(asSessionId(meta.id)).catch(() => undefined)) ??
+                {};
+            for (const refId of facts.inheritedSessionIds ?? []) {
+                stillReferencedIds.add(refId);
+            }
+        }),
+    );
+
     // Last: a child that settles after this point re-creates the directory in
     // its settle path, which is why the abort wait above has to come first.
-    // Every deleted id owns one — a subagent's `tasks/` is keyed by its own id.
     for (const id of deleted) {
-        await rm(sessionAuxDir(workspace.sessionsRoot, id), { recursive: true, force: true });
+        await cleanupAuxDir(sessionAuxDir(workspace.sessionsRoot, id), stillReferencedIds.has(id));
+    }
+
+    // GC ancestor aux dirs that were kept alive only for now-deleted forks.
+    const deletedSet = new Set<string>(deleted);
+    for (const refId of candidateOrphans) {
+        if (deletedSet.has(refId) || remainingLiveIds.has(refId) || stillReferencedIds.has(refId)) {
+            continue;
+        }
+        try {
+            const dir = sessionAuxDir(workspace.sessionsRoot, asSessionId(refId));
+            await rm(dir, { recursive: true, force: true });
+        } catch {
+            // Invalid path segment or already gone; ignore best-effort GC error.
+        }
     }
 }
 
@@ -484,9 +601,13 @@ async function buildSessionEntry(
     });
     // Content time, not file mtime: a v3→v4 rewrite (or facts backfill)
     // updates mtime without a new message and would otherwise cluster every
-    // upgraded session at "just now". No messages → createdAt.
-    const updatedAtSource =
-        typeof activityAt === "number" && Number.isFinite(activityAt) ? activityAt : m.createdAt;
+    // upgraded session at "just now". Forked sessions float to the top using
+    // `forkedAt`.
+    const activityTs =
+        typeof activityAt === "number" && Number.isFinite(activityAt) ? activityAt : 0;
+    const forkedTs =
+        typeof md.forkedAt === "number" && Number.isFinite(md.forkedAt) ? md.forkedAt : 0;
+    const updatedAtSource = Math.max(activityTs, forkedTs, m.createdAt);
     const updatedAt = new Date(updatedAtSource).toISOString();
     // Served from the scan getSessionActivityAt just ran, so no extra I/O.
     // A size hint must never fail the list — hence the catch, and `?.` for
@@ -494,6 +615,7 @@ async function buildSessionEntry(
     const messageCount = await workspace
         .getSessionMessageCount?.(asSessionId(m.id))
         .catch(() => undefined);
+    const isSubagent = isHiddenSubagentSession(md, m.parentSessionId);
     return {
         ...(messageCount !== undefined ? { messageCount } : {}),
         id: asSessionId(m.id),
@@ -503,16 +625,21 @@ async function buildSessionEntry(
         updatedAt,
         kind: md.kind ?? "main",
         agentType: md.agentType,
-        // `parentSessionId` is standard 0.85 metadata; the fact is the fallback
-        // for sessions written before it moved.
-        parentSessionId:
-            m.parentSessionId !== undefined
+        // Expose parentSessionId only for subagents so forked main sessions
+        // are never mistaken for child runs by clients or history tools.
+        parentSessionId: isSubagent
+            ? m.parentSessionId !== undefined
                 ? asSessionId(m.parentSessionId)
                 : md.parentSessionId !== undefined
                   ? asSessionId(md.parentSessionId)
-                  : undefined,
+                  : undefined
+            : undefined,
         parentToolCallId: md.parentToolCallId,
         depth: md.depth,
+        ...(md.forkedFromSessionId
+            ? { forkedFromSessionId: asSessionId(md.forkedFromSessionId) }
+            : {}),
+        ...(md.forkedFromEntryId ? { forkedFromEntryId: md.forkedFromEntryId } : {}),
         // A corrupt/parse-failed session file must not bring down the whole
         // list — fall back to undefined.
         name: await workspace.getSessionName(asSessionId(m.id)).catch((err) => {

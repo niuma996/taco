@@ -16,6 +16,9 @@ const stageFromPathSchema = Type.Object(
     {
         workspace,
         path: Type.String({ minLength: 1 }),
+        // Preserves the original filename when re-staging a committed attachment
+        // whose stored basename carries a `<uuid>-` prefix.
+        name: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
     },
     { additionalProperties: false },
 );

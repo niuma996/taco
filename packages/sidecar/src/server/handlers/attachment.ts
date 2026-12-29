@@ -26,7 +26,7 @@ export function registerAttachmentHandlers(): void {
             } else {
                 await server.ensureWorkspace(cwd);
             }
-            if ("path" in params) return await stageFromPath(cwd, params.path);
+            if ("path" in params) return await stageFromPath(cwd, params.path, params.name);
             return await stageFromData(cwd, params.name, params.data, params.mimeType);
         },
         { command: true },

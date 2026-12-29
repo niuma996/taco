@@ -501,6 +501,8 @@ export type {
     EphemeralMcpState,
     FollowUpParams,
     FollowUpResult,
+    ForkSessionParams,
+    ForkSessionResult,
     InterruptAndSendQueuedResult,
     ListModelsParams,
     PromptParams,

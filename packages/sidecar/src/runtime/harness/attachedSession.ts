@@ -555,6 +555,9 @@ export class AttachedSession extends EventEmitter {
             models: args.models,
             seedModel: args.model,
         });
+        // Restored/forked lanes keep their persisted thinkingLevel, ignoring
+        // the attach seed; sync the cached field from the live lane.
+        const resolvedThinkingLevel = await lane.getThinkingLevel(harnessContext);
 
         // 3. Reconcile persisted active tool allowlist and bind tool controller.
         const toolState = await reconcileInitialToolState({
@@ -609,7 +612,7 @@ export class AttachedSession extends EventEmitter {
             args.session,
             harness,
             lane,
-            args.thinkingLevel ?? "off",
+            resolvedThinkingLevel,
             args.defaultUiLocale,
             compactionController,
             contextInfo,

@@ -44,12 +44,12 @@ import type { PinOnceConsumer } from "../compaction/pinOnceConsumer.ts";
 import type { LiteScenario } from "../models/liteModel.ts";
 import type { AgentLane, Api, Model, Models, Session, ThinkingLevel } from "../pi/types.ts";
 import { value } from "../pi/values.ts";
+import { MEMORY_EXTRACTION_CURSOR } from "../session/sessionFacts.ts";
 import { TitleSummarizer } from "../session/titleSummarizer.ts";
 import type { DeferredToolRegistry } from "./deferredToolRegistry.ts";
 import type { HookWiringOptions } from "./hookWiring.ts";
 import type { SessionToolState } from "./sessionToolState.ts";
 
-const MEMORY_EXTRACTION_CURSOR = value<string>("taco.memory.extractionCursor");
 const MEMORY_EXTRACTION_GATE = value<MemoryExtractionGateState>("taco.memory.extractionGate");
 
 interface SessionHookAccessors {

@@ -131,6 +131,14 @@ async function getPersistedSessionKind(
     return facts?.kind === "subagent" ? "subagent" : "main";
 }
 
+async function readAllowedChatSenders(
+    workspace: WorkspaceRuntime,
+    sessionId: SessionId,
+): Promise<ReadonlySet<string>> {
+    const facts = (await workspace.getSessionFacts?.(sessionId).catch(() => undefined)) ?? {};
+    return new Set<string>([sessionId, ...(facts.inheritedSessionIds ?? [])]);
+}
+
 export function registerSessionReadHandlers(): void {
     registerMethod("sessionEventsGet", true, async ({ server, params }) => {
         if (!Number.isInteger(params.afterSeq) || params.afterSeq < 0) {
@@ -146,20 +154,26 @@ export function registerSessionReadHandlers(): void {
     });
 
     registerMethod("sessionHistory", true, async ({ workspace, params }) => {
-        const [hist, runTimes] = await Promise.all([
+        const [hist, runTimes, allowedSenders] = await Promise.all([
             workspace.getHistory(params.sessionId),
             readRunTimes(workspace, params.sessionId),
+            readAllowedChatSenders(workspace, params.sessionId),
         ]);
         const history = toSessionHistory(params.sessionId, hist, runTimes);
         return workspace.sessionRegistry
-            ? rehydrateAgentChatReceipts(history, (id) =>
-                  workspace.sessionRegistry.withSession(id, readAgentMessages),
+            ? rehydrateAgentChatReceipts(
+                  history,
+                  (id) => workspace.sessionRegistry.withSession(id, readAgentMessages),
+                  allowedSenders,
               )
             : history;
     });
 
     registerMethod("sessionSnapshotGet", true, async ({ workspace, params, server }) => {
-        const sessionKind = await getPersistedSessionKind(workspace, params.sessionId);
+        const [sessionKind, allowedSenders] = await Promise.all([
+            getPersistedSessionKind(workspace, params.sessionId),
+            readAllowedChatSenders(workspace, params.sessionId),
+        ]);
         // Same restart-window reasoning as sessionEventsGet: lastSeq feeds
         // snapshotSeq, so the ring must know about the disk tail first or
         // the client would adopt snapshotSeq=0 and re-recover on every push.
@@ -188,8 +202,10 @@ export function registerSessionReadHandlers(): void {
                 const runTimes = await readRunTimes(workspace, params.sessionId);
                 const projected = toSessionHistory(params.sessionId, historySource, runTimes);
                 const history = workspace.sessionRegistry
-                    ? await rehydrateAgentChatReceipts(projected, (id) =>
-                          workspace.sessionRegistry.withSession(id, readAgentMessages),
+                    ? await rehydrateAgentChatReceipts(
+                          projected,
+                          (id) => workspace.sessionRegistry.withSession(id, readAgentMessages),
+                          allowedSenders,
                       )
                     : projected;
                 let runtime: SessionSnapshot["runtime"];

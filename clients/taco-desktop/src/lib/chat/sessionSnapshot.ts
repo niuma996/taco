@@ -60,6 +60,9 @@ export function snapshotToUiMessages(snapshot: SessionSnapshot): UiMessage[] {
             if (!tools.some((old) => old.id === tool.id)) tools.push(tool);
         const bubble: UiMessage = {
             id: `live-asst-${partial.timestamp ?? ts}`,
+            ...(previous?.kind === "assistant" && previous.entryId
+                ? { entryId: previous.entryId }
+                : {}),
             kind: "assistant",
             ts,
             text,

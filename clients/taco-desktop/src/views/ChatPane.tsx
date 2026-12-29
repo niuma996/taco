@@ -46,6 +46,7 @@ import {
     checkpointForMessage,
     findQuotedMessageIndex,
     isLastInTurn,
+    isMessageAwaitingInput,
     isTurnInProgress,
 } from "../lib/chat/chatUtils";
 import { getSessionState } from "../lib/chat/sessionState";
@@ -98,6 +99,8 @@ export interface ChatPaneProps {
     onInputChange: (next: string) => void;
     onAttachmentsChange: Dispatch<SetStateAction<StagedAttachment[]>>;
     onQuotesChange?: Dispatch<SetStateAction<MessageQuoteInput[]>>;
+    onForkMessage?: (message: UiMessage) => void;
+    forkingMessage?: boolean;
     recoveries?: readonly {
         readonly id: number;
         readonly input: string;
@@ -241,6 +244,8 @@ export function ChatPane(props: ChatPaneProps) {
         onInputChange,
         onAttachmentsChange,
         onQuotesChange,
+        onForkMessage,
+        forkingMessage,
         onSend,
         onAbort,
         onEnter,
@@ -536,6 +541,18 @@ export function ChatPane(props: ChatPaneProps) {
                                                 ? handleQuoteMessage
                                                 : undefined
                                         }
+                                        onFork={
+                                            onForkMessage &&
+                                            !composerLocked &&
+                                            !isMessageAwaitingInput(
+                                                messages,
+                                                i,
+                                                session?.askUserPending,
+                                            )
+                                                ? onForkMessage
+                                                : undefined
+                                        }
+                                        forking={forkingMessage}
                                         onJumpToMessage={handleJumpToMessage}
                                     />
                                 );

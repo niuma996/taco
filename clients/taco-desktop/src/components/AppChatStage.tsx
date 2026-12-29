@@ -17,6 +17,7 @@ import {
     makeImCwd,
     RPC,
 } from "@taco-ai/protocol";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ComponentProps, RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UseChatInputStateResult } from "../hooks/primitives/useChatInputState";
@@ -34,7 +35,9 @@ import { useSessionContextInfo } from "../hooks/useSessionContextInfo";
 import { SubagentProvider } from "../hooks/useSubagent";
 import type { UseWorkspacesApi } from "../hooks/useWorkspaces";
 import type { useT } from "../i18n/useI18n";
+import { useUiLanguage } from "../i18n/useI18n";
 import type { UiMessage } from "../lib/chat/chatUtils";
+import { runForkMessageFlow } from "../lib/chat/forkMessageDraft";
 import { getSessionState, type SessionState } from "../lib/chat/sessionState";
 import { createSubagentSelector, subagentDotState } from "../lib/chat/subagentList";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -108,6 +111,25 @@ export function AppChatStage(props: AppChatStageProps) {
     const { activeWs: ws, activeModel, pushNotification, loadSubagentHistory } = wsApi;
     const { setInput, setAttachments, setQuotes } = drafts;
     const { setCopiedSessionId } = chatInput;
+    const uiLocale = useUiLanguage();
+    const [forkingSession, setForkingSession] = useState(false);
+    const forkingRef = useRef(false);
+    const supportsSessionFork = useSyncExternalStore(
+        useCallback((listener: () => void) => client.onConnectionReady(listener), [client]),
+        useCallback(
+            () => client.getServerCapabilities()?.methods.includes(RPC.sessionFork) ?? false,
+            [client],
+        ),
+    );
+    const canForkSession =
+        supportsSessionFork &&
+        Boolean(
+            activeCwd &&
+                activeSid &&
+                !activeCwd.startsWith(IM_CWD_PREFIX) &&
+                !activeCwd.startsWith(BOT_CWD_PREFIX) &&
+                !activeCwd.startsWith("botgroup://"),
+        );
 
     const supportsInterruptAndSend = useSyncExternalStore(
         useCallback((listener: () => void) => client.onConnectionReady(listener), [client]),
@@ -369,6 +391,55 @@ export function AppChatStage(props: AppChatStageProps) {
         [activeCwd, wsApi.dispatchWs],
     );
 
+    const handleForkMessage = useStableCallback(async (message: UiMessage) => {
+        if (
+            forkingRef.current ||
+            !canForkSession ||
+            !activeCwd ||
+            !activeSid ||
+            (message.kind !== "user" && message.kind !== "assistant") ||
+            !message.entryId
+        ) {
+            return;
+        }
+        forkingRef.current = true;
+        setForkingSession(true);
+        try {
+            const { attached, skippedAttachment } = await runForkMessageFlow({
+                cwd: activeCwd,
+                sourceSessionId: activeSid,
+                message,
+                entryId: message.entryId,
+                uiLocale,
+                captureNavigationGuard: () => wsApi.captureNavigationGuard(activeCwd, activeSid),
+                forkSession: wsApi.forkSession,
+                stageAttachment: wsApi.stageAttachment,
+                toPreviewUrl: convertFileSrc,
+                seedDraft: drafts.seedDraft,
+                attachSession: wsApi.attachSession,
+            });
+            if (skippedAttachment) {
+                pushNotification(t("message.forkAttachmentUnavailable"));
+            }
+            if (attached) {
+                pushNotification(t("message.forkedSuccess"));
+                if (message.kind === "user") {
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                }
+            }
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error("[taco] sessionFork failed", activeCwd, activeSid, err);
+            pushNotification(t("message.forkFailed", { error: msg }));
+        } finally {
+            forkingRef.current = false;
+            setForkingSession(false);
+        }
+    });
+    const stableOnForkMessage = useStableCallback((message: UiMessage) => {
+        void handleForkMessage(message);
+    });
+
     return (
         <FilePreviewOpenerProvider
             cwd={activeCwd}
@@ -421,6 +492,8 @@ export function AppChatStage(props: AppChatStageProps) {
                         attachments={drafts.attachments}
                         quotes={drafts.quotes}
                         onQuotesChange={drafts.setQuotes}
+                        onForkMessage={canForkSession ? stableOnForkMessage : undefined}
+                        forkingMessage={forkingSession}
                         onStageAttachment={(source) =>
                             wsApi.stageAttachment(source, wsApi.composerTarget)
                         }

@@ -65,6 +65,15 @@ export const sessionCreateSchema = Type.Object({
     ephemeralMcpServers: Type.Optional(ephemeralMcpServersSchema),
 });
 
+export const sessionForkSchema = Type.Object({
+    workspace: workspaceIdSchema,
+    sessionId: sessionIdSchema,
+    entryId: Type.String({ minLength: 1 }),
+    position: Type.Optional(Type.Union([Type.Literal("at"), Type.Literal("before")])),
+    title: Type.Optional(Type.String()),
+    uiLocale: Type.Optional(locale),
+});
+
 export const sessionAttachSchema = Type.Object({
     workspace: workspaceIdSchema,
     sessionId: sessionIdSchema,
