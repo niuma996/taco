@@ -12,11 +12,16 @@ export function truncate(s: string, max: number): string {
     return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-/** One-line fallback when a view has no structured digest: first non-empty result line, else tool name. */
-export function fallbackInlineText(tool: { name: string; resultText?: string }, max = 80): string {
-    const first = tool.resultText
+/** First trimmed non-empty line, or undefined when blank. */
+export function firstNonEmptyLine(text: string | undefined): string | undefined {
+    return text
         ?.split("\n")
         .find((line) => line.trim().length > 0)
         ?.trim();
+}
+
+/** One-line fallback when a view has no structured digest: first non-empty result line, else tool name. */
+export function fallbackInlineText(tool: { name: string; resultText?: string }, max = 80): string {
+    const first = firstNonEmptyLine(tool.resultText);
     return first ? truncate(first, max) : tool.name;
 }

@@ -215,13 +215,13 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.3em 0.6em;
-    background: var(--bg-tonal);
-    border-bottom: 1px solid var(--border-soft);
+    background: var(--terminal-bg);
+    border-bottom: 1px solid color-mix(in srgb, var(--terminal-fg) 10%, transparent);
     font-size: 0.8em;
 }
 
 .md-code-lang {
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--terminal-fg) 70%, transparent);
     text-transform: lowercase;
     font-family: var(--font-mono);
 }
@@ -305,35 +305,40 @@
     color: var(--terminal-fg);
 }
 
+/* Borderless button on the always-dark code surface: derive ink from --terminal-fg
+   so both themes stay legible regardless of light/dark --text-* tokens. */
 .md-copy-btn {
     appearance: none;
     background: transparent;
-    border: 1px solid var(--border-soft);
+    border: none;
     border-radius: var(--r-xs);
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--terminal-fg) 68%, transparent);
     padding: 0.15em 0.4em;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     transition:
-        color 0.15s,
-        border-color 0.15s;
+        color var(--duration-hover) var(--ease-out),
+        background-color var(--duration-hover) var(--ease-out);
 }
 
 .md-copy-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--text-muted);
+    color: var(--terminal-fg);
+    background: color-mix(in srgb, var(--terminal-fg) 10%, transparent);
+}
+
+.md-copy-btn:focus-visible {
+    outline: var(--terminal-focus-outline);
+    outline-offset: -1px;
 }
 
 .md-copy-btn[data-state="copied"] {
-    color: var(--ok);
-    border-color: var(--ok);
+    color: var(--terminal-ok);
 }
 
 .md-copy-btn[data-state="failed"] {
-    color: var(--danger);
-    border-color: var(--danger);
+    color: var(--terminal-danger);
 }
 
 /* Header right-side button group (view toggle + copy). */

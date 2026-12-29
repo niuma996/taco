@@ -5,8 +5,8 @@
 /* Command line: dark gray bg + light text, consistent with terminal output / code block,
    serving as a visual anchor for the "command panel". */
 .tool-card-shell-cmd {
-    margin-top: 0.4rem;
-    padding: 0.3rem 0.5rem;
+    margin-top: var(--space-1);
+    padding: var(--space-1) var(--space-2);
     background: var(--terminal-bg);
     border: none;
     border-radius: var(--r-xs) var(--r-xs) 0 0;
@@ -45,7 +45,7 @@
    so output area uses #2d2a26 to visually separate "terminal content". */
 .tool-card-shell-result {
     margin: 0;
-    padding: 0.3rem 0.5rem;
+    padding: var(--space-1) var(--space-2);
     background: var(--terminal-bg);
     color: var(--terminal-fg);
     border: none;
@@ -59,7 +59,7 @@
 /* When command is absent (rare, command is a schema-required field), the result block
    is the only child — all four corners are rounded. */
 .tool-card-shell-result:first-child {
-    margin-top: 0.4rem;
+    margin-top: var(--space-1);
     border-radius: var(--r-xs);
 }
 .tool-card-shell-result.streaming {
@@ -67,7 +67,7 @@
     color: var(--fg-streaming);
 }
 .tool-card-shell-empty {
-    margin: 0.3rem 0 0 1.4rem;
+    margin: var(--space-1) 0 0;
     color: var(--text-muted);
     font-size: 0.85em;
     font-style: italic;

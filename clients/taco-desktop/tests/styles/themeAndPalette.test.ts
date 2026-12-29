@@ -299,10 +299,64 @@ describe("themeLines", () => {
             const card = ruleBody(stylesheet("chatToolCard.css"), ".tool-card");
             const bubble = ruleBody(stylesheet("chatMessages.css"), ".message.assistant");
             assert.match(card, /border:\s*none/);
-            assert.match(card, /border-radius:\s*var\(--r-md\)/);
+            assert.match(card, /border-radius:\s*var\(--r-sm\)/);
             assert.match(card, /background:\s*var\(--bg-tonal-2\)/);
             // Sharing the bubble's fill would erase the card's boundary.
             assert.match(bubble, /background:\s*var\(--bg-tonal\)/);
+        });
+
+        it("keeps the code block header on the terminal surface with a borderless copy button", () => {
+            const css = stylesheet("chatMarkdown.css");
+            assert.match(ruleBody(css, ".md-code-header"), /background:\s*var\(--terminal-bg\)/);
+            const copyBtn = ruleBody(css, ".md-copy-btn");
+            assert.match(copyBtn, /border:\s*none/);
+            assert.match(copyBtn, /var\(--duration-hover\)\s+var\(--ease-out\)/);
+            assert.match(
+                ruleBody(css, ".md-copy-btn:focus-visible"),
+                /outline:\s*var\(--terminal-focus-outline\)/,
+            );
+            assert.match(
+                ruleBody(css, '.md-copy-btn[data-state="copied"]'),
+                /color:\s*var\(--terminal-ok\)/,
+            );
+            assert.match(
+                ruleBody(css, '.md-copy-btn[data-state="failed"]'),
+                /color:\s*var\(--terminal-danger\)/,
+            );
+            for (const [label, scope] of [
+                ["dark", DARK],
+                ["light", LIGHT],
+            ] as const) {
+                const bg = token(scope, "terminal-bg");
+                for (const name of [
+                    "terminal-ok",
+                    "terminal-danger",
+                    "terminal-focus-ring",
+                ] as const) {
+                    const fg = token(DARK, name);
+                    assert.ok(
+                        contrast(fg, bg) >= 4.5,
+                        `${label} --${name} (${fg}) on --terminal-bg (${bg}) must clear 4.5:1`,
+                    );
+                }
+            }
+        });
+
+        it("keeps the frameless hover bar focusable, eased, and decoupled from artifact classes", () => {
+            const css = stylesheet("chatToolCard.css");
+            const hoverBar = ruleBody(css, ".tool-hover-bar");
+            assert.doesNotMatch(hoverBar, /visibility:\s*hidden/);
+            assert.match(
+                hoverBar,
+                /transition:\s*opacity\s+var\(--duration-hover\)\s+var\(--ease-out\)/,
+            );
+            assert.match(css, /\[data-frameless-overlay\]/);
+            assert.doesNotMatch(css, /\.artifact-inline-/);
+            assert.doesNotMatch(css, /top:\s*100%/);
+            assert.match(
+                ruleBody(css, ".tool-frameless-stage:not(:has([data-frameless-overlay]))"),
+                /flex-direction:\s*row/,
+            );
         });
 
         it("floats the right-side drawers as DESIGN.md logic-drawers", () => {

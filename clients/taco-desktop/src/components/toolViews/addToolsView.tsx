@@ -1,5 +1,6 @@
 import { useT } from "../../i18n/useI18n";
 import type { UiToolCall } from "../../lib/chat/chatUtils";
+import { fallbackInlineText } from "./_util";
 import { type ToolViewProps, type ToolViewTone, toolViews } from "./registry";
 
 interface AddToolsDetailsView {
@@ -56,27 +57,19 @@ function AddToolsInlineView({ tool }: ToolViewProps) {
     const { t } = useT();
     const requested = requestedNames(tool);
     if (tool.status === "running") {
-        return (
-            <span className="tool-inline-addtools">
-                {requested.length > 0
-                    ? t("activity.addToolsRunning", { names: requested.join(", ") })
-                    : tool.name}
-            </span>
-        );
+        const text =
+            requested.length > 0
+                ? t("activity.addToolsRunning", { names: requested.join(", ") })
+                : tool.name;
+        return <span title={text}>{text}</span>;
     }
 
     const d = readAddToolsDetails(tool.details);
     if (!d || d.issueNames.length === 0) {
         const names =
             requested.join(", ") || [...(d?.added ?? []), ...(d?.skipped ?? [])].join(", ");
-        const text = names
-            ? t("activity.addToolsLoaded", { names })
-            : (tool.resultText ?? tool.name);
-        return (
-            <span className="tool-inline-addtools" title={text}>
-                {text}
-            </span>
-        );
+        const text = names ? t("activity.addToolsLoaded", { names }) : fallbackInlineText(tool);
+        return <span title={text}>{text}</span>;
     }
 
     const failedNames = d.issueNames.join(", ");
@@ -85,11 +78,7 @@ function AddToolsInlineView({ tool }: ToolViewProps) {
         okCount === 0
             ? t("activity.addToolsAllFailed", { names: failedNames })
             : t("activity.addToolsPartial", { names: failedNames });
-    return (
-        <span className="tool-inline-addtools" title={text}>
-            {text}
-        </span>
-    );
+    return <span title={text}>{text}</span>;
 }
 
 toolViews.addTools = { presentation: "inline", body: AddToolsInlineView, tone: addToolsTone };

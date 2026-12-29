@@ -1,15 +1,16 @@
 /* chatToolCard.css — generic tool card (running/error/ok states, head, result, permission). */
 
 .tool-card {
-    margin-top: 0.4rem;
-    padding: 0.5rem 0.6rem;
+    margin-top: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-2-5);
     /* Flat card: no outline at all. The tonal-2 step above the assistant
        bubble's tonal surface is what separates the card, and a hairline on
        every card turned a long tool stream into a stack of frames. */
     border: none;
-    border-radius: var(--r-md);
+    border-radius: var(--r-sm);
     background: var(--bg-tonal-2);
     font-size: 0.85em;
+    line-height: var(--leading-compact);
     /* Same flex-shrink guard as `.message` — without min-width: 0 the wide
        `<pre>` inside .tool-card-result can push the tool card (and with it,
        the whole assistant message) wider than the chat pane. */
@@ -22,7 +23,8 @@
 .tool-card-head {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-1-5);
+    line-height: var(--leading-tight);
     font-weight: var(--weight-medium);
 }
 .tool-card-icon {
@@ -65,8 +67,8 @@
    Shiki-highlighted, so this is the container and the inner <pre> is shiki's;
    the plain-text fallback renders as this element itself being the <pre>. */
 .tool-card-raw {
-    margin: 0.3rem 0 0 1.4rem;
-    padding: 0.3rem 0.5rem;
+    margin: var(--space-1) 0 0;
+    padding: var(--space-1) var(--space-2);
     /* One step back down to the surface: the block sits inside a tonal card,
        so it needs the lighter step, not a second frame. */
     background: var(--bg-surface);
@@ -91,8 +93,8 @@
     overflow-wrap: anywhere;
 }
 .tool-card-result {
-    margin: 0.3rem 0 0 1.4rem;
-    padding: 0.3rem 0.5rem;
+    margin: var(--space-1) 0 0;
+    padding: var(--space-1) var(--space-2);
     background: var(--bg-surface);
     border: none;
     border-radius: var(--r-xs);
@@ -142,7 +144,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    color: var(--text-primary);
+    color: var(--danger);
 }
 .tool-frameless-error .tool-card-icon {
     color: var(--danger);
@@ -169,39 +171,36 @@
     box-shadow: var(--shadow-pill);
     line-height: 1;
     opacity: 0;
-    visibility: hidden;
     pointer-events: none;
-    transition:
-        opacity var(--duration-hover) var(--ease-out),
-        visibility var(--duration-hover);
+    transition: opacity var(--duration-hover) var(--ease-out);
 }
-/* Non-previewable artifacts and collapsed inline previews only have the header
-   row (whose right side holds Save / Details / Open): place the bar outside in
-   the outer flow below that row so it never overlaps those buttons. */
-.tool-frameless-stage:not(
-        :has(
-            .artifact-inline-image-btn,
-            .artifact-inline-frame-wrap,
-            .artifact-inline-md-wrap,
-            .artifact-inline-csv-wrap
-        )
-    )
-    .tool-hover-bar {
+/* Frameless bodies without an overlayable preview surface (e.g. header-only or
+   collapsed artifacts) dock the bar to the right of the body in the same row:
+   no blank row underneath, no overflow onto the next card, and no shift on
+   hover or pin. */
+.tool-frameless-stage:not(:has([data-frameless-overlay])) {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--space-1-5);
+}
+.tool-frameless-stage:not(:has([data-frameless-overlay])) > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+.tool-frameless-stage:not(:has([data-frameless-overlay])) .tool-hover-bar {
     position: static;
-    align-self: flex-end;
+    flex-shrink: 0;
     margin-top: var(--space-1);
 }
 .tool-presentation-frameless:hover .tool-hover-bar,
 .tool-presentation-frameless:focus-within .tool-hover-bar,
 .tool-hover-bar.tool-hover-bar--pinned {
     opacity: 1;
-    visibility: visible;
     pointer-events: auto;
 }
 @media (hover: none) {
     .tool-hover-bar {
         opacity: 1;
-        visibility: visible;
         pointer-events: auto;
     }
 }

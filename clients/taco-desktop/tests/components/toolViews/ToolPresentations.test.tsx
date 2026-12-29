@@ -121,6 +121,7 @@ describe("ToolCardShell frameless presentation", () => {
         const root = container.querySelector(".tool-presentation-frameless") as HTMLElement;
         assert.equal(root.getAttribute("aria-busy"), "true");
         assert.ok(container.querySelector(".tool-frameless-status"));
+        assert.ok(container.querySelector(".tool-card-icon .spin"));
         assert.equal(container.querySelector(".artifact-card"), null);
         assert.ok(screen.getByText("publishArtifact"));
 
@@ -147,7 +148,9 @@ describe("ToolCardShell frameless presentation", () => {
             true,
         );
         assert.equal(alert.textContent?.includes("second detail line"), false);
+        assert.equal(alert.querySelector("button"), null);
         assert.equal(alert.closest(".tool-hover-bar"), null);
+        assert.equal(container.querySelector(".tool-card-icon .spin"), null);
         assert.equal(container.querySelector(".artifact-card"), null);
         assert.equal(container.querySelector(".tool-details-panel"), null);
 
@@ -197,6 +200,52 @@ describe("ToolCardShell frameless presentation", () => {
             ),
         );
         assert.ok(screen.getByRole("button", { name: "artifact.expand" }));
+        assert.equal(
+            container.querySelector(".artifact-card")?.hasAttribute("data-frameless-overlay"),
+            false,
+        );
+    });
+
+    it("marks the artifact card as an overlay surface only when an inline preview is rendered", async () => {
+        const imageArtifact: ArtifactSummary = {
+            ...artifact,
+            name: "plot.png",
+            title: "Plot",
+            mimeType: "image/png",
+        };
+        const artifactInspect = vi.fn(async () => ({
+            artifact: imageArtifact,
+            delivery: "confirmed" as const,
+            localEntryPath: "/workspace/out/plot.png",
+            preview: { kind: "image" as const, mimeType: "image/png", data: "Zm9v" },
+        }));
+        const { container } = render(
+            <ArtifactViewContext.Provider
+                value={{
+                    cwd: "/workspace",
+                    sid: "session",
+                    client: {
+                        artifactInspect,
+                        artifactRead: vi.fn(),
+                        getServerCapabilities: () => undefined,
+                    },
+                }}
+            >
+                <ToolCardShell
+                    tool={call({
+                        args: { path: "out/plot.png" },
+                        details: { artifact: imageArtifact },
+                    })}
+                />
+            </ArtifactViewContext.Provider>,
+        );
+
+        await waitFor(() =>
+            assert.equal(
+                container.querySelector(".artifact-card")?.getAttribute("data-frameless-overlay"),
+                "true",
+            ),
+        );
     });
 });
 
@@ -226,6 +275,7 @@ describe("ToolCardShell inline presentation (addTools)", () => {
 
         assert.ok(container.querySelector(".tool-presentation-inline"));
         assert.equal(container.querySelector(".tool-card-head"), null);
+        assert.equal(container.querySelector(".tool-card-icon .spin"), null);
         assert.equal(
             container.querySelector(".tool-inline-content")?.textContent,
             "activity.addToolsLoaded(pdfMerge, configGet)",
@@ -302,6 +352,10 @@ describe("ToolCardShell inline presentation (addTools)", () => {
             container.querySelector(".tool-inline-content")?.textContent,
             "activity.addToolsRunning(pdfMerge, configGet)",
         );
+        assert.equal(
+            container.querySelector(".tool-inline-content > span")?.getAttribute("title"),
+            "activity.addToolsRunning(pdfMerge, configGet)",
+        );
 
         cleanup();
         const settled = render(
@@ -330,9 +384,25 @@ describe("ToolCardShell inline presentation (addTools)", () => {
                 )}
             />,
         );
-        assert.ok(screen.getByRole("alert").textContent?.includes("deferred registry unavailable"));
-        assert.equal(screen.getByRole("alert").textContent?.includes("stack"), false);
+        const alert = screen.getByRole("alert");
+        assert.ok(alert.textContent?.includes("deferred registry unavailable"));
+        assert.equal(alert.textContent?.includes("stack"), false);
+        assert.equal(alert.getAttribute("title"), "deferred registry unavailable");
         assert.equal(container.querySelector(".tool-presentation-inline--danger"), null);
+    });
+
+    it("falls back to the tool name when addTools has no names and empty resultText", () => {
+        const { container } = render(
+            <ToolCardShell
+                tool={call({
+                    name: "addTools",
+                    args: {},
+                    details: {},
+                    resultText: "",
+                })}
+            />,
+        );
+        assert.equal(container.querySelector(".tool-inline-content")?.textContent, "addTools");
     });
 });
 

@@ -237,6 +237,7 @@
     --weight-semibold: 600;
     --weight-title: 600;
     --leading-tight: 1.3;
+    --leading-compact: 1.4;
     --leading-normal: 1.5;
     --leading-relaxed: 1.65;
     --control-height-xs: 1.25rem;
@@ -246,6 +247,11 @@
     --reading-width: 42rem;
     --terminal-bg: #181d23;
     --terminal-fg: #d8dee9;
+    /* Semantic & focus accents for always-dark surfaces (--terminal-bg in both themes). */
+    --terminal-ok: #7ac689;
+    --terminal-danger: #eb7671;
+    --terminal-focus-ring: #db8f6c;
+    --terminal-focus-outline: var(--focus-outline-width) solid var(--terminal-focus-ring);
     --fg-streaming: #e8ecf2;
     --qr-bg: #ffffff;
     --qr-hint-fg: #57606a;

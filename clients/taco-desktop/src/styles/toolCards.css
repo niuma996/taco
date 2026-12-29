@@ -78,8 +78,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin-top: 0.3rem;
-    margin-left: 1.4rem;
+    margin-top: var(--space-1);
 }
 .tool-card-read-status {
     flex: 1;
@@ -88,8 +87,7 @@
     font-size: 0.9em;
 }
 .tool-card-read-pending {
-    margin-top: 0.3rem;
-    margin-left: 1.4rem;
+    margin-top: var(--space-1);
     color: var(--text-muted);
     font-size: 0.9em;
 }
@@ -278,19 +276,6 @@
 
 .artifact-card .tool-card-read {
     flex-wrap: wrap;
-    /* Artifact rows align with their own preview edge and enclosing card
-       content, not with the old status-icon column (breaks planExit alignment). */
-    margin-left: 0;
-}
-
-.artifact-card .artifact-inline-error,
-.artifact-card .artifact-inline-image-btn,
-.artifact-card .artifact-inline-state {
-    margin-left: 0;
-}
-
-.artifact-card .artifact-inline-image-btn {
-    max-width: 100%;
 }
 
 .artifact-card-actions {
@@ -306,7 +291,7 @@
 }
 
 .artifact-inline-error {
-    margin: var(--space-1) 0 0 1.4rem;
+    margin: var(--space-1) 0 0;
     font-size: var(--text-xs);
     color: var(--danger);
 }
@@ -323,12 +308,11 @@
 .artifact-inline-image-btn {
     display: block;
     padding: 0;
-    margin-top: 0.5rem;
-    margin-left: 1.4rem;
+    margin-top: var(--space-2);
     border: none;
     background: transparent;
     cursor: zoom-in;
-    max-width: calc(100% - 1.4rem);
+    max-width: 100%;
 }
 
 .artifact-inline-image {
@@ -643,7 +627,7 @@
 
 /* Inline artifact load failure shown in place (e.g. expired snapshot), outside the modal. */
 .artifact-inline-state {
-    margin: var(--space-2) 0 0 1.4rem;
+    margin: var(--space-2) 0 0;
     font-size: var(--text-xs);
     color: var(--text-muted);
 }

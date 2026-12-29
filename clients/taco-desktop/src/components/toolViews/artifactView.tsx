@@ -341,9 +341,19 @@ export function ArtifactCard({
         displayKind === "markdown" ||
         displayKind === "csv";
     const wideModal = isRichInline;
+    const hasInlinePreview =
+        Boolean(image) ||
+        (!collapsed &&
+            (htmlUrl !== undefined ||
+                htmlDoc !== undefined ||
+                markdownText !== undefined ||
+                csvText !== undefined));
 
     return (
-        <div className="artifact-card">
+        <div
+            className="artifact-card"
+            data-frameless-overlay={hasInlinePreview ? "true" : undefined}
+        >
             <div className="tool-card-read">
                 <Icon size={14} aria-hidden="true" />
                 <span className="artifact-name" title={label}>

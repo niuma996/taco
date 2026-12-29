@@ -9,7 +9,7 @@ import { type ReactNode, useState } from "react";
 import { useT } from "../i18n/useI18n";
 import type { UiToolCall } from "../lib/chat/chatUtils";
 import { HighlightedCode } from "./HighlightedCode";
-import { truncate } from "./toolViews/_util";
+import { firstNonEmptyLine, truncate } from "./toolViews/_util";
 import { DefaultToolBody, defaultSummary } from "./toolViews/defaults";
 import { resolveToolView, type ToolViewTone } from "./toolViews/registry";
 import { IconButton } from "./ui/IconButton";
@@ -40,18 +40,54 @@ function statusIconIndex(isRunning: boolean, isError: boolean, tone: ToolViewTon
     return 1;
 }
 
-function NonCardStatusIcon({ active }: { active: number }) {
+/* Status icons cross-fade via IconSwap; the spinner rotates only when active
+   so hidden icons never keep burning frames. */
+function StatusIcon({ active }: { active: number }) {
     return (
         <IconSwap
             className="tool-card-icon"
             icons={[
-                <LoaderCircle size={14} key="running" aria-hidden="true" className="spin" />,
+                <LoaderCircle
+                    size={14}
+                    key="running"
+                    aria-hidden="true"
+                    className={active === 0 ? "spin" : undefined}
+                />,
                 <CircleCheck size={14} key="ok" aria-hidden="true" />,
                 <CircleX size={14} key="error" aria-hidden="true" />,
                 <TriangleAlert size={14} key="warning" aria-hidden="true" />,
             ]}
             active={active}
         />
+    );
+}
+
+function DetailsToggleButton({
+    open,
+    onToggle,
+    label,
+    className,
+}: {
+    open: boolean;
+    onToggle: () => void;
+    label: string;
+    className: string;
+}) {
+    return (
+        <IconButton
+            size="sm"
+            className={className}
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-label={label}
+            title={label}
+        >
+            <ChevronRight
+                size={12}
+                aria-hidden="true"
+                className={`tool-card-raw-chevron ${open ? "tool-card-raw-chevron--open" : ""}`}
+            />
+        </IconButton>
     );
 }
 
@@ -80,20 +116,12 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
         const hasResult = Boolean(tool.resultText);
         const hasDetails = hasRawArgs || hasResult;
         const inspectToggle = hasDetails ? (
-            <IconButton
-                size="sm"
+            <DetailsToggleButton
+                open={rawOpen}
+                onToggle={() => setRawOpen((v) => !v)}
+                label={t("activity.toolDetails")}
                 className="tool-details-toggle"
-                onClick={() => setRawOpen((v) => !v)}
-                aria-expanded={rawOpen}
-                aria-label={t("activity.toolDetails")}
-                title={t("activity.toolDetails")}
-            >
-                <ChevronRight
-                    size={12}
-                    aria-hidden="true"
-                    className={`tool-card-raw-chevron ${rawOpen ? "tool-card-raw-chevron--open" : ""}`}
-                />
-            </IconButton>
+            />
         ) : null;
         const detailsPanel =
             rawOpen && hasDetails ? (
@@ -120,10 +148,7 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                     )}
                 </div>
             ) : null;
-        const firstErrorLine = tool.resultText
-            ?.split("\n")
-            .find((line) => line.trim().length > 0)
-            ?.trim();
+        const firstErrorLine = firstNonEmptyLine(tool.resultText);
         const errorHeadline = firstErrorLine
             ? truncate(firstErrorLine, 120)
             : t("activity.toolInterrupted");
@@ -140,7 +165,7 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                     {isRunning ? (
                         <>
                             <div className="tool-frameless-status">
-                                <NonCardStatusIcon active={iconIndex} />
+                                <StatusIcon active={iconIndex} />
                                 <span className="tool-frameless-status-name">{tool.name}</span>
                                 {inspectToggle}
                             </div>
@@ -148,9 +173,11 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                         </>
                     ) : isError ? (
                         <>
-                            <div className="tool-frameless-error" role="alert">
-                                <NonCardStatusIcon active={iconIndex} />
-                                <span className="tool-frameless-error-text">{errorHeadline}</span>
+                            <div className="tool-frameless-error">
+                                <StatusIcon active={iconIndex} />
+                                <span className="tool-frameless-error-text" role="alert">
+                                    {errorHeadline}
+                                </span>
                                 {inspectToggle}
                             </div>
                             {detailsPanel}
@@ -164,7 +191,7 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                                         rawOpen ? " tool-hover-bar--pinned" : ""
                                     }`}
                                 >
-                                    <NonCardStatusIcon active={iconIndex} />
+                                    <StatusIcon active={iconIndex} />
                                     <span className="tool-hover-bar-name">{tool.name}</span>
                                     {inspectToggle}
                                 </div>
@@ -189,10 +216,14 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
                 aria-busy={isRunning}
             >
                 <div className="tool-inline-row">
-                    <NonCardStatusIcon active={iconIndex} />
+                    <StatusIcon active={iconIndex} />
                     <div className="tool-inline-content">
                         {isError ? (
-                            <span className="tool-inline-error-text" role="alert">
+                            <span
+                                className="tool-inline-error-text"
+                                role="alert"
+                                title={errorHeadline}
+                            >
                                 {errorHeadline}
                             </span>
                         ) : (
@@ -212,42 +243,16 @@ export function ToolCardShell({ tool, children }: ToolCardShellProps) {
     return (
         <div className={statusClass} data-tool-id={tool.id} aria-busy={isRunning}>
             <div className="tool-card-head">
-                {/* The three status icons cross-fade. The spinner carries its
-                    rotation only while it is the visible one — a spinner left
-                    running behind a faded-out icon would keep burning frames. */}
-                <IconSwap
-                    className="tool-card-icon"
-                    icons={[
-                        <LoaderCircle
-                            size={14}
-                            key="running"
-                            aria-hidden="true"
-                            className="spin"
-                        />,
-                        <CircleCheck size={14} key="ok" aria-hidden="true" />,
-                        <CircleX size={14} key="error" aria-hidden="true" />,
-                    ]}
-                    active={isRunning ? 0 : isError ? 2 : 1}
-                />
+                <StatusIcon active={statusIconIndex(isRunning, isError, "default")} />
                 <span className="tool-card-name">{tool.name}</span>
                 {summary && <span className="tool-card-summary">{summary}</span>}
                 {hasRawArgs && (
-                    <IconButton
-                        size="sm"
+                    <DetailsToggleButton
+                        open={rawOpen}
+                        onToggle={() => setRawOpen((v) => !v)}
+                        label={t("activity.toolRawArgs")}
                         className="tool-card-raw-toggle"
-                        onClick={() => setRawOpen((v) => !v)}
-                        aria-expanded={rawOpen}
-                        aria-label={t("activity.toolRawArgs")}
-                        title={t("activity.toolRawArgs")}
-                    >
-                        <ChevronRight
-                            size={12}
-                            aria-hidden="true"
-                            className={`tool-card-raw-chevron ${
-                                rawOpen ? "tool-card-raw-chevron--open" : ""
-                            }`}
-                        />
-                    </IconButton>
+                    />
                 )}
             </div>
             {rawOpen && hasRawArgs && (
