@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import {
     createWorkspacePermissionBroker,
     createWorkspacePromptAssembly,
     createWorkspaceToolContext,
+    probeGitEnvironmentAsync,
     registerExtensionTooling,
 } from "../../src/runtime/workspaceAssembly.ts";
 import type { TacoSkill } from "../../src/skills/tacoSkill.ts";
@@ -268,5 +270,58 @@ describe("workspaceAssembly", () => {
             }),
             store,
         );
+    });
+
+    it("probes Git asynchronously and honors pre-probed gitEnvironment snapshots", async () => {
+        const plain = await mkdtemp(join(tmpdir(), "taco-no-git-"));
+        const repo = await mkdtemp(join(tmpdir(), "taco-with-git-"));
+        try {
+            const plainInfo = await probeGitEnvironmentAsync(plain);
+            assert.equal(plainInfo.isGitRepository, false);
+
+            execFileSync("git", ["-C", repo, "init", "--initial-branch=main"], { stdio: "pipe" });
+            execFileSync(
+                "git",
+                [
+                    "-C",
+                    repo,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@local",
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    "init",
+                ],
+                { stdio: "pipe" },
+            );
+            const repoInfo = await probeGitEnvironmentAsync(repo);
+            assert.equal(repoInfo.isGitRepository, true);
+            assert.equal(repoInfo.currentBranch, "main");
+
+            const assembly = createWorkspacePromptAssembly({
+                executionCwd: plain,
+                projectRoot: plain,
+                isIm: false,
+                productName: "Taco",
+                hideWorkspacePath: false,
+                gitEnvironment: {
+                    isGitRepository: true,
+                    currentBranch: "feat/async",
+                    defaultBranch: "main",
+                },
+                getTools: () => [],
+                getWorktreeAvailable: () => false,
+                getAgentCatalog: () => [],
+                getDeferredToolCatalog: () => [],
+            });
+            assert.equal(assembly.environmentContext.isGitRepository, true);
+            assert.equal(assembly.environmentContext.currentBranch, "feat/async");
+            assert.equal(assembly.environmentContext.defaultBranch, "main");
+        } finally {
+            await rm(plain, { recursive: true, force: true });
+            await rm(repo, { recursive: true, force: true });
+        }
     });
 });

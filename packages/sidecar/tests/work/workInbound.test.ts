@@ -588,3 +588,54 @@ it("keeps an accepted self-fire's eventual execution failure visible in Work", a
     });
     assert.equal(repeated.status, "failed");
 });
+
+it("reference-counts ownsInboundReply across concurrent inbound works on the same session", async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "work-owner-refcount-"));
+    const service = new WorkService({
+        root: join(root, "work"),
+        instanceId: "i1",
+        channels: { sendText: async () => ({ kind: "confirmed" }), maxMessageLength: () => 1000 },
+        resolveRoute: () => undefined,
+    });
+    t.after(async () => {
+        service.stop();
+        await rm(root, { recursive: true, force: true });
+    });
+    const deliverTo = { channelId: "wechat", peerId: "u1", chatId: "u1", bindingId: "b1" };
+    const first = await service.controller.startInbound({
+        sourceEventId: "in:rc-1",
+        title: "First",
+        workspace: "im://wechat/u1/u1",
+        sessionId: "s1",
+        sourceMemberIds: ["m1"],
+        deliverTo,
+        queueId: "q-1",
+        operation: { lane: "main", operationId: "op-1" } as never,
+    });
+    await service.controller.startInbound({
+        sourceEventId: "in:rc-2",
+        title: "Second",
+        workspace: "im://wechat/u1/u1",
+        sessionId: "s1",
+        sourceMemberIds: ["m2"],
+        deliverTo,
+        queueId: "q-2",
+        operation: { lane: "main", operationId: "op-2" } as never,
+    });
+    await service.start();
+    assert.equal(service.ownsInboundReply("im://wechat/u1/u1", "s1"), true);
+    assert.equal(service.ownsInboundReply("im://wechat/u1/u1", "other"), false);
+
+    // Calling stop clears both owner and refcount maps.
+    service.stop();
+    assert.equal(service.ownsInboundReply("im://wechat/u1/u1", "s1"), false);
+    // Re-running start restores only still-active works; settling one keeps the second owned.
+    await service.controller.settle({
+        workId: first.workId,
+        outcome: "completed",
+        resultText: "done",
+        parentWillReply: false,
+    });
+    await service.start();
+    assert.equal(service.ownsInboundReply("im://wechat/u1/u1", "s1"), true);
+});

@@ -345,6 +345,29 @@ export function resolveToolchainCacheRoots(
     return [];
 }
 
+const COMMAND_ON_PATH_TTL_MS = 30_000;
+const COMMAND_ON_PATH_MAX_ENTRIES = 64;
+const commandOnPathCache = new Map<string, { value: boolean; expiresAt: number }>();
+
+function cachedCommandOnPath(bin: string): boolean {
+    const key = `${process.env.PATH ?? ""}\0${bin}`;
+    const now = Date.now();
+    const hit = commandOnPathCache.get(key);
+    if (hit && hit.expiresAt > now) return hit.value;
+    if (commandOnPathCache.size >= COMMAND_ON_PATH_MAX_ENTRIES) {
+        for (const [entryKey, entry] of commandOnPathCache) {
+            if (entry.expiresAt <= now) commandOnPathCache.delete(entryKey);
+        }
+        if (commandOnPathCache.size >= COMMAND_ON_PATH_MAX_ENTRIES) {
+            const oldestKey = commandOnPathCache.keys().next().value;
+            if (oldestKey !== undefined) commandOnPathCache.delete(oldestKey);
+        }
+    }
+    const value = commandOnPath(bin);
+    commandOnPathCache.set(key, { value, expiresAt: now + COMMAND_ON_PATH_TTL_MS });
+    return value;
+}
+
 /**
  * Linux cache directories to create (`0o700`) before `bwrap` bind-mounting.
  * Always ensures `~/.cache`; ecosystem-specific caches are created only when
@@ -357,12 +380,13 @@ export function resolveLinuxEnsureCacheDirs(
 ): string[] {
     if (!isSafeSandboxPath(userHome)) return [];
     const out = new Set<string>([join(userHome, ".cache")]);
+    const useGlobalCache = hasCommand === commandOnPath;
     const binCache = new Map<string, boolean>();
     const isInstalled = (bin: string | undefined): boolean => {
         if (!bin) return false;
         let hit = binCache.get(bin);
         if (hit === undefined) {
-            hit = hasCommand(bin);
+            hit = useGlobalCache ? cachedCommandOnPath(bin) : hasCommand(bin);
             binCache.set(bin, hit);
         }
         return hit;

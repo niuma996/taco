@@ -117,26 +117,49 @@ async function readRunTimes(
     });
 }
 
-async function getPersistedSessionKind(
+async function readSessionSnapshotFacts(
     workspace: WorkspaceRuntime,
-    sessionId: AttachParams["sessionId"],
-): Promise<"main" | "subagent"> {
-    const sessions = await workspace.listSessions();
-    const meta = sessions.find((m) => m.id === sessionId);
-    if (!meta) return "main";
-    // The kind is a taco fact in the session's value store; pi 0.85 removed the
-    // free-form metadata bag that used to carry it. An unreadable session is
-    // treated as "main" rather than failing the request.
-    const facts = await workspace.getSessionFacts(meta.id as SessionId).catch(() => undefined);
-    return facts?.kind === "subagent" ? "subagent" : "main";
+    sessionId: SessionId,
+): Promise<{
+    readonly sessionKind: "main" | "subagent";
+    readonly allowedSenders: ReadonlySet<string>;
+}> {
+    // The kind and inherited senders both live in the session's fact store;
+    // reading once avoids both an extra listSessions() scan and a duplicate IO read.
+    const facts = await workspace.getSessionFacts?.(sessionId).catch(() => undefined);
+    return {
+        sessionKind: facts?.kind === "subagent" ? "subagent" : "main",
+        allowedSenders: new Set<string>([sessionId, ...(facts?.inheritedSessionIds ?? [])]),
+    };
 }
 
 async function readAllowedChatSenders(
     workspace: WorkspaceRuntime,
     sessionId: SessionId,
 ): Promise<ReadonlySet<string>> {
-    const facts = (await workspace.getSessionFacts?.(sessionId).catch(() => undefined)) ?? {};
-    return new Set<string>([sessionId, ...(facts.inheritedSessionIds ?? [])]);
+    return (await readSessionSnapshotFacts(workspace, sessionId)).allowedSenders;
+}
+
+type LaneSnapshot = Awaited<ReturnType<AttachedSession["watchSnapshot"]>>["snapshot"];
+
+function shallowCopyLaneSnapshot(snapshot: LaneSnapshot): LaneSnapshot {
+    // Avoid deep structuredClone on multi-MB transcripts containing base64 images;
+    // copying the container arrays protects iteration until beforeSeq === afterSeq verifies stability.
+    return {
+        ...snapshot,
+        transcript: [...snapshot.transcript],
+        queues: [...snapshot.queues],
+        ...(snapshot.operation
+            ? {
+                  operation: {
+                      ...snapshot.operation,
+                      ...(snapshot.operation.runningTools
+                          ? { runningTools: [...snapshot.operation.runningTools] }
+                          : {}),
+                  },
+              }
+            : {}),
+    };
 }
 
 export function registerSessionReadHandlers(): void {
@@ -170,10 +193,10 @@ export function registerSessionReadHandlers(): void {
     });
 
     registerMethod("sessionSnapshotGet", true, async ({ workspace, params, server }) => {
-        const [sessionKind, allowedSenders] = await Promise.all([
-            getPersistedSessionKind(workspace, params.sessionId),
-            readAllowedChatSenders(workspace, params.sessionId),
-        ]);
+        const { sessionKind, allowedSenders } = await readSessionSnapshotFacts(
+            workspace,
+            params.sessionId,
+        );
         // Same restart-window reasoning as sessionEventsGet: lastSeq feeds
         // snapshotSeq, so the ring must know about the disk tail first or
         // the client would adopt snapshotSeq=0 and re-recover on every push.
@@ -191,7 +214,7 @@ export function registerSessionReadHandlers(): void {
                 watch?.start(() => {
                     changed = true;
                 });
-                const source = watch ? structuredClone(watch.snapshot) : undefined;
+                const source = watch ? shallowCopyLaneSnapshot(watch.snapshot) : undefined;
                 // Lane snapshots stop at the latest compaction. Keep the
                 // existing full-history contract when that boundary is present.
                 const historySource =

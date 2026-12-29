@@ -153,6 +153,7 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
     private readonly queue?: WorkQueue;
     private readonly queueWorkCallbacks = new Map<string, (workId: string) => void>();
     private readonly inboundReplyOwners = new Map<string, string>();
+    private readonly inboundReplyOwnerCounts = new Map<string, number>();
 
     constructor(private readonly options: WorkServiceOptions) {
         const clock = options.clock ?? systemClock;
@@ -241,10 +242,7 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
                     attemptId: work.attempt.attemptId,
                 };
                 if (entry.kind === "inbound")
-                    this.inboundReplyOwners.set(
-                        work.workId,
-                        this.replyOwner(entry.workspace, entry.sessionId),
-                    );
+                    this.trackInboundReplyOwner(work.workId, entry.workspace, entry.sessionId);
                 this.queueWorkCallbacks.get(entry.queueId)?.(work.workId);
                 this.queueWorkCallbacks.delete(entry.queueId);
                 return handle;
@@ -294,7 +292,7 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
                     deliver: entry.kind === "inbound",
                     parentWillReply: false,
                 });
-                if (entry.kind === "inbound") this.inboundReplyOwners.delete(entry.work.workId);
+                if (entry.kind === "inbound") this.untrackInboundReplyOwner(entry.work.workId);
             },
             cancel: async (entry) => {
                 if (entry.work)
@@ -308,11 +306,27 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
         return JSON.stringify([workspace, sessionId]);
     }
 
+    private trackInboundReplyOwner(workId: string, workspace: string, sessionId: string): void {
+        const owner = this.replyOwner(workspace, sessionId);
+        const previous = this.inboundReplyOwners.get(workId);
+        if (previous === owner) return;
+        if (previous !== undefined) this.untrackInboundReplyOwner(workId);
+        this.inboundReplyOwners.set(workId, owner);
+        this.inboundReplyOwnerCounts.set(owner, (this.inboundReplyOwnerCounts.get(owner) ?? 0) + 1);
+    }
+
+    private untrackInboundReplyOwner(workId: string): void {
+        const owner = this.inboundReplyOwners.get(workId);
+        if (owner === undefined) return;
+        this.inboundReplyOwners.delete(workId);
+        const nextCount = (this.inboundReplyOwnerCounts.get(owner) ?? 1) - 1;
+        if (nextCount > 0) this.inboundReplyOwnerCounts.set(owner, nextCount);
+        else this.inboundReplyOwnerCounts.delete(owner);
+    }
+
     /** Used by the IM push sink only; desktop and session logs still receive every event. */
     ownsInboundReply(workspace: string, sessionId: string): boolean {
-        return [...this.inboundReplyOwners.values()].includes(
-            this.replyOwner(workspace, sessionId),
-        );
+        return (this.inboundReplyOwnerCounts.get(this.replyOwner(workspace, sessionId)) ?? 0) > 0;
     }
 
     private async recoverExecution(): Promise<Set<string>> {
@@ -327,10 +341,7 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
         await this.store.cleanupDeleted();
         for (const work of await this.store.list())
             if (work.kind === "inbound" && !isTerminal(work.status) && work.workspace)
-                this.inboundReplyOwners.set(
-                    work.workId,
-                    this.replyOwner(work.workspace, work.parentSessionId),
-                );
+                this.trackInboundReplyOwner(work.workId, work.workspace, work.parentSessionId);
         try {
             const deferred = await this.recoverExecution();
             const { interrupted, pruned } = await this.controller.reconcile(deferred);
@@ -365,6 +376,8 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
         this.deliverer.stop();
         this.permissions.clear();
         this.launchAttempts.clear();
+        this.inboundReplyOwners.clear();
+        this.inboundReplyOwnerCounts.clear();
     }
 
     async queueScheduled(
@@ -634,7 +647,7 @@ export class WorkService implements BackgroundWorkHooks, ScheduledWorkHooks, Wor
             for (const before of tracked) {
                 const after = await this.store.get(before.workId);
                 if (before.kind === "inbound" && after && isTerminal(after.status))
-                    this.inboundReplyOwners.delete(before.workId);
+                    this.untrackInboundReplyOwner(before.workId);
             }
         }
     }

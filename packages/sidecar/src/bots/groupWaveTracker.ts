@@ -14,7 +14,7 @@ export interface GroupWaveTrackerOptions {
     readonly now?: () => number;
 }
 
-export interface ExternalGroupWaveReply {
+interface ExternalGroupWaveReply {
     readonly msgId: string;
     readonly botId: string;
     readonly botName: string;

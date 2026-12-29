@@ -1,6 +1,7 @@
 /** Construction inputs and dependency composition for WorkspaceRuntime. */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import type {
     BotUnattendedPolicy,
     InstructionsConfig,
@@ -65,6 +66,11 @@ interface WorkspacePromptSnapshots {
     readonly environmentContext: EnvironmentContext;
 }
 
+export type GitEnvironmentSnapshot = Pick<
+    EnvironmentContext,
+    "isGitRepository" | "currentBranch" | "defaultBranch"
+>;
+
 interface PromptSnapshotOptions {
     executionCwd: string;
     projectRoot: string;
@@ -72,6 +78,7 @@ interface PromptSnapshotOptions {
     defaultModel?: Model<Api>;
     systemPrompt?: string;
     extensions?: Readonly<WorkspaceExtensionSet>;
+    gitEnvironment?: GitEnvironmentSnapshot;
 }
 
 /** Capture only inputs whose lifecycle is the workspace, never a hot refresh. */
@@ -105,7 +112,7 @@ function assembleWorkspacePromptSnapshots(
                 : {}),
             platform: process.platform,
             shell: process.platform === "win32" ? "powershell" : (process.env.SHELL ?? "unknown"),
-            ...probeGitEnvironment(options.executionCwd),
+            ...(options.gitEnvironment ?? probeGitEnvironment(options.executionCwd)),
         },
     };
 }
@@ -433,10 +440,37 @@ function isReadOnlyProfile(
     );
 }
 
+const execFileAsync = promisify(execFile);
+
+/** Non-blocking Git probe for workspace startup; unavailable repos never block startup. */
+export async function probeGitEnvironmentAsync(cwd: string): Promise<GitEnvironmentSnapshot> {
+    try {
+        await execFileAsync("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], {
+            encoding: "utf8",
+            timeout: 2000,
+        });
+    } catch {
+        return { isGitRepository: false };
+    }
+    const [currentBranch, defaultBranch] = await Promise.all([
+        execFileAsync("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], {
+            encoding: "utf8",
+            timeout: 2000,
+        })
+            .then(({ stdout }) => stdout.trim())
+            .catch(() => undefined),
+        execFileAsync("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "origin/HEAD"], {
+            encoding: "utf8",
+            timeout: 2000,
+        })
+            .then(({ stdout }) => stdout.trim().replace(/^origin\//, ""))
+            .catch(() => undefined),
+    ]);
+    return { isGitRepository: true, currentBranch, defaultBranch };
+}
+
 /** Git probing is best-effort: an unavailable repository never blocks startup. */
-function probeGitEnvironment(
-    cwd: string,
-): Pick<EnvironmentContext, "isGitRepository" | "currentBranch" | "defaultBranch"> {
+function probeGitEnvironment(cwd: string): GitEnvironmentSnapshot {
     try {
         execFileSync("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"], {
             encoding: "utf8",

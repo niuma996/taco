@@ -31,7 +31,10 @@ import {
     resolveTacoHomeReadOnlyDirs,
     resolveToolchainCacheRoots,
 } from "../../src/sandbox/paths.ts";
-import { resolveWorkspaceSandboxPolicy } from "../../src/sandbox/policyResolver.ts";
+import {
+    createWorkspaceSandboxResolvers,
+    resolveWorkspaceSandboxPolicy,
+} from "../../src/sandbox/policyResolver.ts";
 import { defaultSandboxManager, SandboxManager } from "../../src/sandbox/sandboxManager.ts";
 import {
     buildBwrapArgs,
@@ -1945,5 +1948,44 @@ describe("P0 sandbox boundary regressions", () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
+    });
+
+    it("short-circuits disabled policy resolution and reviewer context without touching workspace paths", async () => {
+        const disabled = resolveWorkspaceSandboxPolicy({
+            cwd: "/nonexistent/sandbox-fast-path",
+            readConfig: () => ({ sandbox: { enabled: false } }),
+        });
+        assert.equal(disabled.enabled, false);
+        assert.deepEqual(disabled.writableRoots, []);
+        assert.deepEqual(disabled.denyReadFiles, []);
+
+        let statusCalls = 0;
+        const manager = {
+            getStatus: async () => {
+                statusCalls++;
+                return { available: true, backend: "seatbelt", isolationLevel: "full" };
+            },
+        } as unknown as SandboxManager;
+        let associatedCalls = 0;
+        const resolvers = createWorkspaceSandboxResolvers({
+            executionCwd: "/nonexistent/sandbox-fast-path",
+            workspaceKey: "/nonexistent/sandbox-fast-path",
+            getAssociatedRoots: () => {
+                associatedCalls++;
+                return [];
+            },
+            getSessionKind: () => "main",
+            isIm: false,
+            isBotScope: false,
+            isMasterBot: () => false,
+            isReadOnlyTurn: () => false,
+            isUnattendedTurn: () => false,
+            getImSandboxPolicy: () => ({ network: "deny" }),
+            manager,
+        });
+        const ctx = await resolvers.resolveReviewerContext();
+        assert.equal(ctx.network, "deny");
+        assert.equal(associatedCalls, 0);
+        assert.ok(statusCalls <= 1);
     });
 });

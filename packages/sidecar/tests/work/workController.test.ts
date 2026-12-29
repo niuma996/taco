@@ -853,4 +853,55 @@ describe("work.controller", () => {
             assert.match(text, /model_unavailable/);
         });
     });
+
+    it("creates distinct kinds with shared defaults and deduplicates repeated start* calls", async () => {
+        const { controller } = rig();
+        const s1 = await controller.startScheduled({
+            sourceEventId: "sched:1",
+            jobId: "job-1",
+            title: "Daily",
+            workspace: "/ws",
+            sessionId: "sess-1",
+            queueId: "q-1",
+        });
+        const s2 = await controller.startScheduled({
+            sourceEventId: "sched:1",
+            jobId: "job-1",
+            title: "Daily",
+            workspace: "/ws",
+            sessionId: "sess-1",
+            queueId: "q-1",
+        });
+        assert.equal(s1.kind, "scheduled");
+        assert.equal(s1.workId, s2.workId);
+
+        const inbound = await controller.startInbound({
+            sourceEventId: "in:1",
+            title: "IM",
+            workspace: "im://wechat/u/u",
+            sessionId: "sess-2",
+            sourceMemberIds: ["m1"],
+            deliverTo: route,
+            queueId: "q-2",
+            operation: { lane: "main", operationId: "op-1" } as never,
+        });
+        assert.equal(inbound.kind, "inbound");
+        assert.equal(inbound.sourceMemberIds?.[0], "m1");
+
+        const delegation = await controller.startDelegation({
+            sourceEventId: "del:1",
+            title: "Task",
+            workspace: "/ws",
+            sessionId: "sess-3",
+            sourceBotId: "bot-a",
+            worktreeBranch: "worktree/a",
+        });
+        assert.equal(delegation.kind, "delegation");
+        assert.equal(delegation.sourceBotId, "bot-a");
+        assert.equal(delegation.worktreeBranch, "worktree/a");
+
+        const sub = await controller.start(launch(99));
+        assert.equal(sub.kind, "subagent");
+        assert.equal(sub.agentType, "explorer");
+    });
 });

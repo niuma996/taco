@@ -160,153 +160,161 @@ export class WorkController {
         this.readWaitingPreamble = options.readWaitingPreamble;
     }
 
-    /**
-     * Begin tracking a background launch. A repeat of the same source event
-     * returns the existing Work instead of creating a second one.
-     */
+    private async createWorkRecord(params: {
+        readonly kind: WorkRecord["kind"];
+        readonly title: string;
+        readonly sourceEventId: string;
+        readonly workspace?: string;
+        readonly parentSessionId: string;
+        readonly attemptExtras?: Pick<WorkRecord["attempt"], "queueId" | "operation">;
+        readonly fields?: Partial<
+            Pick<
+                WorkRecord,
+                | "jobId"
+                | "sourceMemberIds"
+                | "deliveryTarget"
+                | "maxMessageLength"
+                | "sourceBotId"
+                | "sourceSessionId"
+                | "worktreeBranch"
+                | "childSessionId"
+                | "agentType"
+            >
+        >;
+    }): Promise<{ record: WorkRecord; created: boolean }> {
+        const now = this.now();
+        const workId = workIdForSource(params.sourceEventId, params.workspace);
+        const record: WorkRecord = {
+            schemaVersion: WORK_SCHEMA_VERSION,
+            workId,
+            revision: 0,
+            kind: params.kind,
+            title: params.title,
+            sourceEventId: params.sourceEventId,
+            ...(params.workspace !== undefined ? { workspace: params.workspace } : {}),
+            parentSessionId: params.parentSessionId,
+            ...params.fields,
+            status: "running",
+            ownerInstanceId: this.instanceId,
+            createdAt: now,
+            updatedAt: now,
+            attempt: {
+                attemptId: uuidv7(),
+                startedAt: now,
+                ...params.attemptExtras,
+            },
+        };
+        const result = await this.store.createIfAbsent(record);
+        if (result.created) this.onChange(workId);
+        return result;
+    }
+
     /**
      * Begin tracking one fire of a scheduled job. Carries no delivery target:
      * the turn's own reply reaches an IM peer through the session's channel,
      * so a notice from here would say it twice.
      */
     async startScheduled(args: StartScheduledWorkArgs): Promise<WorkRecord> {
-        const now = this.now();
-        const workId = workIdForSource(args.sourceEventId, args.workspace);
-        const record: WorkRecord = {
-            schemaVersion: WORK_SCHEMA_VERSION,
-            workId,
-            revision: 0,
+        const { record: stored, created } = await this.createWorkRecord({
             kind: "scheduled",
             title: args.title,
             sourceEventId: args.sourceEventId,
             workspace: args.workspace,
             parentSessionId: args.sessionId,
-            jobId: args.jobId,
-            status: "running",
-            ownerInstanceId: this.instanceId,
-            createdAt: now,
-            updatedAt: now,
-            attempt: {
-                attemptId: uuidv7(),
-                startedAt: now,
+            fields: { jobId: args.jobId },
+            attemptExtras: {
                 ...(args.queueId ? { queueId: args.queueId } : {}),
                 ...(args.operation ? { operation: args.operation } : {}),
             },
-        };
-        const { record: stored, created } = await this.store.createIfAbsent(record);
-        if (created) {
-            this.onChange(workId);
+        });
+        if (created && stored.jobId !== undefined) {
             // Pruned on start rather than only at boot: a frequent job would
             // otherwise grow without bound between restarts.
-            if (stored.jobId !== undefined) {
-                await this.pruneJob(stored.jobId).catch((e: unknown) => {
-                    log.warn("scheduled work prune failed", { workId, error: String(e) });
+            await this.pruneJob(stored.jobId).catch((e: unknown) => {
+                log.warn("scheduled work prune failed", {
+                    workId: stored.workId,
+                    error: String(e),
                 });
-            }
+            });
         }
         return stored;
     }
 
     /** One frozen IM batch owns one Work and one frozen delivery binding. */
     async startInbound(args: StartInboundWorkArgs): Promise<WorkRecord> {
-        const now = this.now();
-        const workId = workIdForSource(args.sourceEventId, args.workspace);
-        const record: WorkRecord = {
-            schemaVersion: WORK_SCHEMA_VERSION,
-            workId,
-            revision: 0,
+        const { record: stored } = await this.createWorkRecord({
             kind: "inbound",
             title: args.title,
             sourceEventId: args.sourceEventId,
-            sourceMemberIds: args.sourceMemberIds,
             workspace: args.workspace,
             parentSessionId: args.sessionId,
-            deliveryTarget: args.deliverTo,
-            ...(args.maxMessageLength !== undefined
-                ? { maxMessageLength: args.maxMessageLength }
-                : {}),
-            status: "running",
-            ownerInstanceId: this.instanceId,
-            createdAt: now,
-            updatedAt: now,
-            attempt: {
-                attemptId: uuidv7(),
-                startedAt: now,
+            fields: {
+                sourceMemberIds: args.sourceMemberIds,
+                deliveryTarget: args.deliverTo,
+                ...(args.maxMessageLength !== undefined
+                    ? { maxMessageLength: args.maxMessageLength }
+                    : {}),
+            },
+            attemptExtras: {
                 queueId: args.queueId,
                 operation: args.operation,
             },
-        };
-        const { record: stored, created } = await this.store.createIfAbsent(record);
-        if (created) this.onChange(workId);
+        });
         return stored;
     }
 
     /** Begin tracking a bot-to-local-workspace delegated task. */
     async startDelegation(args: StartDelegationWorkArgs): Promise<WorkRecord> {
-        const now = this.now();
-        const workId = workIdForSource(args.sourceEventId, args.workspace);
-        const record: WorkRecord = {
-            schemaVersion: WORK_SCHEMA_VERSION,
-            workId,
-            revision: 0,
+        const { record: stored } = await this.createWorkRecord({
             kind: "delegation",
             title: args.title,
             sourceEventId: args.sourceEventId,
             workspace: args.workspace,
             parentSessionId: args.sessionId,
-            ...(args.sourceBotId !== undefined ? { sourceBotId: args.sourceBotId } : {}),
-            ...(args.sourceSessionId !== undefined
-                ? { sourceSessionId: args.sourceSessionId }
-                : {}),
-            ...(args.worktreeBranch !== undefined ? { worktreeBranch: args.worktreeBranch } : {}),
-            status: "running",
-            ownerInstanceId: this.instanceId,
-            createdAt: now,
-            updatedAt: now,
-            attempt: { attemptId: uuidv7(), startedAt: now },
-        };
-        const { record: stored, created } = await this.store.createIfAbsent(record);
-        if (created) this.onChange(workId);
+            fields: {
+                ...(args.sourceBotId !== undefined ? { sourceBotId: args.sourceBotId } : {}),
+                ...(args.sourceSessionId !== undefined
+                    ? { sourceSessionId: args.sourceSessionId }
+                    : {}),
+                ...(args.worktreeBranch !== undefined
+                    ? { worktreeBranch: args.worktreeBranch }
+                    : {}),
+            },
+        });
         return stored;
     }
 
+    /**
+     * Begin tracking a background launch. A repeat of the same source event
+     * returns the existing Work instead of creating a second one.
+     */
     async start(args: StartWorkArgs): Promise<WorkRecord> {
-        const now = this.now();
-        const workId = workIdForSource(args.sourceEventId, args.workspace);
-        const record: WorkRecord = {
-            schemaVersion: WORK_SCHEMA_VERSION,
-            workId,
-            revision: 0,
+        const { record: stored } = await this.createWorkRecord({
             kind: "subagent",
             title: args.title,
             sourceEventId: args.sourceEventId,
-            ...(args.workspace !== undefined ? { workspace: args.workspace } : {}),
-            ...(args.deliverTo
-                ? {
-                      deliveryTarget: {
-                          channelId: args.deliverTo.channelId,
-                          peerId: args.deliverTo.peerId,
-                          chatId: args.deliverTo.chatId,
-                          ...(args.deliverTo.bindingId
-                              ? { bindingId: args.deliverTo.bindingId }
-                              : {}),
-                      },
-                  }
-                : {}),
-            ...(args.maxMessageLength !== undefined
-                ? { maxMessageLength: args.maxMessageLength }
-                : {}),
+            workspace: args.workspace,
             parentSessionId: args.parentSessionId,
-            childSessionId: args.childSessionId,
-            agentType: args.agentType,
-            status: "running",
-            ownerInstanceId: this.instanceId,
-            createdAt: now,
-            updatedAt: now,
-            attempt: { attemptId: uuidv7(), startedAt: now },
-        };
-        const { record: stored, created } = await this.store.createIfAbsent(record);
-        if (created) this.onChange(workId);
+            fields: {
+                ...(args.deliverTo
+                    ? {
+                          deliveryTarget: {
+                              channelId: args.deliverTo.channelId,
+                              peerId: args.deliverTo.peerId,
+                              chatId: args.deliverTo.chatId,
+                              ...(args.deliverTo.bindingId
+                                  ? { bindingId: args.deliverTo.bindingId }
+                                  : {}),
+                          },
+                      }
+                    : {}),
+                ...(args.maxMessageLength !== undefined
+                    ? { maxMessageLength: args.maxMessageLength }
+                    : {}),
+                childSessionId: args.childSessionId,
+                agentType: args.agentType,
+            },
+        });
         return stored;
     }
 

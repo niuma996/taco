@@ -43,7 +43,6 @@ export {
     resolveOperationReplyEntry,
     scanJsonlSessionMessages,
     sessionEntryToContextMessages,
-    setDefaultStreamFn,
     setValue,
     uuidv7,
     value,

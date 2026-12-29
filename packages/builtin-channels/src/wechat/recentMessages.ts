@@ -158,25 +158,60 @@ function boundedEntries(entries: readonly StoredEntry[], now: number): StoredEnt
     return kept.reverse();
 }
 
+const DEFAULT_FLUSH_DEBOUNCE_MS = 250;
+
 /** Durable per-binding text index for ID-only WeChat quote shells. */
 export class RecentWeChatMessages {
     private entries: StoredEntry[];
+    private byChat = new Map<string, StoredEntry[]>();
+    private byId = new Map<string, StoredEntry[]>();
     private readonly aux: ChannelAuxStore | undefined;
     private hasLegacyKey: boolean;
     private writeVersion = 0;
     private flushedVersion = 0;
     private flushing: Promise<void> | undefined;
+    private flushTimer: ReturnType<typeof setTimeout> | undefined;
+    private cooldownUntil = 0;
 
     constructor(
         private readonly config: ChannelConfigStore,
         private readonly log: Logger,
         private readonly now: () => number = Date.now,
+        private readonly flushDebounceMs: number = DEFAULT_FLUSH_DEBOUNCE_MS,
     ) {
         this.aux = config.aux?.(QUOTE_AUX_NAME);
         const legacy = config.get(LEGACY_QUOTE_INDEX_KEY);
         this.hasLegacyKey = Boolean(this.aux && legacy !== undefined);
         const raw = this.aux ? (this.aux.read() ?? legacy) : legacy;
         this.entries = boundedEntries(parseSnapshot(raw), now());
+        this.rebuildIndices();
+    }
+
+    private chatKey(bindingId: string, chatId: string): string {
+        return `${bindingId}\0${chatId}`;
+    }
+
+    private idKey(bindingId: string, chatId: string, messageId: string): string {
+        return `${bindingId}\0${chatId}\0${messageId}`;
+    }
+
+    private rebuildIndices(): void {
+        const byChat = new Map<string, StoredEntry[]>();
+        const byId = new Map<string, StoredEntry[]>();
+        for (const entry of this.entries) {
+            const cKey = this.chatKey(entry.bindingId, entry.chatId);
+            const list = byChat.get(cKey);
+            if (list) list.push(entry);
+            else byChat.set(cKey, [entry]);
+            if (entry.messageId) {
+                const iKey = this.idKey(entry.bindingId, entry.chatId, entry.messageId);
+                const idList = byId.get(iKey);
+                if (idList) idList.push(entry);
+                else byId.set(iKey, [entry]);
+            }
+        }
+        this.byChat = byChat;
+        this.byId = byId;
     }
 
     lookup(
@@ -186,21 +221,27 @@ export class RecentWeChatMessages {
         createTimeMs?: number,
     ): RecentMessageLookup {
         if (!bindingId) return { candidates: 0 };
-        this.entries = boundedEntries(this.entries, this.now());
-        const scoped = this.entries.filter(
-            (entry) => entry.bindingId === bindingId && entry.chatId === chatId,
-        );
+        const now = this.now();
         const ids = messageIds.flatMap((id) => {
             const normalized = normalizeId(id);
             return normalized ? [normalized] : [];
         });
         if (ids.length > 0) {
-            const matches = scoped.filter(
-                (entry) => entry.messageId !== undefined && ids.includes(entry.messageId),
-            );
-            return matches.length === 1
-                ? { text: matches[0]?.text, source: "id", candidates: 1 }
-                : { candidates: matches.length };
+            const matched = new Set<StoredEntry>();
+            for (const id of ids) {
+                const entries = this.byId.get(this.idKey(bindingId, chatId, id));
+                if (!entries) continue;
+                for (const entry of entries) {
+                    if (now - entry.observedAt <= RETENTION_MS) {
+                        matched.add(entry);
+                    }
+                }
+            }
+            if (matched.size === 1) {
+                const [first] = matched;
+                return { text: first?.text, source: "id", candidates: 1 };
+            }
+            return { candidates: matched.size };
         }
         if (
             typeof createTimeMs !== "number" ||
@@ -209,14 +250,23 @@ export class RecentWeChatMessages {
         ) {
             return { candidates: 0 };
         }
+        const scoped = this.byChat.get(this.chatKey(bindingId, chatId)) ?? [];
         const matches = scoped.filter(
-            (entry) => Math.abs(entry.createTimeMs - createTimeMs) <= QUOTE_FALLBACK_WINDOW_MS,
+            (entry) =>
+                now - entry.observedAt <= RETENTION_MS &&
+                Math.abs(entry.createTimeMs - createTimeMs) <= QUOTE_FALLBACK_WINDOW_MS,
         );
         return matches.length === 1
             ? { text: matches[0]?.text, source: "timestamp", candidates: 1 }
             : { candidates: matches.length };
     }
 
+    /**
+     * Record a message in the quote index.
+     * In-memory indices update synchronously so back-to-back quotes see the entry
+     * immediately; disk persistence uses leading-edge + trailing debounce coalescing.
+     * Call `drain()` before shutdown or logout to guarantee the latest snapshot is persisted.
+     */
     remember(
         bindingId: string | undefined,
         chatId: string,
@@ -225,28 +275,73 @@ export class RecentWeChatMessages {
     ): Promise<void> {
         const text = capText(input.text);
         if (!bindingId || !chatId || !text || signal?.aborted) return Promise.resolve();
-        // Update the in-memory index synchronously so back-to-back quotes see
-        // the message immediately even while disk persistence is in flight.
         const observedAt = this.now();
-        this.entries = boundedEntries(
-            appendEntry(this.entries, {
-                bindingId,
-                chatId,
-                messageId: normalizeId(input.messageId),
-                createTimeMs:
-                    Number.isFinite(input.createTimeMs) && input.createTimeMs > 0
-                        ? input.createTimeMs
-                        : observedAt,
-                observedAt,
-                text,
-            }),
+        const entry: StoredEntry = {
+            bindingId,
+            chatId,
+            messageId: normalizeId(input.messageId),
+            createTimeMs:
+                Number.isFinite(input.createTimeMs) && input.createTimeMs > 0
+                    ? input.createTimeMs
+                    : observedAt,
             observedAt,
-        );
+            text,
+        };
+        const prevLength = this.entries.length;
+        const updated = appendEntry(this.entries, entry);
+        this.entries = boundedEntries(updated, observedAt);
+        // Rebuild whenever any eviction, cross-chat expiration, or same-key overwrite
+        // occurred so secondary maps never retain stale entries.
+        if (this.entries.length < updated.length || updated.length <= prevLength) {
+            this.rebuildIndices();
+        } else {
+            const cKey = this.chatKey(bindingId, chatId);
+            const chatList = this.byChat.get(cKey);
+            if (chatList) chatList.push(entry);
+            else this.byChat.set(cKey, [entry]);
+            if (entry.messageId) {
+                const iKey = this.idKey(bindingId, chatId, entry.messageId);
+                const idList = this.byId.get(iKey);
+                if (idList) idList.push(entry);
+                else this.byId.set(iKey, [entry]);
+            }
+        }
         this.writeVersion++;
         return this.scheduleFlush();
     }
 
+    private clearFlushTimer(): void {
+        if (this.flushTimer !== undefined) {
+            clearTimeout(this.flushTimer);
+            this.flushTimer = undefined;
+        }
+    }
+
+    private scheduleTrailingFlush(): void {
+        if (this.flushTimer !== undefined || this.flushing) return;
+        const delay = Math.max(0, this.flushDebounceMs);
+        this.flushTimer = setTimeout(() => {
+            this.flushTimer = undefined;
+            if (this.flushedVersion < this.writeVersion) {
+                void this.runFlushLoop();
+            }
+        }, delay);
+        this.flushTimer.unref?.();
+    }
+
     private scheduleFlush(): Promise<void> {
+        if (this.flushing || this.flushTimer !== undefined) {
+            if (!this.flushing) this.scheduleTrailingFlush();
+            return Promise.resolve();
+        }
+        if (this.flushDebounceMs > 0 && this.now() < this.cooldownUntil) {
+            this.scheduleTrailingFlush();
+            return Promise.resolve();
+        }
+        return this.runFlushLoop();
+    }
+
+    private runFlushLoop(): Promise<void> {
         if (this.flushing) return this.flushing;
         const loop = (async () => {
             while (this.flushedVersion < this.writeVersion) {
@@ -268,22 +363,44 @@ export class RecentWeChatMessages {
                     this.log.warn("wechat quote index persistence failed");
                 }
                 this.flushedVersion = target;
+                if (this.flushDebounceMs > 0) {
+                    this.cooldownUntil = this.now() + this.flushDebounceMs;
+                    if (this.flushedVersion < this.writeVersion) {
+                        break;
+                    }
+                }
             }
         })().finally(() => {
             this.flushing = undefined;
+            if (this.flushedVersion < this.writeVersion && this.flushDebounceMs > 0) {
+                this.scheduleTrailingFlush();
+            }
         });
         this.flushing = loop;
         return loop;
     }
 
-    drain(): Promise<void> {
-        return this.flushing ?? Promise.resolve();
+    async drain(): Promise<void> {
+        this.clearFlushTimer();
+        this.cooldownUntil = 0;
+        while (this.flushedVersion < this.writeVersion || this.flushing) {
+            if (this.flushing) {
+                await this.flushing;
+            } else {
+                await this.runFlushLoop();
+            }
+            this.clearFlushTimer();
+            this.cooldownUntil = 0;
+        }
     }
 
     async clear(): Promise<void> {
+        this.clearFlushTimer();
         this.entries = [];
+        this.rebuildIndices();
         await this.drain();
         this.entries = [];
+        this.rebuildIndices();
         if (this.aux) {
             await this.aux.clear();
             if (this.hasLegacyKey) {

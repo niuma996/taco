@@ -42,6 +42,7 @@ import { DefaultDeferredToolRegistry } from "../runtime/harness/deferredToolRegi
 import type { ProviderKeyStore } from "../runtime/models/providerKeyStore.ts";
 import { resourceRoot } from "../runtime/runtimeResources.ts";
 import { WorkspaceRuntime, type WorkspaceRuntimeOptions } from "../runtime/workspace.ts";
+import { probeGitEnvironmentAsync } from "../runtime/workspaceAssembly.ts";
 import { loadSkillCatalog } from "../skills/skillCatalog.ts";
 import type { TacoSkill } from "../skills/tacoSkill.ts";
 import { currentBotGroupTurnContext } from "../tags/botGroupContext.ts";
@@ -213,24 +214,21 @@ export class WorkspaceFactory {
         agents: AgentDefinition[];
         extensions?: Readonly<WorkspaceExtensionSet>;
     }> {
-        const { skills, diagnostics: skillDiagnostics } = await this.loadSkills(
-            scope.executionCwd,
-            sources,
-        );
-
         const builtinDir = join(resourceRoot(), "agents", "builtin");
-        const agents = await loadAgents({
-            builtinDir,
-            userDirs: resolveAgentDirs(sources),
-            // Only the user's own global scope may carry an acp definition; see
-            // loadAgents for why a workspace file must not name the command.
-            acpDirs: [join(tacoHome(), "agents")],
-        });
-
-        const extensions = await activateExtensions(this.options.extensionRegistry, {
-            cwd: scope.executionCwd,
-            isIm: scope.kind === "im",
-        });
+        const [{ skills, diagnostics: skillDiagnostics }, agents, extensions] = await Promise.all([
+            this.loadSkills(scope.executionCwd, sources),
+            loadAgents({
+                builtinDir,
+                userDirs: resolveAgentDirs(sources),
+                // Only the user's own global scope may carry an acp definition; see
+                // loadAgents for why a workspace file must not name the command.
+                acpDirs: [join(tacoHome(), "agents")],
+            }),
+            activateExtensions(this.options.extensionRegistry, {
+                cwd: scope.executionCwd,
+                isIm: scope.kind === "im",
+            }),
+        ]);
 
         return { skills, skillDiagnostics, agents, extensions };
     }
@@ -255,10 +253,11 @@ export class WorkspaceFactory {
                   }
                 : undefined,
         );
-        const { skills, skillDiagnostics, agents, extensions } = await this.loadWorkspaceAssets(
-            scope,
-            configSources,
-        );
+        const [{ skills, skillDiagnostics, agents, extensions }, gitEnvironment] =
+            await Promise.all([
+                this.loadWorkspaceAssets(scope, configSources),
+                probeGitEnvironmentAsync(scope.executionCwd),
+            ]);
 
         // Construction and wiring failures must not strand the MCP lease or activators.
         let mcpLease: ReturnType<McpScope["acquire"]> | undefined;
@@ -337,6 +336,7 @@ export class WorkspaceFactory {
                 stores,
                 configSources,
                 sessionsRoot,
+                gitEnvironment,
                 ...runtimeDefaults,
                 ...(botProfile?.model
                     ? {

@@ -70,10 +70,7 @@ import { type ExternalGroupWaveSettlement, GroupWaveTracker } from "./groupWaveT
 
 export type { BotDirectMessageSettlement, ExternalBotCaller } from "./botPeerDmRouter.ts";
 export { type BotTurnExecutor, createRuntimeBotTurnExecutor } from "./botTurnExecutor.ts";
-export type {
-    ExternalGroupWaveReply,
-    ExternalGroupWaveSettlement,
-} from "./groupWaveTracker.ts";
+export type { ExternalGroupWaveSettlement } from "./groupWaveTracker.ts";
 
 const log = createLogger("bots:groupCoordinator");
 

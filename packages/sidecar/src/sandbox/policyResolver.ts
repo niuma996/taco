@@ -49,22 +49,49 @@ export interface ResolveSandboxPolicyOptions {
 /**
  * Derive the live OS sandbox policy from global config and workspace/session
  * boundaries so toggles and directory grants apply on the next shell call.
+ *
+ * When `enabled` is `false`, path lists are returned empty as a fast-path
+ * placeholder to skip filesystem probes; callers must check `policy.enabled`
+ * before inspecting any path array.
  */
 export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptions): SandboxPolicy {
     const globalConfig = (options.readConfig ?? readGlobalConfig)();
     const enabled = isSandboxEnabled(globalConfig.sandbox);
-    const home = options.home ?? tacoHome();
-    const userHome = options.userHome ?? homedir();
-    const platform = options.platform ?? process.platform;
     const readOnly = Boolean(
         options.forceReadOnly || options.isPlanActive?.() || options.isReadOnlyTurn?.(),
     );
+    const network = options.imSandboxPolicy?.network ?? getSandboxNetworkMode(globalConfig.sandbox);
+    const requireSandbox = Boolean(options.imSandboxPolicy?.requireSandbox);
+    if (!enabled) {
+        return {
+            enabled: false,
+            cwd: options.cwd,
+            writableRoots: [],
+            readOnlyDirs: [],
+            denyWriteDirs: [],
+            denyReadFiles: [],
+            denyReadDirs: [],
+            readOnly,
+            network,
+            requireSandbox,
+        };
+    }
+
+    const home = options.home ?? tacoHome();
+    const userHome = options.userHome ?? homedir();
+    const platform = options.platform ?? process.platform;
     const denied = resolveTacoDeniedPaths(home);
     const hostSensitiveDirs = resolveHostSensitiveDirs(userHome);
     const denyHostCredentialReads = Boolean(options.isIm || options.isUnattendedTurn?.());
     const allowToolchainCaches = !options.isIm && isToolchainCachesAllowed(globalConfig.sandbox);
-    const network = options.imSandboxPolicy?.network ?? getSandboxNetworkMode(globalConfig.sandbox);
-    const requireSandbox = Boolean(options.imSandboxPolicy?.requireSandbox);
+
+    const canonicalCache = new Map<string, string | undefined>();
+    const canonicalize = (target: string): string | undefined => {
+        if (canonicalCache.has(target)) return canonicalCache.get(target);
+        const resolved = canonicalizeSandboxPath(target);
+        canonicalCache.set(target, resolved);
+        return resolved;
+    };
 
     const writableSet = new Set<string>();
     const ensureSet = new Set<string>();
@@ -79,7 +106,7 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
         ];
         const explicitRoots: string[] = [];
         for (const candidate of explicitCandidates) {
-            const canonical = canonicalizeSandboxPath(candidate);
+            const canonical = canonicalize(candidate);
             if (canonical) explicitRoots.push(canonical);
         }
 
@@ -122,11 +149,11 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
         }
 
         for (const candidate of candidates) {
-            const canonical = canonicalizeSandboxPath(candidate);
+            const canonical = canonicalize(candidate);
             if (canonical) writableSet.add(canonical);
         }
         for (const candidate of ensureCandidates) {
-            const canonical = canonicalizeSandboxPath(candidate);
+            const canonical = canonicalize(candidate);
             if (canonical) ensureSet.add(canonical);
         }
 
@@ -134,7 +161,7 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
         // ancestor writable root (e.g. `$HOME`), while respecting explicit workspaces inside them.
         const hookDeny = resolveHostBuildHookDenyPaths(userHome);
         for (const dir of hookDeny.dirs) {
-            const canonicalDir = canonicalizeSandboxPath(dir) ?? dir;
+            const canonicalDir = canonicalize(dir) ?? dir;
             const underWritableAncestor = [...writableSet].some(
                 (root) => isPathUnderRoot(canonicalDir, root) && canonicalDir !== root,
             );
@@ -146,7 +173,7 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
             }
         }
         for (const file of hookDeny.files) {
-            const canonicalFile = canonicalizeSandboxPath(file) ?? file;
+            const canonicalFile = canonicalize(file) ?? file;
             const underWritable = [...writableSet].some((root) =>
                 isPathUnderRoot(canonicalFile, root),
             );
@@ -159,7 +186,7 @@ export function resolveWorkspaceSandboxPolicy(options: ResolveSandboxPolicyOptio
 
     return {
         enabled,
-        cwd: canonicalizeSandboxPath(options.cwd) ?? options.cwd,
+        cwd: canonicalize(options.cwd) ?? options.cwd,
         writableRoots: [...writableSet],
         ...(ensureSet.size > 0 ? { ensureWritableDirs: [...ensureSet] } : {}),
         readOnlyDirs: [...readOnlySet],
@@ -215,19 +242,19 @@ export function createWorkspaceSandboxResolvers(opts: WorkspaceSandboxResolverOp
 
     return {
         async resolveReviewerContext() {
-            const policy = resolveWorkspaceSandboxPolicy({
-                cwd: opts.executionCwd,
-                ...baseOptions(),
-            });
-            if (!policy.enabled) {
-                return { active: false, network: policy.network };
+            const globalConfig = readGlobalConfig();
+            const enabled = isSandboxEnabled(globalConfig.sandbox);
+            const network =
+                opts.getImSandboxPolicy()?.network ?? getSandboxNetworkMode(globalConfig.sandbox);
+            if (!enabled) {
+                return { active: false, network };
             }
             const status = await manager.getStatus();
             const fullIsolation = status.available && status.isolationLevel !== "basic";
             return {
                 active: fullIsolation,
                 ...(status.available ? { backend: status.backend } : {}),
-                network: policy.network,
+                network,
             };
         },
         createSessionSandboxResolver({ sessionId, isPlanActive, hasPublishArtifact }) {

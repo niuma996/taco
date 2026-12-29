@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { lstat, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/compat";
 import type {
     BotProfile,
@@ -56,7 +58,7 @@ import type {
     PromptTemplate,
     ThinkingLevel,
 } from "../runtime/pi/types.ts";
-import { JsonlSessionRepo, setDefaultStreamFn } from "../runtime/pi/values.ts";
+import { JsonlSessionRepo } from "../runtime/pi/values.ts";
 import { createWorkspaceSandboxResolvers } from "../sandbox/policyResolver.ts";
 import type { CommandResponse } from "../server/rpcTypes.ts";
 import type { SkillScanResult, TacoSkill } from "../skills/tacoSkill.ts";
@@ -111,6 +113,7 @@ import {
     createWorkspacePermissionBroker,
     createWorkspacePromptAssembly,
     createWorkspaceToolContext,
+    type GitEnvironmentSnapshot,
     registerExtensionTooling,
     renderParentInstructionsBlock,
     type WorkspacePromptAssembly,
@@ -272,6 +275,8 @@ interface WorkspaceRuntimeConfig {
     dispatchRpc?: (req: RpcCall) => Promise<CommandResponse>;
     /** Server-owned managed handoff. Its presence opts local main sessions into per-turn probing. */
     worktreeStart?: WorktreeStart;
+    /** Pre-probed async Git snapshot so workspace startup never blocks on execFileSync. */
+    gitEnvironment?: GitEnvironmentSnapshot;
     artifactStore?: ArtifactStore;
     /** Whether `publishArtifact` may be injected for this workspace (default: true). */
     isPublishArtifactEnabled?: () => boolean;
@@ -380,6 +385,7 @@ export class WorkspaceRuntime extends EventEmitter {
     private readonly worktreeStart?: WorktreeStart;
     private worktreeAvailable = false;
     private worktreeProbe: Promise<void> | undefined;
+    private worktreeProbeFingerprint: string | undefined;
     /** NOT readonly: `reloadSkillsNow()` swaps in a freshly-scanned skill list. */
     resources: AgentHarnessResources<TacoSkill, PromptTemplate>;
     readonly streamOptions: AgentHarnessStreamOptions;
@@ -566,12 +572,6 @@ export class WorkspaceRuntime extends EventEmitter {
                 options.providerHiddenModels,
             );
         }
-        // AgentHarness generation uses `models.streamSimple` directly. This
-        // global default only feeds pi's standalone Agent loop; keep it registered
-        // so any leftover Agent-loop caller does not throw "no default stream
-        // function configured".
-        setDefaultStreamFn(this.models.streamSimple);
-
         this.defaultModel = this.resolveDefaultModel(options);
 
         // extensions (per-workspace) must be assigned before tools / systemPrompt are built.
@@ -699,6 +699,7 @@ export class WorkspaceRuntime extends EventEmitter {
             defaultModel: this.defaultModel,
             systemPrompt: options.systemPrompt,
             extensions: this.extensions,
+            gitEnvironment: options.gitEnvironment,
             productName: this.productName,
             hideWorkspacePath: isIm,
             resolveBotIdentity: scopePolicy.resolveBotIdentity,
@@ -1038,7 +1039,7 @@ export class WorkspaceRuntime extends EventEmitter {
             .catch(() => undefined);
     }
 
-    /** Re-probe on each user turn; failures fail closed without blocking ordinary chat. */
+    /** Re-probe on each user turn when Git metadata changed; failures fail closed without blocking chat. */
     private async prepareWorktreeTurn(): Promise<void> {
         const imFsTools = this.resolveImPolicy()?.tools.fsTools;
         if (
@@ -1047,6 +1048,16 @@ export class WorkspaceRuntime extends EventEmitter {
             (imFsTools !== undefined && imFsTools !== "allow")
         ) {
             this.worktreeAvailable = false;
+            this.worktreeProbeFingerprint = undefined;
+            return;
+        }
+        const fingerprint = await gitWorktreeProbeFingerprint(this.executionCwd);
+        if (fingerprint === "none") {
+            this.worktreeAvailable = false;
+            this.worktreeProbeFingerprint = "none";
+            return;
+        }
+        if (fingerprint !== undefined && fingerprint === this.worktreeProbeFingerprint) {
             return;
         }
         if (!this.worktreeProbe) {
@@ -1055,8 +1066,10 @@ export class WorkspaceRuntime extends EventEmitter {
                     this.worktreeAvailable = worktreeCapabilityFromInventory(
                         await listGitWorktrees(this.executionCwd),
                     );
+                    this.worktreeProbeFingerprint = fingerprint;
                 } catch {
                     this.worktreeAvailable = false;
+                    this.worktreeProbeFingerprint = undefined;
                 } finally {
                     this.worktreeProbe = undefined;
                 }
@@ -1480,5 +1493,44 @@ function forwardEvents(
 ): void {
     for (const evt of events) {
         source.on(evt, (...args: unknown[]) => target.emit(evt, ...args));
+    }
+}
+
+async function statStamp(path: string): Promise<string> {
+    try {
+        const st = await lstat(path);
+        return `${st.ino}:${st.mtimeMs}:${st.size}`;
+    } catch {
+        return "missing";
+    }
+}
+
+/**
+ * Cheap fs-only fingerprint so `prepareWorktreeTurn()` skips `git worktree list`
+ * when repository metadata is unchanged, while still detecting `git init`,
+ * first commit, HEAD switches, and `.git` removal immediately.
+ */
+async function gitWorktreeProbeFingerprint(cwd: string): Promise<string | undefined> {
+    let dir = cwd;
+    while (true) {
+        const dotGit = join(dir, ".git");
+        try {
+            const st = await lstat(dotGit);
+            if (!st.isDirectory()) return undefined;
+            const head = await readFile(join(dotGit, "HEAD"), "utf8").catch(() => "");
+            const refMatch = /^ref:\s*(.+)$/m.exec(head);
+            const refPath = refMatch?.[1]?.trim();
+            const [configStamp, refStamp, packedStamp] = await Promise.all([
+                statStamp(join(dotGit, "config")),
+                refPath ? statStamp(join(dotGit, refPath)) : Promise.resolve("detached"),
+                statStamp(join(dotGit, "packed-refs")),
+            ]);
+            return `dir:${dir}:${st.dev}:${st.ino}:${configStamp}:${head.trim()}:${refStamp}:${packedStamp}`;
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "ENOENT") return undefined;
+        }
+        const parent = dirname(dir);
+        if (parent === dir) return "none";
+        dir = parent;
     }
 }
