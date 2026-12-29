@@ -8,6 +8,41 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.7] — 2026-12-30
+
+This release lets you fork a session from any message, adds keyboard shortcuts
+and dialog safeguards to the desktop, and speeds up sidecar startup and session
+reads.
+
+### Added
+
+- Fork a session from a message: the message menu creates an independent session
+  branched at that message in local workspaces and worktrees and pre-fills the
+  composer with the original input, quotes, and attachments. — `protocol` +
+  `sidecar` + `desktop`
+- Desktop keyboard shortcuts: Cmd/Ctrl+N new session, Cmd/Ctrl+B toggle
+  sidebar, Cmd/Ctrl+K search, double-Esc stop the running turn. — `desktop`
+- Model menu keyboard navigation (arrow keys, Home/End, Enter). — `desktop`
+- Closing a modal with unsaved edits asks before discarding them; work-queue
+  pending approvals jump to their source session. — `desktop`
+- Frameless and inline tool card presentations with a unified code-block
+  header, and agent runtime badges. — `desktop`
+
+### Changed
+
+- Sidecar startup and session reads are faster: Git and sandbox probes no
+  longer block startup or repeat without a repository change, session snapshots
+  avoid copying large transcripts, and WeChat quoted replies look up a persisted
+  index. — `sidecar`
+- Wire protocol stays `3.0` (compatible with `0.5.6`); `session.fork` and the
+  optional `name` on `attachment.stage` are additive. — `all`
+
+### Fixed
+
+- The desktop re-attaches the selected session after the sidecar restarts
+  instead of leaving it detached; composer status notices stand out from the
+  chat behind them. — `desktop`
+
 ## [0.5.6] — 2026-12-28
 
 This release lets workspaces and IM sessions dispatch to bots and bot groups,
