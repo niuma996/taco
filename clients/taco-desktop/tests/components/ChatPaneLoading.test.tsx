@@ -508,6 +508,64 @@ describe("ChatPane synchronization status", () => {
         assert.deepEqual(dismissed, [42]);
         view.unmount();
     });
+
+    it("hides neutral sync notices while scrolled up in history and restores them at bottom", async () => {
+        vi.useFakeTimers();
+        try {
+            const messages: UiMessage[] = [{ id: "u1", kind: "user", text: "hello", ts: 1 }];
+            const view = renderPane(
+                workspace({
+                    sessionStatesById: {
+                        a: {
+                            ...createSessionState(),
+                            messages,
+                            sync: "current",
+                            historyLoaded: true,
+                            truncated: true,
+                        },
+                    },
+                }),
+            );
+            assert.ok(screen.getByText("input.executionUnknown"));
+            assert.ok(screen.getByText("input.historyTruncated"));
+
+            const main = screen.getByRole("main");
+            fireEvent.wheel(main, { deltaY: -100 });
+            assert.equal(screen.queryByText("input.executionUnknown"), null);
+            assert.ok(screen.getByText("input.historyTruncated"));
+
+            fireEvent.click(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+            assert.ok(screen.getByText("input.executionUnknown"));
+
+            // Delayed recovering notice is also hidden while scrolled up.
+            view.rerenderWorkspace(
+                workspace({
+                    sessionStatesById: {
+                        a: { ...createSessionState(), messages, sync: "recovering" },
+                    },
+                }),
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(350);
+            });
+            assert.ok(screen.getByText("input.stateSyncRecovering"));
+            fireEvent.wheel(main, { deltaY: -100 });
+            assert.equal(screen.queryByText("input.stateSyncRecovering"), null);
+
+            // Warning notice remains visible while scrolled up.
+            view.rerenderWorkspace(
+                workspace({
+                    sessionStatesById: {
+                        a: { ...createSessionState(), messages, sync: "incomplete" },
+                    },
+                }),
+            );
+            assert.ok(screen.getByText("input.stateSyncIncomplete"));
+            view.unmount();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
 
 /**

@@ -1,7 +1,9 @@
 import type { ServerPush, SessionEventsGetResult } from "@taco-ai/protocol";
 import { SessionCursor, SessionQueue } from "./sessionSync";
 
-export type SnapshotRecovery = { recovered: true; snapshotSeq: number } | { recovered: false };
+export type SnapshotRecovery =
+    { recovered: true; snapshotSeq: number; execution?: "idle" | "running" } | { recovered: false };
+export type ExecutionProbeResult = "idle" | "running" | "reattached" | "removed";
 
 export interface SessionPushProcessorOptions {
     getEvents: (
@@ -25,7 +27,8 @@ export interface SessionPushProcessorOptions {
         workspace: string,
         session: string,
         sessionKind: "main" | "subagent",
-    ) => Promise<"idle" | "running" | undefined>;
+        isCurrent?: () => boolean,
+    ) => Promise<ExecutionProbeResult | undefined>;
     onExecutionState?: (workspace: string, session: string, execution: "idle" | "running") => void;
     reportError: (message: string, error?: unknown) => void;
     onSyncState?: (
@@ -169,6 +172,7 @@ export class SessionPushProcessor {
     ): Promise<void> {
         this.options.onSyncState?.(workspace, session, "recovering");
         let sync: "current" | "incomplete" = "incomplete";
+        let removed = false;
         try {
             // One snapshot installation and one follow-up replay per attempt.
             // An unchanged retention response must not spin indefinitely.
@@ -217,15 +221,14 @@ export class SessionPushProcessor {
                     this.applyReplay(event);
                 }
                 if (this.cursor.last(workspace, session) === replay.lastSeq) {
+                    let probe: ExecutionProbeResult | undefined;
                     try {
-                        const execution = await this.options.probeExecution?.(
+                        probe = await this.options.probeExecution?.(
                             workspace,
                             session,
                             sessionKind,
+                            isCurrent,
                         );
-                        if (execution && isCurrent()) {
-                            this.options.onExecutionState?.(workspace, session, execution);
-                        }
                     } catch (error) {
                         if (isCurrent()) {
                             this.options.reportError(
@@ -234,12 +237,39 @@ export class SessionPushProcessor {
                             );
                         }
                     }
+                    if (!isCurrent()) return;
+                    if (probe === "removed") {
+                        removed = true;
+                        this.incompleteStreams.delete(`${workspace}\u0000${session}`);
+                        this.cursor.resetTo(workspace, session, 0);
+                        return;
+                    }
+                    if (probe === "reattached") {
+                        const recovery = await this.recoverSnapshot(
+                            workspace,
+                            session,
+                            sessionKind,
+                            this.cursor.last(workspace, session),
+                            replay.lastSeq,
+                            isCurrent,
+                        );
+                        if (!isCurrent() || !recovery.recovered) return;
+                        this.cursor.resetTo(workspace, session, recovery.snapshotSeq);
+                        if (recovery.execution) {
+                            this.options.onExecutionState?.(workspace, session, recovery.execution);
+                        }
+                        sync = "current";
+                        return;
+                    }
+                    if (probe) {
+                        this.options.onExecutionState?.(workspace, session, probe);
+                    }
                     sync = "current";
                 }
                 return;
             }
         } finally {
-            if (isCurrent()) {
+            if (isCurrent() && !removed) {
                 const key = `${workspace}\u0000${session}`;
                 if (sync === "current") this.incompleteStreams.delete(key);
                 else this.incompleteStreams.add(key);

@@ -66,6 +66,7 @@ footer.input::after {
     border-color: color-mix(in srgb, var(--warn) 30%, var(--border-soft));
     color: var(--warn);
     background: color-mix(in srgb, var(--warn) 8%, var(--bg-tonal));
+    box-shadow: var(--shadow-panel);
     margin-bottom: var(--space-2);
     animation: ui-enter var(--duration-press) var(--ease-out);
 }
@@ -73,7 +74,7 @@ footer.input::after {
 .input-status--neutral {
     border-color: var(--border-soft);
     color: var(--text-muted);
-    background: transparent;
+    background: var(--bg-panel);
 }
 
 .input-status--recovery {

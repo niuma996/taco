@@ -24,13 +24,13 @@ import type {
     WorkspaceAssociationKey,
     WorktreeHandoffParams,
 } from "@taco-ai/protocol";
-import { asSessionId, asWorkspaceId, PushMethods } from "@taco-ai/protocol";
+import { asSessionId, asWorkspaceId, ErrorCodes, PushMethods } from "@taco-ai/protocol";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef } from "react";
 import type { SessionEventLike } from "../lib/chat/chatUtils";
-import { getSessionState } from "../lib/chat/sessionState";
+import { executionFromRuntime, getSessionState } from "../lib/chat/sessionState";
 import type { WorkspaceState } from "../lib/chat/workspaceReducer";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import {
@@ -153,6 +153,7 @@ export interface UseSidecarStreamOpts {
         cwd: string;
         sid: string;
         sessionKind?: "main" | "subagent";
+        selected?: boolean;
     }[];
     /**
      * Receives sidecar failures — `[error]` lines plus unformatted stderr that
@@ -176,11 +177,12 @@ export interface UseSidecarStreamOpts {
 export function getSessionRecoveryTargets(
     workspaces: Record<string, WorkspaceState>,
     activeCwd: string,
-): { cwd: string; sid: string; sessionKind: "main" | "subagent" }[] {
+): { cwd: string; sid: string; sessionKind: "main" | "subagent"; selected: boolean }[] {
     const targets: {
         cwd: string;
         sid: string;
         sessionKind: "main" | "subagent";
+        selected: boolean;
         priority: number;
     }[] = [];
     for (const [cwd, ws] of Object.entries(workspaces)) {
@@ -219,6 +221,7 @@ export function getSessionRecoveryTargets(
                     cwd,
                     sid,
                     sessionKind: session?.kind ?? "main",
+                    selected,
                     priority: selected ? 0 : needsAnswer ? 1 : running ? 2 : 3,
                 });
             }
@@ -226,7 +229,7 @@ export function getSessionRecoveryTargets(
     }
     return targets
         .sort((a, b) => a.priority - b.priority)
-        .map(({ cwd, sid, sessionKind }) => ({ cwd, sid, sessionKind }));
+        .map(({ cwd, sid, sessionKind, selected }) => ({ cwd, sid, sessionKind, selected }));
 }
 
 const LLM_DUMP_PREFIX = "[taco:llm]";
@@ -480,16 +483,38 @@ export function useSidecarStream(
                 onActionRef({ type: "SET_SESSION_SYNC", cwd, sid, sync }),
             recoverSnapshot: (workspace, session, sessionKind, _lastSeq, _targetSeq, isCurrent) =>
                 onSnapshotRequiredRef(workspace, session, sessionKind, isCurrent),
-            // Snapshot reads are passive. They certify execution only for a
-            // session that is already attached; an unattached session remains
-            // unknown until the user explicitly opens it.
-            probeExecution: async (workspace, session) => {
+            // Passive snapshot first; only re-attach an unattached selected main session.
+            probeExecution: async (workspace, session, sessionKind, isCurrent) => {
                 const snapshot = await clientRef.current.sessionSnapshotGet({
                     workspace: asWorkspaceId(workspace),
                     sessionId: asSessionId(session),
                 });
-                if (!snapshot.runtime) return undefined;
-                return snapshot.runtime.operation?.kind === "run" ? "running" : "idle";
+                if (snapshot.runtime) return executionFromRuntime(snapshot.runtime);
+                if (
+                    sessionKind !== "main" ||
+                    (isCurrent && !isCurrent()) ||
+                    !getRecoveryTargets().some(
+                        (target) =>
+                            target.selected && target.cwd === workspace && target.sid === session,
+                    )
+                ) {
+                    return undefined;
+                }
+                try {
+                    await clientRef.current.sessionAttach({
+                        workspace: asWorkspaceId(workspace),
+                        sessionId: asSessionId(session),
+                    });
+                } catch (err) {
+                    if ((err as { code?: string }).code === ErrorCodes.NotFound) {
+                        if (!isCurrent || isCurrent()) {
+                            onActionRef({ type: "REMOVE_SESSION", cwd: workspace, sid: session });
+                        }
+                        return "removed";
+                    }
+                    throw err;
+                }
+                return "reattached";
             },
             onExecutionState: (cwd, sid, execution) =>
                 onActionRef({ type: "SET_SESSION_EXECUTION", cwd, sid, execution }),

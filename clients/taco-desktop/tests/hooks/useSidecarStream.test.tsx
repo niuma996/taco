@@ -1,6 +1,7 @@
 import {
     asSessionId,
     asWorkspaceId,
+    ErrorCodes,
     PushMethods,
     type ServerPush,
     type SessionEventsGetResult,
@@ -288,10 +289,145 @@ describe("useSidecarStream isolation", () => {
             sessionStatesById: { selected: base },
         };
         expect(
-            getSessionRecoveryTargets({ "/other": offscreen, "/w": current }, "/w").map(
-                (t) => t.sid,
-            ),
-        ).toEqual(["selected", "waiting", "running", "unknown"]);
+            getSessionRecoveryTargets({ "/other": offscreen, "/w": current }, "/w").map((t) => [
+                t.sid,
+                t.selected,
+            ]),
+        ).toEqual([
+            ["selected", true],
+            ["waiting", false],
+            ["running", false],
+            ["unknown", false],
+        ]);
+    });
+
+    it("re-attaches only the selected main session when passive snapshot has no runtime", async () => {
+        let ready!: (instance?: string) => void;
+        let push!: (p: ServerPush) => void;
+        const sessionAttach = vi.fn(async () => ({ execution: "idle" as const }));
+        const sessionSnapshotGet = vi.fn(async ({ sessionId }) => ({
+            sessionId,
+            sessionKind: "main" as const,
+            snapshotSeq: 0,
+            history: { sessionId, leafEntryId: null, entries: [] },
+        }));
+        const onAction = vi.fn();
+        const onSnapshotRequired = vi.fn(async () => ({
+            recovered: true as const,
+            snapshotSeq: 2,
+            execution: "running" as const,
+        }));
+        const onLogLine = vi.fn();
+        const client = {
+            onPush: vi.fn((cb) => {
+                push = cb;
+                return () => {};
+            }),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+            onConnectionReady: vi.fn((cb) => {
+                ready = cb;
+                return () => {};
+            }),
+            sessionEventsGet: vi.fn(async () => replay([])),
+            sessionAttach,
+            sessionSnapshotGet,
+        } as unknown as TacoClient;
+        const q = queryWrapper();
+        renderHook(
+            () =>
+                useSidecarStream(client, {
+                    onAction,
+                    onSnapshotRequired,
+                    onLogLine,
+                    getRecoveryTargets: () => [
+                        { cwd: "/w", sid: "selected", sessionKind: "main", selected: true },
+                        { cwd: "/w", sid: "background", sessionKind: "main", selected: false },
+                        { cwd: "/w", sid: "child", sessionKind: "subagent", selected: true },
+                    ],
+                }),
+            { wrapper: q.wrapper },
+        );
+        ready("restarted");
+        await flush();
+        expect(sessionSnapshotGet).toHaveBeenCalledTimes(3);
+        expect(sessionAttach).toHaveBeenCalledTimes(1);
+        expect(sessionAttach).toHaveBeenCalledWith({
+            workspace: asWorkspaceId("/w"),
+            sessionId: asSessionId("selected"),
+        });
+        expect(onSnapshotRequired).toHaveBeenCalledTimes(1);
+        expect(onAction).toHaveBeenCalledWith({
+            type: "SET_SESSION_EXECUTION",
+            cwd: "/w",
+            sid: "selected",
+            execution: "running",
+        });
+        // Cursor advanced to snapshotSeq=2: seq 2 is dropped as duplicate, seq 3 delivers.
+        push(frame("selected", 2));
+        push(frame("selected", 3));
+        await flush();
+        expect(
+            onAction.mock.calls.filter(([a]) => a.type === "EVENT" && a.sid === "selected"),
+        ).toHaveLength(1);
+        expect(onLogLine).not.toHaveBeenCalled();
+    });
+
+    it("removes the selected session without logging a probe error when re-attach returns NotFound", async () => {
+        let ready!: (instance?: string) => void;
+        const sessionAttach = vi.fn(async () => {
+            throw Object.assign(new Error("session not found"), { code: ErrorCodes.NotFound });
+        });
+        const onAction = vi.fn();
+        const onSnapshotRequired = vi.fn(async () => ({ recovered: false as const }));
+        const onLogLine = vi.fn();
+        const client = {
+            onPush: vi.fn(() => () => {}),
+            onWorkspaceEpochChanged: vi.fn(() => () => {}),
+            onConnectionReady: vi.fn((cb) => {
+                ready = cb;
+                return () => {};
+            }),
+            sessionEventsGet: vi.fn(async () => replay([])),
+            sessionAttach,
+            sessionSnapshotGet: vi.fn(async ({ sessionId }) => ({
+                sessionId,
+                sessionKind: "main" as const,
+                snapshotSeq: 0,
+                history: { sessionId, leafEntryId: null, entries: [] },
+            })),
+        } as unknown as TacoClient;
+        const q = queryWrapper();
+        renderHook(
+            () =>
+                useSidecarStream(client, {
+                    onAction,
+                    onSnapshotRequired,
+                    onLogLine,
+                    getRecoveryTargets: () => [
+                        { cwd: "/w", sid: "gone", sessionKind: "main", selected: true },
+                    ],
+                }),
+            { wrapper: q.wrapper },
+        );
+        ready("restarted");
+        await flush();
+        expect(sessionAttach).toHaveBeenCalledTimes(1);
+        expect(onSnapshotRequired).not.toHaveBeenCalled();
+        expect(onAction).toHaveBeenCalledWith({
+            type: "REMOVE_SESSION",
+            cwd: "/w",
+            sid: "gone",
+        });
+        const removeIndex = onAction.mock.calls.findIndex(
+            ([action]) => action.type === "REMOVE_SESSION" && action.sid === "gone",
+        );
+        expect(removeIndex).toBeGreaterThanOrEqual(0);
+        expect(
+            onAction.mock.calls
+                .slice(removeIndex + 1)
+                .some(([action]) => action.type === "SET_SESSION_SYNC" && action.sid === "gone"),
+        ).toBe(false);
+        expect(onLogLine).not.toHaveBeenCalled();
     });
 
     it("uses App's helper and real workspace dispatcher to repair a same-instance reconnect with no new push", async () => {

@@ -9,6 +9,12 @@ import { AGENT_TOOL_NAMES, type QueuedUiItem, type UiMessage } from "./chatUtils
 
 export type SessionExecution = "unknown" | "idle" | "running";
 export type SessionSync = "current" | "recovering" | "incomplete";
+
+export function executionFromRuntime(
+    runtime: NonNullable<SessionSnapshot["runtime"]>,
+): "idle" | "running" {
+    return runtime.operation?.kind === "run" ? "running" : "idle";
+}
 export type BackgroundSubagentState = "running" | "completed" | "error" | "aborted";
 export interface SubagentSpawnedEntry {
     subSessionId: string;

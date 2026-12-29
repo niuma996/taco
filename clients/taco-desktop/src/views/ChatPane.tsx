@@ -576,17 +576,22 @@ export function ChatPane(props: ChatPaneProps) {
                         )}
                         <QueueBar items={queuedItems} onCancel={onCancelQueued} />
                         {(() => {
+                            const visibleSyncNotice =
+                                syncNotice &&
+                                (syncNotice === "input.stateSyncIncomplete" || isPinned)
+                                    ? syncNotice
+                                    : null;
                             const afterSteerNotices = (
                                 <>
-                                    {syncNotice && (
+                                    {visibleSyncNotice && (
                                         <output
                                             className={
-                                                syncNotice === "input.stateSyncIncomplete"
+                                                visibleSyncNotice === "input.stateSyncIncomplete"
                                                     ? "input-status"
                                                     : "input-status input-status--neutral"
                                             }
                                         >
-                                            {t(syncNotice)}
+                                            {t(visibleSyncNotice)}
                                         </output>
                                     )}
                                     {!loadingSession && session?.truncated && (

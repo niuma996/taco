@@ -570,3 +570,126 @@ it("probes execution when reconnecting with no missed lifecycle event", async ()
     assert.equal(getSessionState(state["/workspace"], "session")?.sync, "current");
     assert.equal(getSessionState(state["/workspace"], "session")?.pending, true);
 });
+
+it("retries snapshot recovery, advances cursor, and applies execution after probe re-attaches", async () => {
+    let state: Record<string, WorkspaceState> = {
+        "/workspace": createEmptyWorkspace("/workspace"),
+    };
+    const delivered: number[] = [];
+    let recoverCalls = 0;
+    const processor = new SessionPushProcessor({
+        snapshotRetryDelaysMs: [0],
+        getEvents: async () => ({
+            events: [],
+            firstSeq: 0,
+            lastSeq: 0,
+            resetRequired: false,
+        }),
+        recoverSnapshot: async () => {
+            recoverCalls++;
+            if (recoverCalls === 1) return { recovered: false };
+            return { recovered: true, snapshotSeq: 2, execution: "running" };
+        },
+        probeExecution: async () => "reattached",
+        onExecutionState: (cwd, sid, execution) => {
+            state = workspacesReducer(state, {
+                type: "SET_SESSION_EXECUTION",
+                cwd,
+                sid,
+                execution,
+            });
+        },
+        deliver: (push) => {
+            if (push.seq !== undefined) delivered.push(push.seq);
+        },
+        onSyncState: (cwd, sid, sync) => {
+            state = workspacesReducer(state, { type: "SET_SESSION_SYNC", cwd, sid, sync });
+        },
+        reportError: (message) => assert.fail(message),
+    });
+
+    await processor.reconcile("/workspace", "session");
+
+    assert.equal(recoverCalls, 2);
+    assert.equal(processor.last("/workspace", "session"), 2);
+    assert.equal(getSessionState(state["/workspace"], "session")?.execution, "running");
+    assert.equal(getSessionState(state["/workspace"], "session")?.sync, "current");
+
+    await processor.process(frame(2));
+    await processor.process(frame(3));
+    assert.deepEqual(delivered, [3]);
+});
+
+it("keeps sync incomplete and skips execution update when post-reattach snapshot fails", async () => {
+    let state: Record<string, WorkspaceState> = {
+        "/workspace": createEmptyWorkspace("/workspace"),
+    };
+    const executionCalls: string[] = [];
+    let recoverCalls = 0;
+    const processor = new SessionPushProcessor({
+        snapshotRetryDelaysMs: [0],
+        getEvents: async () => ({
+            events: [],
+            firstSeq: 0,
+            lastSeq: 0,
+            resetRequired: false,
+        }),
+        recoverSnapshot: async () => {
+            recoverCalls++;
+            return { recovered: false };
+        },
+        probeExecution: async () => "reattached",
+        onExecutionState: (_cwd, _sid, execution) => {
+            executionCalls.push(execution);
+        },
+        deliver: () => assert.fail("no event should be delivered"),
+        onSyncState: (cwd, sid, sync) => {
+            state = workspacesReducer(state, { type: "SET_SESSION_SYNC", cwd, sid, sync });
+        },
+        reportError: (message) => assert.fail(message),
+    });
+
+    await processor.reconcile("/workspace", "session");
+
+    assert.equal(recoverCalls, 2);
+    assert.deepEqual(executionCalls, []);
+    assert.equal(getSessionState(state["/workspace"], "session")?.sync, "incomplete");
+});
+
+it("clears cursor and skips sync state update when probe reports the session removed", async () => {
+    let state: Record<string, WorkspaceState> = {
+        "/workspace": createEmptyWorkspace("/workspace"),
+    };
+    state = workspacesReducer(state, {
+        type: "SET_SESSION_SYNC",
+        cwd: "/workspace",
+        sid: "session",
+        sync: "incomplete",
+    });
+    const syncCalls: string[] = [];
+    const processor = new SessionPushProcessor({
+        getEvents: async () => ({
+            events: [frame(1)],
+            firstSeq: 1,
+            lastSeq: 1,
+            resetRequired: false,
+        }),
+        recoverSnapshot: async () => assert.fail("snapshot is not required"),
+        probeExecution: async (cwd, sid) => {
+            state = workspacesReducer(state, { type: "REMOVE_SESSION", cwd, sid });
+            return "removed";
+        },
+        deliver: () => {},
+        onSyncState: (cwd, sid, sync) => {
+            syncCalls.push(sync);
+            state = workspacesReducer(state, { type: "SET_SESSION_SYNC", cwd, sid, sync });
+        },
+        reportError: (message) => assert.fail(message),
+    });
+
+    await processor.reconcile("/workspace", "session");
+
+    assert.equal(processor.last("/workspace", "session"), 0);
+    assert.deepEqual(syncCalls, ["recovering"]);
+    assert.equal(getSessionState(state["/workspace"], "session"), undefined);
+});

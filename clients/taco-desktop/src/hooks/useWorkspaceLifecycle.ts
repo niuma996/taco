@@ -19,7 +19,7 @@ import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 
 import { bootMark, bootPhase } from "../lib/bootTrace";
 import { findPendingAskUserIds, historyToUiMessages } from "../lib/chat/chatUtils";
 import { snapshotToUiMessages } from "../lib/chat/sessionSnapshot";
-import { getSessionState } from "../lib/chat/sessionState";
+import { executionFromRuntime, getSessionState } from "../lib/chat/sessionState";
 import {
     toSessionMeta,
     type WorkspaceAction,
@@ -1109,7 +1109,13 @@ export function useWorkspaceLifecycle({
                             ? findPendingAskUserIds(messages)
                             : undefined,
                 });
-                if (snapshot.runtime) return { recovered: true, snapshotSeq: snapshot.snapshotSeq };
+                if (snapshot.runtime) {
+                    return {
+                        recovered: true,
+                        snapshotSeq: snapshot.snapshotSeq,
+                        execution: executionFromRuntime(snapshot.runtime),
+                    };
+                }
                 // Older snapshots cannot certify whether a run is executing.
                 dispatchWs({
                     type: "SET_SESSION_EXECUTION",

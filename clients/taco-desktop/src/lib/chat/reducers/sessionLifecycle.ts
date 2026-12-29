@@ -6,6 +6,7 @@ import { queuedItemsFromEvent } from "../chatUtils";
 import {
     createSessionState,
     enforceSessionCache,
+    executionFromRuntime,
     getSessionState,
     hasSessionCache,
     mergeSessionHistory,
@@ -136,7 +137,7 @@ function restoreSessionSnapshotState(
         let messages = action.messages;
         for (const request of runtime.pendingCommandPermissions)
             messages = attachCommandPermission(messages, request);
-        const execution = runtime.operation?.kind === "run" ? "running" : "idle";
+        const execution = executionFromRuntime(runtime);
         const permissions = {
             ...omitRequestsForSession(ws.pendingCommandPermissions, action.sid),
         };
