@@ -418,6 +418,7 @@ fields of `settings.get` or `settings.write`.
 | `session.events.get` | session.* |
 | `session.exitPlan` | session.* |
 | `session.followUp` | session.* |
+| `session.fork` | session.* |
 | `session.history` | session.* |
 | `session.interruptAndSendQueued` | session.* |
 | `session.list` | session.* |
@@ -751,7 +752,8 @@ The `mock` channel used in tests does not have this constraint.
 ## CLI Flags
 
 ```
-taco-sidecar [--default-model <model>] [--sessions-root <path>]
+taco-sidecar [--default-model <model>] [--default-provider <provider>]
+             [--sessions-root <path>]
              [--system-prompt <text>] [--thinking-level <level>]
              [--anthropic-api-key <key>] [--openai-api-key <key>]
 ```
@@ -759,9 +761,10 @@ taco-sidecar [--default-model <model>] [--sessions-root <path>]
 | Flag | Default |
 |------|---------|
 | `--default-model` | none |
+| `--default-provider` | none |
 | `--sessions-root` | `~/.taco/sessions` |
 | `--system-prompt` | none |
-| `--thinking-level` | none |
+| `--thinking-level` | `off` (harness default when unset) |
 | `--anthropic-api-key` | process.env |
 | `--openai-api-key` | process.env |
 
@@ -781,16 +784,19 @@ schema is the source of truth.
 
 | Path | Owner | Description |
 |------|-------|-------------|
-| `$TACO_HOME/sessions/<workspace>/<sid>.jsonl` | sidecar | Session transcript (`sessionsRoot` field). One directory per workspace; one JSONL per session. |
-| `$TACO_HOME/sessions/im/<channelId>/` | sidecar | Per-channel IM session transcripts (only created when a channel is configured). |
-| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | Per-session task store; colocated with the session's `.jsonl`. |
+| `$TACO_HOME/sessions/--<cwd-slug>--/<timestamp>_<sessionId>.jsonl` | sidecar | Local session transcript (`sessionsRoot` field). Files are grouped in a slug directory per workspace cwd (`/` `\` `:` → `-`, wrapped in `--…--`), named `<timestamp>_<encodedSessionId>.jsonl`. |
+| `$TACO_HOME/sessions/im/<channelId>/` | sidecar | Per-channel IM sessions root (transcripts live under its own `--<cwd-slug>--/` subdirectories; only created when a channel is configured). |
+| `$TACO_HOME/sessions/bots/<botId>/` | sidecar | Per-bot sessions root (transcripts live under slug subdirectories inside). |
+| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | Per-session task store; a sibling of the transcript slug directories under `sessionsRoot`, not inside them. |
 | `$TACO_HOME/channels/<channelId>.json` | channel SDK | Channel credentials. Permission `0600`. Not in `taco.json`. |
 | `$TACO_HOME/checkpoints/<workspaceHash>/` | sidecar | Turn-scoped file snapshots. `index.json` + content-addressed `blobs/<sha256>`. |
 | `$TACO_HOME/im-workspace-policies/<channelId>.json` | sidecar | Per-channel IM workspace policy (`imPolicy.*` admin surface). Survives unbind/rebind. |
 | `$TACO_HOME/workspace/` | desktop | Default workspace cwd when the desktop has none (`default_workspace_dir` Tauri command). |
 | `$TACO_HOME/desktop.json` | desktop | Client-only settings (onboarding status, etc.). Sidecar does not read this. |
 
-See `packages/sidecar/src/config/config.ts` for the full schema.
+See `packages/sidecar/src/config/config.ts` for the full schema and
+[Configuration Guide §2](03-config.md#2-storage-locations) for the complete
+on-disk storage table (including bots, bot groups, Work, memory and vendor).
 
 ---
 

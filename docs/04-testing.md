@@ -4,10 +4,14 @@
 
 ## Release regression checks
 
-From the repository root, run `pnpm protocol:build`, `pnpm shared:build`, `pnpm extension-api:build`,
-`pnpm lint`, `pnpm lint:comments`, `pnpm typecheck`, `pnpm deps:circular`,
-`pnpm test`, the desktop build, and `pnpm pack:smoke`. These checks require no
-paid model call; SDK tests use isolated fake providers and transports.
+From the repository root, run `pnpm ci:local`, which runs:
+
+```text
+pnpm protocol:build && pnpm shared:build && pnpm acp:build && pnpm extension-api:build && pnpm lint && pnpm lint:comments && pnpm lint:i18n && pnpm knip && pnpm typecheck && pnpm deps:circular && pnpm test && pnpm test:integration && pnpm --filter @taco-ai/desktop build && pnpm pack:smoke
+```
+
+These checks require no paid model call; SDK tests use isolated fake
+providers and transports.
 
 When the default parallel package run saturates filesystem event delivery, use
 the same complete package suite with bounded concurrency, then run the client
@@ -106,8 +110,15 @@ pnpm tauri:dev
 ```
 
 Tauri WebView opens with the sidebar (workspaces + sessions) and the
-chat pane. The shared `taco-sidecar` process is launched by the Rust
-backend on first `workspace_ensure`.
+chat pane. During app setup the Rust backend prewarms the shared daemon
+(`prewarm_daemon` in `sidecar_lifecycle.rs`, which calls `workspace_ensure`)
+and, in release builds only, best-effort registers the background service via
+`taco install`. The frontend also calls `workspace_ensure`; when there is no
+active connection, debug builds spawn the `@taco-ai/cli` launcher (`taco start`)
+and release builds spawn the bundled sidecar bundle directly, after which Rust
+waits for and connects to the daemon's NDJSON socket.
+Icons ship in `src-tauri/icons/`; run `cd src-tauri && cargo check` for a
+quick Rust compile check.
 
 ## 2. Debugging tips
 
@@ -121,9 +132,16 @@ cd packages/sidecar
 
 ### Inspect a session's JSONL
 
+Session files live under a per-`cwd` slug directory in `sessionsRoot`: a leading
+`/` or `\` is stripped and remaining `/`, `\`, and `:` are replaced by `-`, then
+wrapped in `--...--` (so `/tmp/x` → `--tmp-x--`). Each file is named
+`<timestamp>_<encoded sessionId>.jsonl` (with `:` and `.` in the ISO timestamp
+replaced by `-`). Task lists are stored separately at
+`sessionsRoot/<sessionId>/tasks`, not inside the slug directory.
+
 ```bash
-ls -la ~/.taco/sessions/<workspace>/*.jsonl
-head -3 ~/.taco/sessions/<workspace>/*.jsonl
+ls -la ~/.taco/sessions/--tmp-x--/*.jsonl
+head -3 ~/.taco/sessions/--tmp-x--/*.jsonl
 ```
 
 ### Reset sessions

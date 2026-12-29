@@ -86,24 +86,23 @@ runs `taco install` to register a system-level daemon:
 - **`src/`** — React 19 frontend (Vite + TypeScript).
   - **`App.tsx`** — top-level layout, sidecar-stream wiring,
     state machine for workspaces / sessions.
-  - **`views/`** — `ChatPane` / `Sidebar` / `SettingsPane` /
-    `ToolsPane` / `SkillsPane` / `AgentsPane` / `PluginsPane` /
-    `ChannelsPane` / `MemoryPane` / `CheckpointsPane`.
-  - **`components/`** — primitive UI (`ui/`), feature widgets
-    (`panels/`, `toolViews/`, `settings/`, `onboarding/`).
+  - **`views/`** — Top-level sidebar and pane views across Workspaces, Channels, Bots, Schedules, Work, and management tabs.
+  - **`components/`** — Primitive UI (`ui/`) and feature widgets (`panels/`, `toolViews/`, `settings/`, `configuration/`, `bots/`, `composer/`, `onboarding/`).
   - **`hooks/`** — `useWorkspaces` (state machine) /
     `useSidecarStream` (push routing + dedup) /
     `use*Pane` (per-view data fetchers).
-  - **`lib/`** — `TacoClient` (Tauri transport) /
-    `applyEventToMessages` (push → UI model) /
-    `workspaceReducer` (pure state transitions) /
+  - **`lib/`** — `clients/tacoClient.ts` (`TacoClient`, Tauri transport) /
+    `chat/` (event-to-message mapping & workspace state reducers) /
     `sidecarLogLine.ts` (stderr parser).
   - **`i18n/`** — react-i18next with `locales/{en,zh}.json`.
 - **`src-tauri/`** — Rust backend.
-  - **`src/lib.rs`** — connect to the sidecar daemon over its NDJSON
+  - **`src/lib.rs`** — app setup (service registration on release builds, daemon prewarm), Tauri command registration, window/tray lifecycle.
+  - **`src/sidecar_lifecycle.rs`** — connect to the sidecar daemon over its NDJSON
     socket (split reader + writer), forward each NDJSON frame as a
-    Tauri event `sidecar-event`, bridge to the control socket for
-    `start` / `status` / `stop`, manage `desktop.json` read/write,
+    Tauri event `sidecar-event`, bridge to the control socket, and ensure a
+    running daemon (via `taco start` in debug builds, or directly with the
+    bundled node + ESM bundle in release builds — see `sidecar_launcher.rs`).
+  - **`src/desktop_commands.rs`** — `desktop.json` read/write,
     `paths_are_dirs` existence probe, `default_workspace_dir`,
     `set_fs_scope` for the FS plugin.
   - **`src/log_file.rs`** — size-capped rotating log writer for
@@ -155,7 +154,7 @@ queries through the existing application subscription.
 |---------|---------|
 | `workspace_ensure(cwd)` | Connect to the shared sidecar daemon (or prewarm one); idempotent. |
 | `workspace_send(line)` | Send a single NDJSON line over the daemon socket. |
-| `workspace_dispose_all()` | Tear down the desktop-side connection; the daemon keeps running until the tray Quit path or `taco stop` requests shutdown. |
+| `workspace_dispose_all()` | Shut down the shared daemon via `control.shutdown` (dropping the desktop socket and reaping leftover processes), then re-enable reconnect so the next `workspace_ensure` can start a fresh daemon. Used by frontend `client.dispose()` and sidecar restart. |
 | `set_fs_scope(path)` | Grant the FS plugin recursive access to `path`. |
 | `desktop_config_read` / `desktop_config_write` | Read / write `~/.taco/desktop.json`. |
 | `default_workspace_dir()` | Return `$TACO_HOME/workspace`, mkdir if missing. |

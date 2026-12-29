@@ -7,7 +7,7 @@ the published `@taco-ai/{protocol,shared}` typed client.
 
 - Node.js 22+
 - `taco-sidecar` reachable as one of:
-  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`),
+  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.5.6`),
   - **or** set `TACO_SIDECAR_CMD` (and optionally `TACO_SIDECAR_ARGS`)
     to point at the sidecar process (e.g. `tsx packages/sidecar/src/index.ts`
     for a monorepo dev run).
@@ -19,8 +19,8 @@ cd examples/node-tui
 pnpm install
 ```
 
-`pnpm install` resolves `@taco-ai/protocol@^0.4.9` and
-`@taco-ai/shared@^0.4.9` from npm.
+`pnpm install` resolves `@taco-ai/protocol@^0.5.6` and
+`@taco-ai/shared@^0.5.6` from npm.
 
 ### Running against a monorepo checkout
 
@@ -46,8 +46,16 @@ transitive `@taco-ai/protocol` resolves to the local build.
 pnpm dev
 ```
 
-The TUI listens for push frames and prints them as they arrive. Exit
-with `Ctrl-C`.
+The TUI listens for push frames and prints them as they arrive. Type `/quit`
+or `/exit` (or press `Ctrl-C`) to exit cleanly and stop the spawned sidecar.
+
+> **Model credentials & `TACO_HOME` isolation.** Startup runs an initial
+> `hello` turn, so a working model is required. Unless `TACO_HOME` is set in
+> your environment, the TUI uses a throwaway temporary `TACO_HOME` (removed on
+> exit) so it never touches your real sessions or connects configured IM
+> channels; pass provider credentials via env (e.g. `ANTHROPIC_API_KEY` or
+> `OPENAI_API_KEY`), or set `TACO_HOME` explicitly to reuse a configured home
+> (which will also start its IM channels).
 
 ## Typed client at a glance
 

@@ -8,7 +8,7 @@ dependency on the client side — only the sidecar itself.
 
 - Python 3.9+
 - `taco-sidecar` reachable as one of:
-  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`),
+  - on `PATH` (e.g. `npm i -g @taco-ai/sidecar@^0.5.6`),
   - the bundled binary from a release tarball at
     `<install-prefix>/lib/node_modules/@taco-ai/sidecar/dist/runtime/<platform>/bin/taco-sidecar-node`,
   - a monorepo checkout running `pnpm dev` in `packages/sidecar`
@@ -21,6 +21,10 @@ dependency on the client side — only the sidecar itself.
     export TACO_SIDECAR_ARGS='packages/sidecar/src/index.ts'
     ```
 
+    Relative `TACO_SIDECAR_ARGS` paths resolve from the directory where you
+    launch `taco_client.py` (the sidecar inherits it); the optional `[cwd]`
+    argument is passed only as the workspace to open, not as the child cwd.
+
 ## Install
 
 Nothing to install — the script uses only the Python standard library.
@@ -32,7 +36,18 @@ Clone (or copy) `taco_client.py` and run it directly.
 python3 taco_client.py [cwd]
 ```
 
-`cwd` defaults to the current directory.
+`cwd` defaults to the current directory. The script exits non-zero on any
+RPC failure.
+
+> **Model credentials & `TACO_HOME` isolation.** Steps 4–5 run two real LLM
+> turns (`initialPrompt` then `session.prompt`), so a working model is
+> required. Unless `TACO_HOME` is already set in your environment, the script
+> runs the sidecar against a throwaway temporary `TACO_HOME` (removed on exit)
+> so it never reads or writes your real sessions or connects your configured
+> IM channels. Provide credentials via environment variables (e.g.
+> `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`); if you explicitly set `TACO_HOME`
+> to reuse an existing configured home, be aware that sidecar will also start
+> its configured IM channels.
 
 ## What it does
 
@@ -44,9 +59,11 @@ python3 taco_client.py [cwd]
 4. Calls `session.create` with `initialPrompt` so the session is
    attached and the first turn runs in the same RPC.
 5. Sends `session.prompt` and demonstrates push-frame interleaving:
-   any `session.event` push frames that arrive while the RPC is in
-   flight are printed and the function keeps reading until the
-   `id`-matched response lands.
+   `session.event` subtypes and other push notifications that arrive while
+   the RPC is in flight are printed, and the function keeps reading until
+   the `id`-matched response lands. If the model call itself fails (e.g. bad
+   or missing credentials), `session.create` / `session.prompt` returns an
+   RPC `error` and the script exits non-zero with sidecar stderr diagnostics.
 
 > **Why `initialize` matters.** Every RPC except `initialize` returns
 > `not_initialized` until the handshake completes. The `initialize`

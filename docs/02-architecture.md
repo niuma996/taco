@@ -12,7 +12,7 @@ What Taco adds on top of Pi's harness, from the code:
 - **Plan mode with a hard gate.** `planEnter` opens `.taco/plans/<slug>.md`; inspection and plan writes are allowed; other file writes within the workspace or associated directories need individual approval, while shell writes remain blocked. `planExit` presents the plan for approval.
 - **Prompt tag system.** Each `<tag>` block carries a `compression` policy (`pin` / `pinOnce` / `summarize` / `drop`) and `tuiVisibility` (`visible` / `hidden` / `ephemeral` / `quote`); the pin-aware compact hook reads that registry.
 - **Extension system.** Capabilities plug in as extensions rather than being built into the runtime; workspace activation merges process and workspace contributions into one frozen `WorkspaceExtensionSet`, and an extension can contribute its own tags.
-- **JSONL storage.** Sessions / history / event logs go through `JsonlSessionStorage` + `JsonlSessionRepo` — append-only, replayable, no schema migrations.
+- **JSONL storage.** Sessions / history / event logs go through pi-harness's `JsonlSessionRepo` + `StorageBackedSession` — append-only, replayable, no schema migrations.
 - **Pi as a dependency.** `@taco-ai/pi-harness` `0.5.0` and `pi-ai` `1.12.0`; consumes upstream APIs directly. `pi-harness` carries the `AgentHarness` API that Pi 1.0 removed from `pi-agent-core`, frozen at the `0.99.2` surface and running on the current `pi-ai` line.
 - **Standalone deploy.** `@taco-ai/sidecar` is a standalone npm package with its own bin. It supports two running modes — direct `NDJSON over stdio` (any language can drive it that way) and the long-lived daemon mode used by `taco start` and the Tauri desktop. See §2.8.
 - **One daemon, many workspaces.** One daemon serves every workspace the UI has open, routed by `cwd`, and the same NDJSON socket carries traffic from multiple clients concurrently.
@@ -29,13 +29,20 @@ The harness surface is still under construction:
 
 ### 1.1 Transport: NDJSON over stdio or daemon socket
 
-Each line is one JSON frame:
+Each line is one JSON frame. Protocol 3.0 wraps it in a JSON-RPC 2.0 envelope:
 
 ```
-request:  {"id":"r1","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}
-response: {"id":"r1","ok":true,"result":{"cwd":"/tmp/x"}}
-push:     {"id":"<uuid>","method":"session.event","workspace":"/tmp/x","session":"<id>","params":{"event":<AgentHarnessEvent>}}
+request:  {"jsonrpc":"2.0","id":"r1","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}
+response: {"jsonrpc":"2.0","id":"r1","result":{"cwd":"/tmp/x"}}
+error:    {"jsonrpc":"2.0","id":"r1","error":{"code":-32602,"message":"Invalid params","data":{"code":"invalid_params"}}}
+push:     {"jsonrpc":"2.0","method":"session.event","workspace":"/tmp/x","session":"<id>","seq":1,"sessionKind":"main","params":{"event":<AgentHarnessEvent>}}
 ```
+
+Requests carry a string or numeric `id`. Responses pair on that `id` with either
+`result` or `error` — never an `ok` boolean — where `error.code` is a JSON-RPC
+numeric code and the stable Taco string code lives in `error.data.code`. Pushes
+are JSON-RPC notifications and **must not** carry `id` (a frame with `method`
+plus `id` is rejected by `FrameDispatcher` as an unknown frame).
 
 Taco supports two transport modes over the same NDJSON line abstraction:
 
@@ -65,37 +72,48 @@ Why NDJSON rather than anything else:
 
 ### 1.2 Frame types
 
-#### Pull request / response (JSON-RPC style)
+#### Pull request / response (JSON-RPC 2.0)
 
 ```typescript
+type RpcId = string | number; // Taco clients mint string ids; numeric ids accepted
+
 interface RpcRequest<TParams = unknown> {
-    id: string;       // client-generated, used to pair response
-    commandId?: string; // retry identity for deduplicated mutations
-    method: string;   // e.g. "workspace.ensure" or "session.prompt"
+    jsonrpc: "2.0";
+    id: RpcId;
+    commandId?: string; // stable caller-generated retry identity for mutations
+    method: string;     // e.g. "workspace.ensure" or "session.prompt"
     params: TParams;
 }
 
+interface RpcError {
+    code: number; // JSON-RPC numeric code (-32700..-32603, Taco -32001..-32099)
+    message: string;
+    data?: { code: string; [key: string]: unknown }; // stable Taco string code + payload
+}
+
 type RpcResponse<TResult = unknown> =
-    | { id: string; ok: true; result: TResult }
-    | { id: string; ok: false; error: { code: string; message: string; data?: unknown } };
+    | { jsonrpc: "2.0"; id: RpcId; result: TResult }
+    | { jsonrpc: "2.0"; id: RpcId | null; error: RpcError }; // id null only if request unparseable
 ```
 
-#### Push (server-initiated)
+#### Push (server-initiated JSON-RPC notification)
 
 ```typescript
 interface ServerPush<TParams = unknown> {
-    id?: string;              // optional, mainly used for client-side dedupe
+    jsonrpc: "2.0";
+    // no id: a notification never gets a response
     method: string;           // "session.event" / "session.attached" ...
-    workspace: WorkspaceId;  // primary routing key
-    session?: SessionId;     // secondary routing key (optional)
-    seq?: number;           // per-session replay cursor
+    workspace: WorkspaceId;   // primary routing key ("*" for process-level pushes)
+    session?: SessionId;      // secondary routing key (optional)
+    seq?: number;             // monotonic per-(workspace, session) replay cursor
     sessionKind?: "main" | "subagent";  // routes push to right pane in the desktop
     params: TParams;
 }
 ```
 
-Push frames carry their own `method` — clients route by `method`, not
-by `id`. Pull responses pair by `id`; push ids are optional deduplication keys.
+Push frames carry their own `method` — clients route by `method` and correlate
+by `params` (e.g. `params.toolCallId`), never by `id`. Push frames have no `id`;
+pull responses pair by `id`, and `seq` orders/replays session push streams.
 
 ### 1.3 Contract and validation
 
@@ -124,10 +142,13 @@ JSON round-trip tests check the payloads sent by every facade method.
 - The daemon control socket uses a separate request/reply format for
   `control.ping` and `control.shutdown`; it is handled by `controlChannel.ts`
   and `shared/controlNode.ts`, outside the data-channel contract.
-- Desktop React ↔ Rust commands/events are Tauri IPC. `workspace_send` wraps
-  the serialized data frame as `{ cwd, line }`; Rust forwards the line without
-  interpreting the RPC. `desktop_config_*`, filesystem grants and upgrade
-  commands are desktop APIs, not entries in the data RPC table.
+- Desktop React ↔ Rust commands/events are Tauri IPC. `workspace_send` takes
+  `(state, line: String)` and the frontend calls `invoke("workspace_send", {
+  line: JSON.stringify(frame) })`; Rust forwards the line without interpreting
+  the RPC. The workspace routing key travels inside the JSON-RPC frame's
+  `params` (`workspace`, or `cwd` for `workspace.ensure`), not in a separate
+  `{ cwd, line }` command wrapper. `desktop_config_*`, filesystem grants and
+  upgrade commands are desktop APIs, not entries in the data RPC table.
 
 Desktop settings merge `{ global, client, loaded }` after `settings.get`
 returns `{ global }`. Client preferences and `desktop.json` stay desktop-owned.
@@ -136,13 +157,26 @@ and the `settings.write` envelope reject unknown keys.
 
 ### 1.4 Routing keys
 
-- **`workspace` (primary key)** — absolute cwd, resolved and normalized. A separate prefix `im://<channelId>/<peerId>/<chatId>` is used for IM workspaces (see `protocol/src/channels.ts`).
+- **`workspace` (primary key)** — normalized absolute cwd for local workspaces, `im://<channelId>/<peerId>/<chatId>` for IM workspaces (see `protocol/src/channels.ts`), or `bot://<botId>` for first-class bot workspaces (`BOT_CWD_PREFIX` in `protocol/src/bots.ts`). Bot groups additionally use the virtual key `botgroup://<groupId>` (`BOT_GROUP_CWD_PREFIX` in `sidecar/src/bots/botGroupPaths.ts`) for inbox routing, attachment staging and group pushes. Process-level RPCs and pushes with no workspace dimension use the sentinel `"*"` (`WORKSPACE_ANY` in `protocol/src/frames.ts`).
 - **`session` (secondary key)** — server-generated `uuidv7`. The client may pass a specific id to reuse one.
 
 **Why cwd rather than a workspace name?** Cwd is a filesystem-level
 project identifier; the existing `pi-coding-agent` model also uses cwd
 to isolate sessions. Avoiding a separate namespace prevents collisions
 with other tooling.
+
+First-class bots (`bot://<botId>`) are persistent agents with an isolated home
+workspace (`$TACO_HOME/bots/<botId>/workspace`), an `AGENTS.md` persona file and
+per-bot `toolsPolicy.unattendedPolicy` governing unattended turns. That policy
+defaults to `"read-only"` in `botStore.ts` when unspecified; the built-in General
+Assistant and Software Engineer templates override it to `"allow-scoped"`.
+Bot groups (`botGroups.*` RPCs, `botGroups.updated` / `botGroups.message` /
+`botGroups.memberStatus` pushes) coordinate member bots. Workspace and IM agents
+can use `botListPeers` / `botSendMessage` / `botSendToGroup` to dispatch work to
+bots and bot groups; callers from external IM group chats are treated as
+untrusted (`untrusted: true`), so dispatched turns are clamped to read-only and
+group-history, work-status/cancel and peer workspace/capability details are
+withheld.
 
 ## 2. Runtime
 
@@ -167,13 +201,19 @@ with other tooling.
               │ 1:N
 ┌─────────────▼────────────────────────────────────────────────────┐
 │ AttachedSession  (one Session + one AgentHarness)                   │
-│  ├─ Owns Session (open from JsonlSessionStorage)                    │
+│  ├─ Owns Session (opened via JsonlSessionRepo)                      │
 │  ├─ Owns AgentHarness (harness.subscribe forwards events)           │
 │  ├─ Owns per-session TaskStore + PlanModeState + ImPolicyState     │
 │  ├─ Owns SessionToolController (deferred tool loading)              │
 │  └─ Exposes prompt / steer / abort / setModel / compact             │
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+`SidecarServer`'s runtime map covers local cwd, `im://` and `bot://` keys alike:
+a `bot://` workspace gets a `WorkspaceRuntime` (with the bot's profile, persona
+and `unattendedPolicy` attached) just like local and IM workspaces. `botgroup://`
+is a virtual routing key for group inbox/attachments, not a standalone
+`WorkspaceRuntime`; bot-group turns run on their member bots' sessions.
 
 ### 2.2 WorkspaceRuntime
 
@@ -340,22 +380,26 @@ ws.on("session.event", (e) => {
 ```
 
 Tool events are split into named push methods
-(`session.tool_call_start / _update / _end`) so the client dispatcher
-can route by method without re-parsing `session.event` payloads. The
-`id` field of the tool push frame equals the `toolCallId`, giving the
-client a deduplication key.
+(`session.tool_call_start` / `_update` / `_end`) so the client dispatcher
+can route by method without re-parsing `session.event` payloads. Push
+frames carry no frame-level `id`; clients correlate a tool call's
+start/update/end frames via `params.toolCallId` (which matches
+`AssistantMessage.content[].id`).
 
 ### 2.4 AttachedSession — concurrency and tools
 
-Each AttachedSession owns its own AgentHarness instance. The harness's
-`phase` field (`"idle" | "turn" | "compaction" | "branch_summary"`) is
-**instance-level** state: calling `prompt()` while non-idle throws
-`AgentHarnessError("busy")`.
+Each AttachedSession owns its own AgentHarness instance and its main
+`AgentLane` (`lane: AgentLane`, opened via `harness.lane(...)`). In
+`pi-harness` 0.5.0 the harness has no `harness.phase` field; `AttachedSession.prompt()`
+submits work to `this.lane` (`this.lane.prompt(...)` or the operation-based
+lane runner). Calling while the lane already has an active operation fails
+with pi's `LaneBusy` error (which `harnessErrors.ts` recognizes), and sidecar's
+`sessionTurn` handler maps it to the wire `session_busy` RPC error.
 
 Concurrency is therefore scoped to the **session**, not the workspace:
 
 - Multiple sessions in the same workspace run **fully in parallel** —
-  each holds an independent AgentHarness, so their phases never collide.
+  each holds an independent AgentHarness and lane, so their executions never collide.
 - Multiple workspaces are fully parallel as well.
 - The only serialized case is **concurrent turns on the same session**:
   the sidecar rejects these at the RPC layer, keyed by
@@ -420,10 +464,11 @@ The on-disk `taco.json` shape is `TacoGlobalConfigShape` in
 - `defaultModel` / `defaultProvider` — model selection
 - `systemPrompt` — global system prompt prefix
 - `thinkingLevel` — default for new sessions
+- `liteModel` / `liteThinkingLevel` — optional model (`provider/id` or bare id) and thinking level for bounded auxiliary calls (session titles, memory extraction); `liteModel` is also the middle fallback in command review (`decisionModel` → `liteModel` → session/default model)
 - `apiKeys` — provider credentials, mirrored to `process.env` via `ProviderKeyStore`
 - `sessionsRoot` — `.jsonl` storage location (default `$TACO_HOME/sessions/`)
 - `compaction` — `{ enabled, threshold }` (defaults `true` / `0.7`)
-- `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`; deny matches require approval and take precedence over allow, while unmatched commands ask in `ask` mode and auto-pass in `auto` mode. A built-in denylist (recursive force-delete, `git reset --hard`, force push, publish, uploads, infrastructure teardown) always asks once, in both modes, and no allow rule overrides it. Allow wildcards match each command of a compound command separately; only an exact rule can allow the whole text. Commands that run another command (`eval`, `xargs`, `nohup`, …) ask unless exactly allowed. In `ask` mode, strict read-only Git inspection runs without a prompt. Legacy `rules` is ignored — it is never read as `allow` — with a warning in the log. `allowedDirectories` adds absolute roots that `cd` may enter besides the working directory.
+- `commandPermissions` — `{ mode: "ask" | "auto" | "full", allow?: string[], deny?: string[], allowedDirectories?: string[], decisionModel?: string }`; deny matches require approval and take precedence over allow, while unmatched commands ask in `ask` mode and auto-pass in `auto` mode (which can also review unresolved `ask` evaluations with `decisionModel`, falling back to `liteModel` then the session/default model). `full` mode auto-allows commands that would otherwise ask (skipping the built-in risk floor), still hard-denies privilege-escape commands, and still asks on user `deny` rule matches. A built-in denylist (recursive force-delete, `git reset --hard`, force push, publish, uploads, infrastructure teardown) always asks once outside `full` mode, and no allow rule overrides it. Allow wildcards match each command of a compound command separately; only an exact rule can allow the whole text. Commands that run another command (`eval`, `xargs`, `nohup`, …) ask unless exactly allowed. In `ask` mode, strict read-only Git inspection runs without a prompt. Legacy `rules` is ignored — it is never read as `allow` — with a warning in the log. `allowedDirectories` adds absolute roots that `cd` may enter besides the working directory.
 - `customProviders` — third-party OpenAI/Anthropic-compatible endpoints (id must have `custom:` prefix)
 - `mcpServers` — per-server stdio / Streamable HTTP / SSE MCP config
 - `channels` — IM channel instances (manifest + channel-specific config)
@@ -594,7 +639,7 @@ and deduplicates command retries across client connections.
        ▼                       ▼
 ┌─────────────────────┐  ┌─────────────────────────────────┐
 │ Node TUI examples   │  │ @taco-ai/desktop (Tauri 2)        │
-│ (third-party)       │  │ Rust spawns sidecar + React UI   │
+│ (third-party)       │  │ Rust daemon client + React UI    │
 └─────────────────────┘  └─────────────────────────────────┘
 ```
 
@@ -615,28 +660,46 @@ Client scope is independent of server `ensureWorkspace`; lifecycle and
 association-resolution calls need no pre-existing runtime. The jobs facade
 uses `createProcessContractDispatch`; `config.patch` is model/internal-facing.
 
-`FrameDispatcher` first recognizes responses by boolean `ok` and pairs them
-with pending requests by `id`. Other frames with a string `method` are pushes,
-even if they carry an id matching a request. Unrecognized frames emit warnings.
+`FrameDispatcher` first requires `jsonrpc === "2.0"`. A frame without a string
+`method` is treated as a response only when it carries a string/number `id` and
+exactly one of `result` or `error` (`error.code` is numeric, with the stable Taco
+string code in `error.data.code`), and pairs with a pending request by `id`.
+Frames with a string `method` are pushes and must not carry `id`; pushes with
+`id`, non-JSON-RPC frames and unknown responses emit warnings.
 
 ### 3.3 `@taco-ai/desktop` Tauri shell
 
-The desktop connects to the **sidecar daemon**, not to a UI-owned stdio
-child. Daemon lifecycle is managed by the `cli` package and the OS
-service registration (when applicable); the desktop just attaches to
-the data socket and reconnects on failure.
+The desktop connects to the **sidecar daemon**'s NDJSON socket, not to a
+UI-owned stdio child pipe. Once connected it reuses the shared socket and
+reconnects on failure. When `workspace_ensure` needs to launch a daemon,
+`resolve_sidecar` (`sidecar_launcher.rs`) starts it in socket mode
+(`TACO_DAEMON_MODE=1`, stdin/stdout nulled) and the desktop connects over its
+NDJSON socket: debug builds spawn the `@taco-ai/cli` launcher (`taco start`,
+i.e. `node packages/cli/bin/taco.cjs start`), which runs sidecar from repo
+source via `tsx`; release builds skip the CLI layer and directly spawn the
+bundled Node binary on the staged sidecar ESM bundle (`lib/index.mjs`).
 
-- **Rust backend (`src-tauri/src/lib.rs`)**:
+- **Rust backend (`src-tauri/src/lib.rs` + `sidecar_lifecycle.rs`)**:
   - `workspace_ensure(cwd)` — connect to the shared sidecar daemon's NDJSON
-    socket (or prewarm one); idempotent. The desktop does not spawn a
-    child process or pipe stdin/stdout.
+    socket (spawning the daemon as described above if no connection slot
+    exists yet); idempotent once connected. App setup (`lib.rs` `.setup(...)`)
+    dispatches `prewarm_daemon`, which runs `workspace_ensure` on a background
+    task and overlaps daemon boot with webview loading. The desktop does not
+    pipe stdin/stdout to the sidecar.
   - `workspace_send(line)` — write a single NDJSON frame to the
-    daemon's data socket; the sidecar routes on `params.workspace` per
-    the protocol.
-  - `workspace_dispose_all()` — drop the desktop-side socket connection;
-    the daemon continues running until a tray Quit or `taco stop` requests
-    shutdown. See **Lifecycle: close ≠ quit** in `clients/taco-desktop/README.md`
-    for the full desktop shutdown contract.
+    daemon's data socket; the sidecar routes on the workspace key inside the
+    JSON-RPC `params` (`params.workspace`, or `params.cwd` for `workspace.ensure`).
+  - `workspace_dispose_all()` — actively shut down the shared daemon via
+    `shutdown_sidecar(&app, true)`, rather than just dropping the desktop
+    socket: sets `shutdown_initiated` to block concurrent `workspace_ensure`,
+    drops the desktop socket sender, sends `control.shutdown` over the daemon
+    control socket and waits (up to 3s) for that socket to disappear, then reaps
+    remaining processes and waits for/kills the launcher handle. It finally
+    resets `shutdown_initiated` (`allow_reconnect = true`) so a later
+    `workspace_ensure` can spawn a fresh daemon. Frontend `client.dispose()` /
+    restart flows use this path; final app exit uses `shutdown_sidecar(&app, false)`
+    so the desktop process exits without reconnecting. See **Lifecycle: close ≠
+    quit** in `clients/taco-desktop/README.md` for window-close vs. quit behavior.
   - `set_fs_scope(path)` — grant the FS plugin access to a path.
   - `desktop_config_read` / `desktop_config_write` — read / write
     `~/.taco/desktop.json` (the only file the desktop owns).

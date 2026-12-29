@@ -95,10 +95,14 @@
       "What are we moving forward today?",
       "Drop an idea in. Let the workspace run with it.",
       "Try freely — every step has a checkpoint.",
+      "Fork a chat from a message and try another path.",
       "Close the lid — schedules keep running in the background.",
       "Context and memory stay with you across sessions.",
-      "Away from the desk? Drive the same session from chat.",
+      "Away from the desk? Answer questions and steer from chat.",
+      "Send tasks to bots and bot groups from your workspace or chat.",
       "Break big tasks down and let subagents work in parallel.",
+      "Claude Code and Codex can join in as subagents, too.",
+      "Pick up in your editor over ACP, on the same session.",
       "Write code, dig into a bug, or think something through."
     ]
   },

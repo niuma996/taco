@@ -11,9 +11,11 @@ desktop (and humans) can use to manage the sidecar daemon.
 | `taco start` | Spawn the sidecar daemon in socket-bridge mode (or reuse an existing healthy one). Daemonizes after writing its data + control socket paths. | NDJSON socket path on stdout (last line); exits once the daemon is up. |
 | `taco status` | Ping the control socket; report PID, uptime, protocol version, and instance id. | One-line summary on stdout; non-zero exit if no daemon is reachable. |
 | `taco stop` | Send a graceful shutdown to the control socket; wait, then SIGTERM / SIGKILL. | Removes the data socket + PID + start lock on success. |
-| `taco install` | Register the daemon as a system service so it survives reboots. macOS: LaunchAgent (`RunAtLoad` + `KeepAlive`). Windows: Task Scheduler `ONSTART` task. Linux: returns `unsupported platform`. | Writes the service definition; no stdout contract beyond the success line. |
+| `taco install` | Register the daemon as a system service so it survives reboots. macOS: LaunchAgent (`RunAtLoad` + `KeepAlive`). Windows: Task Scheduler `ONLOGON` task. Linux: returns `unsupported platform`. | Writes the service definition; no stdout contract beyond the success line. |
 | `taco uninstall` | Remove the registered service. macOS: unloads + deletes the plist. Windows: deletes the Task Scheduler entry. Linux: no-op with a warning. | Removes the system registration; user data (sessions, logs, config) is **not** touched. |
-| `taco upgrade` | Download a new `@taco-ai/sidecar` release artifact, swap the binary, signal the daemon to restart. | Prints the installed version on stdout. |
+| `taco upgrade` | Fetch the latest platform `@taco-ai/sidecar` bundle from npm, verify its sha512 integrity, extract to staging, and write the upgrade marker; the daemon orchestrator sees the marker and shuts itself down. | No stdout output; logs go to stderr. |
+| `taco upgrade --apply` | Atomically swap the staged bundle into the live install. Run by the UI reconnect loop (or manually) after an upgrade is staged. | No stdout output; logs go to stderr. |
+| `taco acp` | Ensure the daemon is running (quiet `start`), then bridge an Agent Client Protocol (ACP) client such as Zed or JetBrains over stdio. | ACP frames on stdout; daemon diagnostics stay on stderr. |
 
 All commands write diagnostics to stderr. A non-zero exit indicates a failure
 of the operation itself (e.g. `taco stop` with no reachable daemon, `taco install`

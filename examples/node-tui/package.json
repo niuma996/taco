@@ -11,8 +11,8 @@
   "license": "MIT",
   "repository": "github:niuma996/taco",
   "dependencies": {
-    "@taco-ai/protocol": "^0.4.9",
-    "@taco-ai/shared": "^0.4.9"
+    "@taco-ai/protocol": "^0.5.6",
+    "@taco-ai/shared": "^0.5.6"
   },
   "devDependencies": {
     "tsx": "^4.19.0"

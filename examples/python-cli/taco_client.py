@@ -10,10 +10,17 @@ Usage:
     python3 taco_client.py [cwd]
 
 Locating the sidecar (in priority order):
-  - $TACO_SIDECAR_CMD [+ $TACO_SIDECAR_ARGS] (split on whitespace)
-  - `taco-sidecar` on PATH (e.g. `npm i -g @taco-ai/sidecar@^0.4.9`)
+  - $TACO_SIDECAR_CMD [+ $TACO_SIDECAR_ARGS] (split on whitespace; relative paths
+    resolve from the directory you launch this script in)
+  - `taco-sidecar` on PATH (e.g. `npm i -g @taco-ai/sidecar@^0.5.6`)
 For a monorepo dev run, point $TACO_SIDECAR_CMD at `tsx` and
 $TACO_SIDECAR_ARGS at `packages/sidecar/src/index.ts`.
+
+This demo runs two real LLM turns (initialPrompt + session.prompt), so it needs
+a working model provider. By default it uses a throwaway $TACO_HOME so it never
+touches your real sessions or connects configured IM channels; provide model
+credentials via env (e.g. ANTHROPIC_API_KEY or OPENAI_API_KEY). Set $TACO_HOME
+explicitly if you want to reuse an existing configured home.
 
 Wire flow (protocol 3.0, JSON-RPC 2.0):
     spawn sidecar
@@ -24,8 +31,10 @@ Wire flow (protocol 3.0, JSON-RPC 2.0):
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 
 
@@ -67,98 +76,139 @@ def read_response(fd, req_id: str) -> dict:
         if frame.get("id") == req_id and ("result" in frame or "error" in frame):
             return frame
         # push notification (no id-matched pending request)
-        print(f"[python-cli] push ← {frame.get('method')}")
+        method = frame.get("method")
+        if method == "session.event":
+            params = frame.get("params") or {}
+            event = params.get("event") or {}
+            print(f"[python-cli] session.event ← {event.get('type', '?')}")
+        else:
+            print(f"[python-cli] push ← {method}")
+
+
+def check_ok(resp: dict, label: str) -> dict:
+    if not is_ok(resp):
+        raise RuntimeError(f"{label} failed: {json.dumps(resp.get('error'), ensure_ascii=False)}")
+    return resp["result"]
 
 
 def main() -> None:
-    cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
+    cwd = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.getcwd())
     cmd = os.environ.get("TACO_SIDECAR_CMD", "taco-sidecar").split()
     if os.environ.get("TACO_SIDECAR_ARGS"):
         cmd += os.environ["TACO_SIDECAR_ARGS"].split()
 
-    print(f"[python-cli] Starting taco-sidecar (cwd={cwd})…")
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=cwd,
-        text=True,
-    )
+    env = dict(os.environ)
+    temp_home = None
+    if not env.get("TACO_HOME"):
+        temp_home = tempfile.mkdtemp(prefix="taco-python-demo-")
+        env["TACO_HOME"] = temp_home
+        env["TACO_SESSIONS_ROOT"] = os.path.join(temp_home, "sessions")
 
-    # ── 1. Initialize (mandatory handshake in protocol 3.0) ────────────
-    # Without this step every subsequent RPC would be rejected with
-    # `not_initialized`. The response carries serverVersion / pid /
-    # instanceId.
-    #
-    # `minor: 0` is deliberate: the server accepts a client whose major
-    # matches and whose minor is <= its own, so 3.0 works against every
-    # 3.x sidecar. A higher minor would be rejected by an older sidecar.
-    init_req = send(
-        proc.stdin,
-        "initialize",
-        {
-            "protocolVersion": {"major": 3, "minor": 0},
-            "clientCapabilities": {},
-        },
-    )
-    init_resp = read_response(proc.stdout, init_req)
-    if not is_ok(init_resp):
-        print(
-            f"[python-cli] initialize failed: {init_resp.get('error')}; "
-            "is the sidecar on protocol 3.0?"
+    print(f"[python-cli] Starting taco-sidecar (workspace={cwd}, TACO_HOME={env['TACO_HOME']})…")
+    # Child inherits the launch directory so relative TACO_SIDECAR_ARGS work; `cwd`
+    # is only used as the workspace argument in RPCs. stderr goes to a temp file
+    # rather than a PIPE so verbose logs can never fill the pipe and deadlock us.
+    err_log = tempfile.TemporaryFile(mode="w+t", encoding="utf-8")
+    proc = None
+    exit_code = 0
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=err_log,
+            env=env,
+            text=True,
         )
-        proc.stdin.close()
-        proc.wait()
-        sys.exit(1)
-    init_result = init_resp["result"]
-    server_caps = init_result.get("serverCapabilities", {})
-    print(
-        f"[python-cli] initialize OK: server={init_result['serverVersion']}, "
-        f"protocol={init_result['protocolVersion']}, "
-        f"pid={init_result.get('pid')}, "
-        f"instanceId={init_result.get('instanceId')}, "
-        f"methods={len(server_caps.get('methods', []))}"
-    )
+        # ── 1. Initialize (mandatory handshake in protocol 3.0) ────────
+        # Without this step every subsequent RPC would be rejected with
+        # `not_initialized`. The response carries serverVersion / pid /
+        # instanceId.
+        #
+        # `minor: 0` is deliberate: the server accepts a client whose major
+        # matches and whose minor is <= its own, so 3.0 works against every
+        # 3.x sidecar. A higher minor would be rejected by an older sidecar.
+        init_req = send(
+            proc.stdin,
+            "initialize",
+            {
+                "protocolVersion": {"major": 3, "minor": 0},
+                "clientCapabilities": {},
+            },
+        )
+        init_result = check_ok(read_response(proc.stdout, init_req), "initialize")
+        server_caps = init_result.get("serverCapabilities", {})
+        print(
+            f"[python-cli] initialize OK: server={init_result['serverVersion']}, "
+            f"protocol={init_result['protocolVersion']}, "
+            f"pid={init_result.get('pid')}, "
+            f"instanceId={init_result.get('instanceId')}, "
+            f"methods={len(server_caps.get('methods', []))}"
+        )
 
-    # ── 2. List workspaces (no-params RPC: omit `params` in 3.0) ───────
-    req_id = send(proc.stdin, "workspace.list")
-    resp = read_response(proc.stdout, req_id)
-    assert is_ok(resp), f"workspace.list failed: {resp}"
-    print(f"[python-cli] workspace.list: {resp['result']}")
+        # ── 2. List workspaces (no-params RPC: omit `params` in 3.0) ───
+        result = check_ok(read_response(proc.stdout, send(proc.stdin, "workspace.list")), "workspace.list")
+        print(f"[python-cli] workspace.list: {len(result)} workspace(s)")
 
-    # ── 3. Create a session ─────────────────────────────────────────────
-    # session.create requires `workspace` (the cwd). Passing `initialPrompt`
-    # both attaches the session and runs the first turn; without it the session
-    # is created but not attached, and a later session.prompt would fail with
-    # `invalid_state`.
-    req_id = send(
-        proc.stdin,
-        "session.create",
-        {"workspace": cwd, "initialPrompt": "hello"},
-    )
-    resp = read_response(proc.stdout, req_id)
-    assert is_ok(resp), f"session.create failed: {resp}"
-    session_id = resp["result"]["sessionId"]
-    print(f"[python-cli] session.create: sessionId={session_id}")
+        # ── 3. Create a session ─────────────────────────────────────────
+        # session.create requires `workspace` (the cwd). Passing `initialPrompt`
+        # both attaches the session and runs the first turn; without it the session
+        # is created but not attached, and a later session.prompt would fail with
+        # `invalid_state`.
+        result = check_ok(
+            read_response(
+                proc.stdout,
+                send(
+                    proc.stdin,
+                    "session.create",
+                    {"workspace": cwd, "initialPrompt": "hello"},
+                ),
+            ),
+            "session.create",
+        )
+        session_id = result["sessionId"]
+        print(f"[python-cli] session.create: sessionId={session_id}")
 
-    # ── 4. Prompt on the attached session ──────────────────────────────
-    # session.prompt is a long-running RPC; the server pushes session.event
-    # frames before responding. read_response() prints those pushes and returns
-    # only when the id-matched response arrives.
-    req_id = send(
-        proc.stdin,
-        "session.prompt",
-        {"workspace": cwd, "sessionId": session_id, "text": "echo ping"},
-    )
-    print("[python-cli] Waiting for session.prompt response…")
-    resp = read_response(proc.stdout, req_id)
-    assert is_ok(resp), f"session.prompt error: {resp.get('error')}"
-    print(f"[python-cli] session.prompt result: {resp['result']}")
+        # ── 4. Prompt on the attached session ──────────────────────────
+        # session.prompt is a long-running RPC; the server pushes session.event
+        # frames before responding. read_response() prints those pushes and returns
+        # only when the id-matched response arrives.
+        req_id = send(
+            proc.stdin,
+            "session.prompt",
+            {"workspace": cwd, "sessionId": session_id, "text": "echo ping"},
+        )
+        print("[python-cli] Waiting for session.prompt response…")
+        result = check_ok(read_response(proc.stdout, req_id), "session.prompt")
+        print(f"[python-cli] session.prompt result: {result}")
+        print("[python-cli] done.")
+    except Exception as exc:
+        exit_code = 1
+        print(f"[python-cli] failed: {exc}", file=sys.stderr)
+        err_log.flush()
+        err_log.seek(0)
+        tail = err_log.read().splitlines()[-15:]
+        if tail:
+            print("[python-cli] sidecar stderr (last lines):", file=sys.stderr)
+            for line in tail:
+                print(f"  {line}", file=sys.stderr)
+    finally:
+        if proc is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        err_log.close()
+        if temp_home:
+            shutil.rmtree(temp_home, ignore_errors=True)
 
-    proc.stdin.close()
-    proc.wait()
-    print("[python-cli] done.")
+    if exit_code:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":

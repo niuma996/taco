@@ -64,6 +64,7 @@ npm install /path/to/taco-extension-minimal-0.1.0.tgz
 | `tags` | 注册自定义消息 Tag |
 | `commandPermissions` | 工作区 Shell 放行规则 |
 | `lifecycle` | 会话激活器、运行结束 Hook 与清理函数 |
+| `channels` | 通过 `registerChannelType` 注册自定义 IM 渠道类型 |
 
 只声明实际使用的权限。宿主会忽略未经声明的注册或工作区贡献，并在诊断中记录。权限检查只约束
 Taco API 的注册行为，不隔离 Node.js 代码，因此只应安装信任的插件。工厂抛错时宿主会回滚本次

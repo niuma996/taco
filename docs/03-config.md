@@ -21,7 +21,9 @@ If pnpm reports `[ERR_PNPM_IGNORED_BUILDS]`, allow the build scripts in
 ```yaml
 allowBuilds:
   '@biomejs/biome': true
+  '@google/genai': false
   esbuild: true
+  protobufjs: false
 ```
 
 ### 1.1 System service registration (release builds only)
@@ -34,7 +36,7 @@ nothing more is required from the user.
 | Platform | Registration | Auto-restart on crash |
 |---|---|---|
 | macOS | LaunchAgent in `~/Library/LaunchAgents/` with `RunAtLoad` | ✅ (`KeepAlive`) |
-| Windows | Task Scheduler task that runs at system startup (`ONSTART`) | ❌ (not configured in this release) |
+| Windows | Per-user Task Scheduler task that runs at user logon (`ONLOGON`) | ❌ (not configured in this release) |
 | Linux | `taco install` returns `unsupported platform` | ❌ |
 
 `taco uninstall` removes the registration but leaves user data
@@ -57,9 +59,13 @@ Taco reads / writes the following filesystem paths. The base is
 | `$TACO_HOME/workspace/` | desktop | Default workspace cwd when the desktop has none. Created on first launch. |
 | `$TACO_HOME/skills/` | sidecar + user | Global skills scan root. A **local main** session may `write` into it directly — no permission prompt, no shell fallback. IM and subagent sessions do not get this. |
 | `$TACO_HOME/agents/` | sidecar + user | Global agents scan root. Same direct-write path and same restrictions. |
-| `$TACO_HOME/sessions/<workspace>/<sid>.jsonl` | sidecar | Per-workspace session transcripts. |
-| `$TACO_HOME/sessions/im/<channelId>/<sid>.jsonl` | sidecar | Per-IM-channel session transcripts. |
-| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | Per-session task store (colocated with the session's `.jsonl`). |
+| `$TACO_HOME/sessions/--<cwd-slug>--/<timestamp>_<sessionId>.jsonl` | sidecar | Local session transcripts (`JsonlSessionRepo`), grouped by a slug of the workspace cwd (`/` `\` `:` → `-`, wrapped in `--…--`); `<sessionId>` is URI-encoded in the filename. |
+| `$TACO_HOME/sessions/im/<channelId>/--<cwd-slug>--/<timestamp>_<sessionId>.jsonl` | sidecar | Per-IM-channel session transcripts (same slugged-cwd layout under the channel's sessions root). |
+| `$TACO_HOME/sessions/bots/<botId>/` | sidecar | Bot session transcripts root (same slugged-cwd layout inside). |
+| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | Per-session task store — a sibling of the transcript directories under `sessionsRoot`, not inside the transcript directory. |
+| `$TACO_HOME/bots/<botId>/` | sidecar | Bot definition (`AGENTS.md`), isolated `workspace/` and bot state. |
+| `$TACO_HOME/bot-groups/<groupId>/` | sidecar | Bot group definition, shared workspace and message log. |
+| `$TACO_HOME/bot-templates/<id>/` | sidecar + user | User-created bot templates (`template.json`, `AGENTS.md`, etc.). |
 | `$TACO_HOME/channels/<channelId>.json` | channel SDK | Channel credentials. Permission `0600`. Not in `taco.json`. |
 | `$TACO_HOME/checkpoints/<workspaceHash>/` | sidecar | Turn-scoped pre-write file snapshots. `index.json` + content-addressed `blobs/<sha256>`. |
 | `$TACO_HOME/im-workspace-policies/<channelId>.json` | sidecar | Per-channel IM workspace policy (`imPolicy.*`). |
@@ -102,12 +108,14 @@ below).
 }
 ```
 
-### Full example (every supported field)
+### Extended example (main fields)
 
 ```json
 {
   "defaultModel": "claude-sonnet-4-5",
   "defaultProvider": "anthropic",
+  "liteModel": "claude-haiku-4-5",
+  "liteThinkingLevel": "minimal",
   "systemPrompt": "Be concise. You are a helpful assistant.",
   "apiKeys": {
     "anthropic": "sk-ant-...",
@@ -117,6 +125,7 @@ below).
   },
   "sessionsRoot": "/custom/path/to/sessions",
   "thinkingLevel": "medium",
+  "memoryEnabled": true,
   "compaction": {
     "enabled": true,
     "threshold": 0.7
@@ -124,7 +133,8 @@ below).
   "commandPermissions": {
     "mode": "ask",
     "allow": ["git status", "ls *", "npm test *"],
-    "deny": ["git push *", "rm -rf *"]
+    "deny": ["git push *", "rm -rf *"],
+    "decisionModel": "claude-haiku-4-5"
   },
   "sandbox": {
     "enabled": true,

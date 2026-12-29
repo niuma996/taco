@@ -67,11 +67,11 @@ xattr -dr com.apple.quarantine "/Applications/Taco.app"
 
 桌面端外层窗口始终保持纯净的对话体验。顶栏一只滑动胶囊即可在三种心智模式间无缝切换，无需在侧边堆叠多层导航栏：
 
-- **工作区（Workspaces）** — 面向本地代码库与 Git Worktree，提供流式工具执行轨迹、Plan 模式审批闸门、回合级检查点与对话内沙箱产物渲染。
+- **工作区（Workspaces）** — 面向本地代码库与 Git Worktree，提供流式工具执行轨迹、回合级检查点、从消息分叉会话，以及对话内沙箱产物渲染。
 - **渠道聊天（Channels）** — 接入微信、企业微信及自定义渠道插件的双向会话入口，支持按工作区配置的 IM 安全策略与路由。
 - **机器人（Bots）** — 拥有独立人格、模板、定时任务与工作区委托能力的自主助理（`bot://`）与多机器人协作群聊。
 
-全部静态配置（子代理、Skill、记忆、工具、MCP、渠道、插件）统一收口至侧栏底部配置坞与配置弹框，并自动跟随当前模式作用域。
+配置统一收口至侧栏底部配置坞与配置中心（Configuration Center），涵盖当前模式能力（含定时任务）、连接与扩展以及全局偏好。
 
 ---
 
@@ -100,7 +100,8 @@ Taco 将常驻个人助理与多角色协作直接内置为与本地编程同等
 - **独立机器人（`bot://`）** — 每个机器人拥有独立工作区、`AGENTS.md` 人设、头像、可复用模板（支持随附 `defaultJobs`）与首次主动引导对话。
 - **多机器人协作群聊** — 在同一群聊内调度多个专长机器人，支持 `@mention` 精准唤醒、接力上限防死循环、消息引用与文件附件。
 - **托管工作区委托（`botDelegateToWorkspace`）** — 机器人可将编码或分析任务安全委托给已授权的本地项目工作区执行，支持 Git Worktree 隔离与 Work 账本实时追踪。
-- **无人值守安全围栏与 IM 桥接** — 机器人群聊、定时任务及外部 IM 桥接回合默认采用 `read-only` 策略，并支持按需放宽为 `queue-approval`（挂起审批）或 `allow-scoped`。内置微信、企业微信及可扩展 Channel SDK，支持成员白名单、回环抑制与限流。
+- **跨界面 Bot 派单** — 工作区与 IM 会话的智能体可发现活跃的 Bot 与 Bot 群组并向其派发任务，完成后结果回到发起对话。
+- **无人值守安全围栏与 IM 桥接** — 无人值守 Bot 回合受可配置的权限策略（`read-only`、`queue-approval` 或 `allow-scoped`）约束，由外部 IM 消息触发的机器人小组回合默认采用 `read-only`（小组显式开启除外）。内置微信、企业微信及可扩展 Channel SDK，支持成员白名单、回环抑制与限流。
 
 ---
 
@@ -124,7 +125,7 @@ Taco 将常驻个人助理与多角色协作直接内置为与本地编程同等
 
 ### 5. 完备的原生 Agent 运行时 —— 外部 Agent 以子代理协同
 
-不同于只为外部 CLI 包一层界面的「Agent 壳」应用，Taco 本身内置了一套完整的原生 Agent 运行时（`standard` 引擎），自带工具循环、Plan 模式、Tasks、检查点、主题记忆、Prompt Tag、权限围栏、Skill 与扩展体系。
+不同于只为外部 CLI 包一层界面的「Agent 壳」应用，Taco 本身内置了一套完整的原生 Agent 运行时（`standard` 引擎），自带工具循环、Tasks、检查点、主题记忆、Prompt Tag、权限围栏、Skill 与扩展体系。
 
 - **外部 Agent 作为子代理接入** — 对其他 Agent（`Claude Code`、`Codex` 以及外部 `ACP` Agent）的调度并非替代主运行时，而是以可插拔子代理（Subagent Runtime）的形式纳入 Taco 统一的 `agent` / `chatToAgent` / `listAgentSessions` 编排层，共享工作区边界与原生会话续聊能力。
 - **基于 MCP 的双向通信能力** — 启动 `Claude Code`（进程内 SDK MCP Server）或 `Codex`（单次运行带令牌鉴权的本地 Socket/Stdio MCP 桥）子代理时，Taco 会将 `chatToAgent` 与 `listAgentSessions` 挂载进子代理，使外部 Agent 也能反向发起通信并与其他会话协同。
@@ -139,7 +140,7 @@ taco/
 │   ├── protocol/              # 协议合约（类型、Schema 与常量）
 │   ├── shared/                # Node 类型化客户端与守护进程拉起辅助
 │   ├── extension-api/         # 扩展作者公共 TypeScript 类型契约
-│   ├── builtin-extensions/    # 内置扩展与技能（Git、PDF、Office、脱敏等）
+│   ├── builtin-extensions/    # 内置扩展与技能
 │   ├── builtin-channels/      # 内置 IM 渠道（微信、企业微信、Channel SDK）
 │   ├── sidecar/               # NDJSON-RPC 智能体运行时与守护进程
 │   ├── acp/                   # 面向编辑器的 Agent Client Protocol 桥接
@@ -220,6 +221,7 @@ server → client:   initialize   { serverVersion, serverCapabilities, instanceI
 | Python | [examples/python-cli/](examples/python-cli/) | 零依赖（`subprocess.Popen` + 标准库） |
 
 ```typescript
+import { asWorkspaceId } from "@taco-ai/protocol";
 import { TacoClient } from "@taco-ai/shared/node";
 import { createDefaultSidecarSpawn } from "@taco-ai/shared/spawn";
 
@@ -232,6 +234,7 @@ await client.handshake();
 client.onPush((frame) => console.log("[push]", frame.method));
 
 await client.workspaceList();
+const cwd = asWorkspaceId(process.cwd()); // 一个已存在的项目目录
 const { sessionId } = await client.sessionCreate({ workspace: cwd, initialPrompt: "hello" });
 await client.sessionPrompt({ workspace: cwd, sessionId, text: "echo ping" });
 ```

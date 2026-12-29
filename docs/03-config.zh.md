@@ -18,7 +18,9 @@ pnpm protocol:build && pnpm shared:build && pnpm extension-api:build
 ```yaml
 allowBuilds:
   '@biomejs/biome': true
+  '@google/genai': false
   esbuild: true
+  protobufjs: false
 ```
 
 ### 1.1 系统服务注册（仅 release 构建）
@@ -30,7 +32,7 @@ allowBuilds:
 | 平台 | 注册方式 | 崩溃后自动重启 |
 |---|---|---|
 | macOS | LaunchAgent 写在 `~/Library/LaunchAgents/`，配 `RunAtLoad` | ✅（`KeepAlive`） |
-| Windows | Task Scheduler 任务，系统启动时运行（`ONSTART`） | ❌（本版本未配置） |
+| Windows | 当前用户登录时运行的 Task Scheduler 任务（`ONLOGON`） | ❌（本版本未配置） |
 | Linux | `taco install` 直接返回 `unsupported platform` | ❌ |
 
 `taco uninstall` 会移除系统注册但保留用户数据（sessions、logs、
@@ -50,9 +52,13 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
 | `$TACO_HOME/workspace/` | desktop | 桌面端没有 workspace 时的默认 cwd。首次启动时创建。 |
 | `$TACO_HOME/skills/` | sidecar + 用户 | 全局 skill 扫描根目录。**本地主** session 可以直接用 `write` 写进去 —— 不触发权限询问、不需要退回 shell。IM 与 subagent session 拿不到这个权限。 |
 | `$TACO_HOME/agents/` | sidecar + 用户 | 全局 agent 扫描根目录。同一条直写路径，同样的限制。 |
-| `$TACO_HOME/sessions/<workspace>/<sid>.jsonl` | sidecar | 按 workspace 存放的 session transcript。 |
-| `$TACO_HOME/sessions/im/<channelId>/<sid>.jsonl` | sidecar | 按 IM 渠道存放的 session transcript。 |
-| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | 按 session 的 task store（与该 session 的 `.jsonl` 同处）。 |
+| `$TACO_HOME/sessions/--<cwd-slug>--/<timestamp>_<sessionId>.jsonl` | sidecar | 本地 session transcript（`JsonlSessionRepo`），按工作区 cwd 的 slug 分目录（`/`、`\`、`:` 替换为 `-`，外包 `--…--`）；文件名中的 `<sessionId>` 经过 URI 编码。 |
+| `$TACO_HOME/sessions/im/<channelId>/--<cwd-slug>--/<timestamp>_<sessionId>.jsonl` | sidecar | 按 IM 渠道存放的 session transcript（渠道 sessions 根目录下同样按 slug 子目录组织）。 |
+| `$TACO_HOME/sessions/bots/<botId>/` | sidecar | Bot 会话 transcript 根目录（内部同样按 slug 子目录组织）。 |
+| `$TACO_HOME/sessions/<sid>/tasks/` | sidecar | 按 session 的 task store —— 位于 `sessionsRoot` 下与 transcript 目录平级的 `<sid>` 目录，不在 transcript 目录内。 |
+| `$TACO_HOME/bots/<botId>/` | sidecar | Bot 定义（`AGENTS.md`）、独立 `workspace/` 与状态。 |
+| `$TACO_HOME/bot-groups/<groupId>/` | sidecar | Bot 群组定义、共享工作区与消息记录。 |
+| `$TACO_HOME/bot-templates/<id>/` | sidecar + 用户 | 用户自建 Bot 模板（`template.json`、`AGENTS.md` 等）。 |
 | `$TACO_HOME/channels/<channelId>.json` | channel SDK | 渠道凭证。权限 `0600`。不放进 `taco.json`。 |
 | `$TACO_HOME/checkpoints/<workspaceHash>/` | sidecar | turn 级的写前文件快照。`index.json` + 内容寻址的 `blobs/<sha256>`。 |
 | `$TACO_HOME/im-workspace-policies/<channelId>.json` | sidecar | 按渠道的 IM workspace 策略（`imPolicy.*`）。 |
@@ -97,12 +103,14 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
 }
 ```
 
-完整示例（覆盖所有支持的字段）：
+完整示例（覆盖主要字段）：
 
 ```json
 {
   "defaultModel": "claude-sonnet-4-5",
   "defaultProvider": "anthropic",
+  "liteModel": "claude-haiku-4-5",
+  "liteThinkingLevel": "minimal",
   "systemPrompt": "Be concise. You are a helpful assistant.",
   "apiKeys": {
     "anthropic": "sk-ant-...",
@@ -112,6 +120,7 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
   },
   "sessionsRoot": "/custom/path/to/sessions",
   "thinkingLevel": "medium",
+  "memoryEnabled": true,
   "compaction": {
     "enabled": true,
     "threshold": 0.7
@@ -119,7 +128,8 @@ Taco 会读 / 写下列文件路径。基准目录是 `$TACO_HOME`，默认 `~/.
   "commandPermissions": {
     "mode": "ask",
     "allow": ["git status", "ls *", "npm test *"],
-    "deny": ["git push *", "rm -rf *"]
+    "deny": ["git push *", "rm -rf *"],
+    "decisionModel": "claude-haiku-4-5"
   },
   "sandbox": {
     "enabled": true,

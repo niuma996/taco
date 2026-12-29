@@ -68,11 +68,11 @@ xattr -dr com.apple.quarantine "/Applications/Taco.app"
 
 The desktop workbench keeps the outer window purely focused on conversation. A single topbar sliding capsule switches cleanly between three first-class modes without crowding the frame with nested navigation rails:
 
-- **Workspaces** — Local codebases and Git worktrees with streaming execution traces, Plan mode gates, turn checkpoints, and inline sandboxed artifact previews.
+- **Workspaces** — Local codebases and Git worktrees with streaming execution traces, turn checkpoints, message-level session forking, and inline sandboxed artifact previews.
 - **Channels** — Bidirectional IM chats (WeChat, WeCom, and custom channel plugins) with per-workspace IM policies and session routing.
 - **Bots** — Named autonomous assistants (`bot://`) and multi-bot collaboration groups with dedicated personas, scheduled jobs, and workspace delegation.
 
-All static configuration (`Agents`, `Skills`, `Memory`, `Tools`, `MCP`, `Channels`, `Plugins`) lives cleanly in the bottom configuration dock and unified configuration modal, scoped to the active mode.
+Configuration lives in the bottom configuration dock and the unified Configuration Center, covering mode-scoped capabilities (including schedules), connections & extensions, and global preferences.
 
 ---
 
@@ -101,7 +101,8 @@ Taco treats standing assistants as first-class citizens alongside coding session
 - **Isolated Bots (`bot://`)** — Each bot owns an isolated workspace, `AGENTS.md` persona, avatar, reusable templates (with bundled `defaultJobs`), and proactive first-turn onboarding.
 - **Multi-Bot Group Chats** — Coordinate specialized bots in one conversation with `@mention` routing, relay cutoffs to prevent infinite loops, quoted replies, and file attachments.
 - **Scoped Workspace Delegation (`botDelegateToWorkspace`)** — Bots can safely delegate coding or analysis tasks into authorized local workspaces with optional Git worktree isolation and Work queue tracking.
-- **Unattended Guardrails & IM Bridge** — Unattended bot turns, cron jobs, and IM-bridged chats default to `read-only` and can be explicitly scoped to `queue-approval` or `allow-scoped`. External IM channels (WeChat, WeCom, or custom SDK bridges) route straight into bots or groups with peer allowlists, echo-loop suppression, and rate limiting.
+- **Cross-Surface Bot Dispatch** — Workspace and IM session agents can discover active bots and bot groups and dispatch tasks to them, with results delivered back to the calling conversation.
+- **Unattended Guardrails & IM Bridge** — Unattended bot turns are governed by configurable policies (`read-only`, `queue-approval`, or `allow-scoped`), with external IM-triggered group turns defaulting to `read-only` unless opted in. External IM channels (WeChat, WeCom, or custom SDK bridges) route straight into bots or groups with peer allowlists, echo-loop suppression, and rate limiting.
 
 ---
 
@@ -125,7 +126,7 @@ Taco treats standing assistants as first-class citizens alongside coding session
 
 ### 5. Complete Native Agent Runtime — External Agents as Subagents
 
-Unlike thin "agent shell" wrappers that only put a UI in front of an external CLI, Taco ships a complete native agent runtime (`standard` engine) with its own tool loop, Plan mode, Tasks, Checkpoints, Memory, Prompt Tags, PermissionBroker, Skills, and Extensions.
+Unlike thin "agent shell" wrappers that only put a UI in front of an external CLI, Taco ships a complete native agent runtime (`standard` engine) with its own tool loop, Tasks, Checkpoints, Memory, Prompt Tags, PermissionBroker, Skills, and Extensions.
 
 - **External Agents as First-Class Subagents** — Rather than replacing the core runtime, external agents (`Claude Code`, `Codex`, and external `ACP` agents) participate as pluggable subagent runtimes orchestrated through Taco's unified `agent` / `chatToAgent` / `listAgentSessions` surface with native session resume and workspace boundaries.
 - **Bidirectional Communication via MCP** — For `Claude Code` (in-process SDK MCP server) and `Codex` (per-run token-authenticated stdio/socket MCP bridge), Taco mounts its `chatToAgent` and `listAgentSessions` tools directly into the child runtime so external subagents can communicate back and coordinate with sibling agent sessions.
@@ -140,7 +141,7 @@ taco/
 │   ├── protocol/              # Wire contract (types, schemas, constants)
 │   ├── shared/                # Typed Node client & daemon spawn helpers
 │   ├── extension-api/         # Public TypeScript contract for extension authors
-│   ├── builtin-extensions/    # Bundled extensions & skills (git, pdf, office, redaction)
+│   ├── builtin-extensions/    # Bundled extensions & skills
 │   ├── builtin-channels/      # Built-in IM channels (WeChat, WeCom, Channel SDK)
 │   ├── sidecar/               # NDJSON-RPC agent runtime & daemon
 │   ├── acp/                   # Agent Client Protocol bridge for editors
@@ -221,6 +222,7 @@ Full wire specification: [docs/sidecar-protocol.md](docs/sidecar-protocol.md) (r
 | Python | [examples/python-cli/](examples/python-cli/) | Zero dependencies (`subprocess.Popen` + stdlib) |
 
 ```typescript
+import { asWorkspaceId } from "@taco-ai/protocol";
 import { TacoClient } from "@taco-ai/shared/node";
 import { createDefaultSidecarSpawn } from "@taco-ai/shared/spawn";
 
@@ -233,6 +235,7 @@ await client.handshake();
 client.onPush((frame) => console.log("[push]", frame.method));
 
 await client.workspaceList();
+const cwd = asWorkspaceId(process.cwd()); // an existing project directory
 const { sessionId } = await client.sessionCreate({ workspace: cwd, initialPrompt: "hello" });
 await client.sessionPrompt({ workspace: cwd, sessionId, text: "echo ping" });
 ```

@@ -76,6 +76,7 @@ for the default export, e.g. `const activate: ExtensionModule = (api) => { … }
 | `tags` | Register a custom message tag |
 | `commandPermissions` | Workspace shell allow rules |
 | `lifecycle` | Session activators, run-end hooks, and disposers |
+| `channels` | Register a custom IM channel type via `registerChannelType` |
 
 Declare only the permissions you use. The host ignores unauthorized
 registrations or workspace contributions and reports them in diagnostics.

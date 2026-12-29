@@ -67,7 +67,7 @@ def main() -> int:
     if os.environ.get("TACO_SIDECAR_ARGS"):
         cmd += os.environ["TACO_SIDECAR_ARGS"].split()
 
-    print(f"[stdio_smoke] spawn: {' '.join(cmd)} (cwd={cwd})")
+    print(f"[stdio_smoke] spawn: {' '.join(cmd)} (workspace={cwd})")
     home = tempfile.mkdtemp(prefix="taco-smoke-home-")
     env = {
         **os.environ,
@@ -77,17 +77,19 @@ def main() -> int:
         "TACO_SESSIONS_ROOT": os.path.join(home, "sessions"),
     }
     print(f"[stdio_smoke] TACO_HOME: {home}")
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=cwd,
-        env=env,
-        text=True,
-    )
-
+    err_log = tempfile.TemporaryFile(mode="w+t", encoding="utf-8")
+    proc = None
     try:
+        # Child inherits the launch directory so relative TACO_SIDECAR_ARGS work
+        # even when `[cwd]` (the workspace to probe) is a different directory.
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=err_log,
+            env=env,
+            text=True,
+        )
         # `minor: 0` is the floor every 3.x server accepts: the server
         # rejects a client whose major differs or whose minor is newer
         # than its own.
@@ -117,18 +119,26 @@ def main() -> int:
         print(f"[stdio_smoke] session.list: {len(sessions)} session(s)")
 
         return 0
+    except Exception as exc:
+        print(f"[stdio_smoke] failed: {exc}", file=sys.stderr)
+        return 1
     finally:
-        try:
-            proc.stdin.close()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        err = proc.stderr.read().strip()
+        if proc is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        err_log.flush()
+        err_log.seek(0)
+        err = err_log.read().strip()
         if err:
             print(f"[stdio_smoke] stderr: {err}")
+        err_log.close()
         shutil.rmtree(home, ignore_errors=True)
 
 

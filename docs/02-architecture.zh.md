@@ -11,7 +11,7 @@ Taco 在 Pi 的 harness 之上补了什么，从代码里能看到的：
 - **带硬闸门的 Plan 模式。** `planEnter` 打开 `.taco/plans/<slug>.md`；期间可读取和写计划；工作区或关联目录内的其他文件写入需单独审批，shell 写入仍被阻止。`planExit` 把计划交回审批。
 - **Prompt tag 体系。** 每个 `<tag>` 块带 `compression` 策略（`pin` / `pinOnce` / `summarize` / `drop`）与 `tuiVisibility`（`visible` / `hidden` / `ephemeral` / `quote`）；感知 pin 的 compact hook 直接读这张注册表。
 - **扩展系统。** 新能力以扩展的形式接入，而不是写死进运行时；workspace 激活时把进程级与 workspace 级贡献合并为一个冻结的 `WorkspaceExtensionSet`，扩展可自带 tag。
-- **JSONL 存储。** session / history / event log 全部走 `JsonlSessionStorage` + `JsonlSessionRepo` —— 只追加、可回放、无 schema 迁移。
+- **JSONL 存储。** session / history / event log 全部走 pi-harness 的 `JsonlSessionRepo` + `StorageBackedSession` —— 只追加、可回放、无 schema 迁移。
 - **Pi 作为依赖。** `@taco-ai/pi-harness` `0.5.0` 与 `pi-ai` `1.12.0`；直接消费上游 API。`pi-harness` 承载了 Pi 1.0 从 `pi-agent-core` 移除的 `AgentHarness` API，接口面冻结在 `0.99.2`，运行在当前 `pi-ai` 版本线上。
 - **独立部署。** `@taco-ai/sidecar` 是带自己 bin 的独立 npm 包，支持两种运行模式 —— 直接的 `NDJSON over stdio`（任何语言都能这么驱动它）与 `taco start` 及 Tauri 桌面端所用的常驻 daemon 模式。见 §2.8。
 - **单 daemon 多 workspace。** 一个 daemon 服务 UI 打开的每一个 workspace，按 `cwd` 路由；同一条 NDJSON socket 还能并发承载多个客户端的流量。
@@ -28,13 +28,20 @@ harness 这层仍在建设：
 
 ### 1.1 物理层：NDJSON over stdio 或 daemon socket
 
-每行一个 JSON 帧：
+协议 3.0 的每一帧都使用 JSON-RPC 2.0 envelope（每行一个 JSON）：
 
 ```
-请求:  {"id":"r1","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}
-响应:  {"id":"r1","ok":true,"result":{"cwd":"/tmp/x"}}
-推送:  {"id":"<uuid>","method":"session.event","workspace":"/tmp/x","session":"<id>","params":{"event":<AgentHarnessEvent>}}
+请求:  {"jsonrpc":"2.0","id":"r1","method":"workspace.ensure","params":{"cwd":"/tmp/x"}}
+响应:  {"jsonrpc":"2.0","id":"r1","result":{"cwd":"/tmp/x"}}
+错误:  {"jsonrpc":"2.0","id":"r1","error":{"code":-32602,"message":"Invalid params","data":{"code":"invalid_params"}}}
+推送:  {"jsonrpc":"2.0","method":"session.event","workspace":"/tmp/x","session":"<id>","seq":1,"sessionKind":"main","params":{"event":<AgentHarnessEvent>}}
 ```
+
+请求携带字符串或数字 `id`；响应按同一个 `id` 配对，二选一返回 `result` 或
+`error`（**没有** `ok` 布尔字段），其中 `error.code` 是 JSON-RPC 数字错误码，
+稳定的 Taco 字符串错误码放在 `error.data.code`。推送是 JSON-RPC
+notification，**不得**携带 `id`（带 `method` 又带 `id` 的帧会被
+`FrameDispatcher` 判为 unknown frame 并丢弃告警）。
 
 Taco 在同一 NDJSON `line` 抽象上支持两种传输模式：
 
@@ -58,36 +65,48 @@ Taco 在同一 NDJSON `line` 抽象上支持两种传输模式：
 
 ### 1.2 帧类型
 
-#### Pull 请求 / 响应（JSON-RPC 风格）
+#### Pull 请求 / 响应（JSON-RPC 2.0）
 
 ```typescript
-interface RpcRequest<TParams> {
-    id: string;        // 客户端生成,配对用
-    commandId?: string; // stable retry identity for deduplicated mutations
-    method: string;    // 形如 "workspace.ensure" / "session.prompt"
+type RpcId = string | number; // Taco 客户端生成字符串 id；兼容数字 id
+
+interface RpcRequest<TParams = unknown> {
+    jsonrpc: "2.0";
+    id: RpcId;
+    commandId?: string; // 调用方生成的稳定重试标识，用于去重变更命令
+    method: string;     // 形如 "workspace.ensure" / "session.prompt"
     params: TParams;
 }
 
-type RpcResponse<TResult> =
-    | { id: string; ok: true; result: TResult }
-    | { id: string; ok: false; error: { code: string; message: string; data?: unknown } };
+interface RpcError {
+    code: number; // JSON-RPC 数字错误码（-32700..-32603，Taco -32001..-32099）
+    message: string;
+    data?: { code: string; [key: string]: unknown }; // Taco 字符串错误码 + 附加信息
+}
+
+type RpcResponse<TResult = unknown> =
+    | { jsonrpc: "2.0"; id: RpcId; result: TResult }
+    | { jsonrpc: "2.0"; id: RpcId | null; error: RpcError }; // 仅请求无法解析时 id 为 null
 ```
 
-#### Push 帧（服务端主动）
+#### Push 帧（服务端 JSON-RPC notification）
 
 ```typescript
-interface ServerPush<TParams> {
-    id?: string;                   // 可选(主要用作 dedupe)
-    method: string;                // "session.event" / "session.attached" …
-    workspace: WorkspaceId;       // 一级路由
+interface ServerPush<TParams = unknown> {
+    jsonrpc: "2.0";
+    // 无 id：notification 不会有响应
+    method: string;               // "session.event" / "session.attached" …
+    workspace: WorkspaceId;       // 一级路由（进程级 push 为 "*"）
     session?: SessionId;          // 二级路由(可选)
-    seq?: number;                // per-session replay cursor
+    seq?: number;                 // 按 (workspace, session) 单调递增的回放游标
     sessionKind?: "main" | "subagent";
     params: TParams;
 }
 ```
 
-push 帧**自己带 method**——客户端靠 `method` 字段识别事件类型，**不要**用 `id` 配对（`id` 留给 pull 配对）。
+push 帧**自己带 method**——客户端靠 `method` 识别事件类型、靠 `params`（如
+`params.toolCallId`）关联载荷，**绝不**用 `id` 配对。push 帧没有 `id`；pull
+响应按 `id` 配对，`seq` 用于会话 push 流的排序与回放。
 
 ### 1.3 契约与校验
 
@@ -112,8 +131,11 @@ params 类型和路由 scope；JSON 往返测试检查 facade 实际发出的 pa
 - daemon control socket 使用独立请求/响应格式处理 `control.ping` 与
   `control.shutdown`，由 `controlChannel.ts` 和 `shared/controlNode.ts`
   实现，不属于主数据通道契约。
-- 桌面 React ↔ Rust commands/events 属于 Tauri IPC。`workspace_send`
-  用 `{ cwd, line }` 包装序列化后的数据帧，Rust 原样转发 line。
+- 桌面 React ↔ Rust commands/events 属于 Tauri IPC。`workspace_send` 的 Rust
+  签名是 `(state, line: String)`，前端调用 `invoke("workspace_send", { line:
+  JSON.stringify(frame) })`，Rust 原样转发 line、不解析 RPC。workspace 路由
+  key 随这条 JSON-RPC 帧的 `params`（`workspace`，`workspace.ensure` 则为
+  `cwd`）一起传递，不存在额外的 `{ cwd, line }` 命令包装。
   `desktop_config_*`、文件授权与升级命令是桌面接口，不加入主 RPC 表。
 
 桌面收到 `settings.get` 的 `{ global }` 后，才组合 `{ global, client, loaded }`。
@@ -122,13 +144,23 @@ params 类型和路由 scope；JSON 往返测试检查 facade 实际发出的 pa
 
 ### 1.4 路由 key
 
-- **`workspace`（一级 key）** = cwd 的绝对路径（resolved & normalized）
+- **`workspace`（一级 key）** = 本地工作区的规范化绝对 cwd、IM 工作区的 `im://<channelId>/<peerId>/<chatId>`（见 `protocol/src/channels.ts`），或一等 Bot 工作区的 `bot://<botId>`（`protocol/src/bots.ts` 的 `BOT_CWD_PREFIX`）。Bot 群另用虚拟 key `botgroup://<groupId>`（`sidecar/src/bots/botGroupPaths.ts` 的 `BOT_GROUP_CWD_PREFIX`）做 inbox 路由、附件暂存与群 push。无 workspace 维度的进程级 RPC / push 使用哨兵值 `"*"`（`protocol/src/frames.ts` 的 `WORKSPACE_ANY`）。
 - **`session`（二级 key）** = 由 server 端生成的 `uuidv7`（也可以 client 指定复用）
 
 **为什么用 cwd 而不是 workspace name？**
 
 cwd 是文件系统层面的"项目目录"标识，pi 的现有 model（`pi-coding-agent` 私有）
 也用 cwd 隔离 sessions；避免引入额外命名空间导致跟其它工具冲突。
+
+一等 Bot（`bot://<botId>`）是常驻 agent，拥有独立 home workspace
+（`$TACO_HOME/bots/<botId>/workspace`）、人设文件 `AGENTS.md`，以及控制无人值守
+执行的 `toolsPolicy.unattendedPolicy`。`botStore.ts` 在创建 Bot 未指定该策略时
+默认取 `"read-only"`；内置模板 General Assistant 与 Software Engineer 将其覆盖为
+`"allow-scoped"`。Bot 群通过 `botGroups.*` RPC 与 `botGroups.updated` /
+`botGroups.message` / `botGroups.memberStatus` push 协调成员 Bot。workspace 和 IM
+会话可通过 `botListPeers` / `botSendMessage` / `botSendToGroup` 向 Bot 或 Bot 群
+派发任务；来自外部 IM 群聊的调用方被视为不可信（`untrusted: true`），派发任务会被
+限制为只读，且不开放群历史、Work 状态查询/取消及 Bot 工作区/能力详情。
 
 ## 2. 运行时
 
@@ -152,11 +184,16 @@ cwd 是文件系统层面的"项目目录"标识，pi 的现有 model（`pi-codi
               │ 1:N
 ┌─────────────▼──────────────────────────────────────────────────┐
 │ AttachedSession  (一个 Session + 一个 AgentHarness)              │
-│  ├─ 持有 Session (JsonlSessionStorage.open 的结果)              │
+│  ├─ 持有 Session (JsonlSessionRepo.open 的结果)                 │
 │  ├─ 持有 AgentHarness (harness.subscribe 转发 event)            │
 │  └─ 提供 prompt / steer / abort / setModel 转发到 harness       │
 └────────────────────────────────────────────────────────────────┘
 ```
+
+`SidecarServer` 的 runtime 表同样容纳本地 cwd、`im://` 与 `bot://` key：
+`bot://` 工作区会和本地 / IM 工作区一样获得一个 `WorkspaceRuntime`（附带 Bot
+profile、人设与 `unattendedPolicy`）。`botgroup://` 是群 inbox / 附件路由用的
+虚拟 key，不对应独立的 `WorkspaceRuntime`；Bot 群任务跑在成员 Bot 的会话上。
 
 ### 2.2 WorkspaceRuntime
 
@@ -229,33 +266,30 @@ WorkspaceRuntime 再转发成 `"session.event"` 事件：
 attached.on("event", (e) => this.emit("session.event", { sessionId, event: e }));
 ```
 
-最终 SidecarServer 把这些事件序列化成 NDJSON 帧，写到 stdout：
+最终 SidecarServer 把这些事件序列化成 JSON-RPC notification 帧发出（`makePushFrame` 统一加上 `jsonrpc: "2.0"` 等顶层字段）：
 
 ```typescript
-ws.on("session.event", (e: any) => {
-    this.emit("runtimePush", {
-        id: randomUUID(),
-        method: "session.event",
-        workspace: cwd,
-        session: e.sessionId,
-        params: { event: e.event },
-    });
+ws.on("session.event", (e) => {
+    // tool_start/update/end 先被拆成 session.tool_call_* 命名 push
+    this.emit(PushMethods.Event, workspaceKey, e.sessionId, { event: e.event });
 });
+// wire 帧形状：{ jsonrpc: "2.0", method, workspace, session, seq, sessionKind, params }
 ```
 
 **关键设计**：
 
-- push 帧 ID 是服务端 `randomUUID()`，仅用作客户端 dedupe；**不能**用来配对 pull 请求
-- 一个 session 的所有 events 都带 `sessionId`，客户端可按 session 维度聚合
+- push 帧是 JSON-RPC notification，**没有**帧级 `id`（带 `id` 的 push 会被 `FrameDispatcher` 判为 unknown frame）；客户端靠顶层 `method` 路由，**绝不能**用 `id` 配对 pull 请求
+- 工具事件拆分为 `session.tool_call_start` / `_update` / `_end` 命名 push；客户端通过 `params.toolCallId`（对应 `AssistantMessage.content[].id`）关联同一次工具调用的开始、进度与结束
+- 会话相关的 push 都在顶层 `session` 字段带 `SessionId`，客户端可按 session 维度聚合；`seq` 用于会话事件流回放游标
 - WorkspaceRuntime 也用 EventEmitter，所以 `server.on("session.attached" / "session.detached" / "session.error")` 直接订阅即可
 
 ### 2.4 AttachedSession — 并发模型
 
-每个 AttachedSession 独占一个 AgentHarness 实例。AgentHarness 内部的 `phase` 字段（`"idle" | "turn" | "compaction" | "branch_summary"`）是**实例级**状态：非 idle 时再调 `prompt()` 会抛 `AgentHarnessError("busy")`。
+每个 AttachedSession 独占一个 AgentHarness 实例及其主会话 lane（`lane: AgentLane`，通过 `harness.lane(...)` 打开）。`pi-harness` 0.5.0 已没有 `harness.phase` 字段；`AttachedSession.prompt()` 把任务提交到 `this.lane`（`this.lane.prompt(...)` 或基于 operation 的 lane 执行器）。lane 已有活跃 operation 时再调用会失败并抛出 pi 的 `LaneBusy`（`harnessErrors.ts` 识别该错误），sidecar 的 `sessionTurn` handler 会将其映射为 wire 上的 `session_busy` RPC 错误。
 
 因此并发粒度是 **session**，不是 workspace：
 
-- **同一 workspace 内的多个 session 完全并行**——各自持有独立的 AgentHarness 实例，phase 互不影响
+- **同一 workspace 内的多个 session 完全并行**——各自持有独立的 AgentHarness 与 lane，执行互不干扰
 - **多 workspace 同样完全并行**
 - 唯一被串行化的是**对同一个 session 的并发 turn**：sidecar 在 RPC 层按 `(workspace, sessionId)` 拒绝，返回 `session_busy`（见 2.8）。这是为了避免用户消息在同一对话分支上交错
 - Subagent 跑在**自己的子 session** 中，同样是独立 harness，与父 session 并行
@@ -316,11 +350,12 @@ env (TACO_*, ANTHROPIC_API_KEY, ...)
 - `defaultModel` / `defaultProvider` — 模型选择
 - `systemPrompt` — 全局系统提示前缀
 - `thinkingLevel` — 新会话默认 thinking level
+- `liteModel` / `liteThinkingLevel` — 有界辅助调用（会话标题、记忆抽取等）可选的模型（`provider/id` 或裸 id）与思考级别；`liteModel` 也是命令审批模型的中间回退（`decisionModel` → `liteModel` → 会话/默认模型）
 - `apiKeys` — provider 凭证，经
   `ProviderKeyStore` 镜像到 `process.env`
 - `sessionsRoot` — `.jsonl` 存储目录，默认 `$TACO_HOME/sessions/`
 - `compaction` — `{ enabled, threshold }`（默认 `true` / `0.7`）
-- `commandPermissions` — `{ mode: "ask" | "auto", allow?: string[], deny?: string[] }`；黑名单命中需要审批且优先于白名单，未命中在 `ask` 模式审批、在 `auto` 模式自动通过。内置黑名单（递归强制删除、`git reset --hard`、强推、发布、上传、基础设施销毁）在两种模式下都要单次审批，白名单无法覆盖。白名单通配符按复合命令中的每条命令分别匹配，只有完全相同的规则才能放行整段文本。执行其他命令的命令（`eval`、`xargs`、`nohup` 等）除非被完全匹配放行，否则需要审批。`ask` 模式下严格只读的 Git 查看命令免审批。旧 `rules` 会被忽略，绝不按白名单读取，并在日志里给出告警。`allowedDirectories` 在工作目录之外追加 `cd` 可进入的绝对路径根。
+- `commandPermissions` — `{ mode: "ask" | "auto" | "full", allow?: string[], deny?: string[], allowedDirectories?: string[], decisionModel?: string }`；黑名单命中需要审批且优先于白名单，未命中在 `ask` 模式审批、在 `auto` 模式自动通过（`auto` 模式下静态分析无法放行的项还会交给 `decisionModel` 复核，依次回退到 `liteModel` 和会话/默认模型）。`full` 模式会自动放行原本需要审批的命令（跳过内置风险底线），但仍硬拒绝提权命令、仍对用户黑名单命中要求审批。内置黑名单（递归强制删除、`git reset --hard`、强推、发布、上传、基础设施销毁）在非 `full` 模式下都要单次审批，白名单无法覆盖。白名单通配符按复合命令中的每条命令分别匹配，只有完全相同的规则才能放行整段文本。执行其他命令的命令（`eval`、`xargs`、`nohup` 等）除非被完全匹配放行，否则需要审批。`ask` 模式下严格只读的 Git 查看命令免审批。旧 `rules` 会被忽略，绝不按白名单读取，并在日志里给出告警。`allowedDirectories` 在工作目录之外追加 `cd` 可进入的绝对路径根。
 - `customProviders` — 第三方 OpenAI / Anthropic 兼容端点（id 必须
   带 `custom:` 前缀）
 - `mcpServers` — 每服务器 stdio / Streamable HTTP / SSE MCP 配置
@@ -506,25 +541,41 @@ Node `TacoClient` 提供子进程传输、`start()` / `dispose()` 和检查版�
 调用不要求已有 runtime。jobs facade 使用 `createProcessContractDispatch`，
 `config.patch` 面向模型/内部调用。
 
-`FrameDispatcher` 先用布尔 `ok` 识别 response，再按 `id` 配对 pending 请求。
-其余带字符串 `method` 的帧作为 push 分发，即使它有与请求相同的 id。
-无法识别的帧发出 warning。
+`FrameDispatcher` 先要求 `jsonrpc === "2.0"`。不带字符串 `method` 的帧只有在
+携带字符串或数字 `id` 且恰好包含 `result` 或 `error` 之一时才判为 response
+（`error.code` 为数字码，稳定的 Taco 字符串码在 `error.data.code`），再按 `id`
+配对 pending 请求。带字符串 `method` 的帧是 push，且不得携带 `id`；带 `id` 的
+push、非 JSON-RPC 帧以及无匹配请求的 response 都会触发 warning。
 
 ### 3.3 `@taco-ai/desktop` Tauri 骨架
 
-桌面端连接的是 **sidecar daemon**，不是 UI 持有的 stdio 子进程。
-daemon 生命周期由 `cli` 包与操作系统服务注册（如适用）共同管理；
-桌面端只负责 attach 到 data socket 并在断连时自动重连。
+桌面端连接的是 **sidecar daemon** 的 NDJSON socket，而不是 UI 持有的 stdio
+子进程管道。连上之后复用这条共享 socket 并在断连时自动重连。当
+`workspace_ensure` 需要拉起 daemon 时，`resolve_sidecar`（`sidecar_launcher.rs`）
+会以 socket 模式启动它（`TACO_DAEMON_MODE=1`，stdin/stdout 置空），随后桌面端
+连接其 NDJSON socket：debug 构建走 `@taco-ai/cli` launcher（`taco start`，即
+`node packages/cli/bin/taco.cjs start`），由它通过 `tsx` 从仓库源码启动 sidecar；
+release 构建跳过 CLI 层，直接用打包的 Node 二进制运行随包 staged 的 sidecar ESM
+bundle（`lib/index.mjs`）。
 
-- **Rust 后端 (`src-tauri/src/lib.rs`)**：
+- **Rust 后端 (`src-tauri/src/lib.rs` + `sidecar_lifecycle.rs`)**：
   - `workspace_ensure(cwd)` — 连接共享 sidecar daemon 的 NDJSON socket
-    （或预热一个）；幂等。桌面端不拉子进程、不走 stdin/stdout。
+    （尚无已建立的连接槽位时按上述方式拉起 daemon）；连上后幂等。应用启动的
+    `.setup(...)`（`lib.rs`）会调用 `prewarm_daemon`，在后台任务里执行
+    `workspace_ensure`，让 daemon 启动与 webview 加载重叠进行。桌面端不通过
+    stdin/stdout 管道与 sidecar 通信。
   - `workspace_send(line)` — 把单条 NDJSON 帧写到 daemon 的 data socket；
-    sidecar 按协议里的 `params.workspace` 路由。
-  - `workspace_dispose_all()` — 断开桌面端的 socket 连接；daemon 继续运行，
-    直到托盘 Quit 或 `taco stop` 主动请求关闭。
-    完整的桌面端退出契约见 `clients/taco-desktop/README.md` 的
-    **Lifecycle: close ≠ quit** 一节。
+    sidecar 按 JSON-RPC `params` 里的 workspace key（`params.workspace`，
+    `workspace.ensure` 则是 `params.cwd`）路由。
+  - `workspace_dispose_all()` — 主动通过 `shutdown_sidecar(&app, true)` 关停
+    共享 daemon，而不只是断开桌面端 socket：先置 `shutdown_initiated` 阻止并发
+    `workspace_ensure`，丢弃桌面端 socket sender，通过 daemon control socket
+    发送 `control.shutdown` 并等待 control socket 消失（上限 3 秒），随后回收
+    残留进程并等待/结束 launcher 句柄；最后重置 `shutdown_initiated`
+    （`allow_reconnect = true`），使后续 `workspace_ensure` 能拉起一个全新的
+    daemon。前端 `client.dispose()` / 重启流程走这条路径；应用最终退出则用
+    `shutdown_sidecar(&app, false)`，退出桌面进程且不再重连。窗口关闭（隐藏常驻）
+    与退出的区别见 `clients/taco-desktop/README.md` 的 **Lifecycle: close ≠ quit**。
   - `set_fs_scope(path)` — 授予 FS plugin 路径访问
   - `desktop_config_read` / `desktop_config_write` — 读写 `~/.taco/desktop.json`
     （桌面端拥有的唯一文件）
