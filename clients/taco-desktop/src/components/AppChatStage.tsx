@@ -25,7 +25,6 @@ import { useStableCallback } from "../hooks/primitives/useStableCallback";
 import type { UseAppLifecycleResult } from "../hooks/useAppLifecycle";
 import { AskUserProvider } from "../hooks/useAskUser";
 import { useCheckpointsPane } from "../hooks/useCheckpointsPane";
-import type { UseConversationDraftsResult } from "../hooks/useConversationDrafts";
 import type { UseConversationsPaneResult } from "../hooks/useConversationsPane";
 import { FilePreviewOpenerProvider } from "../hooks/useFilePreviewOpener";
 import type { UseLlmDump } from "../hooks/useLlmDump";
@@ -37,6 +36,7 @@ import type { UseWorkspacesApi } from "../hooks/useWorkspaces";
 import type { useT } from "../i18n/useI18n";
 import { useUiLanguage } from "../i18n/useI18n";
 import type { UiMessage } from "../lib/chat/chatUtils";
+import type { ConversationDrafts, DraftSubmission } from "../lib/chat/conversationDrafts";
 import { runForkMessageFlow } from "../lib/chat/forkMessageDraft";
 import { getSessionState, type SessionState } from "../lib/chat/sessionState";
 import { createSubagentSelector, subagentDotState } from "../lib/chat/subagentList";
@@ -61,7 +61,7 @@ export interface AppChatStageProps {
     client: TacoClient;
     wsApi: UseWorkspacesApi;
     rightPanel: UseRightPanelApi;
-    drafts: UseConversationDraftsResult;
+    draftStore: ConversationDrafts;
     chatInput: UseChatInputStateResult;
     t: ReturnType<typeof useT>["t"];
     conversationMode: WorkspaceMode;
@@ -87,7 +87,7 @@ export function AppChatStage(props: AppChatStageProps) {
         client,
         wsApi,
         rightPanel,
-        drafts,
+        draftStore,
         chatInput,
         t,
         conversationMode,
@@ -109,7 +109,6 @@ export function AppChatStage(props: AppChatStageProps) {
     } = props;
 
     const { activeWs: ws, activeModel, pushNotification, loadSubagentHistory } = wsApi;
-    const { setInput, setAttachments, setQuotes } = drafts;
     const { setCopiedSessionId } = chatInput;
     const uiLocale = useUiLanguage();
     const [forkingSession, setForkingSession] = useState(false);
@@ -308,20 +307,6 @@ export function AppChatStage(props: AppChatStageProps) {
     }, [conversationMode, activeSid, runInFlight, checkpoints.refresh]);
 
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const autoResizeTextarea = useCallback(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-        el.style.height = "auto";
-        el.style.height = `${el.scrollHeight}px`;
-    }, []);
-
-    const handleInputChange = useCallback(
-        (value: string) => {
-            setInput(value);
-            autoResizeTextarea();
-        },
-        [setInput, autoResizeTextarea],
-    );
 
     const copySessionId = useCallback(
         async (sessionId: string): Promise<void> => {
@@ -341,34 +326,22 @@ export function AppChatStage(props: AppChatStageProps) {
         [pushNotification, setCopiedSessionId],
     );
 
-    const submitComposer = useCallback(async (): Promise<void> => {
-        const snapshot = drafts.beginSubmission();
-        if (
-            !snapshot ||
-            (!snapshot.input.trim() &&
-                snapshot.attachments.length === 0 &&
-                snapshot.quotes.length === 0)
-        ) {
-            if (snapshot) drafts.completeSubmission(snapshot, false);
-            return;
-        }
-        setInput("");
-        setAttachments([]);
-        setQuotes([]);
-        if (textareaRef.current) textareaRef.current.style.height = "auto";
-        const outcome = await wsApi.submitPrompt(
-            snapshot.target,
-            snapshot.input,
-            undefined,
-            snapshot.attachments,
-            runInFlight,
-            snapshot.quotes,
-        );
-        drafts.completeSubmission(
-            snapshot,
-            outcome === "unknown" ? "unknown" : outcome === "accepted",
-        );
-    }, [drafts, runInFlight, setAttachments, setInput, setQuotes, wsApi]);
+    const submitDraftSnapshot = useStableCallback(
+        async (snapshot: DraftSubmission): Promise<void> => {
+            const outcome = await wsApi.submitPrompt(
+                snapshot.target,
+                snapshot.input,
+                undefined,
+                snapshot.attachments,
+                runInFlight,
+                snapshot.quotes,
+            );
+            draftStore.completeSubmission(
+                snapshot,
+                outcome === "unknown" ? "unknown" : outcome === "accepted",
+            );
+        },
+    );
 
     const [checkpointJump, setCheckpointJump] =
         useState<ComponentProps<typeof ChatPane>["messageJumpRequest"]>(null);
@@ -415,7 +388,7 @@ export function AppChatStage(props: AppChatStageProps) {
                 forkSession: wsApi.forkSession,
                 stageAttachment: wsApi.stageAttachment,
                 toPreviewUrl: convertFileSrc,
-                seedDraft: drafts.seedDraft,
+                seedDraft: draftStore.seedDraft,
                 attachSession: wsApi.attachSession,
             });
             if (skippedAttachment) {
@@ -440,14 +413,14 @@ export function AppChatStage(props: AppChatStageProps) {
         void handleForkMessage(message);
     });
 
+    const openFilesDrawer = useCallback(() => rightPanel.show("files"), [rightPanel.show]);
+
     return (
         <FilePreviewOpenerProvider
             cwd={activeCwd}
             sid={activeSid ?? undefined}
             artifactClient={client}
-            onOpenFilesDrawer={
-                activeCwd.startsWith(IM_CWD_PREFIX) ? undefined : () => rightPanel.show("files")
-            }
+            onOpenFilesDrawer={activeCwd.startsWith(IM_CWD_PREFIX) ? undefined : openFilesDrawer}
         >
             <SubagentProvider
                 cwd={activeCwd}
@@ -488,18 +461,14 @@ export function AppChatStage(props: AppChatStageProps) {
                         onRestoreCheckpoint={checkpoints.restore}
                         checkpointsRestoringId={checkpoints.restoringId}
                         messageJumpRequest={checkpointJump}
-                        input={drafts.input}
-                        attachments={drafts.attachments}
-                        quotes={drafts.quotes}
-                        onQuotesChange={drafts.setQuotes}
+                        draftStore={draftStore}
+                        composerTarget={wsApi.composerTarget}
+                        onSubmitDraft={submitDraftSnapshot}
                         onForkMessage={canForkSession ? stableOnForkMessage : undefined}
                         forkingMessage={forkingSession}
                         onStageAttachment={(source) =>
                             wsApi.stageAttachment(source, wsApi.composerTarget)
                         }
-                        recoveries={drafts.recoveries}
-                        onRecoverDraft={drafts.recoverSubmission}
-                        onDismissRecovery={drafts.dismissRecovery}
                         busy={busy}
                         runInFlight={runInFlight}
                         queuedItems={
@@ -525,17 +494,14 @@ export function AppChatStage(props: AppChatStageProps) {
                             onCompact: compactSession,
                             sessionBusy: runInFlight,
                         }}
-                        onInputChange={handleInputChange}
-                        onAttachmentsChange={setAttachments}
-                        onSend={submitComposer}
                         onAbort={() => {
                             const target = wsApi.composerTarget;
                             if (target.kind !== "session") return;
                             void wsApi
                                 .abortPrompt(target, (discardedQuotes) =>
-                                    drafts.restoreQuotes(target, discardedQuotes),
+                                    draftStore.restoreQuotes(target, discardedQuotes),
                                 )
-                                .then((texts) => drafts.restoreTexts(target, texts));
+                                .then((texts) => draftStore.restoreTexts(target, texts));
                         }}
                         activeLevel={wsApi.activeLevel}
                         onLevelChange={(next) => void wsApi.setSessionLevel(next)}
@@ -548,7 +514,6 @@ export function AppChatStage(props: AppChatStageProps) {
                         modelOptions={modelOptions}
                         onRefreshModels={onRefreshModels}
                         textareaRef={textareaRef}
-                        onEnter={submitComposer}
                         onCopySessionId={(sid) => void copySessionId(sid)}
                         copiedSessionId={chatInput.copiedSessionId}
                         onToggleFiles={() => rightPanel.toggle("files")}

@@ -30,7 +30,7 @@ import { useChannelAvailability } from "./hooks/useChannelAvailability";
 import { useCommandPermissionResolve } from "./hooks/useCommandPermissionResolve";
 import { useConfigModalState } from "./hooks/useConfigModalState";
 import { useConversationActivity } from "./hooks/useConversationActivity";
-import { useConversationDrafts } from "./hooks/useConversationDrafts";
+import { useConversationDraftStore } from "./hooks/useConversationDrafts";
 import { useConversationMode } from "./hooks/useConversationMode";
 import { useConversationModeNavigation } from "./hooks/useConversationModeNavigation";
 import { useConversationsPane } from "./hooks/useConversationsPane";
@@ -96,19 +96,19 @@ export default function App() {
         return client.onConnectionReady(report);
     }, [client, openedLocalRootsKey, wsApi.defaultCwdSettled]);
 
-    const drafts = useConversationDrafts(wsApi.composerTarget);
-    const { input, attachments, quotes } = drafts;
+    const draftStore = useConversationDraftStore();
     const pendingNewDraft = useRef<ConversationTarget | null>(null);
     useEffect(
         () =>
             wsApi.onDraftCreated(({ workspace, draftId, sessionId }) =>
-                drafts.migrateDraft(workspace, draftId, sessionId),
+                draftStore.migrateDraft(workspace, draftId, sessionId),
             ),
-        [wsApi.onDraftCreated, drafts.migrateDraft],
+        [wsApi.onDraftCreated, draftStore],
     );
     useEffect(
-        () => wsApi.onSessionRemoved((target) => drafts.release({ kind: "session", ...target })),
-        [wsApi.onSessionRemoved, drafts.release],
+        () =>
+            wsApi.onSessionRemoved((target) => draftStore.release({ kind: "session", ...target })),
+        [wsApi.onSessionRemoved, draftStore],
     );
 
     const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -539,7 +539,7 @@ export default function App() {
         discard?: ConversationTarget | null,
     ): Promise<void> {
         if (!(await openNewSession(cwd))) return;
-        if (discard) drafts.release(discard);
+        if (discard) draftStore.release(discard);
         if (rightPanel.panel === "tasks" || rightPanel.panel === "subagents") rightPanel.close();
     }
 
@@ -552,7 +552,7 @@ export default function App() {
                 rightPanel.close();
             return;
         }
-        if (input.trim() !== "" || attachments.length > 0 || quotes.length > 0) {
+        if (draftStore.hasUnsent(wsApi.composerTarget)) {
             pendingNewDraft.current = wsApi.composerTarget;
             setPendingNewSessionCwd(cwd);
             setConfirmNewSession(true);
@@ -682,7 +682,7 @@ export default function App() {
                                 client={client}
                                 wsApi={wsApi}
                                 rightPanel={rightPanel}
-                                drafts={drafts}
+                                draftStore={draftStore}
                                 chatInput={chatInput}
                                 t={t}
                                 conversationMode={conversationMode}
@@ -840,7 +840,7 @@ export default function App() {
                 lifecycle={lifecycle}
                 rightPanel={rightPanel}
                 sessionSearches={sessionSearches}
-                drafts={drafts}
+                draftStore={draftStore}
                 conversationsPane={conversationsPane}
                 conversationActivity={conversationActivity}
                 chatInput={chatInput}

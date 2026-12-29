@@ -11,10 +11,10 @@ import { AtSign, Paperclip } from "lucide-react";
 import {
     forwardRef,
     type KeyboardEvent,
-    useCallback,
     useEffect,
     useId,
     useImperativeHandle,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -152,12 +152,18 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
         const activeMentionIndex =
             mentionOptions.length > 0 ? Math.min(mentionIndex, mentionOptions.length - 1) : 0;
 
-        const autoResize = useCallback(() => {
+        // Sync textarea height and scrollbar visibility on every input change
+        // (typing, mention insertion, clear on send, or failure restore).
+        // biome-ignore lint/correctness/useExhaustiveDependencies: textareaRef is stable; input changes the content and scrollHeight.
+        useLayoutEffect(() => {
             const el = textareaRef.current;
             if (!el) return;
             el.style.height = "auto";
             el.style.height = `${el.scrollHeight}px`;
-        }, []);
+            // +1px guard against sub-pixel jitter when comparing scrollHeight vs clientHeight
+            const overflowing = el.scrollHeight > el.clientHeight + 1;
+            el.style.overflowY = overflowing ? "auto" : "hidden";
+        }, [input]);
 
         const insertTextAtCaret = (snippet: string, replaceFrom?: number) => {
             const start = replaceFrom ?? caret;
@@ -168,7 +174,6 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
             setInput(next);
             setCaret(nextCaret);
             requestAnimationFrame(() => {
-                autoResize();
                 textareaRef.current?.focus();
                 textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
             });
@@ -185,7 +190,8 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
         };
 
         const submit = async () => {
-            const trimmed = input.trim();
+            const rawInput = input;
+            const trimmed = rawInput.trim();
             const stagedIds = attachments.map((a) => a.id);
             if ((!trimmed && stagedIds.length === 0) || sending) return;
             const nextAttachments = attachments;
@@ -204,8 +210,8 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
                 revokeAttachmentPreviews(nextAttachments);
             } catch (err) {
                 if (mountedRef.current) {
-                    // Restore draft so the user does not lose text/attachments on failure.
-                    setInput(trimmed);
+                    // Restore exact draft (including leading/trailing whitespace and newlines) on failure.
+                    setInput(rawInput);
                     setAttachments(nextAttachments);
                     setQuotes(nextQuotes);
                 } else {
@@ -316,7 +322,6 @@ export const BotGroupComposer = forwardRef<BotGroupComposerHandle, BotGroupCompo
                                 setMentionDismissed(false);
                                 setInput(e.target.value);
                                 setCaret(e.target.selectionStart ?? e.target.value.length);
-                                autoResize();
                             }}
                             onPaste={handlePaste}
                             onClick={(e) =>

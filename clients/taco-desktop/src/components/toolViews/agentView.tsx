@@ -1,7 +1,7 @@
 /** Agent creation and messaging share the same child-session navigation. */
 import { LoaderCircle } from "lucide-react";
 import type { ReactElement } from "react";
-import { useSubagent } from "../../hooks/useSubagent";
+import { useSubagentActions } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
 import { type ToolViewProps, toolViews } from "./registry";
 
@@ -12,7 +12,7 @@ function readString(source: unknown, key: string): string {
 }
 
 function AgentSessionCard({ tool }: ToolViewProps): ReactElement {
-    const { openInPanel, agentTypeFor } = useSubagent();
+    const { openInPanel, agentTypeFor } = useSubagentActions();
     const { t } = useT();
     const messaging = tool.name === "chatToAgent";
     const subSessionId =

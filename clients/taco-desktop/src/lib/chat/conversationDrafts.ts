@@ -322,6 +322,30 @@ export class ConversationDrafts {
         if (patch.attachments !== undefined) handle.setAttachments([...patch.attachments]);
     };
 
+    /** Read-only check that never creates an entry for an untouched target. */
+    hasUnsent = (target: ConversationTarget | null): boolean => {
+        if (!target || this.disposed) return false;
+        const captured = this.entries.get(targetKey(target));
+        if (!captured) return false;
+        const state = resolve(captured).state;
+        return state.input.trim() !== "" || state.attachments.length > 0 || state.quotes.length > 0;
+    };
+
+    /** Appends a quote if not already present and under the 10-quote limit. */
+    addQuote = (target: ConversationTarget, quote: MessageQuoteInput): void => {
+        if (this.disposed) return;
+        const existing = this.entries.get(targetKey(target));
+        if (existing) {
+            const entry = resolve(existing);
+            if (entry.released) return;
+            const current = entry.state.quotes;
+            if (current.length >= 10 || current.some((item) => sameQuote(item, quote))) return;
+            this.update(entry, { quotes: [...current, quote] });
+            return;
+        }
+        this.bind(target).setQuotes([quote]);
+    };
+
     migrateDraft = (workspace: string, draftId: string, sessionId: string): void => {
         if (this.disposed) return;
         const from: ConversationTarget = { kind: "draft", workspace, draftId };

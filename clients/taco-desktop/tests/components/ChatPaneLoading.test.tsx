@@ -15,6 +15,8 @@ import { afterEach, describe, it, vi } from "vitest";
 import { ToastProvider } from "../../src/components/ToastProvider";
 import * as useI18n from "../../src/i18n/useI18n";
 import type { UiMessage } from "../../src/lib/chat/chatUtils";
+import * as chatUtils from "../../src/lib/chat/chatUtils";
+import { ConversationDrafts } from "../../src/lib/chat/conversationDrafts";
 import { createSessionState, type SessionState } from "../../src/lib/chat/sessionState";
 import { createEmptyWorkspace, type WorkspaceState } from "../../src/lib/chat/workspaceReducer";
 import { ChatPane, type ChatPaneProps } from "../../src/views/ChatPane";
@@ -66,12 +68,11 @@ function workspace(
     };
 }
 
-function renderPane(
-    ws: WorkspaceState | undefined,
-    isIm = false,
-    overrides: Partial<ChatPaneProps> = {},
-) {
-    const props: ChatPaneProps = {
+type ControlledChatPaneProps = Extract<ChatPaneProps, { input: string }>;
+type ConnectedChatPaneProps = Extract<ChatPaneProps, { draftStore: ConversationDrafts }>;
+
+function basePaneProps(ws: WorkspaceState | undefined, isIm = false) {
+    return {
         client: {
             gitInspect: () => new Promise(() => {}),
             gitInit: async () => ({ status: "not_repository" }),
@@ -80,22 +81,18 @@ function renderPane(
         isIm,
         checkpoints: [],
         onRestoreCheckpoint: async () => ({
-            ok: true,
+            ok: true as const,
             restored: [],
             deleted: [],
             failed: [],
             conflicts: [],
         }),
-        input: "draft",
-        attachments: [
-            { id: "att-1", name: "shot.png", mimeType: "image/png", size: 1024, kind: "image" },
-        ],
         onStageAttachment: async () => ({
             id: "att-2",
             name: "x.txt",
             mimeType: "text/plain",
             size: 1,
-            kind: "file",
+            kind: "file" as const,
         }),
         busy: false,
         runInFlight: false,
@@ -104,11 +101,7 @@ function renderPane(
         onInterruptAndSendQueued: async () => {},
         compacting: false,
         contextIndicator: { info: null, loading: false },
-        onInputChange: () => {},
-        onAttachmentsChange: () => {},
-        onSend: () => {},
         onAbort: () => {},
-        onEnter: () => {},
         activeLevel: null,
         onLevelChange: () => {},
         activeModel: { provider: "p", id: "m" },
@@ -118,8 +111,10 @@ function renderPane(
         onCopySessionId: () => {},
         copiedSessionId: null,
         onCommandPermission: () => {},
-        ...overrides,
     };
+}
+
+function mountPane(props: ChatPaneProps) {
     // Image attachments report validation failures through toasts.
     const view = render(
         <ToastProvider>
@@ -137,6 +132,37 @@ function renderPane(
             );
         },
     };
+}
+
+function renderPane(
+    ws: WorkspaceState | undefined,
+    isIm = false,
+    overrides: Partial<ControlledChatPaneProps> = {},
+) {
+    const props: ControlledChatPaneProps = {
+        ...basePaneProps(ws, isIm),
+        input: "draft",
+        attachments: [
+            { id: "att-1", name: "shot.png", mimeType: "image/png", size: 1024, kind: "image" },
+        ],
+        onInputChange: () => {},
+        onAttachmentsChange: () => {},
+        onSend: () => {},
+        onEnter: () => {},
+        ...overrides,
+    };
+    return mountPane(props);
+}
+
+function renderConnectedPane(
+    ws: WorkspaceState | undefined,
+    draftOverrides: Pick<ConnectedChatPaneProps, "draftStore" | "composerTarget" | "onSubmitDraft">,
+) {
+    const props: ConnectedChatPaneProps = {
+        ...basePaneProps(ws),
+        ...draftOverrides,
+    };
+    return mountPane(props);
 }
 
 describe("ChatPane composer while a session opens", () => {
@@ -632,5 +658,98 @@ describe("local workspace Git footer", () => {
         cleanup();
         renderPane(workspace({}), true);
         assert.equal(document.querySelector(".workspace-git-status"), null);
+    });
+});
+
+describe("ChatPane isolated draft store, scroll-to-bottom, and textarea sync", () => {
+    it("isolates draftStore keystrokes from ChatPane message rows and syncs multiline seedDraft height", () => {
+        const draftStore = new ConversationDrafts();
+        const composerTarget = { kind: "session", workspace: "/ws", sessionId: "a" } as const;
+        const onSubmitDraft = vi.fn(async () => {});
+        const turnSpy = vi.spyOn(chatUtils, "isLastInTurn");
+        try {
+            renderConnectedPane(workspace({}, { messages: conversation(2) }), {
+                draftStore,
+                composerTarget,
+                onSubmitDraft,
+            });
+            const initialCalls = turnSpy.mock.calls.length;
+            assert.ok(initialCalls > 0);
+
+            const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+            Object.defineProperty(textarea, "scrollHeight", { configurable: true, value: 96 });
+            Object.defineProperty(textarea, "clientHeight", { configurable: true, value: 96 });
+
+            fireEvent.change(textarea, { target: { value: "typing" } });
+            fireEvent.change(textarea, { target: { value: "typing more" } });
+            assert.equal(textarea.value, "typing more");
+            assert.equal(turnSpy.mock.calls.length, initialCalls);
+
+            act(() => {
+                draftStore.seedDraft(composerTarget, { input: "line 1\nline 2\nline 3" });
+            });
+            assert.equal(textarea.value, "line 1\nline 2\nline 3");
+            assert.equal(textarea.style.height, "96px");
+            assert.equal(turnSpy.mock.calls.length, initialCalls);
+        } finally {
+            turnSpy.mockRestore();
+        }
+    });
+
+    it("does not snap scroll on delete, shows scroll-to-bottom pill when scrolled up, and pins on send", () => {
+        const draftStore = new ConversationDrafts();
+        const composerTarget = { kind: "session", workspace: "/ws", sessionId: "a" } as const;
+        const onSubmitDraft = vi.fn(async () => {});
+        const view = renderConnectedPane(workspace({}, { messages: conversation(2) }), {
+            draftStore,
+            composerTarget,
+            onSubmitDraft,
+        });
+
+        const main = chatColumn();
+        const scrollTo = vi.fn();
+        Object.defineProperty(main, "scrollHeight", { configurable: true, value: 1200 });
+        Object.defineProperty(main, "clientHeight", { configurable: true, value: 300 });
+        main.scrollTo = scrollTo as unknown as typeof main.scrollTo;
+
+        assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+
+        fireEvent.wheel(main, { deltaY: -100 });
+        const scrollBtn = screen.getByRole("button", { name: "chat.scrollToBottom" });
+        scrollTo.mockClear();
+
+        // Typing and then deleting all text must NOT pin the viewport back to bottom.
+        const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+        fireEvent.change(textarea, { target: { value: "draft" } });
+        fireEvent.change(textarea, { target: { value: "" } });
+        assert.equal(scrollTo.mock.calls.length, 0);
+        assert.ok(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+
+        // Quote-only send pins scroll explicitly.
+        act(() => {
+            draftStore.addQuote(composerTarget, {
+                role: "user",
+                messageId: "u0",
+                text: "prompt 0",
+            });
+        });
+        fireEvent.click(screen.getByRole("button", { name: "input.send" }));
+        assert.equal(scrollTo.mock.calls.length, 1);
+        assert.equal(onSubmitDraft.mock.calls.length, 1);
+        assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+
+        // Scroll up again and click the pill directly.
+        fireEvent.wheel(main, { deltaY: -100 });
+        scrollTo.mockClear();
+        fireEvent.click(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+        assert.equal(scrollTo.mock.calls.length, 1);
+        assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+        assert.ok(scrollBtn);
+
+        // Hide the pill immediately when another session starts loading (before skeleton delay).
+        fireEvent.wheel(main, { deltaY: -100 });
+        assert.ok(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+        view.rerenderWorkspace(workspace({ loadingSessionId: "b" }, { messages: conversation(2) }));
+        assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
     });
 });

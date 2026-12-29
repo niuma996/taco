@@ -1,24 +1,16 @@
 /**
- * SubagentContext — minimal agentView surface: cwd (for client.sessionHistory), loadSubagentHistory (reducer writeback wrapper), liveMessagesFor (live UiMessage stream).
- * Context value memoized with useMemo to avoid re-rendering all messages per provider update.
+ * SubagentContext — splits stable actions/metadata (SubagentActionsContext) from
+ * frequently changing live transcript selectors (SubagentStreamsContext) so
+ * inline agent cards do not re-render on every workspace event.
  */
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { UiMessage } from "../lib/chat/chatUtils";
 import type { SubagentEntry } from "../lib/chat/subagentList";
 
-export interface SubagentContextValue {
+export interface SubagentActionsContextValue {
     cwd: string;
     loadSubagentHistory: (subSessionId: string) => Promise<void>;
-    /**
-     * Reads the canonical child transcript, updated by both live events and history pulls.
-     */
-    liveMessagesFor: (subSessionId: string) => UiMessage[];
-    /**
-     * Reads the canonical child transcript once history has loaded.
-     * Returns a stable empty array until history has loaded.
-     */
-    historyMessagesFor: (subSessionId: string) => UiMessage[];
     /**
      * Opens the given child session in the right-side panel. The inline card is
      * only an entry point now — the child stream renders in exactly one place.
@@ -29,7 +21,24 @@ export interface SubagentContextValue {
     holdSubagentSession?: (subSessionId: string) => () => void;
 }
 
-const SubagentContext = createContext<SubagentContextValue | null>(null);
+export interface SubagentStreamsContextValue {
+    /**
+     * Reads the canonical child transcript, updated by both live events and history pulls.
+     */
+    liveMessagesFor: (subSessionId: string) => UiMessage[];
+    /**
+     * Reads the canonical child transcript once history has loaded.
+     * Returns a stable empty array until history has loaded.
+     */
+    historyMessagesFor: (subSessionId: string) => UiMessage[];
+}
+
+export interface SubagentContextValue
+    extends SubagentActionsContextValue,
+        SubagentStreamsContextValue {}
+
+const SubagentActionsContext = createContext<SubagentActionsContextValue | null>(null);
+const SubagentStreamsContext = createContext<SubagentStreamsContextValue | null>(null);
 
 export interface SubagentProviderProps {
     cwd: string;
@@ -55,35 +64,50 @@ export function SubagentProvider({
     children,
     entries,
 }: SubagentProviderProps) {
-    // cwd is generally stable; other deps change ref every time workspaces state changes.
-    const value = useMemo<SubagentContextValue>(
+    const actionsValue = useMemo<SubagentActionsContextValue>(
         () => ({
             cwd,
             loadSubagentHistory,
-            liveMessagesFor,
-            historyMessagesFor,
             openInPanel,
             holdSubagentSession,
             agentTypeFor: (id: string) =>
                 entries?.find((entry) => entry.subSessionId === id)?.agentType,
         }),
-        [
-            cwd,
-            loadSubagentHistory,
+        [cwd, loadSubagentHistory, openInPanel, holdSubagentSession, entries],
+    );
+    const streamsValue = useMemo<SubagentStreamsContextValue>(
+        () => ({
             liveMessagesFor,
             historyMessagesFor,
-            openInPanel,
-            holdSubagentSession,
-            entries,
-        ],
+        }),
+        [liveMessagesFor, historyMessagesFor],
     );
-    return <SubagentContext.Provider value={value}>{children}</SubagentContext.Provider>;
+    return (
+        <SubagentActionsContext.Provider value={actionsValue}>
+            <SubagentStreamsContext.Provider value={streamsValue}>
+                {children}
+            </SubagentStreamsContext.Provider>
+        </SubagentActionsContext.Provider>
+    );
+}
+
+export function useSubagentActions(): SubagentActionsContextValue {
+    const ctx = useContext(SubagentActionsContext);
+    if (!ctx) {
+        throw new Error("useSubagentActions must be used inside <SubagentProvider>");
+    }
+    return ctx;
 }
 
 export function useSubagent(): SubagentContextValue {
-    const ctx = useContext(SubagentContext);
-    if (!ctx) {
+    const actions = useContext(SubagentActionsContext);
+    const streams = useContext(SubagentStreamsContext);
+    const value = useMemo(
+        () => (actions && streams ? { ...actions, ...streams } : null),
+        [actions, streams],
+    );
+    if (!value) {
         throw new Error("useSubagent must be used inside <SubagentProvider>");
     }
-    return ctx;
+    return value;
 }

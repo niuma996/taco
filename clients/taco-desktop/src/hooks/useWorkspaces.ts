@@ -1048,6 +1048,15 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         return client.attachmentStage({ workspace: asWorkspaceId(target.workspace), ...source });
     }
 
+    const setAskUserAnswers = useCallback<UseWorkspacesApi["setAskUserAnswers"]>(
+        (toolCallId, payload, target) => {
+            const cwd = target?.workspace ?? activeCwdRef.current;
+            const sid = target?.sessionId ?? workspacesRef.current[cwd]?.activeSession;
+            if (sid) askUserAnswersRef.current.set(answerKey(cwd, sid, toolCallId), payload);
+        },
+        [answerKey],
+    );
+
     return {
         workspaces,
         activeCwd,
@@ -1228,10 +1237,6 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         activeLevel: settings.activeLevel,
         loadSubagentHistory,
         abortSubagent,
-        setAskUserAnswers: (toolCallId, payload, target) => {
-            const cwd = target?.workspace ?? activeCwd;
-            const sid = target?.sessionId ?? workspacesRef.current[cwd]?.activeSession;
-            if (sid) askUserAnswersRef.current.set(answerKey(cwd, sid, toolCallId), payload);
-        },
+        setAskUserAnswers,
     };
 }

@@ -12,6 +12,7 @@ import {
     makeBotCwd,
     type SessionTarget,
 } from "@taco-ai/protocol";
+import { useMemo } from "react";
 import type { UseBotClusterResult } from "../hooks/useBotCluster";
 import type { ChannelAvailability } from "../hooks/useChannelAvailability";
 import type { ConfigModalSection, ConfigModalState } from "../hooks/useConfigModalState";
@@ -102,6 +103,10 @@ export function AppSidebar(props: AppSidebarProps) {
     const { conversations, loading, error, restoredUnread, refreshConversations } =
         conversationsPane;
     const workspaces = wsApi.workspaces;
+    const mergedUnread = useMemo(
+        () => ({ ...conversationActivity.unread, ...restoredUnread }),
+        [conversationActivity.unread, restoredUnread],
+    );
     // The dock highlights only its own sections; any other open page (models,
     // appearance, debug…) reads as "settings", which is where the dock's
     // all-settings entry lives.
@@ -147,7 +152,7 @@ export function AppSidebar(props: AppSidebarProps) {
                         channelAvailability.settled ? channelAvailability.hasConnected : undefined
                     }
                     workspaces={workspaces}
-                    unread={{ ...conversationActivity.unread, ...restoredUnread }}
+                    unread={mergedUnread}
                     expandedWorkspaces={expandedWorkspaces}
                     onExpandedWorkspacesChange={onExpandedWorkspacesChange}
                     activeCwd={activeCwd}

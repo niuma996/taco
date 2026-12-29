@@ -26,14 +26,13 @@ import type { UseChatInputStateResult } from "../hooks/primitives/useChatInputSt
 import type { UseAppLifecycleResult } from "../hooks/useAppLifecycle";
 import type { UseBotClusterResult } from "../hooks/useBotCluster";
 import type { ConfigModalState } from "../hooks/useConfigModalState";
-import type { UseConversationDraftsResult } from "../hooks/useConversationDrafts";
 import type { UseConversationsPaneResult } from "../hooks/useConversationsPane";
 import type { UseRightPanelApi } from "../hooks/useRightPanel";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
 import type { UseWorkspacesApi } from "../hooks/useWorkspaces";
 import type { useT } from "../i18n/useI18n";
 import { getConversationActivity } from "../lib/chat/conversationActivity";
-import type { ConversationTarget } from "../lib/chat/conversationDrafts";
+import type { ConversationDrafts, ConversationTarget } from "../lib/chat/conversationDrafts";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { modeForCwd } from "../lib/conversationMode";
 import { isOnboardingRequired, type OnboardingStatus } from "../lib/desktopConfig.js";
@@ -68,7 +67,7 @@ export interface AppDialogsProps {
     lifecycle: UseAppLifecycleResult;
     rightPanel: UseRightPanelApi;
     sessionSearches: UseSessionSearchesResult;
-    drafts: UseConversationDraftsResult;
+    draftStore: ConversationDrafts;
     conversationsPane: UseConversationsPaneResult;
     conversationActivity: { release: (target: SessionTarget) => void };
     chatInput: UseChatInputStateResult;
@@ -102,7 +101,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
             lifecycle,
             rightPanel,
             sessionSearches,
-            drafts,
+            draftStore,
             conversationsPane,
             conversationActivity,
             chatInput,
@@ -273,7 +272,11 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                                     ...Object.keys(workspace?.sessionStatesById ?? {}),
                                 ]);
                                 for (const sessionId of ids) {
-                                    drafts.release({ kind: "session", workspace: cwd, sessionId });
+                                    draftStore.release({
+                                        kind: "session",
+                                        workspace: cwd,
+                                        sessionId,
+                                    });
                                     conversationActivity.release({ workspace: cwd, sessionId });
                                 }
                                 if (isIm) await refreshConversations();

@@ -615,6 +615,86 @@ describe("Bots desktop UI", () => {
         expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("");
     });
 
+    it("restores raw un-trimmed input when sending fails in the same group", async () => {
+        const onSend = vi.fn().mockRejectedValue(new Error("boom"));
+        render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={[]}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={onSend}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const rawDraft = "  first line\nsecond line  ";
+        const textarea = screen.getByRole("combobox") as HTMLTextAreaElement;
+        fireEvent.change(textarea, {
+            target: { value: rawDraft, selectionStart: rawDraft.length },
+        });
+        fireEvent.keyDown(textarea, { key: "Enter" });
+
+        await waitFor(() => {
+            expect(onSend).toHaveBeenCalledWith(rawDraft.trim(), {});
+            expect(textarea.value).toBe(rawDraft);
+        });
+    });
+
+    it("shows a scroll-to-bottom button when scrolled up and hides it after clicking", () => {
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m1",
+                groupId: "squad",
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content: "Older message",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+        ];
+        const { container } = render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const scroller = container.querySelector(".bot-group-pane__scroll") as HTMLElement;
+        expect(scroller).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "chat.scrollToBottom" })).toBeNull();
+
+        const scrollTo = vi.fn(({ top }: { top: number }) => {
+            scroller.scrollTop = top;
+        });
+        Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1000 });
+        Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 200 });
+        scroller.scrollTop = 200;
+        scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
+
+        fireEvent.scroll(scroller);
+        const btn = screen.getByRole("button", { name: "chat.scrollToBottom" });
+        fireEvent.click(btn);
+        expect(scrollTo).toHaveBeenCalledWith({ top: 1000 });
+        expect(screen.queryByRole("button", { name: "chat.scrollToBottom" })).toBeNull();
+    });
+
     it("resets BotsSidebar scrollTop on search change and reveals newly selected active bot", () => {
         const scrollIntoView = vi.fn();
         const original = HTMLElement.prototype.scrollIntoView;

@@ -17,7 +17,7 @@ import {
     SlidersHorizontal,
     Trash,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SessionList } from "../components/SessionList";
 import { SearchInput } from "../components/ui/SearchInput";
 import type { UseSessionSearchesResult } from "../hooks/useSessionSearch";
@@ -66,7 +66,9 @@ export interface ConversationSidebarProps {
     onManageChannels: () => void;
 }
 
-export function ConversationSidebar(props: ConversationSidebarProps) {
+export const ConversationSidebar = memo(function ConversationSidebar(
+    props: ConversationSidebarProps,
+) {
     const { t } = useT();
     const [openSearches, setOpenSearches] = useState<Set<string>>(() => new Set());
     // Keyed by group cwd: several groups can keep a search open at once, and a
@@ -863,4 +865,4 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
             </div>
         </aside>
     );
-}
+});

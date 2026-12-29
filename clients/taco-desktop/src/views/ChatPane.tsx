@@ -13,25 +13,16 @@ import type {
     SessionContextInfoResult,
     ThinkingLevel,
 } from "@taco-ai/protocol";
-import { BOT_CWD_PREFIX } from "@taco-ai/protocol";
-import { Paperclip } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CommandPermissionModeSelector } from "../components/CommandPermissionModeSelector";
-import { ContextIndicator } from "../components/ContextIndicator";
-import { ComposerAttachments, ComposerDropHint } from "../components/composer/ComposerAttachments";
-import { ComposerSendButton } from "../components/composer/ComposerSendButton";
-import { QuoteBar } from "../components/composer/QuoteBar";
+import { useCallback, useEffect, useRef } from "react";
 import { EmptyChatState } from "../components/EmptyChatState";
 import { Message } from "../components/Message";
 import { QueueBar } from "../components/QueueBar";
 import { SessionInfo } from "../components/SessionInfo";
-import { ModelMenu } from "../components/settings/ModelMenu";
 import type { ModelOption, ModelSelection } from "../components/settings/ModelPicker";
 import { UserMessageGuide } from "../components/UserMessageGuide";
 import { Button } from "../components/ui/Button";
-import { WorkspaceGitStatus } from "../components/WorkspaceGitStatus";
-import { useAttachments } from "../hooks/primitives/useAttachments";
 import { useDelayedFlag } from "../hooks/primitives/useDelayedFlag";
 import { useStickToBottom } from "../hooks/primitives/useStickToBottom";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
@@ -40,7 +31,7 @@ import { useMessageWindow } from "../hooks/useMessageWindow";
 import { useStableUserMessageGuide } from "../hooks/useStableUserMessageGuide";
 import type { WorkspaceState } from "../hooks/useWorkspaces";
 import { useT } from "../i18n/useI18n";
-import { ATTACHMENT_MAX_COUNT, type StagedAttachment, type StageFn } from "../lib/attachments";
+import type { StagedAttachment, StageFn } from "../lib/attachments";
 import type { QueuedUiItem, UiMessage } from "../lib/chat/chatUtils";
 import {
     checkpointForMessage,
@@ -49,11 +40,16 @@ import {
     isMessageAwaitingInput,
     isTurnInProgress,
 } from "../lib/chat/chatUtils";
+import type {
+    ConversationDrafts,
+    ConversationTarget,
+    DraftSubmission,
+} from "../lib/chat/conversationDrafts";
 import { getSessionState } from "../lib/chat/sessionState";
 import type { TacoClient } from "../lib/clients/tacoClient";
-import { defaultThinkingLevelForNewSession, getGlobalConfig } from "../lib/globalConfig";
+import { ChatComposerView, type ComposerRecoveryItem, ConnectedChatComposer } from "./ChatComposer";
 
-export interface ChatPaneProps {
+interface ChatPaneBaseProps {
     /** External request (e.g. checkpoint anchor) to jump to a message via native navigation. */
     messageJumpRequest?: { id: string; onSettled: (found: boolean) => void } | null;
     client: TacoClient;
@@ -62,9 +58,6 @@ export interface ChatPaneProps {
     checkpoints: CheckpointEntry[];
     onRestoreCheckpoint: UseCheckpointsPaneResult["restore"];
     checkpointsRestoringId?: string | null;
-    input: string;
-    attachments: StagedAttachment[];
-    quotes?: MessageQuoteInput[];
     /** Stage a file against the active workspace; resolves with the id a prompt sends back. */
     onStageAttachment: StageFn;
     /**
@@ -96,21 +89,9 @@ export interface ChatPaneProps {
         onCompact?: () => void;
         sessionBusy?: boolean;
     };
-    onInputChange: (next: string) => void;
-    onAttachmentsChange: Dispatch<SetStateAction<StagedAttachment[]>>;
-    onQuotesChange?: Dispatch<SetStateAction<MessageQuoteInput[]>>;
     onForkMessage?: (message: UiMessage) => void;
     forkingMessage?: boolean;
-    recoveries?: readonly {
-        readonly id: number;
-        readonly input: string;
-        readonly uncertain?: boolean;
-    }[];
-    onRecoverDraft?: (id: number) => void;
-    onDismissRecovery?: (id: number) => void;
-    onSend: () => void;
     onAbort: () => void;
-    onEnter: () => void;
     activeLevel: ThinkingLevel | null;
     onLevelChange: (next: ThinkingLevel) => void;
     activeModel: ModelSelection | null;
@@ -158,6 +139,48 @@ export interface ChatPaneProps {
     /** Optional flat sub-bar rendered immediately beneath SessionInfo (e.g. bot DM / peer tasks tabs). */
     topSubBar?: ReactNode;
 }
+
+interface ConnectedChatPaneDraftProps {
+    /** Unsubscribed draft store for production rendering; isolates typing to ChatComposer. */
+    draftStore: ConversationDrafts;
+    composerTarget: ConversationTarget | null;
+    onSubmitDraft: (snapshot: DraftSubmission) => Promise<void>;
+    input?: undefined;
+    attachments?: undefined;
+    quotes?: undefined;
+    onInputChange?: undefined;
+    onAttachmentsChange?: undefined;
+    onQuotesChange?: undefined;
+    recoveries?: undefined;
+    onRecoverDraft?: undefined;
+    onDismissRecovery?: undefined;
+    onSend?: undefined;
+    onEnter?: undefined;
+}
+
+interface ControlledChatPaneDraftProps {
+    draftStore?: undefined;
+    composerTarget?: undefined;
+    onSubmitDraft?: undefined;
+    input: string;
+    attachments: StagedAttachment[];
+    quotes?: MessageQuoteInput[];
+    onInputChange: (next: string) => void;
+    onAttachmentsChange: Dispatch<SetStateAction<StagedAttachment[]>>;
+    onQuotesChange?: Dispatch<SetStateAction<MessageQuoteInput[]>>;
+    recoveries?: readonly ComposerRecoveryItem[];
+    onRecoverDraft?: (id: number) => void;
+    onDismissRecovery?: (id: number) => void;
+    onSend: () => void;
+    onEnter: () => void;
+}
+
+export type ChatPaneProps = ChatPaneBaseProps &
+    (ConnectedChatPaneDraftProps | ControlledChatPaneDraftProps);
+
+const EMPTY_ATTACHMENTS: StagedAttachment[] = [];
+const EMPTY_QUOTES: MessageQuoteInput[] = [];
+const NOOP = () => {};
 
 /** Stable fallback so the message window's callbacks don't churn with no workspace. */
 const EMPTY_MESSAGES: UiMessage[] = [];
@@ -230,9 +253,12 @@ export function ChatPane(props: ChatPaneProps) {
         checkpoints = [],
         onRestoreCheckpoint,
         checkpointsRestoringId = null,
-        input,
-        attachments,
-        quotes = [],
+        draftStore,
+        composerTarget,
+        onSubmitDraft,
+        input = "",
+        attachments = EMPTY_ATTACHMENTS,
+        quotes = EMPTY_QUOTES,
         onStageAttachment,
         busy,
         runInFlight,
@@ -241,14 +267,14 @@ export function ChatPane(props: ChatPaneProps) {
         onInterruptAndSendQueued,
         compacting,
         contextIndicator,
-        onInputChange,
-        onAttachmentsChange,
+        onInputChange = NOOP,
+        onAttachmentsChange = NOOP,
         onQuotesChange,
         onForkMessage,
         forkingMessage,
-        onSend,
+        onSend = NOOP,
         onAbort,
-        onEnter,
+        onEnter = NOOP,
         activeLevel,
         onLevelChange,
         activeModel,
@@ -276,12 +302,6 @@ export function ChatPane(props: ChatPaneProps) {
     // Another session is opening: `ws` still holds the previous one, so sends,
     // stop and the run indicator would all target the wrong session.
     const loadingSession = ws?.loadingSessionId !== undefined;
-    const { pick, handlePaste, removeAttachment, dragging } = useAttachments(
-        attachments,
-        onAttachmentsChange,
-        onStageAttachment,
-        Boolean(ws) && !compacting && !loadingSession,
-    );
     const { t } = useT();
 
     // Loading displays the previous transcript until target hydration completes;
@@ -309,54 +329,7 @@ export function ChatPane(props: ChatPaneProps) {
     const loadingMeta = loadingSession
         ? ws?.sessions.find((s) => s.id === ws.loadingSessionId)
         : undefined;
-    const canSend =
-        !composerLocked && (input.trim().length > 0 || attachments.length > 0 || quotes.length > 0);
     const showRunning = runInFlight && !loadingSession;
-    const showInterrupt = showRunning && !composerLocked;
-    const steerItems = queuedItems.filter((item) => item.kind === "steer");
-    const showSteerBatch = showInterrupt && steerItems.length > 0;
-    const batchTarget = JSON.stringify([ws?.cwd, ws?.activeSession]);
-    const inFlightBatches = useRef(new Set<string>());
-    const [pendingBatches, setPendingBatches] = useState<ReadonlySet<string>>(new Set());
-    const batchPending = pendingBatches.has(batchTarget);
-    const canSendBatch =
-        showSteerBatch && !!onInterruptAndSendQueued && !steerItems.some((item) => item.optimistic);
-    const batchReady = canSendBatch && !batchPending;
-    const showSteerHint = batchReady && !canSend;
-    const steerHintId = useId();
-    async function interruptAndSendBatch() {
-        if (!canSendBatch || !onInterruptAndSendQueued || inFlightBatches.current.has(batchTarget))
-            return;
-        inFlightBatches.current.add(batchTarget);
-        setPendingBatches(new Set(inFlightBatches.current));
-        try {
-            await onInterruptAndSendQueued(steerItems.map((item) => item.id));
-        } finally {
-            inFlightBatches.current.delete(batchTarget);
-            setPendingBatches(new Set(inFlightBatches.current));
-        }
-    }
-    const composerSendsBatch =
-        !composerLocked &&
-        !canSend &&
-        (batchPending || (showSteerBatch && !!onInterruptAndSendQueued));
-    const showComposerStop =
-        !loadingSession && (compacting || (busy && !canSend && !composerSendsBatch));
-    const sendActionLabel = t(
-        showComposerStop
-            ? "input.stop"
-            : composerSendsBatch
-              ? "input.interruptAndSend"
-              : showInterrupt
-                ? "input.sendSteer"
-                : "input.send",
-    );
-    function submitDraft(submit: () => void) {
-        // Reset before React renders to avoid a one-frame multiline flicker.
-        const el = textareaRef.current;
-        if (el) el.style.height = "auto";
-        submit();
-    }
     const messages = session?.messages ?? EMPTY_MESSAGES;
     // Fresh chat (no messages yet) — covers both a brand-new session and one
     // that was just created via "New chat" but never prompted.
@@ -369,7 +342,7 @@ export function ChatPane(props: ChatPaneProps) {
     // and a conversation opened after scrolling up in another must still
     // start at its bottom. The skeleton is a key of its own so the history
     // that replaces it snaps again, before that frame paints.
-    const { pin, unpin } = useStickToBottom(
+    const { pin, unpin, isPinned } = useStickToBottom(
         mainRef,
         showSkeleton ? `loading:${ws?.loadingSessionId}` : ws?.activeSession,
     );
@@ -399,48 +372,49 @@ export function ChatPane(props: ChatPaneProps) {
         unpin,
     });
 
-    // After-send snap to bottom: an empty `input` signals a just-completed send.
-    // The user may have scrolled up before sending; re-stick so the incoming
-    // assistant message lands with the viewport already at the bottom.
-    const prevInputRef = useRef<string>("");
-    useEffect(() => {
-        const prev = prevInputRef.current;
-        prevInputRef.current = input;
-        if (!prev || input) return;
-        pin();
-    }, [input, pin]);
-
-    // Show a scrollbar only when the textarea exceeds the maximum row height;
-    // otherwise hide it (WebView's default overflow:auto always reserves scrollbar width).
-    // biome-ignore lint/correctness/useExhaustiveDependencies: textareaRef ref is stable; input changes the textarea content which changes scrollHeight, so the effect must re-run
-    useEffect(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-        // +1px guard against sub-pixel jitter when comparing scrollHeight vs clientHeight
-        const overflowing = el.scrollHeight > el.clientHeight + 1;
-        el.style.overflowY = overflowing ? "auto" : "hidden";
-    }, [input]);
+    const targetKind = composerTarget?.kind;
+    const targetWorkspace = composerTarget?.workspace;
+    const targetId =
+        composerTarget?.kind === "session" ? composerTarget.sessionId : composerTarget?.draftId;
+    const canQuote = Boolean(
+        onQuotesChange ||
+            (draftStore && targetKind && targetWorkspace !== undefined && targetId !== undefined),
+    );
 
     const handleQuoteMessage = useCallback(
         (quote: MessageQuoteInput) => {
-            if (!onQuotesChange) return;
-            onQuotesChange((prev) => {
-                if (
-                    prev.length >= 10 ||
-                    prev.some(
-                        (q) =>
-                            q.messageId === quote.messageId &&
-                            q.role === quote.role &&
-                            q.text === quote.text,
-                    )
-                ) {
-                    return prev;
-                }
-                return [...prev, quote];
-            });
+            if (
+                draftStore &&
+                targetKind &&
+                targetWorkspace !== undefined &&
+                targetId !== undefined
+            ) {
+                const target: ConversationTarget =
+                    targetKind === "session"
+                        ? { kind: "session", workspace: targetWorkspace, sessionId: targetId }
+                        : { kind: "draft", workspace: targetWorkspace, draftId: targetId };
+                draftStore.addQuote(target, quote);
+            } else if (onQuotesChange) {
+                onQuotesChange((prev) => {
+                    if (
+                        prev.length >= 10 ||
+                        prev.some(
+                            (q) =>
+                                q.messageId === quote.messageId &&
+                                q.role === quote.role &&
+                                q.text === quote.text,
+                        )
+                    ) {
+                        return prev;
+                    }
+                    return [...prev, quote];
+                });
+            } else {
+                return;
+            }
             textareaRef.current?.focus();
         },
-        [onQuotesChange, textareaRef],
+        [draftStore, onQuotesChange, targetId, targetKind, targetWorkspace, textareaRef],
     );
 
     const messagesRef = useRef(messages);
@@ -537,7 +511,7 @@ export function ChatPane(props: ChatPaneProps) {
                                         runInFlight={runInFlight}
                                         workspaceCwd={ws?.cwd}
                                         onQuote={
-                                            onQuotesChange && !composerLocked
+                                            canQuote && !composerLocked
                                                 ? handleQuoteMessage
                                                 : undefined
                                         }
@@ -571,6 +545,25 @@ export function ChatPane(props: ChatPaneProps) {
                         </div>
                     )}
                     <footer className="input">
+                        {!isPinned && !isEmptyChat && !loadingSession && (
+                            <div className="scroll-to-bottom-wrap">
+                                <button
+                                    type="button"
+                                    className="scroll-to-bottom-btn"
+                                    aria-label={t("chat.scrollToBottom")}
+                                    onClick={pin}
+                                >
+                                    {showRunning && (
+                                        <span
+                                            className="scroll-to-bottom-btn__dot"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    <ChevronDown size={14} aria-hidden="true" />
+                                    <span>{t("chat.scrollToBottom")}</span>
+                                </button>
+                            </div>
+                        )}
                         {/* Same column as .input-card so the banner inherits the footer's
                         padding (including the 10% reading gutter). Shown for both
                         auto and manual compact; `busy` is not a gate — background
@@ -582,208 +575,80 @@ export function ChatPane(props: ChatPaneProps) {
                             </output>
                         )}
                         <QueueBar items={queuedItems} onCancel={onCancelQueued} />
-                        {showSteerBatch && (
-                            <div className="input-steer-actions">
-                                {showSteerHint && (
-                                    <p className="input-steer-hint" id={steerHintId}>
-                                        {t("input.steerHint")}
-                                    </p>
-                                )}
-                                {!onInterruptAndSendQueued && (
-                                    <p className="input-steer-hint">
-                                        {t("input.steerUnavailable")}
-                                    </p>
-                                )}
-                                <Button
-                                    variant="ghost"
-                                    className="input-steer-button"
-                                    size="sm"
-                                    disabled={!canSendBatch}
-                                    loading={batchPending}
-                                    onClick={() => void interruptAndSendBatch()}
-                                >
-                                    {t("input.interruptAndSendQueued")}
-                                </Button>
-                            </div>
-                        )}
-                        {syncNotice && (
-                            <output
-                                className={
-                                    syncNotice === "input.stateSyncIncomplete"
-                                        ? "input-status"
-                                        : "input-status input-status--neutral"
-                                }
-                            >
-                                {t(syncNotice)}
-                            </output>
-                        )}
-                        {!loadingSession && session?.truncated && (
-                            <output className="input-status input-status--neutral">
-                                {t("input.historyTruncated")}
-                            </output>
-                        )}
-                        {props.recoveries?.map((item) => (
-                            <div
-                                key={item.id}
-                                className="input-status input-status--recovery"
-                                role="status"
-                            >
-                                <span>
-                                    {t(
-                                        item.uncertain
-                                            ? "input.deliveryUnknown"
-                                            : "input.unsentDraft",
-                                    )}
-                                </span>
-                                <div className="input-status__actions">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => props.onRecoverDraft?.(item.id)}
-                                    >
-                                        {t("input.recoverDraft")}
-                                    </Button>
-                                    {props.onDismissRecovery && (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => props.onDismissRecovery?.(item.id)}
-                                        >
-                                            {t("input.dismissRecovery")}
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                        <div className="composer-dock">
-                            <div className="composer-input-stack">
-                                <div className="input-card">
-                                    <ComposerDropHint dragging={dragging} />
-                                    <QuoteBar
-                                        quotes={quotes}
-                                        disabled={composerLocked}
-                                        onRemove={
-                                            onQuotesChange
-                                                ? (i) =>
-                                                      onQuotesChange((prev) =>
-                                                          prev.filter((_, idx) => idx !== i),
-                                                      )
-                                                : undefined
-                                        }
-                                    />
-                                    <ComposerAttachments
-                                        attachments={attachments}
-                                        disabled={composerLocked}
-                                        onRemove={removeAttachment}
-                                    />
-                                    <textarea
-                                        ref={textareaRef}
-                                        rows={1}
-                                        value={input}
-                                        onChange={(e) => onInputChange(e.target.value)}
-                                        onPaste={handlePaste}
-                                        disabled={composerLocked}
-                                        aria-describedby={showSteerHint ? steerHintId : undefined}
-                                        onKeyDown={(e) => {
-                                            // While an IME composition (CJK) is active, Enter confirms a candidate, not a submit.
-                                            // keyCode === 229 is a WebKit legacy fallback for older versions.
-                                            if (e.nativeEvent.isComposing || e.keyCode === 229)
-                                                return;
-                                            if (e.key === "Enter" && !e.shiftKey) {
-                                                e.preventDefault();
-                                                if (canSend) {
-                                                    submitDraft(onEnter);
-                                                } else if (!e.repeat) {
-                                                    void interruptAndSendBatch();
-                                                }
-                                            }
-                                        }}
-                                        placeholder={
-                                            compacting
-                                                ? t("input.placeholderCompacting")
-                                                : showInterrupt
-                                                  ? t("input.placeholderRunning")
-                                                  : t("input.placeholderIdle")
-                                        }
-                                    />
-                                    <div className="input-controls">
-                                        <button
-                                            type="button"
-                                            className="prompt-button attach"
-                                            aria-label={t("input.attachFiles")}
-                                            title={t("input.attachFiles")}
-                                            onClick={() => void pick()}
-                                            // Unlocked during a run: steer carries attachments too.
-                                            // Compaction still locks — its handler refuses new input
-                                            // until the compaction settles.
-                                            disabled={
-                                                composerLocked ||
-                                                attachments.length >= ATTACHMENT_MAX_COUNT
+                        {(() => {
+                            const afterSteerNotices = (
+                                <>
+                                    {syncNotice && (
+                                        <output
+                                            className={
+                                                syncNotice === "input.stateSyncIncomplete"
+                                                    ? "input-status"
+                                                    : "input-status input-status--neutral"
                                             }
                                         >
-                                            <Paperclip size={16} aria-hidden="true" />
-                                        </button>
-                                        {activeModel && (
-                                            <ModelMenu
-                                                value={activeModel}
-                                                options={modelOptions}
-                                                onModelChange={onModelChange}
-                                                thinkingValue={
-                                                    activeLevel ??
-                                                    defaultThinkingLevelForNewSession(
-                                                        getGlobalConfig().global,
-                                                    )
-                                                }
-                                                onThinkingChange={onLevelChange}
-                                                // Model and thinking level are per-session settings:
-                                                // while another session opens, `ws` is still the old one.
-                                                disabled={busy || loadingSession}
-                                                pendingNote={busy}
-                                                onOpen={onRefreshModels}
-                                                compact
-                                            />
-                                        )}
-                                        <CommandPermissionModeSelector client={props.client} />
-                                        <div className="input-right">
-                                            {!isEmptyChat && (
-                                                <ContextIndicator
-                                                    info={contextIndicator.info}
-                                                    loading={contextIndicator.loading}
-                                                    compacting={contextIndicator.compacting}
-                                                    threshold={contextIndicator.threshold}
-                                                    onCompact={contextIndicator.onCompact}
-                                                    sessionBusy={contextIndicator.sessionBusy}
-                                                    className="input-context-indicator"
-                                                />
-                                            )}
-                                            <ComposerSendButton
-                                                mode={showComposerStop ? "stop" : "send"}
-                                                label={sendActionLabel}
-                                                onClick={
-                                                    showComposerStop
-                                                        ? onAbort
-                                                        : composerSendsBatch
-                                                          ? () => void interruptAndSendBatch()
-                                                          : () => submitDraft(onSend)
-                                                }
-                                                disabled={
-                                                    !showComposerStop && !canSend && !batchReady
-                                                }
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            {ws?.cwd && !props.isIm && !ws.cwd.startsWith(BOT_CWD_PREFIX) && (
-                                <WorkspaceGitStatus
-                                    key={ws.cwd}
-                                    client={props.client}
-                                    cwd={ws.cwd}
-                                    notify={props.notify}
-                                    worktreePicker={props.worktreePicker}
+                                            {t(syncNotice)}
+                                        </output>
+                                    )}
+                                    {!loadingSession && session?.truncated && (
+                                        <output className="input-status input-status--neutral">
+                                            {t("input.historyTruncated")}
+                                        </output>
+                                    )}
+                                </>
+                            );
+                            const sharedComposerProps = {
+                                client: props.client,
+                                notify: props.notify,
+                                workspaceCwd: ws?.cwd,
+                                activeSessionId: ws?.activeSession,
+                                hasWorkspace: Boolean(ws),
+                                isIm,
+                                isEmptyChat,
+                                loadingSession,
+                                composerLocked,
+                                busy,
+                                runInFlight,
+                                compacting,
+                                queuedItems,
+                                onInterruptAndSendQueued,
+                                onStageAttachment,
+                                onAbort,
+                                onBeforeSend: pin,
+                                activeLevel,
+                                onLevelChange,
+                                activeModel,
+                                onModelChange,
+                                modelOptions,
+                                onRefreshModels,
+                                contextIndicator,
+                                textareaRef,
+                                worktreePicker: props.worktreePicker,
+                                afterSteerNotices,
+                            };
+                            return draftStore && onSubmitDraft ? (
+                                <ConnectedChatComposer
+                                    {...sharedComposerProps}
+                                    draftStore={draftStore}
+                                    composerTarget={composerTarget ?? null}
+                                    onSubmitDraft={onSubmitDraft}
                                 />
-                            )}
-                        </div>
+                            ) : (
+                                <ChatComposerView
+                                    {...sharedComposerProps}
+                                    input={input}
+                                    attachments={attachments}
+                                    quotes={quotes}
+                                    onInputChange={onInputChange}
+                                    onAttachmentsChange={onAttachmentsChange}
+                                    onQuotesChange={onQuotesChange}
+                                    recoveries={props.recoveries}
+                                    onRecoverDraft={props.onRecoverDraft}
+                                    onDismissRecovery={props.onDismissRecovery}
+                                    onSend={onSend}
+                                    onEnter={onEnter}
+                                />
+                            );
+                        })()}
                         {llmDumpDock}
                     </footer>
                 </main>

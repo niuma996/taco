@@ -13,7 +13,16 @@ import type {
     MessageQuoteInput,
 } from "@taco-ai/protocol";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { PanelRight, Pause, Play, Quote, Settings2, Square, Trash2 } from "lucide-react";
+import {
+    ChevronDown,
+    PanelRight,
+    Pause,
+    Play,
+    Quote,
+    Settings2,
+    Square,
+    Trash2,
+} from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttachmentChip } from "../components/AttachmentChip";
 import { BotAvatar } from "../components/bots/BotAvatar";
@@ -229,6 +238,7 @@ export function BotGroupPane({
     const pendingPrependScrollRef = useRef<number | null>(null);
     const lastTailMsgIdRef = useRef<string | undefined>(undefined);
     const isNearBottomRef = useRef(true);
+    const [isNearBottom, setIsNearBottom] = useState(true);
 
     const prevGroupIdRef = useRef(group.id);
     useEffect(() => {
@@ -239,6 +249,7 @@ export function BotGroupPane({
         pendingPrependScrollRef.current = null;
         lastTailMsgIdRef.current = undefined;
         isNearBottomRef.current = true;
+        setIsNearBottom(true);
     }, [group.id]);
 
     const members = useMemo(() => {
@@ -298,8 +309,20 @@ export function BotGroupPane({
         if (!scroller) return;
         const distanceFromBottom =
             scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-        isNearBottomRef.current = distanceFromBottom <= 80;
+        const near = distanceFromBottom <= 80;
+        if (isNearBottomRef.current !== near) {
+            isNearBottomRef.current = near;
+            setIsNearBottom(near);
+        }
     };
+
+    const scrollToBottom = useCallback(() => {
+        const scroller = scrollRef.current;
+        if (!scroller) return;
+        isNearBottomRef.current = true;
+        setIsNearBottom(true);
+        scroller.scrollTo({ top: scroller.scrollHeight });
+    }, []);
 
     // Auto-scroll to bottom only when near the bottom (or the user just sent a message)
     // and a new message arrives at the tail or live activity starts.
@@ -546,6 +569,25 @@ export function BotGroupPane({
                 </div>
 
                 <footer className="input bot-group-pane__footer">
+                    {!isNearBottom && messages.length > 0 && (
+                        <div className="scroll-to-bottom-wrap">
+                            <button
+                                type="button"
+                                className="scroll-to-bottom-btn"
+                                aria-label={t("chat.scrollToBottom")}
+                                onClick={scrollToBottom}
+                            >
+                                {anyBusy && (
+                                    <span
+                                        className="scroll-to-bottom-btn__dot"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <ChevronDown size={14} aria-hidden="true" />
+                                <span>{t("chat.scrollToBottom")}</span>
+                            </button>
+                        </div>
+                    )}
                     {group.allowExternalWrites && (
                         <div className="bot-group-pane__relay-bar" role="status">
                             <span>{t("bots.groupAllowExternalWritesNotice")}</span>

@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { isScrollbarPress, scrollbarEventTarget } from "../../lib/overlayScrollbars";
 
 const NEAR_BOTTOM_PX = 80;
@@ -21,9 +21,10 @@ const DOWNWARD_KEYS = new Set(["ArrowDown", "PageDown", "End", " ", "Spacebar"])
 export function useStickToBottom(
     ref: RefObject<HTMLElement | null>,
     resetKey?: unknown,
-): { pin: () => void; unpin: () => void } {
+): { pin: () => void; unpin: () => void; isPinned: boolean } {
     const pinRef = useRef<() => void>(() => {});
     const unpinRef = useRef<() => void>(() => {});
+    const [isPinned, setIsPinned] = useState(true);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the trigger only; it is not read inside the effect.
     useLayoutEffect(() => {
@@ -31,6 +32,15 @@ export function useStickToBottom(
         if (!el) return;
         let rafId: number | null = null;
         let stick = true;
+        let lastReportedPinned = true;
+        setIsPinned(true);
+        const setStick = (next: boolean): void => {
+            stick = next;
+            if (lastReportedPinned !== next) {
+                lastReportedPinned = next;
+                setIsPinned(next);
+            }
+        };
         // An explicit unpin outranks the proximity heuristic: the caller took
         // over the scroll position, so no scroll event may re-arm the follow.
         let explicitlyUnpinned = false;
@@ -59,15 +69,15 @@ export function useStickToBottom(
                     // re-arm it, so the user input decides.
                     if (userActive()) {
                         explicitlyUnpinned = false;
-                        stick = true;
+                        setStick(true);
                     }
                 } else {
-                    stick = true;
+                    setStick(true);
                 }
             } else if (top < lastTop) {
-                if (userActive()) stick = false;
+                if (userActive()) setStick(false);
             } else if (distance <= NEAR_BOTTOM_PX) {
-                if (!explicitlyUnpinned) stick = true;
+                if (!explicitlyUnpinned) setStick(true);
             }
             lastTop = top;
         };
@@ -79,12 +89,12 @@ export function useStickToBottom(
             // Unpin on the gesture itself: at the bottom, the first notch can
             // land before the scroll it causes, and the follow-up snap would
             // otherwise eat it.
-            if (e.deltaY < 0) stick = false;
+            if (e.deltaY < 0) setStick(false);
         };
         const onKeyDown = (e: KeyboardEvent): void => {
             if (UPWARD_KEYS.has(e.key)) {
                 markInput();
-                stick = false;
+                setStick(false);
                 return;
             }
             // A downward key is user activity too: it must be able to bring
@@ -137,7 +147,7 @@ export function useStickToBottom(
         mo.observe(el, { childList: true, subtree: true, characterData: true });
 
         pinRef.current = () => {
-            stick = true;
+            setStick(true);
             explicitlyUnpinned = false;
             snap();
         };
@@ -145,7 +155,7 @@ export function useStickToBottom(
         // on request. The queued follow is cancelled too, or it would snap
         // once more before the caller could take over the scroll position.
         unpinRef.current = () => {
-            stick = false;
+            setStick(false);
             explicitlyUnpinned = true;
             if (rafId !== null) {
                 cancelAnimationFrame(rafId);
@@ -171,5 +181,5 @@ export function useStickToBottom(
 
     const pin = useCallback(() => pinRef.current(), []);
     const unpin = useCallback(() => unpinRef.current(), []);
-    return { pin, unpin };
+    return { pin, unpin, isPinned };
 }

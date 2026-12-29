@@ -51,14 +51,43 @@ const emptyState: ConversationDraftState = {
     recoveries: [],
 };
 
-/** Mount once above the composer; selection changes never release draft ownership. */
-export function useConversationDrafts(
-    target: ConversationTarget | null,
-    initialModel: ModelSelection | null = null,
-): UseConversationDraftsResult {
+/**
+ * Owns a ConversationDrafts store without subscribing the caller to draft edits.
+ * Pass the store into leaf composers (via useConversationDrafts) so typing only
+ * re-renders the composer subtree.
+ */
+export function useConversationDraftStore(): ConversationDrafts {
     const managerRef = useRef<ConversationDrafts | null>(null);
     if (!managerRef.current) managerRef.current = new ConversationDrafts();
     const manager = managerRef.current;
+    const lifetime = useRef(0);
+
+    useEffect(() => {
+        const generation = ++lifetime.current;
+        return () => {
+            // StrictMode replays effects synchronously. Defer final disposal so
+            // that replay can keep the same manager and its live object URLs.
+            queueMicrotask(() => {
+                if (lifetime.current === generation) manager.dispose();
+            });
+        };
+    }, [manager]);
+
+    return manager;
+}
+
+/**
+ * Mount once above the composer; selection changes never release draft ownership.
+ * When `externalStore` is provided, the caller owns its lifetime and disposal.
+ */
+export function useConversationDrafts(
+    target: ConversationTarget | null,
+    initialModel: ModelSelection | null = null,
+    externalStore?: ConversationDrafts,
+): UseConversationDraftsResult {
+    const managerRef = useRef<ConversationDrafts | null>(null);
+    if (!externalStore && !managerRef.current) managerRef.current = new ConversationDrafts();
+    const manager = externalStore ?? (managerRef.current as ConversationDrafts);
     const lifetime = useRef(0);
     useSyncExternalStore(manager.subscribe, manager.getVersion, manager.getVersion);
     const kind = target?.kind;
@@ -79,6 +108,7 @@ export function useConversationDrafts(
     useLayoutEffect(() => handle?.commit(), [handle]);
 
     useEffect(() => {
+        if (externalStore) return;
         const generation = ++lifetime.current;
         return () => {
             // StrictMode replays effects synchronously. Defer final disposal so
@@ -87,7 +117,7 @@ export function useConversationDrafts(
                 if (lifetime.current === generation) manager.dispose();
             });
         };
-    }, [manager]);
+    }, [externalStore, manager]);
 
     return {
         ...(handle?.getSnapshot() ?? emptyState),

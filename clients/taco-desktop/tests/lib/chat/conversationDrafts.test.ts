@@ -511,4 +511,45 @@ describe("ConversationDrafts", () => {
         manager.bind(draft).setAttachments([file("late")]);
         assert.deepEqual(manager.bind(a).getSnapshot().attachments, [file("late")]);
     });
+
+    it("checks unsent state without creating an entry", () => {
+        const manager = new ConversationDrafts();
+        let changes = 0;
+        manager.subscribe(() => {
+            changes++;
+        });
+        assert.equal(manager.hasUnsent(null), false);
+        assert.equal(manager.hasUnsent(a), false);
+        assert.equal(changes, 0);
+
+        const handle = manager.bind(a);
+        handle.setInput("   \n\t ");
+        assert.equal(manager.hasUnsent(a), false);
+        handle.setInput("hello");
+        assert.equal(manager.hasUnsent(a), true);
+        handle.setInput("");
+        handle.setAttachments([file("att")]);
+        assert.equal(manager.hasUnsent(a), true);
+        handle.setAttachments([]);
+        handle.setQuotes([{ role: "user", messageId: "m1", text: "quoted" }]);
+        assert.equal(manager.hasUnsent(a), true);
+    });
+
+    it("adds unique quotes and stops at 10 without notifying on no-op", () => {
+        const manager = new ConversationDrafts();
+        const q1 = { role: "assistant" as const, messageId: "m1", text: "first" };
+        let changes = 0;
+        manager.subscribe(() => {
+            changes++;
+        });
+        manager.addQuote(a, q1);
+        assert.equal(changes, 1);
+        manager.addQuote(a, q1);
+        assert.equal(changes, 1, "duplicate quote must not notify subscribers");
+        for (let i = 2; i <= 12; i++) {
+            manager.addQuote(a, { role: "assistant", messageId: `m${i}`, text: `q${i}` });
+        }
+        assert.equal(manager.bind(a).getSnapshot().quotes.length, 10);
+        assert.equal(changes, 10, "quotes beyond 10 must be ignored without notifying");
+    });
 });

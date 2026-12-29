@@ -82,7 +82,7 @@ function makeProps(): AppDialogsProps {
         sessionSearches: {
             forWorkspace: () => ({ setQuery: vi.fn(), refresh: vi.fn() }),
         } as unknown as AppDialogsProps["sessionSearches"],
-        drafts: { release: vi.fn() } as unknown as AppDialogsProps["drafts"],
+        draftStore: { release: vi.fn() } as unknown as AppDialogsProps["draftStore"],
         conversationsPane: {
             hideConversation: vi.fn(),
             refreshConversations: vi.fn(),

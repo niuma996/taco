@@ -138,6 +138,9 @@
   "rightPanel": {
     "resizeHandle": "拖动调整面板宽度"
   },
+  "chat": {
+    "scrollToBottom": "回到底部"
+  },
   "input": {
     "deliveryUnknown": "发送结果待核对，请先查看聊天记录",
     "unsentDraft": "有一条未发送的输入",

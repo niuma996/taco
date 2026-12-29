@@ -138,6 +138,9 @@
   "rightPanel": {
     "resizeHandle": "Drag to resize panel"
   },
+  "chat": {
+    "scrollToBottom": "Scroll to bottom"
+  },
   "input": {
     "deliveryUnknown": "Delivery is unconfirmed. Check the conversation before resending.",
     "unsentDraft": "An input was not sent",
