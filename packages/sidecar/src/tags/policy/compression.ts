@@ -31,17 +31,21 @@ export function buildPinnedDirective(names: ReadonlyArray<string>): string | nul
 }
 
 /**
- * Combine a caller-supplied `customInstructions` string with the pin
- * directive. Either side may be absent; undefined means pi skips
- * `Additional focus` entirely.
+ * Combine optional default focus instructions, caller-supplied
+ * `customInstructions`, and the pin directive. Empty or whitespace-only parts
+ * are ignored; undefined means pi skips `Additional focus` entirely.
  */
 export function mergeCompactionInstructions(
     customInstructions: string | undefined,
     pinnedNames: ReadonlyArray<string>,
+    defaultCompactionInstructions?: string,
 ): string | undefined {
-    const pin = buildPinnedDirective(pinnedNames);
-    if (customInstructions && pin) return `${customInstructions}\n\n${pin}`;
-    return customInstructions ?? pin ?? undefined;
+    const parts = [
+        defaultCompactionInstructions?.trim(),
+        customInstructions?.trim(),
+        buildPinnedDirective(pinnedNames),
+    ].filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
 
 /**

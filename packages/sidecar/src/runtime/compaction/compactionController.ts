@@ -181,6 +181,18 @@ function countToSummarize(
     return (prep?.messagesToSummarize.length ?? 0) + (prep?.turnPrefixMessages.length ?? 0);
 }
 
+const COMPACT_TIMEOUT_MS = 90_000;
+const DEFAULT_AWAIT_SETTLED_MS = COMPACT_TIMEOUT_MS;
+
+export interface AwaitCompactionSettledOptions {
+    /** Maximum time to wait before giving up (default: 90_000 ms). */
+    readonly timeoutMs?: number;
+    /** Caller abort signal; aborting resolves `false` immediately without aborting the compaction. */
+    readonly signal?: AbortSignal;
+    /** Cancel queued pre-admission post-run auto-compaction checks before checking/waiting. */
+    readonly cancelPendingAuto?: boolean;
+}
+
 export class CompactionController {
     private readonly harness: AgentHarness<ExecutionToolContext>;
     private readonly lane: AgentLane;
@@ -200,6 +212,8 @@ export class CompactionController {
     private compactionCheck: Promise<void> = Promise.resolve();
     /** Controllers for post-run checks that are queued or running. */
     private readonly autoCompactionAborts = new Set<AbortController>();
+    /** One-shot waiters notified when neither `runCompact` nor run-internal compaction is active. */
+    private readonly settleWaiters = new Set<() => void>();
     /** Guards run-internal end emissions and blocks `runCompact` from clobbering an active run-internal slot. */
     private runCompactionStarted = false;
     /** Single-flight lock so concurrent `runCompact` calls never overlap before lane admission. */
@@ -389,8 +403,20 @@ export class CompactionController {
                 });
             }
             this.runCompactInFlight = false;
+            this.notifyCompactionSettled();
         }
         return reason === undefined ? { ok: true } : { ok: false, reason, error };
+    }
+
+    private isCompacting(): boolean {
+        return this.runCompactInFlight || this.runCompactionStarted;
+    }
+
+    private notifyCompactionSettled(): void {
+        if (this.isCompacting() || this.settleWaiters.size === 0) return;
+        const waiters = [...this.settleWaiters];
+        this.settleWaiters.clear();
+        for (const notify of waiters) notify();
     }
 
     /** Safely forward a lifecycle signal to the sink without throwing into callers. */
@@ -419,6 +445,7 @@ export class CompactionController {
             ...(opts.reason ? { reason: opts.reason } : {}),
             ...(opts.silent ? { silent: true } : {}),
         });
+        this.notifyCompactionSettled();
     }
 
     /**
@@ -588,6 +615,7 @@ export class CompactionController {
                                 tokensBefore: event.tokensBefore,
                             },
                         });
+                        this.notifyCompactionSettled();
                     } else if (event.status === "declined" || event.status === "aborted") {
                         // Hook decline or Stop during a background run-internal compaction
                         // is normal control flow — close the pair without a failure toast.
@@ -632,6 +660,39 @@ export class CompactionController {
      */
     cancelAutoCompaction(): void {
         for (const controller of this.autoCompactionAborts) controller.abort();
+    }
+
+    /**
+     * Wait until no manual, post-run auto, or run-internal compaction is active.
+     * Optionally cancels queued pre-admission auto-compaction checks first so a
+     * waking turn does not immediately lose the lane race. Aborting `signal` or
+     * hitting `timeoutMs` resolves `false` without aborting the compaction.
+     */
+    awaitCompactionSettled(opts?: AwaitCompactionSettledOptions): Promise<boolean> {
+        const signal = opts?.signal;
+        if (signal?.aborted) return Promise.resolve(false);
+        if (opts?.cancelPendingAuto) this.cancelAutoCompaction();
+        if (!this.isCompacting()) return Promise.resolve(true);
+        const timeoutMs = opts?.timeoutMs ?? DEFAULT_AWAIT_SETTLED_MS;
+        return new Promise<boolean>((resolve) => {
+            let settled = false;
+            const cleanup = (): void => {
+                this.settleWaiters.delete(onCompactionSettled);
+                clearTimeout(timer);
+                signal?.removeEventListener("abort", onAbort);
+            };
+            const finish = (result: boolean): void => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve(result);
+            };
+            const onCompactionSettled = (): void => finish(true);
+            const onAbort = (): void => finish(false);
+            const timer = setTimeout(() => finish(false), timeoutMs);
+            this.settleWaiters.add(onCompactionSettled);
+            signal?.addEventListener("abort", onAbort, { once: true });
+        });
     }
 
     /**
@@ -799,7 +860,6 @@ export class CompactionController {
         customInstructions?: string,
         signal?: AbortSignal,
     ): Promise<SessionCompactResult> {
-        const COMPACT_TIMEOUT_MS = 90_000;
         let lastCompaction: { tokensBefore: number; fromHook: boolean } | undefined;
         const wait = waitForEvent({
             timeoutMs: COMPACT_TIMEOUT_MS,

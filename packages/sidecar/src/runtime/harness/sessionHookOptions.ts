@@ -12,6 +12,8 @@ import {
     type WorkspaceId,
 } from "@taco-ai/protocol";
 import { activeArtifactOutput } from "../../artifacts/artifactOrigin.ts";
+import { isBotGroupSessionId } from "../../bots/botGroupPaths.ts";
+import { BOT_GROUP_COMPACTION_INSTRUCTIONS } from "../../bots/botGroupPromptFormat.ts";
 import { isImBridgeSessionId } from "../../bots/botPaths.ts";
 import { currentBotTurnGovernance } from "../../bots/botTurnContext.ts";
 import { resolveMasterTacoHomeAccess } from "../../bots/masterAccessPolicy.ts";
@@ -232,6 +234,9 @@ export function buildSessionHookOptions(args: BuildSessionHookOptionsArgs): Hook
         // Passed through, not currently read: keeps the pinOnce wiring
         // live end-to-end so a future pinOnce tag only touches its hook.
         pinOnceConsumer: args.pinOnceConsumer,
+        ...(isBotGroupSessionId(args.session.metadata.id)
+            ? { defaultCompactionInstructions: BOT_GROUP_COMPACTION_INSTRUCTIONS }
+            : {}),
         fingerprintKey: `${args.session.metadata.id}:${args.lane.name}`,
     };
 }

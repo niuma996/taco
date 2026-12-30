@@ -204,6 +204,25 @@ describe("buildPinnedDirective", () => {
 describe("mergeCompactionInstructions", () => {
     it("returns undefined when neither side is present", () => {
         assert.equal(mergeCompactionInstructions(undefined, []), undefined);
+        assert.equal(mergeCompactionInstructions("   ", [], "\n\t "), undefined);
+    });
+
+    it("combines default instructions, caller instructions, and pin directive in order", () => {
+        assert.equal(mergeCompactionInstructions(undefined, [], "group rules"), "group rules");
+        assert.equal(
+            mergeCompactionInstructions("focus on bugs", [], "group rules"),
+            "group rules\n\nfocus on bugs",
+        );
+        const combined = mergeCompactionInstructions(
+            "focus on bugs",
+            ["skill_body"],
+            "group rules",
+        );
+        assert.ok(combined);
+        const groupIdx = combined.indexOf("group rules");
+        const callerIdx = combined.indexOf("focus on bugs");
+        const pinIdx = combined.indexOf("skill_body");
+        assert.ok(groupIdx === 0 && callerIdx > groupIdx && pinIdx > callerIdx);
     });
 });
 
@@ -462,6 +481,26 @@ describe("buildPinAwareCompactHook customInstructions", () => {
         });
         assert.ok(captured.customInstructions?.startsWith("be terse"));
         assert.ok(captured.customInstructions?.includes("skill_body"));
+    });
+
+    it("keeps default instructions ahead of caller instructions and the pin directive", async () => {
+        const captured: { customInstructions?: string } = {};
+        const hook = buildPinAwareCompactHook({
+            models: {} as Models,
+            getModel: async () => ({ id: "m" }) as Model<never>,
+            getRetryPolicy: async () => ({}) as never,
+            compact: stubCompact(captured),
+            defaultCompactionInstructions: "group baseline",
+        });
+        await hook({
+            preparation: pinnedPrep(),
+            customInstructions: "be terse",
+        });
+        assert.ok(captured.customInstructions);
+        const defaultIdx = captured.customInstructions.indexOf("group baseline");
+        const callerIdx = captured.customInstructions.indexOf("be terse");
+        const pinIdx = captured.customInstructions.indexOf("skill_body");
+        assert.ok(defaultIdx === 0 && callerIdx > defaultIdx && pinIdx > callerIdx);
     });
 
     it("appends the pin tail after the pi summary", async () => {

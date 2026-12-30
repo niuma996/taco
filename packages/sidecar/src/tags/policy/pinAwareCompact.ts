@@ -203,6 +203,11 @@ export interface PinAwareCompactHookOptions {
      * summary still emits the 1-line reload index.
      */
     readonly getRetiringSkills?: () => readonly string[];
+    /**
+     * Default focus instructions prepended before any caller-supplied
+     * `customInstructions` and the pin directive (e.g. bot group rules).
+     */
+    readonly defaultCompactionInstructions?: string;
 }
 
 export type PinAwareCompactHookResult =
@@ -425,6 +430,7 @@ export function buildPinAwareCompactHook(
             const customInstructions = mergeCompactionInstructions(
                 event.customInstructions,
                 activePinned.map((p) => String(p.name)),
+                opts.defaultCompactionInstructions,
             );
 
             // A retry-policy read failure is tolerated rather than fatal:

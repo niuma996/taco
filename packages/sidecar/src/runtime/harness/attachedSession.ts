@@ -51,6 +51,7 @@ import type { TaskStore } from "../../tasks/taskTypes.ts";
 import type { TacoToolContext, TacoToolContextBase } from "../../tools/context.ts";
 import type { TacoTool } from "../../tools/index.ts";
 import {
+    type AwaitCompactionSettledOptions,
     COMPACTION_END_EVENT,
     COMPACTION_START_EVENT,
     CompactionController,
@@ -1077,6 +1078,11 @@ export class AttachedSession extends EventEmitter {
         signal?: AbortSignal,
     ): Promise<SessionCompactResult> {
         return await this.compactionController.compact(customInstructions, signal);
+    }
+
+    /** Wait for any active compaction to settle before submitting a new turn. */
+    async awaitCompactionSettled(opts?: AwaitCompactionSettledOptions): Promise<boolean> {
+        return await this.compactionController.awaitCompactionSettled(opts);
     }
 
     /** Fetch current session context info. Delegates to ContextInfoService. */

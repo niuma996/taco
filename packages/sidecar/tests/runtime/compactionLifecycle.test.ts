@@ -1380,3 +1380,273 @@ describe("session.compact failure classification", () => {
         assert.equal(afterDeclineStart.tokensBefore, 66_000);
     });
 });
+
+describe("CompactionController.awaitCompactionSettled", () => {
+    function emitManualCompactOk(emit: (type: string, event: unknown) => void) {
+        emit("compaction_start", {
+            type: "compaction_start",
+            lane: "main",
+            reason: "manual",
+        });
+        emit("compaction_end", {
+            type: "compaction_end",
+            lane: "main",
+            reason: "manual",
+            status: "completed",
+            entryId: COMPACTED_ENTRY_ID,
+            tokensBefore: 98_000,
+            summaryChars: COMPACTED_SUMMARY_CHARS,
+            fromHook: false,
+        });
+        return Result.ok({
+            compaction: {
+                operationId: "op-manual",
+                kind: "compaction" as const,
+                status: "completed" as const,
+                fromTipId: null,
+                tipId: COMPACTED_ENTRY_ID,
+                startedAt: 0,
+                endedAt: 1,
+            },
+        });
+    }
+
+    function createWaitHarness(opts?: {
+        compactImpl?: (emit: (type: string, event: unknown) => void) => Promise<unknown>;
+        waitForIdleImpl?: (ctx: { signal?: AbortSignal }) => Promise<void>;
+        getContextUsage?: () => Promise<{ usedTokens: number; model: { contextWindow: number } }>;
+    }) {
+        const listeners = new Map<string, Array<(event: unknown) => void>>();
+        const emit = (type: string, event: unknown): void => {
+            for (const listener of listeners.get(type) ?? []) listener(event);
+        };
+        const harness = {
+            events: {
+                on(type: string, listener: (event: unknown) => void) {
+                    const list = listeners.get(type) ?? [];
+                    list.push(listener);
+                    listeners.set(type, list);
+                    return () => {
+                        listeners.set(
+                            type,
+                            (listeners.get(type) ?? []).filter((l) => l !== listener),
+                        );
+                    };
+                },
+            },
+            getCompactionSettings: async () => ({
+                enabled: true,
+                reserveTokens: 16_384,
+                keepRecentTokens: 2_000,
+            }),
+            setCompactionSettings: async () => {},
+        } as unknown as AgentHarness<ExecutionToolContext>;
+        const lane = {
+            name: "main",
+            waitForIdle: async (ctx: { signal?: AbortSignal }) => {
+                if (opts?.waitForIdleImpl) {
+                    await opts.waitForIdleImpl(ctx);
+                }
+            },
+            getModel: async () => ({ contextWindow: 128_000 }),
+            compact: async () => {
+                if (opts?.compactImpl) {
+                    return await opts.compactImpl(emit);
+                }
+                return emitManualCompactOk(emit);
+            },
+        } as unknown as AgentLane;
+        const controller = new CompactionController({
+            harness,
+            lane,
+            compaction: { enabled: true, threshold: 0.7 },
+            getContextUsage:
+                opts?.getContextUsage ??
+                (async () => ({ usedTokens: 98_000, model: { contextWindow: 128_000 } })),
+            getSessionEntries: async () => compactableEntries(),
+        });
+        const disposers = controller.subscribe();
+        return { controller, emit, disposers };
+    }
+
+    it("resolves true immediately when no compaction is running", async () => {
+        const { controller, disposers } = createWaitHarness();
+        try {
+            assert.equal(await controller.awaitCompactionSettled(), true);
+        } finally {
+            for (const d of disposers) d();
+        }
+    });
+
+    it("cancels queued pre-admission auto-compaction checks when cancelPendingAuto is true", async () => {
+        let compactCalls = 0;
+        let idleStarted!: () => void;
+        const idleStartedPromise = new Promise<void>((resolve) => {
+            idleStarted = resolve;
+        });
+        const { controller, emit, disposers } = createWaitHarness({
+            waitForIdleImpl: (ctx) =>
+                new Promise<void>((_resolve, reject) => {
+                    idleStarted();
+                    ctx.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+                        once: true,
+                    });
+                }),
+            compactImpl: async () => {
+                compactCalls += 1;
+                return Result.err(
+                    new LaneBusy({
+                        lane: "main",
+                        operationId: "x",
+                        operationKind: "run",
+                        message: "busy",
+                    }),
+                );
+            },
+        });
+        try {
+            emit("run_end", { type: "run_end", lane: "main" });
+            await idleStartedPromise;
+            const settled = await controller.awaitCompactionSettled({
+                timeoutMs: 200,
+                cancelPendingAuto: true,
+            });
+            assert.equal(settled, true);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            assert.equal(compactCalls, 0);
+        } finally {
+            for (const d of disposers) d();
+        }
+    });
+
+    it("waits for an in-flight manual/auto runCompact to finish before resolving true", async () => {
+        let releaseCompact!: () => void;
+        const compactGate = new Promise<void>((resolve) => {
+            releaseCompact = resolve;
+        });
+        let compactEntered!: () => void;
+        const compactEnteredPromise = new Promise<void>((resolve) => {
+            compactEntered = resolve;
+        });
+        const { controller, disposers } = createWaitHarness({
+            compactImpl: async (emit) => {
+                compactEntered();
+                await compactGate;
+                return emitManualCompactOk(emit);
+            },
+        });
+        try {
+            const compactPromise = controller.compact();
+            await compactEnteredPromise;
+            let resolved = false;
+            const waitPromise = controller
+                .awaitCompactionSettled({ timeoutMs: 2_000 })
+                .then((r) => {
+                    resolved = true;
+                    return r;
+                });
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            assert.equal(resolved, false);
+            releaseCompact();
+            assert.equal(await waitPromise, true);
+            assert.equal((await compactPromise).ok, true);
+        } finally {
+            for (const d of disposers) d();
+        }
+    });
+
+    it("waits for run-internal compaction to close on compaction_end or fault", async () => {
+        const completed = createWaitHarness();
+        try {
+            completed.emit("compaction_start", {
+                type: "compaction_start",
+                lane: "main",
+                reason: "threshold",
+            });
+            let done = false;
+            const waiter = completed.controller
+                .awaitCompactionSettled({ timeoutMs: 2_000 })
+                .then((r) => {
+                    done = true;
+                    return r;
+                });
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            assert.equal(done, false);
+            completed.emit("compaction_end", {
+                type: "compaction_end",
+                lane: "main",
+                reason: "threshold",
+                status: "completed",
+                entryId: COMPACTED_ENTRY_ID,
+                tokensBefore: 98_000,
+                summaryChars: COMPACTED_SUMMARY_CHARS,
+                fromHook: false,
+            });
+            assert.equal(await waiter, true);
+        } finally {
+            for (const d of completed.disposers) d();
+        }
+
+        const faulted = createWaitHarness();
+        try {
+            faulted.emit("compaction_start", {
+                type: "compaction_start",
+                lane: "main",
+                reason: "threshold",
+            });
+            const waiter = faulted.controller.awaitCompactionSettled({ timeoutMs: 2_000 });
+            faulted.emit("fault", { type: "fault", code: "storage", message: "boom" });
+            assert.equal(await waiter, true);
+        } finally {
+            for (const d of faulted.disposers) d();
+        }
+    });
+
+    it("resolves false on caller abort without aborting the in-flight compaction", async () => {
+        let releaseCompact!: () => void;
+        const compactGate = new Promise<void>((resolve) => {
+            releaseCompact = resolve;
+        });
+        let compactEntered!: () => void;
+        const compactEnteredPromise = new Promise<void>((resolve) => {
+            compactEntered = resolve;
+        });
+        const { controller, disposers } = createWaitHarness({
+            compactImpl: async (emit) => {
+                compactEntered();
+                await compactGate;
+                return emitManualCompactOk(emit);
+            },
+        });
+        try {
+            const compactPromise = controller.compact();
+            await compactEnteredPromise;
+            const ac = new AbortController();
+            const waiter = controller.awaitCompactionSettled({
+                timeoutMs: 5_000,
+                signal: ac.signal,
+            });
+            ac.abort();
+            assert.equal(await waiter, false);
+            releaseCompact();
+            assert.equal((await compactPromise).ok, true);
+        } finally {
+            for (const d of disposers) d();
+        }
+    });
+
+    it("resolves false when timeoutMs expires before compaction finishes", async () => {
+        const stuck = createWaitHarness();
+        try {
+            stuck.emit("compaction_start", {
+                type: "compaction_start",
+                lane: "main",
+                reason: "threshold",
+            });
+            const res = await stuck.controller.awaitCompactionSettled({ timeoutMs: 30 });
+            assert.equal(res, false);
+        } finally {
+            for (const d of stuck.disposers) d();
+        }
+    });
+});

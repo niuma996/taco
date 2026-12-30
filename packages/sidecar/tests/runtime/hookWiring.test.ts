@@ -6,12 +6,23 @@
 import { strict as assert } from "node:assert";
 import { describe, it, mock } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/compat";
+import { makeBotGroupSessionId } from "../../src/bots/botGroupPaths.ts";
+import { BOT_GROUP_COMPACTION_INSTRUCTIONS } from "../../src/bots/botGroupPromptFormat.ts";
+import { PinOnceConsumer } from "../../src/runtime/compaction/pinOnceConsumer.ts";
 import {
     HOOK_TIMEOUT_MS,
     wireHarnessHooks,
     wrapHook,
 } from "../../src/runtime/harness/hookWiring.ts";
-import type { AgentHarness, AgentLane, AgentMessage, Skill } from "../../src/runtime/pi/types.ts";
+import { buildSessionHookOptions } from "../../src/runtime/harness/sessionHookOptions.ts";
+import type {
+    AgentHarness,
+    AgentLane,
+    AgentMessage,
+    CompactionPreparation,
+    Session,
+    Skill,
+} from "../../src/runtime/pi/types.ts";
 
 describe("wrapHook", () => {
     it("passes through a normal hook result", async () => {
@@ -322,5 +333,105 @@ describe("hookWiring — shared configuration sources", () => {
         });
         const desktopOut = await fireAll(desktopCase.contextHandlers);
         assert.ok(!desktopOut.includes("<im_reply_guidance>"));
+    });
+
+    it("sets defaultCompactionInstructions only for bot group sessions and forwards it through before_compaction", async () => {
+        const baseArgs = (sessionId: string) => ({
+            cwd: "/tmp/ws",
+            session: { metadata: { id: sessionId } } as Session,
+            lane: { name: "main" } as AgentLane,
+            models: createModels(),
+            sessionKind: "main" as const,
+            attachmentsDir: "/tmp/ws/attachments",
+            toolState: { read: async () => ({ activeNames: [] }) } as never,
+            hasSubagentBudget: false,
+            pinOnceConsumer: new PinOnceConsumer([]),
+            accessors: {
+                getThinkingLevel: () => "off" as const,
+                getExplicitUiLocale: () => undefined,
+                getInstructionsConfig: () => undefined,
+                getSubagentBudget: () => undefined,
+                getTaskStore: () => ({}) as never,
+                getPlanState: () => ({ active: false }) as never,
+                getCheckpoints: () => undefined,
+            },
+        });
+
+        const groupOpts = buildSessionHookOptions(baseArgs(makeBotGroupSessionId()));
+        assert.equal(groupOpts.defaultCompactionInstructions, BOT_GROUP_COMPACTION_INSTRUCTIONS);
+
+        const dmOpts = buildSessionHookOptions(baseArgs("dm-regular-1"));
+        assert.equal(dmOpts.defaultCompactionInstructions, undefined);
+
+        const beforeCompactHandlers: Array<(event: unknown) => Promise<unknown>> = [];
+        const harness = {
+            hooks: {
+                on(type: string, handler: (event: unknown) => Promise<unknown>) {
+                    if (type === "before_compaction") beforeCompactHandlers.push(handler);
+                    return () => {};
+                },
+            },
+            events: { on: () => () => {} },
+            getRetryPolicy: async () => ({}),
+        } as unknown as AgentHarness<never>;
+
+        let capturedPrompt = "";
+        const stubModels = {
+            completeSimple: async (
+                _model: unknown,
+                aiContext: { messages: Array<{ content?: unknown }> },
+            ) => {
+                capturedPrompt = JSON.stringify(aiContext.messages);
+                throw new Error("stop-after-capture");
+            },
+        } as unknown as ReturnType<typeof createModels>;
+
+        await wireHarnessHooks(
+            harness,
+            {
+                getModel: async () => ({
+                    id: "m",
+                    api: "anthropic-messages",
+                    contextWindow: 100_000,
+                    maxTokens: 4096,
+                }),
+            } as unknown as AgentLane,
+            {
+                cwd: "/tmp/ws",
+                sessionKind: "main",
+                getThinkingLevel: () => "off",
+                models: stubModels,
+                defaultCompactionInstructions: BOT_GROUP_COMPACTION_INSTRUCTIONS,
+            },
+        );
+
+        assert.equal(beforeCompactHandlers.length, 1);
+        const preparation: CompactionPreparation = {
+            messagesToSummarize: [
+                { role: "user", content: [{ type: "text", text: "hello group" }], timestamp: 1 },
+            ],
+            turnPrefixMessages: [],
+            retainedTail: [],
+            isSplitTurn: false,
+            tokensBefore: 1000,
+            settings: {
+                enabled: true,
+                reserveTokens: 4096,
+                keepRecentTokens: 100,
+                tokenEstimator: "cjk-aware",
+            },
+            fileOps: { read: new Set(), written: new Set(), edited: new Set() },
+        };
+        await beforeCompactHandlers[0]?.({
+            reason: "manual",
+            preparation,
+            customInstructions: "caller focus",
+        });
+        assert.ok(capturedPrompt.includes("This is a multi-participant bot group session."));
+        assert.ok(capturedPrompt.includes("caller focus"));
+        assert.ok(
+            capturedPrompt.indexOf("This is a multi-participant bot group session.") <
+                capturedPrompt.indexOf("caller focus"),
+        );
     });
 });

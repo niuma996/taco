@@ -272,6 +272,11 @@ export interface HookWiringOptions {
      */
     pinOnceConsumer?: PinOnceConsumer;
     /**
+     * Default compaction focus instructions prepended before any caller-supplied
+     * `customInstructions` and the pin directive (e.g. bot group rules).
+     */
+    defaultCompactionInstructions?: string;
+    /**
      * Stable key for prompt-cache fingerprints (`sessionId:lane`). Without it
      * the tracker falls back to the lane name, which collides across sessions
      * in one sidecar.
@@ -519,6 +524,9 @@ function wireCompactionHooks(
         pinOnceConsumer: opts.pinOnceConsumer,
         isSkillFreshlyInvoked: (name) => skillReinjector?.isFreshlyInvoked?.(name) ?? false,
         getRetiringSkills: () => skillReinjector?.getRetiringSkills?.() ?? [],
+        ...(opts.defaultCompactionInstructions !== undefined
+            ? { defaultCompactionInstructions: opts.defaultCompactionInstructions }
+            : {}),
     });
     disposers.push(
         harness.hooks.on("before_compaction", async (event) => {

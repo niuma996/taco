@@ -108,10 +108,18 @@ function extractActiveTool(event: unknown): BotGroupActiveTool | undefined {
     return { name: e.toolName };
 }
 
+export interface RuntimeBotTurnExecutorOptions {
+    /** Override the max wait for an in-flight session compaction (defaults to `CompactionController`'s 90_000 ms budget). */
+    readonly compactionWaitMs?: number;
+}
+
 /** Production `BotTurnExecutor` backed by `SidecarServer.ensureWorkspace("bot://<id>")`. */
 export function createRuntimeBotTurnExecutor(
     ensureWorkspace: (cwd: WorkspaceId) => Promise<WorkspaceRuntime>,
+    options?: RuntimeBotTurnExecutorOptions,
 ): BotTurnExecutor {
+    const compactionWaitMs = options?.compactionWaitMs;
+
     async function ensureBotSession(ws: WorkspaceRuntime, sessionId: SessionId) {
         try {
             await ws.openSession(sessionId);
@@ -122,10 +130,30 @@ export function createRuntimeBotTurnExecutor(
         return ws.attach(sessionId);
     }
 
+    async function waitForBotCompaction(
+        attached: Awaited<ReturnType<typeof ensureBotSession>>,
+        signal?: AbortSignal,
+    ): Promise<boolean> {
+        if (signal?.aborted) return false;
+        const settled = await attached.awaitCompactionSettled({
+            ...(compactionWaitMs !== undefined ? { timeoutMs: compactionWaitMs } : {}),
+            signal,
+            cancelPendingAuto: true,
+        });
+        if (signal?.aborted) return false;
+        if (!settled) {
+            throw new Error("session compaction is still in progress; retry shortly");
+        }
+        return true;
+    }
+
     return {
         async runGroupTurn(params) {
             const ws = await ensureWorkspace(makeBotCwd(params.botId));
             const attached = await ensureBotSession(ws, params.sessionId);
+            if (!(await waitForBotCompaction(attached, params.signal))) {
+                return { text: "", noReply: true };
+            }
             let finalText = "";
             const onEvent = (event: unknown) => {
                 const delta = extractTextDelta(event);
@@ -198,6 +226,9 @@ export function createRuntimeBotTurnExecutor(
         async runDirectMessageTurn(params) {
             const ws = await ensureWorkspace(makeBotCwd(params.toBotId));
             const attached = await ensureBotSession(ws, params.sessionId);
+            if (!(await waitForBotCompaction(attached, params.signal))) {
+                return { text: "" };
+            }
             let finalText = "";
             const onEvent = (event: unknown) => {
                 const text = extractAssistantText(event);
