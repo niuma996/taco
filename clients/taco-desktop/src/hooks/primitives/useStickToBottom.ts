@@ -13,6 +13,16 @@ const UPWARD_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 /** Keys that scroll a focused container downward. */
 const DOWNWARD_KEYS = new Set(["ArrowDown", "PageDown", "End", " ", "Spacebar"]);
 
+function isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    return (
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "INPUT" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable
+    );
+}
+
 /**
  * Keeps scroll container pinned to bottom while content grows unless user scrolled up; snaps on mount and resetKey change before paint. Ref must stay on element (observers attach to node).
  * Re-arms at bottom or within 80px only after near-bottom user input; unpins only on upward user move (wheel/touch/key/scrollbar window).
@@ -21,10 +31,11 @@ const DOWNWARD_KEYS = new Set(["ArrowDown", "PageDown", "End", " ", "Spacebar"])
 export function useStickToBottom(
     ref: RefObject<HTMLElement | null>,
     resetKey?: unknown,
-): { pin: () => void; unpin: () => void; isPinned: boolean } {
+): { pin: () => void; unpin: () => void; isPinned: boolean; isScrollable: boolean } {
     const pinRef = useRef<() => void>(() => {});
     const unpinRef = useRef<() => void>(() => {});
     const [isPinned, setIsPinned] = useState(true);
+    const [isScrollable, setIsScrollable] = useState(false);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the trigger only; it is not read inside the effect.
     useLayoutEffect(() => {
@@ -47,6 +58,21 @@ export function useStickToBottom(
         let lastUserInputAt = Number.NEGATIVE_INFINITY;
         let draggingScrollbar = false;
 
+        const hasOverflow = (): boolean => el.scrollHeight - el.clientHeight > 1;
+        let lastReportedScrollable = hasOverflow();
+        setIsScrollable(lastReportedScrollable);
+        const syncScrollable = (): boolean => {
+            const next = hasOverflow();
+            if (lastReportedScrollable !== next) {
+                lastReportedScrollable = next;
+                setIsScrollable(next);
+            }
+            if (!next && !explicitlyUnpinned) {
+                setStick(true);
+            }
+            return next;
+        };
+
         const snap = (): void => {
             el.scrollTo({ top: el.scrollHeight });
             lastTop = el.scrollTop;
@@ -58,6 +84,7 @@ export function useStickToBottom(
             draggingScrollbar || performance.now() - lastUserInputAt < USER_INPUT_WINDOW_MS;
 
         const onScroll = (): void => {
+            syncScrollable();
             const top = el.scrollTop;
             const distance = el.scrollHeight - top - el.clientHeight;
             // At the very bottom first: content shrinking clamps scrollTop
@@ -89,12 +116,13 @@ export function useStickToBottom(
             // Unpin on the gesture itself: at the bottom, the first notch can
             // land before the scroll it causes, and the follow-up snap would
             // otherwise eat it.
-            if (e.deltaY < 0) setStick(false);
+            if (e.deltaY < 0 && syncScrollable()) setStick(false);
         };
         const onKeyDown = (e: KeyboardEvent): void => {
+            if (isEditableTarget(e.target)) return;
             if (UPWARD_KEYS.has(e.key)) {
                 markInput();
-                setStick(false);
+                if (syncScrollable()) setStick(false);
                 return;
             }
             // A downward key is user activity too: it must be able to bring
@@ -122,10 +150,12 @@ export function useStickToBottom(
         window.addEventListener("pointercancel", onPointerUp);
 
         const schedule = (): void => {
+            syncScrollable();
             if (!stick || draggingScrollbar) return;
             if (rafId !== null) return;
             rafId = requestAnimationFrame(() => {
                 rafId = null;
+                syncScrollable();
                 if (stick && !draggingScrollbar) snap();
             });
         };
@@ -147,6 +177,7 @@ export function useStickToBottom(
         mo.observe(el, { childList: true, subtree: true, characterData: true });
 
         pinRef.current = () => {
+            syncScrollable();
             setStick(true);
             explicitlyUnpinned = false;
             snap();
@@ -155,6 +186,7 @@ export function useStickToBottom(
         // on request. The queued follow is cancelled too, or it would snap
         // once more before the caller could take over the scroll position.
         unpinRef.current = () => {
+            syncScrollable();
             setStick(false);
             explicitlyUnpinned = true;
             if (rafId !== null) {
@@ -181,5 +213,5 @@ export function useStickToBottom(
 
     const pin = useCallback(() => pinRef.current(), []);
     const unpin = useCallback(() => unpinRef.current(), []);
-    return { pin, unpin, isPinned };
+    return { pin, unpin, isPinned, isScrollable };
 }

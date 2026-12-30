@@ -348,6 +348,62 @@ describe("Bots desktop UI", () => {
         expect(img.getAttribute("src")).toBe("asset:///tmp/diagram.png");
     });
 
+    it("renders localized user sender label, avatar, and quote attribution while preserving IM sender names", () => {
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "m-local",
+                groupId: "squad",
+                sender: { kind: "user", id: "user", name: "User", origin: "desktop" },
+                content: "Local hello",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+            {
+                msgId: "m-im",
+                groupId: "squad",
+                sender: {
+                    kind: "user",
+                    id: "im:feishu:ou_1",
+                    name: "IM feishu · ou_1",
+                    origin: "im-bridge",
+                },
+                content: "External hello",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: Date.now(),
+            },
+        ];
+
+        const { container } = render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                />
+            </ToastProvider>,
+        );
+
+        const localRow = container.querySelector('[data-msg-id="m-local"]') as HTMLElement;
+        const imRow = container.querySelector('[data-msg-id="m-im"]') as HTMLElement;
+        expect(localRow.querySelector(".bot-avatar--user")).toBeTruthy();
+        expect(within(localRow).getByText("bots.groupUserSender")).toBeTruthy();
+        expect(within(localRow).queryByText("User")).toBeNull();
+        expect(imRow.querySelector(".bot-avatar--user")).toBeTruthy();
+        expect(within(imRow).getByText("IM feishu · ou_1")).toBeTruthy();
+
+        fireEvent.click(within(localRow).getByRole("button", { name: "bots.quoteMessage" }));
+        expect(screen.getByText("bots.groupUserSender: Local hello")).toBeTruthy();
+    });
+
     it("saves allowGroupChats and allowedPeerIds from ChannelBotRoutingRow", async () => {
         const setBinding = vi.fn().mockResolvedValue({ binding: { id: "bcb-1" } });
         const onChanged = vi.fn();

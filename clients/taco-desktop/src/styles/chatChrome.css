@@ -133,10 +133,14 @@ button.session-info-context.switchable[data-state="open"] {
 }
 
 /* In the no-active-session bar there is no .session-info-details (the auto-margin
-   element that pins the right-hand icon cluster). The file-tree toggle stays
-   visible regardless of session state, so it pins itself right here. */
-.session-info.empty .session-info-files {
+   element that pins the right-hand icon cluster). Pin only the first right-side
+   toggle so sibling toggles (e.g. file-tree + bot-config drawer) stay grouped on
+   the right instead of splitting free space. */
+.session-info.empty > .session-info-files {
     margin-left: auto;
+}
+.session-info.empty > .session-info-files ~ .session-info-files {
+    margin-left: -0.25rem;
 }
 /* Session title: the bar's primary identifier. Grows into the free width
    between the chips and the right-aligned control group (status + details +

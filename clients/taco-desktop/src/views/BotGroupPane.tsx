@@ -24,6 +24,7 @@ import {
     Settings2,
     Square,
     Trash2,
+    User,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttachmentChip } from "../components/AttachmentChip";
@@ -78,8 +79,14 @@ const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as 
 
 type GroupAttachmentItem = NonNullable<BotGroupMessage["attachments"]>[number];
 
+function resolveGroupSenderName(sender: BotGroupMessage["sender"], userLabel: string): string {
+    if (sender.kind === "user" && sender.id === "user") return userLabel;
+    return sender.name;
+}
+
 interface GroupMessageRowProps {
     readonly msg: BotGroupMessage;
+    readonly senderName: string;
     readonly senderBot: BotProfile | undefined;
     readonly members: readonly BotProfile[];
     readonly highlighted: boolean;
@@ -95,6 +102,7 @@ interface GroupMessageRowProps {
 
 const GroupMessageRow = memo(function GroupMessageRow({
     msg,
+    senderName,
     senderBot,
     members,
     highlighted,
@@ -116,7 +124,12 @@ const GroupMessageRow = memo(function GroupMessageRow({
         >
             <div className="bot-group-msg__meta">
                 {msg.sender.kind === "bot" && (
-                    <BotAvatar bot={senderBot} size="sm" fallbackName={msg.sender.name} />
+                    <BotAvatar bot={senderBot} size="sm" fallbackName={senderName} />
+                )}
+                {msg.sender.kind === "user" && (
+                    <span className="bot-avatar bot-avatar--sm bot-avatar--user" aria-hidden="true">
+                        <User size={12} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
                 )}
                 {msg.sender.kind === "bot" && onOpenBot ? (
                     <button
@@ -124,10 +137,10 @@ const GroupMessageRow = memo(function GroupMessageRow({
                         className="bot-group-msg__author-btn"
                         onClick={() => onOpenBot(msg.sender.id)}
                     >
-                        {msg.sender.name}
+                        {senderName}
                     </button>
                 ) : (
-                    <span className="bot-group-msg__author">{msg.sender.name}</span>
+                    <span className="bot-group-msg__author">{senderName}</span>
                 )}
                 {msg.sender.handle && (
                     <span className="bot-group-msg__handle">@{msg.sender.handle}</span>
@@ -274,6 +287,7 @@ export function BotGroupPane({
     onToggleConfig,
 }: BotGroupPaneProps) {
     const { t } = useT();
+    const userSenderLabel = t("bots.groupUserSender");
     const { show: showToast } = useToast();
     const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
     const [previewImage, setPreviewImage] = useState<GroupAttachmentItem | null>(null);
@@ -354,17 +368,31 @@ export function BotGroupPane({
         return release;
     }, [headMsgId]);
 
-    const handleTimelineScroll = () => {
+    const syncNearBottom = useCallback(() => {
         const scroller = scrollRef.current;
         if (!scroller) return;
         const distanceFromBottom =
             scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-        const near = distanceFromBottom <= 80;
+        const near = scroller.scrollHeight - scroller.clientHeight <= 1 || distanceFromBottom <= 80;
         if (isNearBottomRef.current !== near) {
             isNearBottomRef.current = near;
             setIsNearBottom(near);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        const scroller = scrollRef.current;
+        if (!scroller) return;
+        syncNearBottom();
+        if (typeof ResizeObserver !== "function") return;
+        const ro = new ResizeObserver(syncNearBottom);
+        ro.observe(scroller);
+        const timeline = scroller.querySelector(".bot-group-pane__timeline");
+        if (timeline) ro.observe(timeline);
+        const footer = scroller.querySelector(".bot-group-pane__footer");
+        if (footer) ro.observe(footer);
+        return () => ro.disconnect();
+    }, [syncNearBottom]);
 
     const scrollToBottom = useCallback(() => {
         const scroller = scrollRef.current;
@@ -393,16 +421,19 @@ export function BotGroupPane({
         [t],
     );
 
-    const handleQuoteMessage = useCallback((msg: BotGroupMessage) => {
-        const snippet = msg.content.trim().slice(0, 300);
-        if (!snippet) return;
-        const quote: MessageQuoteInput = {
-            role: msg.sender.kind === "bot" ? "assistant" : "user",
-            messageId: msg.msgId,
-            text: `${msg.sender.name}: ${snippet}`,
-        };
-        composerRef.current?.addQuote(quote);
-    }, []);
+    const handleQuoteMessage = useCallback(
+        (msg: BotGroupMessage) => {
+            const snippet = msg.content.trim().slice(0, 300);
+            if (!snippet) return;
+            const quote: MessageQuoteInput = {
+                role: msg.sender.kind === "bot" ? "assistant" : "user",
+                messageId: msg.msgId,
+                text: `${resolveGroupSenderName(msg.sender, userSenderLabel)}: ${snippet}`,
+            };
+            composerRef.current?.addQuote(quote);
+        },
+        [userSenderLabel],
+    );
 
     const jumpToMessage = useCallback((msgId: string) => {
         const scroller = scrollRef.current;
@@ -555,7 +586,7 @@ export function BotGroupPane({
                 </div>
             </header>
 
-            <div ref={scrollRef} className="bot-group-pane__scroll" onScroll={handleTimelineScroll}>
+            <div ref={scrollRef} className="bot-group-pane__scroll" onScroll={syncNearBottom}>
                 <div className="bot-group-pane__timeline">
                     {hasMore && messages[0] && (
                         <div className="bot-group-pane__load-more">
@@ -591,6 +622,7 @@ export function BotGroupPane({
                             <GroupMessageRow
                                 key={msg.msgId}
                                 msg={msg}
+                                senderName={resolveGroupSenderName(msg.sender, userSenderLabel)}
                                 senderBot={
                                     msg.sender.kind === "bot"
                                         ? botById.get(msg.sender.id)

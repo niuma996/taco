@@ -344,7 +344,7 @@ export function ChatPane(props: ChatPaneProps) {
     // and a conversation opened after scrolling up in another must still
     // start at its bottom. The skeleton is a key of its own so the history
     // that replaces it snaps again, before that frame paints.
-    const { pin, unpin, isPinned } = useStickToBottom(
+    const { pin, unpin, isPinned, isScrollable } = useStickToBottom(
         mainRef,
         showSkeleton ? `loading:${ws?.loadingSessionId}` : ws?.activeSession,
     );
@@ -547,7 +547,7 @@ export function ChatPane(props: ChatPaneProps) {
                         </div>
                     )}
                     <footer className="input">
-                        {!isPinned && !isEmptyChat && !loadingSession && (
+                        {!isPinned && isScrollable && !isEmptyChat && !loadingSession && (
                             <div className="scroll-to-bottom-wrap">
                                 <button
                                     type="button"

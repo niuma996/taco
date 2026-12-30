@@ -211,6 +211,13 @@
     box-shadow: inset 0 0 0 1.5px var(--brand-navy);
 }
 
+.bot-avatar--user {
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-soft);
+    box-sizing: border-box;
+}
+
 /* Procedural avatars paint their own silhouette; remove disc background, clipping,
    and circular master inset ring so non-circular silhouettes render cleanly. */
 .bot-avatar--animated {
@@ -292,10 +299,9 @@ button .bot-avatar-animated-host svg > g {
     display: inline-grid;
     flex: 0 0 auto;
     box-sizing: border-box;
-    border-radius: var(--r-md);
+    border-radius: var(--r-xs);
     background: var(--bg-tonal);
-    border: var(--space-px) solid var(--border-soft);
-    padding: var(--space-0-5);
+    padding: var(--space-px);
     gap: var(--space-px);
     place-items: center;
     overflow: hidden;
@@ -305,6 +311,7 @@ button .bot-avatar-animated-host svg > g {
 .bot-group-avatar--sm {
     width: 26px;
     height: 26px;
+    border-radius: 6px;
     --group-cell-font: var(--text-2xs);
     --group-overflow-font: var(--text-2xs);
 }
@@ -319,8 +326,9 @@ button .bot-avatar-animated-host svg > g {
 .bot-group-avatar--lg {
     width: 44px;
     height: 44px;
-    padding: var(--space-0-75);
-    gap: var(--space-0-5);
+    border-radius: var(--r-sm);
+    padding: var(--space-0-5);
+    gap: var(--space-px);
     --group-cell-font: var(--text-2xs);
     --group-overflow-font: var(--text-xs);
 }
@@ -343,6 +351,11 @@ button .bot-avatar-animated-host svg > g {
     align-items: center;
 }
 
+/* Keep 2-bot cells square so idle SVG and live canvas share the same vertical anchor. */
+.bot-group-avatar--two > .bot-group-avatar__cell {
+    height: auto;
+}
+
 .bot-group-avatar--three,
 .bot-group-avatar--four {
     grid-template-columns: repeat(2, 1fr);
@@ -351,7 +364,8 @@ button .bot-avatar-animated-host svg > g {
 
 .bot-group-avatar--three > .bot-group-avatar__cell:first-child {
     grid-column: 1 / -1;
-    width: 50%;
+    width: auto;
+    height: 100%;
 }
 
 .bot-group-avatar__cell {
@@ -1448,7 +1462,7 @@ button .bot-avatar-animated-host svg > g {
 .bot-dm-session-pill.is-active {
     background: var(--selection-bg);
     color: var(--text-primary);
-    border-color: color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+    border-color: var(--selection-border);
     font-weight: var(--weight-medium);
 }
 

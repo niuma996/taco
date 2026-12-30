@@ -530,6 +530,8 @@ describe("ChatPane synchronization status", () => {
             assert.ok(screen.getByText("input.historyTruncated"));
 
             const main = screen.getByRole("main");
+            Object.defineProperty(main, "scrollHeight", { configurable: true, value: 1200 });
+            Object.defineProperty(main, "clientHeight", { configurable: true, value: 300 });
             fireEvent.wheel(main, { deltaY: -100 });
             assert.equal(screen.queryByText("input.executionUnknown"), null);
             assert.ok(screen.getByText("input.historyTruncated"));
@@ -809,6 +811,50 @@ describe("ChatPane isolated draft store, scroll-to-bottom, and textarea sync", (
         assert.ok(screen.getByRole("button", { name: "chat.scrollToBottom" }));
         view.rerenderWorkspace(workspace({ loadingSessionId: "b" }, { messages: conversation(2) }));
         assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+    });
+
+    it("hides scroll-to-bottom pill when content shrinks within one screen even if explicitly unpinned, and ignores ArrowUp in textarea", () => {
+        const scrollIntoView = vi
+            .spyOn(Element.prototype, "scrollIntoView")
+            .mockImplementation(() => {});
+        try {
+            const draftStore = new ConversationDrafts();
+            const composerTarget = { kind: "session", workspace: "/ws", sessionId: "a" } as const;
+            renderConnectedPane(workspace({}, { messages: conversation(2) }), {
+                draftStore,
+                composerTarget,
+                onSubmitDraft: vi.fn(async () => {}),
+            });
+
+            const main = chatColumn();
+            let scrollHeight = 1200;
+            Object.defineProperty(main, "scrollHeight", {
+                configurable: true,
+                get: () => scrollHeight,
+            });
+            Object.defineProperty(main, "clientHeight", { configurable: true, value: 300 });
+            main.scrollTo = vi.fn() as unknown as typeof main.scrollTo;
+
+            // ArrowUp in composer textarea must not unpin even while scrollable.
+            const textarea = screen.getByRole("textbox");
+            fireEvent.keyDown(textarea, { key: "ArrowUp" });
+            assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+
+            // Explicit unpin via the user message guide reveals the pill while overflowing.
+            fireEvent.click(screen.getByRole("button", { name: "message.guideItem 1" }));
+            assert.ok(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+
+            // Shrinking back within one screen keeps isPinned=false (explicitlyUnpinned)
+            // while flipping isScrollable=false, exercising the `&& isScrollable` gate.
+            scrollHeight = 300;
+            fireEvent.scroll(main);
+            assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+
+            fireEvent.wheel(main, { deltaY: -100 });
+            assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+        } finally {
+            scrollIntoView.mockRestore();
+        }
     });
 
     it("adds main-col--has-subbar only when topSubBar is provided", () => {

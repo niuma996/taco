@@ -277,4 +277,72 @@ describe("useStickToBottom", () => {
         view.rerender(<KeyedHarness k="b" />);
         assert.equal(g.top, 400);
     });
+
+    it("does not unpin a non-overflowing container on wheel up or PageUp", () => {
+        let state: { isPinned: boolean; isScrollable: boolean } | undefined;
+        let el: HTMLDivElement | undefined;
+        function ShortHarness() {
+            const ref = useRef<HTMLDivElement | null>(null);
+            const ops = useStickToBottom(ref);
+            state = { isPinned: ops.isPinned, isScrollable: ops.isScrollable };
+            return (
+                <div
+                    ref={(node) => {
+                        if (node && ref.current !== node) {
+                            el = node;
+                            fakeGeometry(node, 300, 300);
+                            ref.current = node;
+                        }
+                    }}
+                />
+            );
+        }
+        render(<ShortHarness />);
+        assert.ok(el && state);
+        assert.equal(state.isScrollable, false);
+        assert.equal(state.isPinned, true);
+
+        el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+        assert.equal(state.isScrollable, false);
+        assert.equal(state.isPinned, true);
+
+        el.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp" }));
+        assert.equal(state.isScrollable, false);
+        assert.equal(state.isPinned, true);
+    });
+
+    it("does not unpin when upward keys originate inside a nested textarea", () => {
+        let state: { isPinned: boolean; isScrollable: boolean } | undefined;
+        let textarea: HTMLTextAreaElement | undefined;
+        function ComposerHarness() {
+            const ref = useRef<HTMLDivElement | null>(null);
+            const ops = useStickToBottom(ref);
+            state = { isPinned: ops.isPinned, isScrollable: ops.isScrollable };
+            return (
+                <div
+                    ref={(node) => {
+                        if (node && ref.current !== node) {
+                            fakeGeometry(node, 100, 300);
+                            ref.current = node;
+                        }
+                    }}
+                >
+                    <textarea
+                        ref={(node) => {
+                            if (node) textarea = node;
+                        }}
+                    />
+                </div>
+            );
+        }
+        render(<ComposerHarness />);
+        assert.ok(textarea && state);
+        assert.equal(state.isScrollable, true);
+        assert.equal(state.isPinned, true);
+
+        for (const key of ["ArrowUp", "PageUp", "Home"]) {
+            textarea.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+            assert.equal(state.isPinned, true);
+        }
+    });
 });

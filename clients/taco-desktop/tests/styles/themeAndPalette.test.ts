@@ -625,6 +625,18 @@ describe("avatarPalette", () => {
             assert.match(animated, /useAvatarNotice/);
             assert.doesNotMatch(botsCss, /> :is\(\.bot-avatar, \.bot-group-avatar\)/);
         });
+
+        it("renders BotGroupAvatar as a borderless rounded square with square 2-bot cells", () => {
+            const groupRule = botsCss.match(/\.bot-group-avatar\s*\{([^}]*)\}/)?.[1] ?? "";
+            assert.ok(groupRule.length > 0);
+            assert.doesNotMatch(groupRule, /border:/);
+            assert.match(groupRule, /border-radius:\s*var\(--r-xs\)/);
+            const twoCellRule =
+                botsCss.match(
+                    /\.bot-group-avatar--two\s*>\s*\.bot-group-avatar__cell\s*\{([^}]*)\}/,
+                )?.[1] ?? "";
+            assert.match(twoCellRule, /height:\s*auto/);
+        });
     });
 });
 

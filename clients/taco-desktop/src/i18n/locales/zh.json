@@ -1698,6 +1698,7 @@
     "sessionTabsLabel": "机器人会话视图",
     "tabDirectChat": "私聊",
     "tabGroupChats": "群聊",
+    "groupUserSender": "我",
     "tabPeerTasks": "Bot 协作",
     "backToGroup": "返回「{{name}}」",
     "inspectGroupSession": "查看本群执行记录",

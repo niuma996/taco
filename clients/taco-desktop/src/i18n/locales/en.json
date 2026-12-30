@@ -1698,6 +1698,7 @@
     "sessionTabsLabel": "Bot conversation views",
     "tabDirectChat": "Direct Chat",
     "tabGroupChats": "Group Chats",
+    "groupUserSender": "You",
     "tabPeerTasks": "Peer Tasks",
     "backToGroup": "Back to {{name}}",
     "inspectGroupSession": "View execution trace",
