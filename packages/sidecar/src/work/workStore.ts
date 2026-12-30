@@ -22,6 +22,7 @@ import {
 const log = createLogger("sidecar.work.store");
 
 const JSON_INDENT = 2;
+const LOAD_CONCURRENCY = 16;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 export function isSafeWorkId(id: string): boolean {
@@ -58,10 +59,134 @@ export function checksumOf(text: string): string {
 
 type WorkIdResolution = { kind: "found"; workId: string } | { kind: "missing" };
 
+function deepFreeze<T>(value: T): T {
+    if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+        return value;
+    }
+    for (const key of Object.keys(value)) {
+        deepFreeze((value as Record<string, unknown>)[key]);
+    }
+    return Object.freeze(value);
+}
+
+/**
+ * Single-writer ledger per daemon/root (matching `WorkQueueStore`).
+ * After the first full directory load, reads (`get`, `list`,
+ * `findByChildSessionId`) are served from the in-memory write-through cache;
+ * a fresh instance created on restart cold-loads from disk.
+ * `createIfAbsent`, `mutate`, `markDeleted`, and `deleteIfUnchanged` still
+ * validate against disk before committing.
+ */
 export class WorkStore {
     private readonly queue = new KeyedQueue();
+    private readonly records = new Map<string, WorkRecord>();
+    private readonly byChildSessionId = new Map<string, Set<string>>();
+    private sortedCache: WorkRecord[] | undefined;
+    private fullScanLoaded = false;
+    private loadAllPromise: Promise<void> | undefined;
+    // Per-workId write versions only while cold `loadAll()` is incomplete, so
+    // concurrent writes/deletes cannot be overwritten by stale disk reads.
+    // Cleared once `fullScanLoaded` flips to true.
+    private readonly mutationVersion = new Map<string, number>();
 
     constructor(private readonly root: string) {}
+
+    private bumpMutationVersion(workId: string): void {
+        if (!this.fullScanLoaded) {
+            this.mutationVersion.set(workId, (this.mutationVersion.get(workId) ?? 0) + 1);
+        }
+    }
+
+    private unindexChildSession(childSessionId: string, workId: string): void {
+        const ids = this.byChildSessionId.get(childSessionId);
+        if (!ids) return;
+        ids.delete(workId);
+        if (ids.size === 0) this.byChildSessionId.delete(childSessionId);
+    }
+
+    private storeInCache(record: WorkRecord): void {
+        const prev = this.records.get(record.workId);
+        if (prev?.childSessionId !== undefined && prev.childSessionId !== record.childSessionId) {
+            this.unindexChildSession(prev.childSessionId, record.workId);
+        }
+        this.records.set(record.workId, record);
+        if (record.childSessionId !== undefined) {
+            let ids = this.byChildSessionId.get(record.childSessionId);
+            if (!ids) {
+                ids = new Set();
+                this.byChildSessionId.set(record.childSessionId, ids);
+            }
+            ids.add(record.workId);
+        }
+        this.sortedCache = undefined;
+    }
+
+    private removeFromCache(workId: string): void {
+        const prev = this.records.get(workId);
+        if (!prev) return;
+        this.records.delete(workId);
+        if (prev.childSessionId !== undefined) {
+            this.unindexChildSession(prev.childSessionId, workId);
+        }
+        this.sortedCache = undefined;
+    }
+
+    private commitRecord(record: WorkRecord): void {
+        this.bumpMutationVersion(record.workId);
+        this.storeInCache(record);
+    }
+
+    private evictRecord(workId: string): void {
+        this.bumpMutationVersion(workId);
+        this.removeFromCache(workId);
+    }
+
+    private ensureLoaded(): Promise<void> {
+        if (this.fullScanLoaded) return Promise.resolve();
+        if (!this.loadAllPromise) {
+            this.loadAllPromise = this.loadAll().finally(() => {
+                this.loadAllPromise = undefined;
+            });
+        }
+        return this.loadAllPromise;
+    }
+
+    private async hydrateFromDisk(workId: string): Promise<WorkRecord | undefined> {
+        const beforeVersion = this.mutationVersion.get(workId) ?? 0;
+        const record = await this.readSnapshot(workId);
+        if (this.fullScanLoaded || (this.mutationVersion.get(workId) ?? 0) !== beforeVersion) {
+            return this.records.get(workId);
+        }
+        if (record) this.storeInCache(record);
+        return record;
+    }
+
+    private async loadAll(): Promise<void> {
+        const entries = await readdir(this.root, { withFileTypes: true }).catch(() => []);
+        const workIds = entries
+            .filter(
+                (e) =>
+                    e.isDirectory() &&
+                    e.name !== "deleted" &&
+                    e.name !== "interactions" &&
+                    isSafeWorkId(e.name),
+            )
+            .map((e) => e.name);
+        let nextIndex = 0;
+        const workerCount = Math.min(LOAD_CONCURRENCY, workIds.length);
+        await Promise.all(
+            Array.from({ length: workerCount }, async () => {
+                while (nextIndex < workIds.length) {
+                    const workId = workIds[nextIndex++];
+                    if (!workId) continue;
+                    if (this.mutationVersion.has(workId) || this.records.has(workId)) continue;
+                    await this.hydrateFromDisk(workId);
+                }
+            }),
+        );
+        this.fullScanLoaded = true;
+        this.mutationVersion.clear();
+    }
 
     private dir(workId: string): string {
         assertSafeWorkId(workId);
@@ -79,7 +204,10 @@ export class WorkStore {
         return this.withQueue(record.workId, async () => {
             if (await this.isDeleted(record.workId)) throw new Error("work source was deleted");
             const existing = await this.readSnapshot(record.workId);
-            if (existing) return { record: existing, created: false };
+            if (existing) {
+                this.commitRecord(existing);
+                return { record: existing, created: false };
+            }
             const snapshotExists = await stat(join(this.dir(record.workId), "work.json")).then(
                 () => true,
                 (error: NodeJS.ErrnoException) => {
@@ -88,14 +216,19 @@ export class WorkStore {
                 },
             );
             if (snapshotExists) throw new Error("cannot replace an unrecognized work snapshot");
-            await this.write(record);
-            return { record, created: true };
+            const stored = deepFreeze(structuredClone(record));
+            await this.write(stored);
+            this.commitRecord(stored);
+            return { record: stored, created: true };
         });
     }
 
     async get(workId: string): Promise<WorkRecord | undefined> {
         assertSafeWorkId(workId);
-        return this.readSnapshot(workId);
+        const cached = this.records.get(workId);
+        if (cached) return cached;
+        if (this.fullScanLoaded) return undefined;
+        return this.hydrateFromDisk(workId);
     }
 
     /**
@@ -138,13 +271,22 @@ export class WorkStore {
     ): Promise<{ record: WorkRecord; changed: boolean } | undefined> {
         return this.withQueue(workId, async () => {
             const current = await this.readSnapshot(workId);
-            if (!current) return undefined;
+            if (!current) {
+                this.evictRecord(workId);
+                return undefined;
+            }
             const next = update(current);
-            if (!next) return { record: current, changed: false };
+            if (!next) {
+                if (!this.records.has(workId)) this.storeInCache(current);
+                return { record: current, changed: false };
+            }
             if (next.workId !== workId) throw new Error("work mutation cannot change workId");
-            const stamped: WorkRecord = { ...next, revision: current.revision + 1 };
+            const stamped: WorkRecord = deepFreeze(
+                structuredClone({ ...next, revision: current.revision + 1 }),
+            );
             await this.persistInvalidatedInteraction(stamped);
             await this.write(stamped);
+            this.commitRecord(stamped);
             return { record: stamped, changed: true };
         });
     }
@@ -158,25 +300,27 @@ export class WorkStore {
         childSessionId: string,
         workspace?: string,
     ): Promise<WorkRecord | undefined> {
-        for (const record of await this.list()) {
-            if (
-                record.childSessionId === childSessionId &&
-                (workspace === undefined || record.workspace === workspace)
-            )
-                return record;
+        await this.ensureLoaded();
+        const ids = this.byChildSessionId.get(childSessionId);
+        if (!ids || ids.size === 0) return undefined;
+        let best: WorkRecord | undefined;
+        for (const id of ids) {
+            const record = this.records.get(id);
+            if (!record) continue;
+            if (workspace !== undefined && record.workspace !== workspace) continue;
+            if (!best || record.createdAt > best.createdAt) best = record;
         }
-        return undefined;
+        return best;
     }
 
     async list(): Promise<WorkRecord[]> {
-        const entries = await readdir(this.root, { withFileTypes: true }).catch(() => []);
-        const records: WorkRecord[] = [];
-        for (const e of entries) {
-            if (!e.isDirectory() || !isSafeWorkId(e.name)) continue;
-            const record = await this.readSnapshot(e.name);
-            if (record) records.push(record);
+        await this.ensureLoaded();
+        if (!this.sortedCache) {
+            this.sortedCache = Array.from(this.records.values()).sort(
+                (a, b) => b.createdAt - a.createdAt,
+            );
         }
-        return records.sort((a, b) => b.createdAt - a.createdAt);
+        return this.sortedCache.slice();
     }
 
     /** Publish the original outcome before writing its result or terminal snapshot. */
@@ -228,15 +372,21 @@ export class WorkStore {
     }
 
     async delete(workId: string): Promise<void> {
-        await this.withQueue(workId, () => rm(this.dir(workId), { recursive: true, force: true }));
+        await this.withQueue(workId, async () => {
+            await rm(this.dir(workId), { recursive: true, force: true });
+            this.evictRecord(workId);
+        });
     }
 
     /** Recheck inside the same queue as mutations so pruning cannot remove a resumed run. */
     async deleteIfUnchanged(snapshot: WorkRecord): Promise<boolean> {
         return this.withQueue(snapshot.workId, async () => {
             const current = await this.readSnapshot(snapshot.workId);
+            if (!current) {
+                this.evictRecord(snapshot.workId);
+                return false;
+            }
             if (
-                !current ||
                 current.revision !== snapshot.revision ||
                 current.attempt.attemptId !== snapshot.attempt.attemptId ||
                 !isTerminal(current.status) ||
@@ -245,6 +395,7 @@ export class WorkStore {
                 return false;
             await this.persistInvalidatedInteraction(current);
             await rm(this.dir(current.workId), { recursive: true, force: true });
+            this.evictRecord(current.workId);
             return true;
         });
     }
@@ -291,9 +442,15 @@ export class WorkStore {
     /** The compact marker outlives result cleanup so replay cannot recreate the source. */
     async markDeleted(workId: string): Promise<"deleted" | "not_found" | "running"> {
         return this.withQueue(workId, async () => {
-            if (await this.isDeleted(workId)) return "deleted";
+            if (await this.isDeleted(workId)) {
+                this.evictRecord(workId);
+                return "deleted";
+            }
             const current = await this.readSnapshot(workId);
-            if (!current) return "not_found";
+            if (!current) {
+                this.evictRecord(workId);
+                return "not_found";
+            }
             if (!isTerminal(current.status)) return "running";
             await this.persistInvalidatedInteraction(current);
             const dir = join(this.root, "deleted");
@@ -308,6 +465,7 @@ export class WorkStore {
                 },
                 { secure: true },
             );
+            this.evictRecord(workId);
             return "deleted";
         });
     }
@@ -433,7 +591,7 @@ export class WorkStore {
                 log.warn(`ignoring work snapshot with unexpected shape: ${path}`);
                 return undefined;
             }
-            return parsed;
+            return deepFreeze(parsed);
         } catch (err) {
             log.warn(`malformed work snapshot ${path}: ${String(err)}`);
             return undefined;

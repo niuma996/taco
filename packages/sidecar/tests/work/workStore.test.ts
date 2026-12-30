@@ -299,4 +299,241 @@ describe("work.store", () => {
         assert.equal(await store.get(rec.workId), undefined);
         assert.deepEqual(await store.list(), []);
     });
+
+    describe("cache and secondary index", () => {
+        it("returns a defensive copy from list() so caller mutation does not corrupt cache", async () => {
+            const store = new WorkStore(join(root, "list-copy"));
+            const older = record("subagent:p:older", { createdAt: 10 });
+            const newer = record("subagent:p:newer", { createdAt: 20 });
+            await store.createIfAbsent(older);
+            await store.createIfAbsent(newer);
+
+            const first = await store.list();
+            assert.deepEqual(
+                first.map((w) => w.workId),
+                [newer.workId, older.workId],
+            );
+            first.reverse();
+            first.pop();
+
+            const second = await store.list();
+            assert.deepEqual(
+                second.map((w) => w.workId),
+                [newer.workId, older.workId],
+            );
+        });
+
+        it("maintains the childSessionId index across create, workspace filter, mutate, and removals", async () => {
+            const store = new WorkStore(join(root, "child-index"));
+            const wsAOld = record("subagent:p:wsA-old", {
+                workspace: "/ws/a",
+                childSessionId: "shared-child",
+                status: "completed",
+                createdAt: 10,
+            });
+            const wsANew = record("subagent:p:wsA-new", {
+                workspace: "/ws/a",
+                childSessionId: "shared-child",
+                status: "completed",
+                createdAt: 30,
+            });
+            const wsB = record("subagent:p:wsB", {
+                workspace: "/ws/b",
+                childSessionId: "shared-child",
+                status: "completed",
+                createdAt: 20,
+            });
+            const markDelRec = record("subagent:p:mark-del", {
+                workspace: "/ws/c",
+                childSessionId: "child-mark-del",
+                status: "completed",
+                createdAt: 40,
+            });
+            const pruneDelRec = record("subagent:p:prune-del", {
+                workspace: "/ws/c",
+                childSessionId: "child-prune-del",
+                status: "completed",
+                createdAt: 50,
+            });
+            for (const rec of [wsAOld, wsANew, wsB, markDelRec, pruneDelRec]) {
+                await store.createIfAbsent(rec);
+            }
+
+            assert.equal(
+                (await store.findByChildSessionId("shared-child", "/ws/a"))?.workId,
+                wsANew.workId,
+            );
+            assert.equal(
+                (await store.findByChildSessionId("shared-child", "/ws/b"))?.workId,
+                wsB.workId,
+            );
+            assert.equal((await store.findByChildSessionId("shared-child"))?.workId, wsANew.workId);
+
+            await store.mutate(wsANew.workId, (current) => ({
+                ...current,
+                childSessionId: "renamed-child",
+            }));
+            assert.equal(
+                (await store.findByChildSessionId("shared-child", "/ws/a"))?.workId,
+                wsAOld.workId,
+            );
+            assert.equal(
+                (await store.findByChildSessionId("renamed-child", "/ws/a"))?.workId,
+                wsANew.workId,
+            );
+
+            await store.delete(wsANew.workId);
+            assert.equal(await store.findByChildSessionId("renamed-child", "/ws/a"), undefined);
+
+            assert.equal(await store.markDeleted(markDelRec.workId), "deleted");
+            assert.equal(await store.findByChildSessionId("child-mark-del", "/ws/c"), undefined);
+
+            assert.equal(await store.deleteIfUnchanged(pruneDelRec), true);
+            assert.equal(await store.findByChildSessionId("child-prune-del", "/ws/c"), undefined);
+        });
+
+        it("keeps cold list() consistent with concurrent create, mutate, and delete", async () => {
+            const dir = join(root, "cold-race");
+            const writer = new WorkStore(dir);
+            const seeded = Array.from({ length: 40 }, (_, i) =>
+                record(`subagent:p:seed-${i}`, {
+                    childSessionId: `child-${i}`,
+                    createdAt: i + 1,
+                }),
+            );
+            for (const rec of seeded) {
+                await writer.createIfAbsent(rec);
+            }
+
+            const toMutate = seeded[0];
+            const toDelete = seeded[1];
+            assert.ok(toMutate && toDelete);
+            const created = record("subagent:p:race-created", {
+                childSessionId: "child-created",
+                createdAt: 1000,
+            });
+
+            const cold = new WorkStore(dir);
+            await Promise.all([
+                cold.list(),
+                cold.list(),
+                cold.mutate(toMutate.workId, (current) => ({
+                    ...current,
+                    title: "mutated-during-load",
+                })),
+                cold.delete(toDelete.workId),
+                cold.createIfAbsent(created),
+            ]);
+
+            const mutatedAfter = await cold.get(toMutate.workId);
+            assert.equal(mutatedAfter?.title, "mutated-during-load");
+            assert.equal(mutatedAfter?.revision, 1);
+            assert.equal(await cold.get(toDelete.workId), undefined);
+            assert.equal((await cold.get(created.workId))?.workId, created.workId);
+
+            const listed = await cold.list();
+            assert.equal(listed.length, seeded.length);
+            assert.equal(
+                listed.find((w) => w.workId === toDelete.workId),
+                undefined,
+            );
+            assert.equal(
+                listed.find((w) => w.workId === toMutate.workId)?.title,
+                "mutated-during-load",
+            );
+            assert.equal(listed[0]?.workId, created.workId);
+        });
+
+        it("evicts cached entry when mutate() detects a corrupted snapshot on disk", async () => {
+            const dir = join(root, "corrupt-evict");
+            const store = new WorkStore(dir);
+            const rec = record("subagent:p:corrupt-evict", {
+                childSessionId: "corrupt-child",
+            });
+            await store.createIfAbsent(rec);
+            assert.ok(await store.get(rec.workId));
+
+            writeFileSync(join(dir, rec.workId, "work.json"), "{ corrupted");
+
+            assert.equal(
+                await store.mutate(rec.workId, (current) => ({ ...current, title: "next" })),
+                undefined,
+            );
+            assert.equal(await store.get(rec.workId), undefined);
+            assert.deepEqual(await store.list(), []);
+            assert.equal(await store.findByChildSessionId("corrupt-child"), undefined);
+        });
+
+        it("isolates caller inputs and deep-freezes cached records and nested fields", async () => {
+            const store = new WorkStore(join(root, "immutability"));
+            const attempt = { attemptId: "a-init", startedAt: 1 };
+            const input = record("subagent:p:immutable", {
+                title: "initial",
+                childSessionId: "child-init",
+                attempt,
+            });
+            const created = await store.createIfAbsent(input);
+            assert.equal(created.created, true);
+
+            // Mutating the caller's original input (top-level and nested) must
+            // not affect the cached snapshot or secondary index.
+            const mutableInput = input as {
+                title: string;
+                childSessionId: string;
+                attempt: { attemptId: string };
+            };
+            mutableInput.title = "caller-mutated";
+            mutableInput.childSessionId = "caller-child";
+            mutableInput.attempt.attemptId = "caller-attempt";
+
+            const assertFrozenAndIntact = (
+                rec: WorkRecord | undefined,
+                expectedTitle: string,
+                expectedAttemptId: string,
+                expectedChildId: string,
+            ) => {
+                assert.ok(rec);
+                assert.equal(rec.title, expectedTitle);
+                assert.equal(rec.childSessionId, expectedChildId);
+                assert.equal(rec.attempt.attemptId, expectedAttemptId);
+                assert.throws(() => {
+                    (rec as { title: string }).title = "hijacked";
+                }, TypeError);
+                assert.throws(() => {
+                    (rec as { childSessionId: string }).childSessionId = "hijacked-child";
+                }, TypeError);
+                assert.throws(() => {
+                    (rec.attempt as { attemptId: string }).attemptId = "hijacked-attempt";
+                }, TypeError);
+            };
+
+            assertFrozenAndIntact(created.record, "initial", "a-init", "child-init");
+            assertFrozenAndIntact(await store.get(input.workId), "initial", "a-init", "child-init");
+            assertFrozenAndIntact((await store.list())[0], "initial", "a-init", "child-init");
+            assertFrozenAndIntact(
+                await store.findByChildSessionId("child-init"),
+                "initial",
+                "a-init",
+                "child-init",
+            );
+            assert.equal(await store.findByChildSessionId("caller-child"), undefined);
+
+            const mutated = await store.mutate(input.workId, (current) => ({
+                ...current,
+                title: "updated",
+                childSessionId: "child-updated",
+                attempt: { attemptId: "a-updated", startedAt: 2 },
+            }));
+            assertFrozenAndIntact(mutated?.record, "updated", "a-updated", "child-updated");
+            assertFrozenAndIntact(
+                await store.get(input.workId),
+                "updated",
+                "a-updated",
+                "child-updated",
+            );
+            assert.equal(await store.findByChildSessionId("child-init"), undefined);
+            assert.equal((await store.findByChildSessionId("child-updated"))?.workId, input.workId);
+            assert.equal(await store.findByChildSessionId("hijacked-child"), undefined);
+        });
+    });
 });
