@@ -57,6 +57,13 @@ export interface BotGroupMentions {
     readonly botIds: readonly string[];
 }
 
+export interface BotGroupHandoff {
+    readonly botId: string;
+    readonly handle: string;
+    readonly name?: string;
+    readonly task: string;
+}
+
 export interface BotGroupMessage {
     readonly msgId: string;
     readonly groupId: string;
@@ -64,7 +71,17 @@ export interface BotGroupMessage {
     readonly content: string;
     readonly attachments?: readonly MessageAttachment[];
     readonly quotes?: readonly MessageQuoteInput[];
+    /**
+     * Actual wake-up targets scheduled for this message. Parsed from text for
+     * human and cross-group posts; for in-group bot replies, strictly matches
+     * the scheduled `handoffs` targets.
+     */
     readonly mentions: BotGroupMentions;
+    /**
+     * Structured handoff tasks actually scheduled for wake-up from a bot turn.
+     * Omitted when suppressed by pause, relay limits, or a superseded wave epoch.
+     */
+    readonly handoffs?: readonly BotGroupHandoff[];
     readonly relayDepth: number;
     readonly relayTruncated?: boolean;
     /** True when this message chain originated from an untrusted external source (clamped turns stay read-only unless the group trusts external writes). */

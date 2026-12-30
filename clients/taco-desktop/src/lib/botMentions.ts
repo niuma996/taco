@@ -24,17 +24,31 @@ interface MentionCandidate {
     readonly target: { readonly kind: "all" } | { readonly kind: "bot"; readonly botId: string };
 }
 
-function buildCandidates(members: readonly MentionMember[]): MentionCandidate[] {
+export interface MentionFilterOptions {
+    /** When provided, only `@bot` tokens matching these bot IDs are highlighted. */
+    readonly allowedBotIds?: ReadonlySet<string>;
+    /** When false, `@all` / `@全体成员` tokens are kept as plain text. */
+    readonly allowAll?: boolean;
+}
+
+function buildCandidates(
+    members: readonly MentionMember[],
+    options?: MentionFilterOptions,
+): MentionCandidate[] {
     const nameCounts = new Map<string, number>();
     for (const m of members) {
         const key = m.name.trim().toLowerCase();
         if (key) nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
     }
-    const out: MentionCandidate[] = [
-        { token: "all", caseInsensitive: true, target: { kind: "all" } },
-        { token: "全体成员", caseInsensitive: false, target: { kind: "all" } },
-    ];
+    const out: MentionCandidate[] =
+        options?.allowAll === false
+            ? []
+            : [
+                  { token: "all", caseInsensitive: true, target: { kind: "all" } },
+                  { token: "全体成员", caseInsensitive: false, target: { kind: "all" } },
+              ];
     for (const m of members) {
+        if (options?.allowedBotIds && !options.allowedBotIds.has(m.id)) continue;
         out.push({
             token: m.handle,
             caseInsensitive: true,
@@ -57,8 +71,13 @@ const BOUNDARY_BEFORE = /[^a-zA-Z0-9._-]/;
 const ASCII_WORD = /[a-zA-Z0-9_-]/;
 
 /** Split plain text into text / `@all` / `@bot` segments. */
-export function splitMentions(text: string, members: readonly MentionMember[]): MentionSegment[] {
-    const candidates = buildCandidates(members);
+export function splitMentions(
+    text: string,
+    members: readonly MentionMember[],
+    options?: MentionFilterOptions,
+): MentionSegment[] {
+    const candidates = buildCandidates(members, options);
+    if (candidates.length === 0) return [{ kind: "text", text }];
     const segments: MentionSegment[] = [];
     let cursor = 0;
     let i = 0;
@@ -99,9 +118,13 @@ function escapeLinkText(text: string): string {
     return text.replace(/[[\]\\]/g, "\\$&");
 }
 
-function rewritePlainSegment(part: string, members: readonly MentionMember[]): string {
+function rewritePlainSegment(
+    part: string,
+    members: readonly MentionMember[],
+    options?: MentionFilterOptions,
+): string {
     if (!part.includes("@")) return part;
-    return splitMentions(part, members)
+    return splitMentions(part, members, options)
         .map((seg) => {
             if (seg.kind === "text") return seg.text;
             const target = seg.kind === "all" ? "all" : `bot/${seg.botId}`;
@@ -133,14 +156,18 @@ function findBalancedClose(line: string, openIndex: number, open: string, close:
  * existing `[...]` link/image labels (plus optional `(...)` / `[...]` target),
  * and `<...>` autolinks verbatim so we never generate nested links.
  */
-function rewriteLineMentions(line: string, members: readonly MentionMember[]): string {
+function rewriteLineMentions(
+    line: string,
+    members: readonly MentionMember[],
+    options?: MentionFilterOptions,
+): string {
     let out = "";
     let plainStart = 0;
     let i = 0;
 
     const flushPlain = (end: number) => {
         if (end > plainStart) {
-            out += rewritePlainSegment(line.slice(plainStart, end), members);
+            out += rewritePlainSegment(line.slice(plainStart, end), members, options);
         }
     };
 
@@ -229,8 +256,13 @@ function rewriteLineMentions(line: string, members: readonly MentionMember[]): s
  * blockquotes, link reference definitions, inline code, and existing Markdown
  * links as `taco-mention:` links so the renderer can swap them for chips.
  */
-export function linkifyMentionsMarkdown(text: string, members: readonly MentionMember[]): string {
+export function linkifyMentionsMarkdown(
+    text: string,
+    members: readonly MentionMember[],
+    options?: MentionFilterOptions,
+): string {
     if (!text.includes("@")) return text;
+    if (options?.allowAll === false && options.allowedBotIds?.size === 0) return text;
     let fence: string | undefined;
     return text
         .split("\n")
@@ -251,7 +283,7 @@ export function linkifyMentionsMarkdown(text: string, members: readonly MentionM
                 return line;
             }
             if (!line.includes("@")) return line;
-            return rewriteLineMentions(line, members);
+            return rewriteLineMentions(line, members, options);
         })
         .join("\n");
 }

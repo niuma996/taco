@@ -2,11 +2,13 @@
 
 import {
     type BotGroupActiveTool,
+    type BotGroupHandoff,
     makeBotCwd,
     type SessionId,
     type SupportedLocale,
     type WorkspaceId,
 } from "@taco-ai/protocol";
+import type { CancelQueuedKind, SteerEnqueueResult } from "../runtime/harness/laneQueue.ts";
 import type { ImageContent } from "../runtime/pi/types.ts";
 import { SessionNotFoundError } from "../runtime/session/sessionLookup.ts";
 import type { WorkspaceRuntime } from "../runtime/workspace.ts";
@@ -18,6 +20,7 @@ import { withBotTurnGovernance } from "./botTurnContext.ts";
 export interface BotTurnResult {
     readonly text: string;
     readonly noReply: boolean;
+    readonly handoffs?: readonly BotGroupHandoff[];
 }
 
 interface BotDirectMessageTurnResult {
@@ -33,12 +36,25 @@ export interface BotTurnExecutor {
         readonly senderLabel: string;
         readonly sentAt: number;
         readonly uiLocale?: SupportedLocale;
-        readonly groupContext: Omit<BotGroupTurnContext, "noReply" | "noReplyReason">;
+        readonly groupContext: Omit<BotGroupTurnContext, "noReply" | "noReplyReason" | "handoffs">;
         readonly onDraftDelta?: (delta: string) => void;
         /** Fired at each `tool_start` so the host can surface live tool activity. */
         readonly onActiveTool?: (tool: BotGroupActiveTool) => void;
         readonly signal: AbortSignal;
     }): Promise<BotTurnResult>;
+    /** Inject a live mid-turn group update into an active member session's steer queue. */
+    steerGroupTurn?(params: {
+        readonly botId: string;
+        readonly sessionId: SessionId;
+        readonly text: string;
+        readonly images?: ImageContent[];
+    }): Promise<SteerEnqueueResult>;
+    /** Cancel or reconcile a previously enqueued mid-turn steer entry. */
+    cancelGroupSteer?(params: {
+        readonly botId: string;
+        readonly sessionId: SessionId;
+        readonly entryId: string;
+    }): Promise<CancelQueuedKind>;
     runDirectMessageTurn(params: {
         readonly toBotId: string;
         readonly sessionId: SessionId;
@@ -127,6 +143,7 @@ export function createRuntimeBotTurnExecutor(
             try {
                 if (params.signal.aborted) return { text: "", noReply: true };
                 let noReply = false;
+                let handoffs: BotGroupHandoff[] = [];
                 await withBotTurnGovernance(
                     {
                         origin: "bot-group",
@@ -151,14 +168,31 @@ export function createRuntimeBotTurnExecutor(
                                 },
                             );
                             noReply = handle.noReply;
+                            handoffs = [...handle.handoffs];
                         });
                     },
                 );
-                return { text: finalText.trim(), noReply };
+                return {
+                    text: finalText.trim(),
+                    noReply,
+                    ...(handoffs.length > 0 ? { handoffs } : {}),
+                };
             } finally {
                 params.signal.removeEventListener("abort", onAbort);
                 attached.off("event", onEvent);
             }
+        },
+
+        async steerGroupTurn(params) {
+            const ws = await ensureWorkspace(makeBotCwd(params.botId));
+            const attached = await ensureBotSession(ws, params.sessionId);
+            return attached.enqueue("steer", params.text, params.images);
+        },
+
+        async cancelGroupSteer(params) {
+            const ws = await ensureWorkspace(makeBotCwd(params.botId));
+            const attached = await ensureBotSession(ws, params.sessionId);
+            return attached.cancelQueued(params.entryId);
         },
 
         async runDirectMessageTurn(params) {

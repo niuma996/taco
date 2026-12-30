@@ -30,6 +30,7 @@ export {
 export type {
     BotGroupActiveTool,
     BotGroupAttention,
+    BotGroupHandoff,
     BotGroupMemberState,
     BotGroupMemberStatusParams,
     BotGroupMentions,

@@ -385,15 +385,33 @@ export class BotGroupStore {
     }
 
     /**
+     * Slice messages strictly after `afterMsgId` and report how many earlier
+     * messages were dropped when falling back to `DEFAULT_CATCHUP_LIMIT`.
+     */
+    sliceMessagesAfterWithMeta(
+        groupId: string,
+        afterMsgId?: string,
+    ): { readonly messages: BotGroupMessage[]; readonly omittedCount: number } {
+        const all = this.readAllMessages(groupId);
+        if (!afterMsgId) {
+            const messages = all.slice(-DEFAULT_CATCHUP_LIMIT);
+            return { messages, omittedCount: Math.max(0, all.length - messages.length) };
+        }
+        const idx = all.findIndex((m) => m.msgId === afterMsgId);
+        if (idx === -1) {
+            const messages = all.slice(-DEFAULT_CATCHUP_LIMIT);
+            return { messages, omittedCount: Math.max(0, all.length - messages.length) };
+        }
+        return { messages: all.slice(idx + 1), omittedCount: 0 };
+    }
+
+    /**
      * Slice messages strictly after `afterMsgId`. When `afterMsgId` is absent or no longer
      * present in `messages.jsonl`, caps replay to the most recent `DEFAULT_CATCHUP_LIMIT`
      * messages so newly added or reset members never flood their context with full history.
      */
     sliceMessagesAfter(groupId: string, afterMsgId?: string): BotGroupMessage[] {
-        const all = this.readAllMessages(groupId);
-        if (!afterMsgId) return all.slice(-DEFAULT_CATCHUP_LIMIT);
-        const idx = all.findIndex((m) => m.msgId === afterMsgId);
-        return idx === -1 ? all.slice(-DEFAULT_CATCHUP_LIMIT) : all.slice(idx + 1);
+        return this.sliceMessagesAfterWithMeta(groupId, afterMsgId).messages;
     }
 
     private readMembersFile(groupId: string): MembersFile {

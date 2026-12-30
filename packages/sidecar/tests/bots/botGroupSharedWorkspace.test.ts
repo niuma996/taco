@@ -140,8 +140,10 @@ describe("buildBotGroupContextHook shared workspace guidance", () => {
         const text = await renderTag({ path: "/tmp/group-ws", canWrite: true });
         assert.ok(text.includes("shared_workspace: /tmp/group-ws"));
         assert.ok(text.includes("write the full content to a file there"));
-        assert.ok(text.includes("@mention the members who should review or act on it"));
-        assert.ok(text.includes("Mentioned members resolve the file name"));
+        assert.ok(
+            text.includes("call `groupHandoff` for the members who should review or act on it"),
+        );
+        assert.ok(text.includes("Handed-off members resolve the file name"));
     });
 
     it("tells read-only bots they can read files others saved", async () => {

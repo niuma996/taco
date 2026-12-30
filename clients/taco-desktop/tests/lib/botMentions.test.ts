@@ -103,4 +103,24 @@ describe("botMentions", () => {
         });
         assert.equal(parseMentionHref("https://example.com"), undefined);
     });
+
+    it("restricts highlighting when allowedBotIds or allowAll: false is provided", () => {
+        const opts = { allowedBotIds: new Set(["bot-bob"]), allowAll: false };
+        assert.deepEqual(splitMentions("Hi @alice, @bob, @all", MEMBERS, opts), [
+            { kind: "text", text: "Hi @alice, " },
+            { kind: "bot", text: "@bob", botId: "bot-bob" },
+            { kind: "text", text: ", @all" },
+        ]);
+        assert.equal(
+            linkifyMentionsMarkdown("Hi @alice, @bob, @all", MEMBERS, opts),
+            "Hi @alice, [@bob](taco-mention:bot/bot-bob), @all",
+        );
+        assert.equal(
+            linkifyMentionsMarkdown("Hi @alice, @all", MEMBERS, {
+                allowedBotIds: new Set(),
+                allowAll: false,
+            }),
+            "Hi @alice, @all",
+        );
+    });
 });

@@ -231,7 +231,7 @@ export function createWorkspaceToolBuilder(
         const botTools =
             !options.tools && options.botClusterBridge
                 ? createBotClusterTools(options.botClusterBridge, {
-                      includeGroupNoReply: isBotGroupSession,
+                      includeGroupTurnTools: isBotGroupSession,
                   })
                 : [];
         const available = [...base, ...(publish ? [publish] : []), ...botTools];

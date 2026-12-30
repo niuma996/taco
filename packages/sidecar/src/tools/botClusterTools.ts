@@ -5,6 +5,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type {
+    BotGroupHandoff,
     BotGroupMessage,
     ImRoute,
     SessionId,
@@ -13,7 +14,11 @@ import type {
 } from "@taco-ai/protocol";
 import { Type } from "typebox";
 import { currentBotTurnGovernance } from "../bots/botTurnContext.ts";
-import { currentBotGroupTurnContext, markBotGroupTurnNoReply } from "../tags/botGroupContext.ts";
+import {
+    currentBotGroupTurnContext,
+    markBotGroupTurnNoReply,
+    mergeBotGroupTurnHandoffs,
+} from "../tags/botGroupContext.ts";
 import { jsonResult } from "./defineTool.ts";
 import type { TacoTool } from "./index.ts";
 
@@ -215,8 +220,8 @@ export interface BotClusterToolBridge {
 }
 
 export interface CreateBotClusterToolsOptions {
-    /** Include `groupNoReply` (true only for bot group sessions, never for DM sessions). */
-    readonly includeGroupNoReply?: boolean;
+    /** Include group-only turn control tools (`groupNoReply`, `groupHandoff`). */
+    readonly includeGroupTurnTools?: boolean;
 }
 
 /** Build bot cluster tools bound to one bot's directory scope. */
@@ -299,7 +304,7 @@ export function createBotClusterTools(
         taco: { mutates: true },
         description: isExternal
             ? "Post a message or task to a bot group (supports @handle or @all mentions in text). Group replies are automatically summarized back to this conversation when the discussion settles."
-            : "Post a message to a bot group you belong to (supports @handle or @all mentions in text).",
+            : "Post a message to ANOTHER bot group you belong to (never the current group — your final reply posts there automatically). Supports @handle mentions in text; @all is not supported for bots.",
         parameters: Type.Object({
             groupId: Type.String({
                 minLength: 1,
@@ -313,10 +318,9 @@ export function createBotClusterTools(
             if (groupCtx?.groupId === args.groupId) {
                 // The turn's final assistant text is published to this group by
                 // the coordinator — an explicit botSendToGroup(currentGroupId)
-                // would duplicate it. Hand off via @handle mentions in the final
-                // reply instead.
+                // would duplicate it.
                 throw new Error(
-                    "botSendToGroup cannot post to the group that woke you — your final reply is published there automatically. Mention another member with @handle to hand off, or call groupNoReply to stay silent.",
+                    "botSendToGroup cannot post to the group that woke you — your final reply is published there automatically. Call groupHandoff to pass a task to another member, or call groupNoReply to stay silent.",
                 );
             }
             // Cross-group forwarding resets per-group relayDepth (bounded by
@@ -385,6 +389,157 @@ export function createBotClusterTools(
             const args = rawArgs as { reason?: string };
             const marked = markBotGroupTurnNoReply(args.reason);
             return jsonResult({ silent: marked });
+        },
+    };
+
+    const groupHandoff: TacoTool = {
+        name: "groupHandoff",
+        label: "groupHandoff",
+        taco: { mutates: false },
+        description:
+            "Explicitly hand off a concrete next task to 1–2 teammate bots in the current group. Writing @handle in your reply to this group NEVER wakes another bot; only this tool schedules a follow-up bot turn in the current group. Do NOT call it merely to thank, agree, or report completion — omit it and write your reply directly to the user instead.",
+        parameters: Type.Object({
+            toHandles: Type.Array(Type.String({ minLength: 1 }), {
+                minItems: 1,
+                maxItems: 2,
+                description:
+                    "1–2 target teammate @handles (without @, or with leading @; @all is forbidden).",
+            }),
+            task: Type.String({
+                minLength: 1,
+                maxLength: 1500,
+                description: "Concrete, actionable next step for the target teammate(s).",
+            }),
+        }),
+        execute: async (_toolCallId, rawArgs) => {
+            const args = rawArgs as { toHandles: readonly string[]; task: string };
+            const ctx = currentBotGroupTurnContext();
+            if (!ctx) {
+                return jsonResult({
+                    accepted: false,
+                    reason: "groupHandoff is only available during an active bot group turn.",
+                });
+            }
+            const task = args.task.trim();
+            if (!task) {
+                return jsonResult({
+                    accepted: false,
+                    reason: "task must not be empty.",
+                    guidance:
+                        "Do not hand off. Summarize current findings and reply directly to the user instead.",
+                });
+            }
+
+            const normalized: string[] = [];
+            const seen = new Set<string>();
+            const preRejected: Array<{ handle: string; reason: string }> = [];
+            for (const raw of args.toHandles) {
+                const handle = raw.trim().replace(/^@+/, "");
+                if (!handle) continue;
+                const lower = handle.toLowerCase();
+                if (lower === "all" || handle === "全体成员") {
+                    preRejected.push({
+                        handle: `@${handle}`,
+                        reason: "Bots cannot broadcast to @all. Choose 1–2 specific teammate handles.",
+                    });
+                    continue;
+                }
+                if (seen.has(lower)) continue;
+                seen.add(lower);
+                normalized.push(handle);
+            }
+            if (normalized.length === 0) {
+                return jsonResult({
+                    accepted: false,
+                    reason: "No valid target handles provided.",
+                    ...(preRejected.length > 0 ? { rejected: preRejected } : {}),
+                    guidance:
+                        "Do not hand off. Summarize current findings and reply directly to the user instead.",
+                });
+            }
+
+            let evalResult: {
+                readonly accepted: boolean;
+                readonly handoffs: readonly BotGroupHandoff[];
+                readonly rejected?: readonly { readonly handle: string; readonly reason: string }[];
+                readonly reason?: string;
+            };
+            if (ctx.evaluateHandoff) {
+                evalResult = ctx.evaluateHandoff({ toHandles: normalized, task });
+            } else if (ctx.finalRelayTurn) {
+                evalResult = {
+                    accepted: false,
+                    handoffs: [],
+                    reason: "This is the final automatic relay turn. Do not hand off; summarize findings directly to the user.",
+                };
+            } else {
+                const handoffs: BotGroupHandoff[] = [];
+                const rejected: Array<{ handle: string; reason: string }> = [];
+                for (const handle of normalized) {
+                    const member = ctx.members.find(
+                        (m) => m.handle.toLowerCase() === handle.toLowerCase(),
+                    );
+                    if (!member) {
+                        rejected.push({ handle: `@${handle}`, reason: "Unknown group member." });
+                        continue;
+                    }
+                    if (member.id === ctx.botId) {
+                        rejected.push({
+                            handle: `@${handle}`,
+                            reason: "Cannot hand off to yourself.",
+                        });
+                        continue;
+                    }
+                    handoffs.push({
+                        botId: member.id,
+                        handle: member.handle,
+                        name: member.name,
+                        task,
+                    });
+                }
+                evalResult =
+                    handoffs.length > 0
+                        ? {
+                              accepted: true,
+                              handoffs,
+                              ...(rejected.length > 0 ? { rejected } : {}),
+                          }
+                        : {
+                              accepted: false,
+                              handoffs: [],
+                              rejected,
+                              reason: rejected[0]?.reason ?? "No valid handoff targets.",
+                          };
+            }
+
+            const combinedRejected = [...preRejected, ...(evalResult.rejected ?? [])];
+            if (evalResult.accepted && evalResult.handoffs.length > 0) {
+                const merged = mergeBotGroupTurnHandoffs(evalResult.handoffs, 2);
+                const allRejected = [...combinedRejected, ...(merged?.rejected ?? [])];
+                if (merged && merged.accepted.length > 0) {
+                    return jsonResult({
+                        accepted: true,
+                        handoffs: merged.handoffs,
+                        ...(allRejected.length > 0 ? { rejected: allRejected } : {}),
+                        guidance:
+                            "Handoff registered. Now write your concise group/user message; do not call groupNoReply.",
+                    });
+                }
+                return jsonResult({
+                    accepted: false,
+                    reason: allRejected[0]?.reason ?? "Handoff rejected.",
+                    ...(allRejected.length > 0 ? { rejected: allRejected } : {}),
+                    guidance:
+                        "Do not hand off. Summarize current findings and reply directly to the user instead.",
+                });
+            }
+            return jsonResult({
+                accepted: false,
+                reason: evalResult.reason ?? "Handoff rejected.",
+                ...(combinedRejected.length > 0 ? { rejected: combinedRejected } : {}),
+                guidance:
+                    "Do not hand off. Summarize current findings and reply directly to the user instead.",
+            });
         },
     };
 
@@ -672,17 +827,17 @@ export function createBotClusterTools(
     // tools — dead tools only cost context and invite doomed calls. External
     // callers (workspaces / IM channels) always mount the group tools so groups
     // created later are immediately reachable.
-    const hasGroups = isExternal || (bridge.groupCount?.() ?? 0) > 0;
+    const groupCount = bridge.groupCount?.() ?? 0;
+    const hasGroups = isExternal || groupCount > 0;
+    const includeSendToGroup =
+        isExternal || (options.includeGroupTurnTools ? groupCount > 1 : groupCount > 0);
     const allowGroupHistory = bridge.allowGroupHistory?.() !== false;
     return [
         botListPeers,
         botSendMessage,
-        ...(hasGroups
-            ? allowGroupHistory
-                ? [botSendToGroup, groupReadHistory]
-                : [botSendToGroup]
-            : []),
-        ...(options.includeGroupNoReply ? [groupNoReply] : []),
+        ...(includeSendToGroup ? [botSendToGroup] : []),
+        ...(hasGroups && allowGroupHistory ? [groupReadHistory] : []),
+        ...(options.includeGroupTurnTools ? [groupNoReply, groupHandoff] : []),
         ...(botUpdateSelf ? [botUpdateSelf] : []),
         ...(botDelegateToWorkspace ? [botDelegateToWorkspace] : []),
         ...(botWorkStatus ? [botWorkStatus] : []),

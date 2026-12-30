@@ -521,7 +521,11 @@ export class BotChannelBridge {
             return;
         }
         route.mirrorsSent++;
-        const text = `【${msg.sender.name}】\n${msg.content}`.trim();
+        const handoffLines =
+            msg.handoffs && msg.handoffs.length > 0
+                ? `\n${msg.handoffs.map((h) => `↪ @${h.handle}: ${h.task}`).join("\n")}`
+                : "";
+        const text = `【${msg.sender.name}】\n${msg.content}${handoffLines}`.trim();
         const task = this.sendChunkedText(route, text, route.bindingId)
             .then((res) => {
                 if (!res.delivered) {

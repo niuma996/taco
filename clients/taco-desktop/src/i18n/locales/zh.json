@@ -1805,7 +1805,7 @@
     "groupMembersLabel": "群成员",
     "groupMembersRequired": "请至少选择一位机器人。",
     "relayLimitLabel": "自动接力上限",
-    "relayLimitHint": "机器人之间连续 @ 接力的最大轮次，达到后交还给你介入。",
+    "relayLimitHint": "机器人之间连续接力交接的最大轮次，达到后交还给你介入。",
     "groupAllowExternalWritesLabel": "允许外部来源自动写入",
     "groupAllowExternalWritesHint": "开启后，本群的外部 IM 消息将被视为已获所有者授权；由它们触发的 Bot 接力在转发到其他群或 Peer DM 后仍保留该授权。所有可达 Bot 都可能按各自的无人值守策略改写其关联目录，并按 Shell 规则执行命令。此权限不限于本群：仅在你愿意将整条下游 Bot 网络及其授权目录都托付给本群所有外部成员时开启。",
     "stopGroup": "停止",

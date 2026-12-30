@@ -19,6 +19,7 @@ const BOT_ONLY_TOOL_NAMES = new Set([
     "botSendToGroup",
     "groupReadHistory",
     "groupNoReply",
+    "groupHandoff",
     "botUpdateSelf",
     "botDelegateToWorkspace",
     "botListChannelTargets",

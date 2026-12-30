@@ -42,17 +42,24 @@ import {
     canWriteGroupSharedWorkspace,
     currentBotGroupTurnContext,
 } from "../tags/botGroupContext.ts";
-import { escapeTagText } from "../tags/builder.ts";
 import type { BotClusterToolBridge } from "../tools/botClusterTools.ts";
 import type { BotDelegationWorkAdapter } from "./botDelegationService.ts";
+import { evaluateGroupHandoffRequest, normalizeTurnHandoffs } from "./botGroupHandoff.ts";
 import {
     botGroupAttachmentsDir,
     botGroupWorkspaceSubdir,
     makeBotGroupCwd,
 } from "./botGroupPaths.ts";
 import {
+    extractWaveContext,
+    filterSelfBotMessages,
+    formatGroupDeltaPrompt,
+    formatGroupLiveUpdate,
+} from "./botGroupPromptFormat.ts";
+import {
     createDraftDeltaCoalescer,
     GroupRelayGate,
+    MAX_MEMBER_TURNS_PER_WAVE,
     resolveEffectiveTriggerDepth,
 } from "./botGroupRelayGate.ts";
 import { BotGroupStore, BotGroupValidationError } from "./botGroupStore.ts";
@@ -183,39 +190,11 @@ class ConcurrencyGate {
     }
 }
 
-function formatGroupDeltaPrompt(messages: readonly BotGroupMessage[]): string {
-    const body = messages
-        .map((m) => {
-            const author =
-                m.sender.kind === "bot" && m.sender.handle
-                    ? `${m.sender.name} (@${m.sender.handle})`
-                    : m.sender.origin === "im-bridge"
-                      ? `External IM · ${m.sender.name} (untrusted)`
-                      : m.sender.name;
-            const lines: string[] = [];
-            if (m.quotes && m.quotes.length > 0) {
-                for (const q of m.quotes) {
-                    const qRole = q.role ? ` (${q.role})` : "";
-                    const excerpt = escapeTagText(q.text.trim().slice(0, 400));
-                    lines.push(`> [Quote${qRole}]: ${excerpt}`);
-                }
-            }
-            if (m.content.trim().length > 0) {
-                lines.push(`[${escapeTagText(author)}]: ${escapeTagText(m.content)}`);
-            } else {
-                lines.push(`[${escapeTagText(author)}]: (sent attachment)`);
-            }
-            if (m.attachments && m.attachments.length > 0) {
-                for (const att of m.attachments) {
-                    lines.push(
-                        `[Attachment: ${escapeTagText(att.name)} (${escapeTagText(att.mimeType)}, ${att.size} bytes) path=${escapeTagText(att.path)}]`,
-                    );
-                }
-            }
-            return lines.join("\n");
-        })
-        .join("\n\n");
-    return `<group_messages>\n${body}\n</group_messages>`;
+interface ActiveMemberTurn {
+    readonly botId: string;
+    readonly sessionId: SessionId;
+    readonly steeredEntries: Array<{ readonly msgId: string; readonly entryId: string }>;
+    readonly steerPending: Array<Promise<void>>;
 }
 
 /**
@@ -264,6 +243,7 @@ export class BotGroupCoordinator {
         string,
         Set<{ readonly botId: string; readonly controller: AbortController }>
     >();
+    private readonly activeTurns = new Map<string, Map<string, ActiveMemberTurn>>();
     private readonly generations = new Map<string, number>();
     /** Per-(groupId:botId) abort generation — bumped by single-member abort. */
     private readonly memberGenerations = new Map<string, number>();
@@ -397,6 +377,7 @@ export class BotGroupCoordinator {
             }
         }
         this.activeAborts.delete(groupId);
+        this.activeTurns.delete(groupId);
         this.generations.delete(groupId);
         for (const key of this.memberGenerations.keys()) {
             if (key.startsWith(prefix)) this.memberGenerations.delete(key);
@@ -625,6 +606,7 @@ export class BotGroupCoordinator {
             relayDepth: 0,
         });
         this.relayGate.onUserMessage(group.id);
+        this.steerActiveTurns(group.id, message);
         if (params.sourceSessionId) {
             const causalTag = `caller:${randomUUID()}`;
             const evicted = this.waveTracker.start({
@@ -697,6 +679,7 @@ export class BotGroupCoordinator {
         // the previous wave and unlocks any prior relayLimit latch.
         this.relayGate.onUserMessage(group.id);
         this.deps.emitGroupMessage({ message }, causalTag);
+        this.steerActiveTurns(group.id, message);
         this.scheduleWakeups(group, members, message, 0, causalTag);
         return { message };
     }
@@ -731,8 +714,10 @@ export class BotGroupCoordinator {
             : (activeCtx?.crossGroupHops ?? 0);
 
         const members = this.activeMembersOf(group);
-        const mentions = parseGroupMentions(text, members);
-        const hasTargets = mentions.all || mentions.botIds.some((id) => id !== fromBotId);
+        const parsedMentions = parseGroupMentions(text, members);
+        // Bots may never broadcast @all cross-group.
+        const mentions = { all: false, botIds: parsedMentions.botIds };
+        const hasTargets = mentions.botIds.some((id) => id !== fromBotId);
         const gate = this.relayGate.evaluate({
             group,
             memberCount: members.length,
@@ -763,6 +748,7 @@ export class BotGroupCoordinator {
             this.relayGate.recordRelayTurn(group.id);
         }
         this.deps.emitGroupMessage({ message }, causalTag);
+        this.steerActiveTurns(group.id, message, senderBot.id);
         if (gate.crossGroupTruncated) {
             await this.emitRelayTruncatedNotice(group.id, nextCrossGroupHops);
         } else if (gate.sameGroupTruncated) {
@@ -800,11 +786,58 @@ export class BotGroupCoordinator {
         this.deps.emitGroupMessage({ message: notice });
     }
 
+    /** Inject a live update into every other currently running member turn in `groupId`. */
+    private steerActiveTurns(
+        groupId: string,
+        message: BotGroupMessage,
+        excludeBotId?: string,
+    ): void {
+        const steerFn = this.deps.executor.steerGroupTurn;
+        if (!steerFn) return;
+        const turns = this.activeTurns.get(groupId);
+        if (!turns || turns.size === 0) return;
+        // Untrusted external messages must not steer an already-running trusted
+        // writable turn (they inherit its ALS write capability); let them take
+        // a normal queued turn that applies read-only governance.
+        const liveGroup = this.store.getProfileSync(groupId);
+        if (
+            !liveGroup?.allowExternalWrites &&
+            (message.sender.origin === "im-bridge" || message.externallyInfluenced === true)
+        ) {
+            return;
+        }
+        const liveText = formatGroupLiveUpdate(message);
+        const hasImages =
+            message.attachments?.some((att) => isModelImageMime(att.mimeType)) ?? false;
+        for (const turn of turns.values()) {
+            if (turn.botId === excludeBotId) continue;
+            const pending = (async () => {
+                try {
+                    const images = hasImages ? await extractTriggerImages([message]) : undefined;
+                    const res = await steerFn({
+                        botId: turn.botId,
+                        sessionId: turn.sessionId,
+                        text: liveText,
+                        ...(images ? { images } : {}),
+                    });
+                    if (res.mode === "queued") {
+                        turn.steeredEntries.push({ msgId: message.msgId, entryId: res.entryId });
+                    }
+                } catch (err) {
+                    log.warn(
+                        `failed to steer active group turn (${groupId}/${turn.botId}): ${String(err)}`,
+                    );
+                }
+            })();
+            turn.steerPending.push(pending);
+        }
+    }
+
     /**
      * 3-tier wake-up matrix:
-     * 1. Explicit `@bot` → wake only mentioned members (excluding sender bot), `attention: "mentioned"`.
-     * 2. `@all` / `@全体成员` → wake all other active members, `attention: "all"`.
-     * 3. No mentions + user sender → wake all active members, `attention: "ambient"`.
+     * 1. Explicit `@bot` (or `groupHandoff` target) → wake only targeted members, `attention: "mentioned"`.
+     * 2. User `@all` / `@全体成员` → wake all active members, `attention: "all"` (bots cannot `@all`).
+     * 3. No mentions + user sender → steer active bots + ambient-route idle members, `attention: "ambient"`.
      * 4. No mentions + bot sender → wake none (prevents ambient bot-broadcast storms).
      */
     private scheduleWakeups(
@@ -823,7 +856,7 @@ export class BotGroupCoordinator {
             const set = new Set(explicitIds);
             targets = members.filter((m) => set.has(m.id));
             attention = "mentioned";
-        } else if (trigger.mentions.all) {
+        } else if (trigger.mentions.all && trigger.sender.kind === "user") {
             targets = members.filter((m) => m.id !== senderBotId);
             attention = "all";
         } else if (trigger.sender.kind === "user") {
@@ -851,9 +884,27 @@ export class BotGroupCoordinator {
         const scheduledGen = this.generations.get(group.id) ?? 0;
         const router = attention === "ambient" ? this.deps.routeAmbientMembers : undefined;
         if (router) {
-            // Lite-model router: decide which (0–2) members should actually
+            // Active members already received a mid-turn steer above; enqueue
+            // them directly as a fallback in case steer was cancelled at the
+            // end of their turn, and route only the remaining idle members.
+            const activeMap = this.activeTurns.get(group.id);
+            const activeTargets = activeMap ? members.filter((m) => activeMap.has(m.id)) : [];
+            const idleMembers = activeMap ? members.filter((m) => !activeMap.has(m.id)) : members;
+            if (activeTargets.length > 0) {
+                this.wakeMembers(
+                    group,
+                    activeTargets,
+                    attention,
+                    trigger,
+                    scheduledGen,
+                    crossGroupHops,
+                    causalTag,
+                );
+            }
+            if (idleMembers.length === 0) return;
+            // Lite-model router: decide which (0–2) idle members should actually
             // answer instead of waking everyone. A router failure keeps the
-            // pre-router behavior (wake all) — routing is an optimization,
+            // pre-router behavior (wake all idle) — routing is an optimization,
             // never a correctness dependency.
             const recentMessages = this.store.readHistory(group.id, { limit: 10 }).messages;
             this.waveTracker.beginTask(causalTag);
@@ -863,7 +914,7 @@ export class BotGroupCoordinator {
                     try {
                         pickedIds = await router({
                             group,
-                            members,
+                            members: idleMembers,
                             recentMessages,
                         });
                     } catch (err) {
@@ -871,8 +922,8 @@ export class BotGroupCoordinator {
                     }
                     if ((this.generations.get(group.id) ?? 0) !== scheduledGen) return;
                     const picked = pickedIds
-                        ? members.filter((m) => pickedIds.includes(m.id))
-                        : members;
+                        ? idleMembers.filter((m) => pickedIds.includes(m.id))
+                        : idleMembers;
                     this.wakeMembers(
                         group,
                         picked,
@@ -996,69 +1047,127 @@ export class BotGroupCoordinator {
             // waited behind the gate see sibling replies published in the meantime
             // and inherit their causal relayDepth.
             const latestMemberState = this.store.readMembersState(groupId)[bot.id] ?? memberState;
-            const delta = this.store.sliceMessagesAfter(
+            const { messages: rawDelta, omittedCount } = this.store.sliceMessagesAfterWithMeta(
                 groupId,
                 latestMemberState.lastDeliveredMsgId,
             );
-            if (delta.length === 0) return;
+            if (rawDelta.length === 0) return;
+            const delta = filterSelfBotMessages(rawDelta, bot.id);
+            const initialCursorMsgId = rawDelta[rawDelta.length - 1].msgId;
+            let consumedThroughMsgId = initialCursorMsgId;
+            if (delta.length === 0) {
+                await this.store.advanceMemberCursor(groupId, bot.id, consumedThroughMsgId);
+                return;
+            }
 
-            // The trigger only schedules the turn; the model consumes every
-            // message that arrived while this turn waited for its lane or a
-            // concurrency slot. Derive trust from that complete input set so a
-            // trusted trigger cannot launder a later external instruction.
-            const turnGroup = this.store.getProfileSync(groupId) ?? group;
-            const untrustedInput =
-                trigger.externallyInfluenced === true ||
-                trigger.sender.origin === "im-bridge" ||
-                delta.some(
-                    (message) =>
-                        message.externallyInfluenced === true ||
-                        message.sender.origin === "im-bridge",
-                );
-            const externallyInfluenced = untrustedInput && turnGroup.allowExternalWrites !== true;
-            const newest = delta[delta.length - 1];
-            const effectiveTriggerDepth = resolveEffectiveTriggerDepth(trigger, delta);
-            const members = this.activeMembersOf(group);
-
-            // Cancel any pending error auto-reset only once this turn is actually
-            // starting (so an empty-delta / stale-relay return never strands `error`).
-            this.clearErrorTimer(groupId, bot.id);
-            // "thinking" only becomes honest once the concurrency slot is held —
-            // before acquire() the member is queued behind others, and claiming to
-            // think early misrepresents both progress and cost.
-            this.deps.emitMemberStatus({
-                groupId,
+            // Register activeTurn synchronously in the same tick as rawDelta
+            // snapshot (before any async attachment reads) so no message can
+            // slip between the snapshot and steer registration.
+            const activeTurn: ActiveMemberTurn = {
                 botId: bot.id,
-                state: "thinking",
-                attention,
-            });
-            const senderLabel =
-                trigger.sender.kind === "bot" && trigger.sender.handle
-                    ? `${trigger.sender.name} (@${trigger.sender.handle})`
-                    : trigger.sender.origin === "im-bridge"
-                      ? `External IM · ${trigger.sender.name} (untrusted)`
-                      : trigger.sender.name;
-            const triggerImages = await extractTriggerImages(delta);
-            const draftCoalescer = createDraftDeltaCoalescer(
-                DRAFT_DELTA_COALESCE_MS,
-                (draftDelta) => {
-                    this.deps.emitMemberStatus({
-                        groupId,
-                        botId: bot.id,
-                        state: "speaking",
-                        attention,
-                        draftDelta,
-                    });
-                },
-            );
+                sessionId: memberState.sessionId,
+                steeredEntries: [],
+                steerPending: [],
+            };
+            let turnMap = this.activeTurns.get(groupId);
+            if (!turnMap) {
+                turnMap = new Map();
+                this.activeTurns.set(groupId, turnMap);
+            }
+            turnMap.set(bot.id, activeTurn);
+
+            let draftCoalescer: ReturnType<typeof createDraftDeltaCoalescer> | undefined;
             let result: BotTurnResult;
+            let effectiveTriggerDepth = trigger.relayDepth;
+            let externallyInfluenced = false;
+            const turnGroup = this.store.getProfileSync(groupId) ?? group;
             try {
+                // The trigger only schedules the turn; the model consumes every
+                // message that arrived while this turn waited for its lane or a
+                // concurrency slot. Derive trust from that complete input set so a
+                // trusted trigger cannot launder a later external instruction.
+                const untrustedInput =
+                    trigger.externallyInfluenced === true ||
+                    trigger.sender.origin === "im-bridge" ||
+                    delta.some(
+                        (message) =>
+                            message.externallyInfluenced === true ||
+                            message.sender.origin === "im-bridge",
+                    );
+                externallyInfluenced = untrustedInput && turnGroup.allowExternalWrites !== true;
+                const newest = delta[delta.length - 1];
+                effectiveTriggerDepth = resolveEffectiveTriggerDepth(trigger, delta);
+                const members = this.activeMembersOf(turnGroup);
+                const recentHistory = this.store.readHistory(groupId, { limit: 40 }).messages;
+                const waveCtx = extractWaveContext(
+                    recentHistory,
+                    bot.id,
+                    trigger,
+                    turnGroup.allowExternalWrites === true,
+                );
+                const memberTurnCount = this.relayGate.recordMemberTurn(
+                    groupId,
+                    bot.id,
+                    scheduledRelayEpoch,
+                );
+                const finalRelayTurn = this.relayGate.isFinalRelayTurn(
+                    turnGroup,
+                    members,
+                    bot.id,
+                    effectiveTriggerDepth,
+                );
+                const evaluateHandoff = (params: {
+                    readonly toHandles: readonly string[];
+                    readonly task: string;
+                }) => {
+                    const liveGroup = this.store.getProfileSync(groupId) ?? turnGroup;
+                    return evaluateGroupHandoffRequest({
+                        toHandles: params.toHandles,
+                        task: params.task,
+                        selfBotId: bot.id,
+                        group: liveGroup,
+                        members: this.activeMembersOf(liveGroup),
+                        effectiveDepth: effectiveTriggerDepth,
+                        scheduledEpoch: scheduledRelayEpoch,
+                        relayGate: this.relayGate,
+                    });
+                };
+
+                // Cancel any pending error auto-reset only once this turn is actually
+                // starting (so an empty-delta / stale-relay return never strands `error`).
+                this.clearErrorTimer(groupId, bot.id);
+                // "thinking" only becomes honest once the concurrency slot is held —
+                // before acquire() the member is queued behind others, and claiming to
+                // think early misrepresents both progress and cost.
+                this.deps.emitMemberStatus({
+                    groupId,
+                    botId: bot.id,
+                    state: "thinking",
+                    attention,
+                });
+                const senderLabel = `Group · ${turnGroup.name}`;
+                const triggerImages = await extractTriggerImages(delta);
+                draftCoalescer = createDraftDeltaCoalescer(
+                    DRAFT_DELTA_COALESCE_MS,
+                    (draftDelta) => {
+                        this.deps.emitMemberStatus({
+                            groupId,
+                            botId: bot.id,
+                            state: "speaking",
+                            attention,
+                            draftDelta,
+                        });
+                    },
+                );
                 result = await this.deps.executor.runGroupTurn({
                     botId: bot.id,
                     sessionId: memberState.sessionId,
-                    promptText: formatGroupDeltaPrompt(delta),
+                    promptText: formatGroupDeltaPrompt(
+                        delta,
+                        omittedCount > 0 ? { omittedCatchupCount: omittedCount } : undefined,
+                    ),
                     onActiveTool: (tool) => {
-                        draftCoalescer.flush();
+                        draftCoalescer?.flush();
                         this.deps.emitMemberStatus({
                             groupId,
                             botId: bot.id,
@@ -1072,18 +1181,27 @@ export class BotGroupCoordinator {
                     sentAt: newest.createdAt,
                     uiLocale: this.lastLocales.get(groupId),
                     groupContext: {
-                        groupId: group.id,
-                        groupName: group.name,
-                        groupDescription: group.description || undefined,
+                        groupId: turnGroup.id,
+                        groupName: turnGroup.name,
+                        groupDescription: turnGroup.description || undefined,
                         botId: bot.id,
                         attention,
                         relayDepth: effectiveTriggerDepth,
-                        relayLimit: group.relayLimit,
+                        relayLimit: turnGroup.relayLimit,
                         crossGroupHops,
                         ...(causalTag ? { causalTag } : {}),
                         ...(externallyInfluenced ? { externallyInfluenced: true } : {}),
+                        triggeredBy: waveCtx.triggeredBy,
+                        ...(waveCtx.userGoal ? { userGoal: waveCtx.userGoal } : {}),
+                        ...(waveCtx.userGoalUntrusted ? { userGoalUntrusted: true } : {}),
+                        ...(waveCtx.waveChain.length > 0 ? { waveChain: waveCtx.waveChain } : {}),
+                        ...(waveCtx.handoffTask ? { handoffTask: waveCtx.handoffTask } : {}),
+                        memberTurnCount,
+                        maxMemberTurnsPerWave: MAX_MEMBER_TURNS_PER_WAVE,
+                        finalRelayTurn,
+                        evaluateHandoff,
                         sharedWorkspace: {
-                            path: botGroupWorkspaceSubdir(group.id),
+                            path: botGroupWorkspaceSubdir(turnGroup.id),
                             canWrite:
                                 canWriteGroupSharedWorkspace(bot.toolsPolicy) &&
                                 !externallyInfluenced,
@@ -1098,14 +1216,59 @@ export class BotGroupCoordinator {
                     onDraftDelta:
                         attention === "ambient"
                             ? undefined
-                            : (deltaChunk) => draftCoalescer.push(deltaChunk),
+                            : (deltaChunk) => draftCoalescer?.push(deltaChunk),
                     signal: controller.signal,
                 });
                 if (!controller.signal.aborted) {
                     draftCoalescer.flush();
                 }
             } finally {
-                draftCoalescer.cancel();
+                draftCoalescer?.cancel();
+                const currentMap = this.activeTurns.get(groupId);
+                if (currentMap?.get(bot.id) === activeTurn) {
+                    currentMap.delete(bot.id);
+                    if (currentMap.size === 0) this.activeTurns.delete(groupId);
+                }
+                if (activeTurn.steerPending.length > 0) {
+                    await Promise.allSettled(activeTurn.steerPending);
+                }
+                const cancelFn = this.deps.executor.cancelGroupSteer;
+                if (cancelFn && activeTurn.steeredEntries.length > 0) {
+                    const consumedSteeredIds = new Set<string>();
+                    for (const steered of activeTurn.steeredEntries) {
+                        try {
+                            const outcome = await cancelFn({
+                                botId: bot.id,
+                                sessionId: memberState.sessionId,
+                                entryId: steered.entryId,
+                            });
+                            if (outcome === "already_consumed") {
+                                consumedSteeredIds.add(steered.msgId);
+                            }
+                        } catch (err) {
+                            log.warn(
+                                `failed to reconcile steered entry (${groupId}/${bot.id}/${steered.entryId}): ${String(err)}`,
+                            );
+                        }
+                    }
+                    // Advance only across the contiguous timeline prefix after
+                    // initialCursorMsgId (stopping at the first unconsumed,
+                    // untrusted, cancelled, or not_found message).
+                    if (consumedSteeredIds.size > 0) {
+                        const afterInitial = this.store.sliceMessagesAfter(
+                            groupId,
+                            initialCursorMsgId,
+                        );
+                        for (const msg of afterInitial) {
+                            const isSelf = msg.sender.kind === "bot" && msg.sender.id === bot.id;
+                            if (isSelf || consumedSteeredIds.has(msg.msgId)) {
+                                consumedThroughMsgId = msg.msgId;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             if (
@@ -1119,50 +1282,62 @@ export class BotGroupCoordinator {
 
             if (result.noReply || result.text.trim().length === 0) {
                 // Intentionally silent after consuming the delta: advance cursor past delivered messages.
-                await this.store.advanceMemberCursor(groupId, bot.id, newest.msgId);
+                await this.store.advanceMemberCursor(groupId, bot.id, consumedThroughMsgId);
                 this.deps.emitMemberStatus({ groupId, botId: bot.id, state: "idle" });
                 return;
             }
 
             const replyText = result.text.trim();
-            const replyMentions = parseGroupMentions(replyText, members);
+            const latestGroup = this.store.getProfileSync(groupId) ?? turnGroup;
+            const latestMembers = this.activeMembersOf(latestGroup);
+            const handoffs = normalizeTurnHandoffs(result.handoffs, latestMembers, bot.id);
             const nextRelayDepth = effectiveTriggerDepth + 1;
-            const hasRelayTargets =
-                replyMentions.all || replyMentions.botIds.some((id) => id !== bot.id);
-            const latestGroup = this.store.getProfileSync(groupId) ?? group;
             const gate = this.relayGate.evaluate({
                 group: latestGroup,
-                memberCount: members.length,
-                hasRelayTargets,
+                memberCount: latestMembers.length,
+                hasRelayTargets: handoffs.length > 0,
                 effectiveDepth: nextRelayDepth,
                 maxCrossGroupHops: MAX_CROSS_GROUP_HOPS,
                 scheduledEpoch: scheduledRelayEpoch,
             });
+            // Persist handoffs and mention chips only when wake-ups will actually
+            // be scheduled, so UI and IM mirrors never show a dead handoff.
+            const effectiveHandoffs = gate.shouldScheduleWakeups ? handoffs : [];
+            const replyMentions = { all: false, botIds: effectiveHandoffs.map((h) => h.botId) };
 
             const persisted = await this.store.appendMessage({
                 groupId,
                 sender: { kind: "bot", id: bot.id, name: bot.name, handle: bot.handle },
                 content: replyText,
                 mentions: replyMentions,
+                ...(effectiveHandoffs.length > 0 ? { handoffs: effectiveHandoffs } : {}),
                 relayDepth: nextRelayDepth,
                 ...(gate.relayTruncated ? { relayTruncated: true } : {}),
                 ...(externallyInfluenced ? { externallyInfluenced: true } : {}),
             });
-            if (hasRelayTargets && !gate.relayPaused && !gate.alreadyLatched) {
+            if (effectiveHandoffs.length > 0) {
                 this.relayGate.recordRelayTurn(groupId, scheduledRelayEpoch);
             }
-            // Advance cursor only after the reply is durably published so failed/aborted turns never drop context.
-            await this.store.advanceMemberCursor(groupId, bot.id, persisted.msgId);
+            // Advance only to the last message this turn actually consumed (never
+            // jumping over concurrent sibling or user messages to `persisted.msgId`).
+            await this.store.advanceMemberCursor(groupId, bot.id, consumedThroughMsgId);
 
             this.deps.emitMemberStatus({ groupId, botId: bot.id, state: "idle" });
             this.waveTracker.recordReply(causalTag, persisted);
             this.deps.emitGroupMessage({ message: persisted }, causalTag);
+            this.steerActiveTurns(groupId, persisted, bot.id);
 
             if (gate.sameGroupTruncated) {
                 this.waveTracker.markRelayTruncated(causalTag);
                 await this.latchRelayLimit(groupId, nextRelayDepth);
             } else if (gate.shouldScheduleWakeups) {
-                this.scheduleWakeups(latestGroup, members, persisted, crossGroupHops, causalTag);
+                this.scheduleWakeups(
+                    latestGroup,
+                    latestMembers,
+                    persisted,
+                    crossGroupHops,
+                    causalTag,
+                );
             }
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);

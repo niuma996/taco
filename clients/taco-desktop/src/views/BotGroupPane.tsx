@@ -15,6 +15,7 @@ import type {
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
     ChevronDown,
+    CornerDownRight,
     PanelRight,
     Pause,
     Play,
@@ -194,8 +195,34 @@ const GroupMessageRow = memo(function GroupMessageRow({
                         content={msg.content}
                         members={members}
                         markdown={msg.sender.kind === "bot"}
+                        allowedMentionBotIds={
+                            msg.sender.kind === "bot" ? msg.mentions.botIds : undefined
+                        }
+                        allowAllMention={msg.sender.kind === "bot" ? false : undefined}
                         onOpenBot={onOpenBot}
                     />
+                </div>
+            )}
+            {msg.handoffs && msg.handoffs.length > 0 && (
+                <div className="bot-group-msg__handoffs">
+                    {msg.handoffs.map((h) => (
+                        <div key={h.botId} className="bot-group-msg__handoff-row">
+                            <CornerDownRight
+                                size={12}
+                                className="bot-group-msg__handoff-icon"
+                                aria-hidden="true"
+                            />
+                            <button
+                                type="button"
+                                className="bot-mention bot-mention--bot"
+                                onClick={() => onOpenBot?.(h.botId)}
+                                disabled={!onOpenBot}
+                            >
+                                @{h.handle}
+                            </button>
+                            <span className="bot-group-msg__handoff-task">{h.task}</span>
+                        </div>
+                    ))}
                 </div>
             )}
         </article>

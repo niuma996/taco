@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BotConfigDrawer } from "../../src/components/bots/BotConfigDrawer";
 import { ChannelBotRoutingRow } from "../../src/components/bots/ChannelBotRoutingRow";
+import { GroupMessageBody } from "../../src/components/bots/GroupMessageBody";
 import { ToastProvider } from "../../src/components/ToastProvider";
 import { WorkspaceModeTabs } from "../../src/components/WorkspaceModeTabs";
 import { BotGroupDraftStore } from "../../src/lib/botGroupDraftStore";
@@ -742,5 +743,58 @@ describe("Bots desktop UI", () => {
         } finally {
             HTMLElement.prototype.scrollIntoView = original;
         }
+    });
+
+    it("renders structured handoff strip in BotGroupPane and blocks disallowed direct taco-mention links", () => {
+        const onOpenBot = vi.fn();
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "h1",
+                groupId: SAMPLE_GROUP.id,
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content:
+                    "Summary mentioning [Rev](taco-mention:bot/rev), [Eng](taco-mention:bot/eng), and [All](taco-mention:all).",
+                mentions: { all: false, botIds: ["rev"] },
+                handoffs: [{ botId: "rev", handle: "rev", name: "Reviewer", task: "Review patch" }],
+                relayDepth: 1,
+                createdAt: 100,
+            },
+        ];
+        const { container } = render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={SAMPLE_GROUP}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                    onOpenBot={onOpenBot}
+                />
+            </ToastProvider>,
+        );
+        const handoffRow = container.querySelector(".bot-group-msg__handoff-row");
+        expect(handoffRow?.textContent).toContain("@rev");
+        expect(handoffRow?.textContent).toContain("Review patch");
+        const bodyChips = Array.from(
+            container.querySelectorAll(".bot-group-msg__body .bot-mention"),
+        ).map((el) => el.textContent);
+        expect(bodyChips).toEqual(["Rev"]);
+
+        // Direct GroupMessageBody check with allowAllMention=false and empty allowedMentionBotIds.
+        const bodyRender = render(
+            <GroupMessageBody
+                content="Check [Rev](taco-mention:bot/rev) and [All](taco-mention:all)"
+                members={SAMPLE_BOTS}
+                markdown
+                allowedMentionBotIds={[]}
+                allowAllMention={false}
+            />,
+        );
+        expect(bodyRender.container.querySelectorAll(".bot-mention").length).toBe(0);
     });
 });

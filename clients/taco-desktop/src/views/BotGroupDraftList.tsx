@@ -15,6 +15,7 @@ import type { BotGroupDraftStore } from "../lib/botGroupDraftStore";
 
 const NOOP_DRAFT_SUBSCRIBE = (): (() => void) => () => undefined;
 const EMPTY_DRAFTS: Readonly<Record<string, string>> = Object.freeze({});
+const EMPTY_MENTION_IDS: readonly string[] = Object.freeze([]);
 
 interface BotGroupActiveEntry {
     readonly botId: string;
@@ -89,6 +90,8 @@ export const BotGroupDraftList = memo(function BotGroupDraftList({
                             members={members}
                             markdown
                             streaming
+                            allowedMentionBotIds={EMPTY_MENTION_IDS}
+                            allowAllMention={false}
                             onOpenBot={onOpenBot}
                         />
                     </div>

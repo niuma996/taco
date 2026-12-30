@@ -124,7 +124,7 @@ describe("BotGroupCoordinator", () => {
         assert.equal(messages[1]?.sender.id, eng.id);
     });
 
-    it("supports bot-to-bot @relay and enforces hard relayLimit cutoff", async () => {
+    it("supports bot-to-bot structured handoff relay and enforces hard relayLimit cutoff", async () => {
         const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
         const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
         let turns = 0;
@@ -133,8 +133,16 @@ describe("BotGroupCoordinator", () => {
             runGroupTurn: async ({ botId }) => {
                 turns++;
                 return botId === a.id
-                    ? { text: "Passing to @b", noReply: false }
-                    : { text: "Back to @a", noReply: false };
+                    ? {
+                          text: "Passing to Reviewer",
+                          noReply: false,
+                          handoffs: [{ botId: b.id, handle: b.handle, task: "review" }],
+                      }
+                    : {
+                          text: "Back to Bot A",
+                          noReply: false,
+                          handoffs: [{ botId: a.id, handle: a.handle, task: "follow up" }],
+                      };
             },
             runDirectMessageTurn: async () => undefined,
         });
@@ -555,14 +563,29 @@ describe("BotGroupCoordinator", () => {
                             releaseC = resolve;
                             signal.addEventListener("abort", () => resolve(), { once: true });
                         });
-                        return { text: "C finishing late, ping @a @b", noReply: false };
+                        return {
+                            text: "C finishing late",
+                            noReply: false,
+                            handoffs: [
+                                { botId: a.id, handle: a.handle, task: "check" },
+                                { botId: b.id, handle: b.handle, task: "check" },
+                            ],
+                        };
                     }
                     if (botId === a.id) {
                         aTurns++;
-                        return { text: "A to @b", noReply: false };
+                        return {
+                            text: "A to B",
+                            noReply: false,
+                            handoffs: [{ botId: b.id, handle: b.handle, task: "step" }],
+                        };
                     }
                     bTurns++;
-                    return { text: "B to @a", noReply: false };
+                    return {
+                        text: "B to A",
+                        noReply: false,
+                        handoffs: [{ botId: a.id, handle: a.handle, task: "step" }],
+                    };
                 },
                 runDirectMessageTurn: async () => undefined,
             },
@@ -625,10 +648,21 @@ describe("BotGroupCoordinator", () => {
                 runGroupTurn: async ({ botId, groupContext }) => {
                     observedDepths.push({ botId, relayDepth: groupContext.relayDepth });
                     if (botId === a.id && groupContext.relayDepth === 0) {
-                        return { text: "A handing off to @b and @c", noReply: false };
+                        return {
+                            text: "A handing off to B and C",
+                            noReply: false,
+                            handoffs: [
+                                { botId: b.id, handle: b.handle, task: "handle b" },
+                                { botId: c.id, handle: c.handle, task: "handle c" },
+                            ],
+                        };
                     }
                     if (botId === b.id && groupContext.relayDepth === 1) {
-                        return { text: "B replying to A (depth 2)", noReply: false };
+                        return {
+                            text: "B replying to A (depth 2)",
+                            noReply: false,
+                            handoffs: [{ botId: a.id, handle: a.handle, task: "sync" }],
+                        };
                     }
                     return { text: "done", noReply: false };
                 },
@@ -770,7 +804,11 @@ describe("BotGroupCoordinator", () => {
             runGroupTurn: async ({ botId }) => {
                 if (botId === a.id) {
                     aTurns++;
-                    return { text: "Over to @b", noReply: false };
+                    return {
+                        text: "Over to B",
+                        noReply: false,
+                        handoffs: [{ botId: b.id, handle: b.handle, task: "continue" }],
+                    };
                 }
                 bTurns++;
                 return { text: "Done", noReply: false };
@@ -961,6 +999,833 @@ describe("BotGroupCoordinator", () => {
         });
         await coord.drain();
         assert.equal(seen[1], undefined);
+        coord.stop();
+    });
+
+    it("does not wake teammates from prose @handle mentions without groupHandoff", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        let bTurns = 0;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId }) => {
+                if (botId === b.id) bTurns++;
+                return { text: "Thanks @b and @all, summary complete.", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "NoProseWake",
+            memberBotIds: [a.id, b.id],
+            relayLimit: 4,
+        });
+        await coord.control.send({ groupId: group.id, text: "@a summarize" });
+        await coord.drain();
+
+        assert.equal(bTurns, 0);
+        const botMsg = messages.find((m) => m.sender.id === a.id);
+        assert.deepEqual(botMsg?.mentions, { all: false, botIds: [] });
+        assert.equal(botMsg?.handoffs, undefined);
+        coord.stop();
+    });
+
+    it("allows one callback per member per wave (2 turns) and rejects the 3rd in-turn", async () => {
+        const lead = (await botStore.create({ name: "Lead", handle: "lead" })).bot;
+        const eng = (await botStore.create({ name: "Eng", handle: "eng" })).bot;
+        const evalResults: Array<{
+            who: string;
+            accepted: boolean;
+            reason?: string;
+            finalRelayTurn?: boolean;
+        }> = [];
+        let leadTurns = 0;
+        let engTurns = 0;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, groupContext }) => {
+                if (botId === lead.id) {
+                    leadTurns++;
+                    const evalRes = groupContext.evaluateHandoff?.({
+                        toHandles: ["eng"],
+                        task: leadTurns === 1 ? "implement fix" : "re-check again",
+                    });
+                    if (evalRes) {
+                        evalResults.push({
+                            who: `lead#${leadTurns}`,
+                            accepted: evalRes.accepted,
+                            reason: evalRes.reason,
+                            finalRelayTurn: groupContext.finalRelayTurn,
+                        });
+                    }
+                    return {
+                        text: `lead turn ${leadTurns}`,
+                        noReply: false,
+                        ...(evalRes?.accepted ? { handoffs: evalRes.handoffs } : {}),
+                    };
+                }
+                engTurns++;
+                const evalRes = groupContext.evaluateHandoff?.({
+                    toHandles: ["lead"],
+                    task: "ready for summary",
+                });
+                if (evalRes) {
+                    evalResults.push({
+                        who: `eng#${engTurns}`,
+                        accepted: evalRes.accepted,
+                        reason: evalRes.reason,
+                        finalRelayTurn: groupContext.finalRelayTurn,
+                    });
+                }
+                return {
+                    text: `eng turn ${engTurns}`,
+                    noReply: false,
+                    ...(evalRes?.accepted ? { handoffs: evalRes.handoffs } : {}),
+                };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+
+        const { group } = await coord.control.create({
+            name: "CallbackWave",
+            memberBotIds: [lead.id, eng.id],
+            relayLimit: 6,
+        });
+        await coord.control.send({ groupId: group.id, text: "@lead coordinate this" });
+        await coord.drain();
+
+        // Lead#1 -> Eng#1 -> Lead#2 (allowed, 2nd turn for lead) -> Eng#2 (allowed, 2nd turn for eng)
+        // -> Lead#3 blocked (member_turn_limit: lead already ran 2 turns).
+        assert.equal(leadTurns, 2);
+        assert.equal(engTurns, 2);
+        assert.equal(evalResults[0]?.accepted, true);
+        assert.equal(evalResults[1]?.accepted, true);
+        assert.equal(evalResults[2]?.accepted, true);
+        assert.equal(evalResults[3]?.accepted, false);
+        assert.match(evalResults[3]?.reason ?? "", /2\/2 turns/);
+        // In-turn rejection must NOT latch the group with a system truncation notice.
+        assert.equal(
+            messages.some((m) => m.sender.kind === "system" && m.relayTruncated === true),
+            false,
+        );
+        coord.stop();
+    });
+
+    it("sets finalRelayTurn at relayLimit - 1 and rejects handoff in-turn", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        const seen: Array<{ bot: string; final: boolean | undefined; accepted?: boolean }> = [];
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, groupContext }) => {
+                const evalRes = groupContext.evaluateHandoff?.({
+                    toHandles: [botId === a.id ? "b" : "a"],
+                    task: "next",
+                });
+                seen.push({
+                    bot: botId === a.id ? "a" : "b",
+                    final: groupContext.finalRelayTurn,
+                    accepted: evalRes?.accepted,
+                });
+                return {
+                    text: "reply",
+                    noReply: false,
+                    ...(evalRes?.accepted ? { handoffs: evalRes.handoffs } : {}),
+                };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "FinalTurn",
+            memberBotIds: [a.id, b.id],
+            relayLimit: 2,
+        });
+        await coord.control.send({ groupId: group.id, text: "@a go" });
+        await coord.drain();
+
+        assert.deepEqual(seen, [
+            { bot: "a", final: false, accepted: true },
+            { bot: "b", final: true, accepted: false },
+        ]);
+        assert.equal(
+            messages.some((m) => m.sender.kind === "system" && m.relayTruncated === true),
+            false,
+        );
+        coord.stop();
+    });
+
+    it("injects authority roles in <group_messages> and wave context in groupContext", async () => {
+        const a = (await botStore.create({ name: "Alpha", handle: "alpha" })).bot;
+        const b = (await botStore.create({ name: "Beta", handle: "beta" })).bot;
+        let bPrompt = "";
+        let bCtx:
+            | {
+                  triggeredBy?: { kind: string; handle?: string };
+                  userGoal?: string;
+                  waveChain?: readonly string[];
+                  handoffTask?: string;
+              }
+            | undefined;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, promptText, groupContext }) => {
+                if (botId === a.id) {
+                    return {
+                        text: "Initial triage done.",
+                        noReply: false,
+                        handoffs: [
+                            { botId: b.id, handle: b.handle, task: "verify database index" },
+                        ],
+                    };
+                }
+                bPrompt = promptText;
+                bCtx = {
+                    triggeredBy: groupContext.triggeredBy,
+                    userGoal: groupContext.userGoal,
+                    waveChain: groupContext.waveChain,
+                    handoffTask: groupContext.handoffTask,
+                };
+                return { text: "Index looks healthy.", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "RolesGroup",
+            memberBotIds: [a.id, b.id],
+        });
+        await coord.appendSystemNotice(group.id, "Deploy finished");
+        await coord.control.send({ groupId: group.id, text: "@alpha diagnose slow queries" });
+        await coord.drain();
+
+        assert.match(bPrompt, /role="system_notice"/);
+        assert.match(bPrompt, /role="owner_user"/);
+        assert.match(bPrompt, /role="peer_bot" name="Alpha" handle="@alpha"/);
+        assert.match(bPrompt, /<handoff to="@beta">verify database index<\/handoff>/);
+        assert.equal(bCtx?.triggeredBy?.kind, "bot");
+        assert.equal(bCtx?.triggeredBy?.handle, "alpha");
+        assert.equal(bCtx?.userGoal, "@alpha diagnose slow queries");
+        assert.deepEqual(bCtx?.waveChain, ["User", "@alpha"]);
+        assert.equal(bCtx?.handoffTask, "verify database index");
+        coord.stop();
+    });
+
+    it("does not skip concurrent messages after reply and filters self-authored messages", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        let releaseA: (() => void) | undefined;
+        let resolveAStarted: (() => void) | undefined;
+        const aStarted = new Promise<void>((resolve) => {
+            resolveAStarted = resolve;
+        });
+        const aPrompts: string[] = [];
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, promptText, signal }) => {
+                if (botId === a.id) {
+                    aPrompts.push(promptText);
+                    if (aPrompts.length === 1) {
+                        resolveAStarted?.();
+                        await new Promise<void>((resolve) => {
+                            releaseA = resolve;
+                            signal.addEventListener("abort", () => resolve(), { once: true });
+                        });
+                    }
+                    return { text: `A reply #${aPrompts.length}`, noReply: false };
+                }
+                return { text: "B note", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "CursorFix",
+            memberBotIds: [a.id, b.id],
+        });
+        await coord.control.send({ groupId: group.id, text: "@a first task" });
+        await aStarted;
+        // User interjects while A is running (no steer hook -> cursor must NOT jump past it).
+        await coord.control.send({ groupId: group.id, text: "@a second task while busy" });
+        releaseA?.();
+        await coord.drain();
+
+        assert.equal(aPrompts.length, 2);
+        assert.match(aPrompts[1] ?? "", /second task while busy/);
+        // A must NOT see its own "A reply #1" inside its next delta.
+        assert.doesNotMatch(aPrompts[1] ?? "", /A reply #1/);
+        coord.stop();
+    });
+
+    it("steers active turns with <group_live_update> and reconciles consumed vs cancelled entries", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        let releaseA: (() => void) | undefined;
+        let resolveAStarted: (() => void) | undefined;
+        const aStarted = new Promise<void>((resolve) => {
+            resolveAStarted = resolve;
+        });
+        const steeredTexts: string[] = [];
+        const aPrompts: string[] = [];
+        let cancelOutcome: "already_consumed" | "cancelled" = "already_consumed";
+        let steerSeq = 0;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, promptText, signal }) => {
+                if (botId === a.id) {
+                    aPrompts.push(promptText);
+                    if (aPrompts.length === 1) {
+                        resolveAStarted?.();
+                        await new Promise<void>((resolve) => {
+                            releaseA = resolve;
+                            signal.addEventListener("abort", () => resolve(), { once: true });
+                        });
+                    }
+                    return { text: `A done ${aPrompts.length}`, noReply: false };
+                }
+                return { text: "B live update", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+            steerGroupTurn: async ({ text }) => {
+                steeredTexts.push(text);
+                steerSeq++;
+                return { mode: "queued", entryId: `entry-${steerSeq}` };
+            },
+            cancelGroupSteer: async () => cancelOutcome,
+        });
+
+        const { group } = await coord.control.create({
+            name: "SteerGroup",
+            memberBotIds: [a.id, b.id],
+        });
+
+        // Case 1: steer is already_consumed -> fallback queued turn sees empty delta and does NOT double-reply.
+        cancelOutcome = "already_consumed";
+        await coord.control.send({ groupId: group.id, text: "@a initial" });
+        await aStarted;
+        await coord.control.send({ groupId: group.id, text: "@a user interjection consumed" });
+        releaseA?.();
+        await coord.drain();
+
+        assert.equal(steeredTexts.length, 1);
+        assert.match(steeredTexts[0] ?? "", /<group_live_update>/);
+        assert.match(steeredTexts[0] ?? "", /role="owner_user"/);
+        assert.match(steeredTexts[0] ?? "", /user interjection consumed/);
+        assert.equal(aPrompts.length, 1);
+
+        // Case 2: steer is cancelled -> cursor stays behind, so fallback turn processes it.
+        cancelOutcome = "cancelled";
+        steeredTexts.length = 0;
+        const aStarted2 = new Promise<void>((resolve) => {
+            resolveAStarted = resolve;
+        });
+        const coord2 = makeCoordinator({
+            runGroupTurn: async ({ botId, promptText, signal }) => {
+                if (botId === a.id) {
+                    aPrompts.push(promptText);
+                    if (aPrompts.length === 2) {
+                        resolveAStarted?.();
+                        await new Promise<void>((resolve) => {
+                            releaseA = resolve;
+                            signal.addEventListener("abort", () => resolve(), { once: true });
+                        });
+                    }
+                    return { text: `A done ${aPrompts.length}`, noReply: false };
+                }
+                return { text: "B note", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+            steerGroupTurn: async ({ text }) => {
+                steeredTexts.push(text);
+                steerSeq++;
+                return { mode: "queued", entryId: `entry-${steerSeq}` };
+            },
+            cancelGroupSteer: async () => "cancelled",
+        });
+        const { group: group2 } = await coord2.control.create({
+            name: "SteerCancelGroup",
+            memberBotIds: [a.id, b.id],
+        });
+        await coord2.control.send({ groupId: group2.id, text: "@a start 2" });
+        await aStarted2;
+        await coord2.control.send({ groupId: group2.id, text: "@a interjection cancelled" });
+        releaseA?.();
+        await coord2.drain();
+
+        assert.equal(steeredTexts.length, 1);
+        assert.equal(aPrompts.length, 3);
+        assert.match(aPrompts[2] ?? "", /interjection cancelled/);
+        coord.stop();
+        coord2.stop();
+    });
+
+    it("steers active members and ambient-routes only idle members on unmentioned user interjection", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        const c = (await botStore.create({ name: "Bot C", handle: "c" })).bot;
+        let releaseA: (() => void) | undefined;
+        let resolveAStarted: (() => void) | undefined;
+        const aStarted = new Promise<void>((resolve) => {
+            resolveAStarted = resolve;
+        });
+        const routerSawIds: string[][] = [];
+        const woken: string[] = [];
+
+        const coord = makeCoordinator(
+            {
+                runGroupTurn: async ({ botId, signal }) => {
+                    woken.push(botId);
+                    if (botId === a.id && woken.filter((id) => id === a.id).length === 1) {
+                        resolveAStarted?.();
+                        await new Promise<void>((resolve) => {
+                            releaseA = resolve;
+                            signal.addEventListener("abort", () => resolve(), { once: true });
+                        });
+                    }
+                    return { text: "ok", noReply: false };
+                },
+                runDirectMessageTurn: async () => undefined,
+                steerGroupTurn: async () => ({ mode: "queued", entryId: "steer-a" }),
+                cancelGroupSteer: async () => "already_consumed",
+            },
+            {
+                routeAmbientMembers: async ({ members }) => {
+                    routerSawIds.push(members.map((m) => m.id));
+                    return [c.id];
+                },
+            },
+        );
+        const { group } = await coord.control.create({
+            name: "MixedActiveIdle",
+            memberBotIds: [a.id, b.id, c.id],
+        });
+        await coord.control.send({ groupId: group.id, text: "@a busy" });
+        await aStarted;
+        await coord.control.send({ groupId: group.id, text: "unmentioned follow-up" });
+        releaseA?.();
+        await coord.drain();
+
+        assert.deepEqual(routerSawIds, [[b.id, c.id]]);
+        assert.ok(woken.includes(c.id));
+        assert.ok(!woken.includes(b.id));
+        coord.stop();
+    });
+
+    it("does not steer untrusted im-bridge messages into an active writable turn and keeps them clamped", async () => {
+        const eng = (
+            await botStore.create({
+                name: "Eng",
+                handle: "eng",
+                toolsPolicy: {
+                    fsTools: "allow",
+                    shell: "allow",
+                    subagents: "allow",
+                    unattendedPolicy: "allow-scoped",
+                },
+            })
+        ).bot;
+        let releaseFirst: (() => void) | undefined;
+        let resolveFirstStarted: (() => void) | undefined;
+        const firstStarted = new Promise<void>((resolve) => {
+            resolveFirstStarted = resolve;
+        });
+        const steered: string[] = [];
+        const seen: Array<{ externallyInfluenced: boolean; canWrite: boolean | undefined }> = [];
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ groupContext, signal }) => {
+                seen.push({
+                    externallyInfluenced: groupContext.externallyInfluenced === true,
+                    canWrite: groupContext.sharedWorkspace?.canWrite,
+                });
+                if (seen.length === 1) {
+                    resolveFirstStarted?.();
+                    await new Promise<void>((resolve) => {
+                        releaseFirst = resolve;
+                        signal.addEventListener("abort", () => resolve(), { once: true });
+                    });
+                }
+                return { text: "ok", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+            steerGroupTurn: async ({ text }) => {
+                steered.push(text);
+                return { mode: "queued", entryId: "should-not-happen" };
+            },
+        });
+        const { group } = await coord.control.create({
+            name: "NoUntrustedSteer",
+            memberBotIds: [eng.id],
+        });
+        await coord.control.send({ groupId: group.id, text: "@eng owner writable task" });
+        await firstStarted;
+        await coord.sendInternal(
+            { groupId: group.id, text: "@eng external instruction" },
+            {
+                sender: {
+                    kind: "user",
+                    id: "im:wecom:u1",
+                    name: "IM wecom · u1",
+                    origin: "im-bridge",
+                },
+            },
+        );
+        releaseFirst?.();
+        await coord.drain();
+
+        assert.equal(steered.length, 0);
+        assert.equal(seen.length, 2);
+        assert.equal(seen[0]?.externallyInfluenced, false);
+        assert.equal(seen[0]?.canWrite, true);
+        assert.equal(seen[1]?.externallyInfluenced, true);
+        assert.equal(seen[1]?.canWrite, false);
+        coord.stop();
+    });
+
+    it("reconciles out-of-order steer entries along the contiguous timeline prefix", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        let releaseFirst: (() => void) | undefined;
+        let resolveFirstStarted: (() => void) | undefined;
+        const firstStarted = new Promise<void>((resolve) => {
+            resolveFirstStarted = resolve;
+        });
+        let releaseM1Steer: (() => void) | undefined;
+        let resolveM2Done: (() => void) | undefined;
+        const m2Done = new Promise<void>((resolve) => {
+            resolveM2Done = resolve;
+        });
+        const prompts: string[] = [];
+        const cancelResults = new Map<string, "already_consumed" | "cancelled" | "not_found">();
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ promptText, signal }) => {
+                prompts.push(promptText);
+                if (prompts.length === 1) {
+                    resolveFirstStarted?.();
+                    await new Promise<void>((resolve) => {
+                        releaseFirst = resolve;
+                        signal.addEventListener("abort", () => resolve(), { once: true });
+                    });
+                }
+                return { text: "reply", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+            steerGroupTurn: async ({ text }) => {
+                if (text.includes("M1")) {
+                    // Delay M1 so M2 pushes into steeredEntries first.
+                    await new Promise<void>((resolve) => {
+                        releaseM1Steer = resolve;
+                    });
+                    return { mode: "queued", entryId: "entry-m1" };
+                }
+                resolveM2Done?.();
+                return { mode: "queued", entryId: "entry-m2" };
+            },
+            cancelGroupSteer: async ({ entryId }) => cancelResults.get(entryId) ?? "not_found",
+        });
+
+        const { group } = await coord.control.create({
+            name: "OutOfOrderSteer",
+            memberBotIds: [a.id],
+        });
+        await coord.control.send({ groupId: group.id, text: "@a initial" });
+        await firstStarted;
+        await coord.control.send({ groupId: group.id, text: "@a M1 delayed" });
+        await coord.control.send({ groupId: group.id, text: "@a M2 fast" });
+        await m2Done;
+        await Promise.resolve();
+        // M2 completes before M1; M1 returns not_found while M2 is already_consumed.
+        // Cursor must stop BEFORE M1 so neither M1 nor M2 is dropped.
+        releaseM1Steer?.();
+        cancelResults.set("entry-m1", "not_found");
+        cancelResults.set("entry-m2", "already_consumed");
+        releaseFirst?.();
+        await coord.drain();
+
+        assert.equal(prompts.length, 2);
+        assert.match(prompts[1] ?? "", /M1 delayed/);
+
+        // When both M1 and M2 are already_consumed (even out of order), cursor
+        // must advance to M2 (never regress to M1).
+        const prompts2: string[] = [];
+        let releaseFirst2: (() => void) | undefined;
+        let resolveFirstStarted2: (() => void) | undefined;
+        const firstStarted2 = new Promise<void>((resolve) => {
+            resolveFirstStarted2 = resolve;
+        });
+        let releaseM1Steer2: (() => void) | undefined;
+        let resolveM2Done2: (() => void) | undefined;
+        const m2Done2 = new Promise<void>((resolve) => {
+            resolveM2Done2 = resolve;
+        });
+        const coord2 = makeCoordinator({
+            runGroupTurn: async ({ promptText, signal }) => {
+                prompts2.push(promptText);
+                if (prompts2.length === 1) {
+                    resolveFirstStarted2?.();
+                    await new Promise<void>((resolve) => {
+                        releaseFirst2 = resolve;
+                        signal.addEventListener("abort", () => resolve(), { once: true });
+                    });
+                }
+                return { text: "reply", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+            steerGroupTurn: async ({ text }) => {
+                if (text.includes("M1")) {
+                    await new Promise<void>((resolve) => {
+                        releaseM1Steer2 = resolve;
+                    });
+                    return { mode: "queued", entryId: "entry-m1-ok" };
+                }
+                resolveM2Done2?.();
+                return { mode: "queued", entryId: "entry-m2-ok" };
+            },
+            cancelGroupSteer: async () => "already_consumed",
+        });
+        const { group: group2 } = await coord2.control.create({
+            name: "OutOfOrderConsumed",
+            memberBotIds: [a.id],
+        });
+        await coord2.control.send({ groupId: group2.id, text: "@a initial2" });
+        await firstStarted2;
+        await coord2.control.send({ groupId: group2.id, text: "@a M1 fast-ok" });
+        await coord2.control.send({ groupId: group2.id, text: "@a M2 faster-ok" });
+        await m2Done2;
+        await Promise.resolve();
+        releaseM1Steer2?.();
+        releaseFirst2?.();
+        await coord2.drain();
+
+        assert.equal(prompts2.length, 1);
+        coord.stop();
+        coord2.stop();
+    });
+
+    it("omits handoffs and mention targets from persisted message when paused or superseded", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        let releaseA: (() => void) | undefined;
+        let resolveAStarted: (() => void) | undefined;
+        const aStarted = new Promise<void>((resolve) => {
+            resolveAStarted = resolve;
+        });
+        let bTurns = 0;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, signal }) => {
+                if (botId === b.id) {
+                    bTurns++;
+                    return { text: "b ran", noReply: false };
+                }
+                resolveAStarted?.();
+                await new Promise<void>((resolve) => {
+                    releaseA = resolve;
+                    signal.addEventListener("abort", () => resolve(), { once: true });
+                });
+                return {
+                    text: "done, passing to B",
+                    noReply: false,
+                    handoffs: [{ botId: b.id, handle: b.handle, task: "check after pause" }],
+                };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "GatedPersist",
+            memberBotIds: [a.id, b.id],
+            relayLimit: 4,
+        });
+        await coord.control.send({ groupId: group.id, text: "@a start" });
+        await aStarted;
+        await coord.control.update({ groupId: group.id, autoRelayPaused: true });
+        releaseA?.();
+        await coord.drain();
+
+        assert.equal(bTurns, 0);
+        const aMsg = messages.find((m) => m.sender.id === a.id);
+        assert.equal(aMsg?.handoffs, undefined);
+        assert.deepEqual(aMsg?.mentions, { all: false, botIds: [] });
+        coord.stop();
+    });
+
+    it("marks finalRelayTurn for single-bot groups and tags untrusted external_user_goal", async () => {
+        const solo = (await botStore.create({ name: "Solo", handle: "solo" })).bot;
+        let seenFinal: boolean | undefined;
+        let seenTag = "";
+        const { buildBotGroupContextHook, withBotGroupTurnContext } = await import(
+            "../../src/tags/botGroupContext.ts"
+        );
+        const { formatGroupLiveUpdate, formatGroupMessageElement } = await import(
+            "../../src/bots/botGroupPromptFormat.ts"
+        );
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ groupContext }) => {
+                seenFinal = groupContext.finalRelayTurn;
+                const hook = buildBotGroupContextHook();
+                await withBotGroupTurnContext(groupContext, async () => {
+                    const out = hook({
+                        messages: [
+                            { role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 },
+                        ] as never,
+                    });
+                    seenTag = JSON.stringify(out?.messages ?? []);
+                });
+                return { text: "solo reply", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "SoloExt",
+            memberBotIds: [solo.id],
+            relayLimit: 4,
+        });
+        await coord.sendInternal(
+            { groupId: group.id, text: "@solo check <script>alert(1)</script>" },
+            {
+                sender: {
+                    kind: "user",
+                    id: "im:wechat:u9",
+                    name: 'Guest "9"',
+                    origin: "im-bridge",
+                },
+            },
+        );
+        await coord.drain();
+
+        assert.equal(seenFinal, true);
+        assert.match(seenTag, /external_user_goal \(untrusted\):/);
+        const extMsg = messages[0];
+        assert.ok(extMsg);
+        assert.match(formatGroupMessageElement(extMsg), /&quot;9&quot;/);
+        assert.match(formatGroupMessageElement(extMsg), /&lt;script&gt;/);
+        assert.match(formatGroupLiveUpdate(extMsg), /untrusted external IM message/);
+        coord.stop();
+    });
+
+    it("wires groupHandoff tool through ALS handle to downstream wake-up", async () => {
+        const { createBotClusterTools } = await import("../../src/tools/botClusterTools.ts");
+        const { withBotGroupTurnContext } = await import("../../src/tags/botGroupContext.ts");
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const b = (await botStore.create({ name: "Bot B", handle: "b" })).bot;
+        let bTask = "";
+        let coordRef: BotGroupCoordinator | undefined;
+
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ botId, groupContext }) => {
+                if (botId === a.id && coordRef) {
+                    const tools = createBotClusterTools(coordRef.createToolBridge(a.id), {
+                        includeGroupTurnTools: true,
+                    });
+                    const handoff = tools.find((t) => t.name === "groupHandoff");
+                    assert.ok(handoff);
+                    let recorded: readonly import("@taco-ai/protocol").BotGroupHandoff[] = [];
+                    await withBotGroupTurnContext(groupContext, async (handle) => {
+                        await handoff.execute(
+                            "tc-e2e",
+                            { toHandles: ["b"], task: "run smoke test" },
+                            async () => undefined,
+                            {
+                                sessionId: asSessionId("botgroup:e2e"),
+                                sessionKind: "main",
+                                isIm: false,
+                                env: { cwd: "/tmp" } as never,
+                                workspace: `bot://${a.id}` as never,
+                            },
+                            {} as never,
+                            {} as never,
+                        );
+                        recorded = [...handle.handoffs];
+                    });
+                    return { text: "handed off", noReply: false, handoffs: recorded };
+                }
+                bTask = groupContext.handoffTask ?? "";
+                return { text: "smoke test passed", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        coordRef = coord;
+        const { group } = await coord.control.create({
+            name: "ToolE2E",
+            memberBotIds: [a.id, b.id],
+        });
+        await coord.control.send({ groupId: group.id, text: "@a start e2e" });
+        await coord.drain();
+
+        assert.equal(bTask, "run smoke test");
+        const aMsg = messages.find((m) => m.sender.id === a.id);
+        assert.deepEqual(aMsg?.handoffs, [
+            { botId: b.id, handle: "b", name: "Bot B", task: "run smoke test" },
+        ]);
+        coord.stop();
+    });
+
+    it("separates earlier unread background from current wave and emits catch-up truncation notice", async () => {
+        const { formatGroupDeltaPrompt } = await import("../../src/bots/botGroupPromptFormat.ts");
+        const oldUser: BotGroupMessage = {
+            msgId: "m1",
+            groupId: "g1",
+            sender: { kind: "user", id: "user", name: "User", origin: "desktop" },
+            content: "old topic",
+            mentions: { all: false, botIds: [] },
+            relayDepth: 0,
+            createdAt: 1,
+        };
+        const oldBot: BotGroupMessage = {
+            msgId: "m2",
+            groupId: "g1",
+            sender: { kind: "bot", id: "b", name: "B", handle: "b" },
+            content: "old unfinished work",
+            mentions: { all: false, botIds: [] },
+            relayDepth: 1,
+            createdAt: 2,
+        };
+        const newUser: BotGroupMessage = {
+            msgId: "m3",
+            groupId: "g1",
+            sender: { kind: "user", id: "user", name: "User", origin: "desktop" },
+            content: "brand new question",
+            mentions: { all: false, botIds: [] },
+            relayDepth: 0,
+            createdAt: 3,
+        };
+        const formatted = formatGroupDeltaPrompt([oldUser, oldBot, newUser], {
+            omittedCatchupCount: 7,
+        });
+        assert.match(formatted, /<notice>7 earlier group message\(s\) were omitted/);
+        assert.match(formatted, /<earlier_unread_background[^>]*>[\s\S]*old unfinished work/);
+        assert.match(formatted, /<current_wave>[\s\S]*brand new question/);
+
+        // Verify store metadata and coordinator prompt wiring when catching up > 20 messages.
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        let seenPrompt = "";
+        const coord = makeCoordinator({
+            runGroupTurn: async ({ promptText }) => {
+                seenPrompt = promptText;
+                return { text: "ok", noReply: false };
+            },
+            runDirectMessageTurn: async () => undefined,
+        });
+        const { group } = await coord.control.create({
+            name: "CatchupNotice",
+            memberBotIds: [a.id],
+        });
+        for (let i = 1; i <= 25; i++) {
+            await groupStore.appendMessage({
+                groupId: group.id,
+                sender: { kind: "user", id: "user", name: "User", origin: "desktop" },
+                content: `history ${i}`,
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+            });
+        }
+        const meta = groupStore.sliceMessagesAfterWithMeta(group.id);
+        assert.equal(meta.messages.length, 20);
+        assert.equal(meta.omittedCount, 5);
+
+        await coord.control.send({ groupId: group.id, text: "@a latest task" });
+        await coord.drain();
+
+        assert.match(seenPrompt, /<notice>6 earlier group message\(s\) were omitted/);
+        assert.match(seenPrompt, /<earlier_unread_background[^>]*>/);
+        assert.match(seenPrompt, /<current_wave>[\s\S]*latest task/);
         coord.stop();
     });
 });

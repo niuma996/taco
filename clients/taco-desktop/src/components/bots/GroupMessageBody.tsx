@@ -10,6 +10,7 @@ import { defaultUrlTransform } from "react-markdown";
 import {
     linkifyMentionsMarkdown,
     MENTION_HREF_PREFIX,
+    type MentionFilterOptions,
     type MentionMember,
     parseMentionHref,
     splitMentions,
@@ -26,21 +27,30 @@ export interface GroupMessageBodyProps {
      * blocks into memoized chunks so appending tokens only re-parses the tail.
      */
     readonly streaming?: boolean;
+    /** When provided, only `@bot` mentions whose id is listed are rendered as wake-up pills. */
+    readonly allowedMentionBotIds?: readonly string[];
+    /** When false, `@all` / `@全体成员` stay plain text. */
+    readonly allowAllMention?: boolean;
     readonly onOpenBot?: (botId: string) => void;
 }
 
 interface MarkdownBlockProps {
     readonly text: string;
     readonly members: readonly MentionMember[];
+    readonly mentionOptions?: MentionFilterOptions;
     readonly components: NonNullable<Parameters<typeof AssistantMarkdown>[0]["components"]>;
 }
 
 const MemoizedMarkdownBlock = memo(function MemoizedMarkdownBlock({
     text,
     members,
+    mentionOptions,
     components,
 }: MarkdownBlockProps) {
-    const linkified = useMemo(() => linkifyMentionsMarkdown(text, members), [text, members]);
+    const linkified = useMemo(
+        () => linkifyMentionsMarkdown(text, members, mentionOptions),
+        [text, members, mentionOptions],
+    );
     return (
         <AssistantMarkdown
             className="md-assistant"
@@ -81,10 +91,27 @@ export function GroupMessageBody({
     members,
     markdown,
     streaming = false,
+    allowedMentionBotIds,
+    allowAllMention,
     onOpenBot,
 }: GroupMessageBodyProps) {
     const openRef = useRef(onOpenBot);
     openRef.current = onOpenBot;
+
+    const mentionOptions = useMemo<MentionFilterOptions | undefined>(() => {
+        if (allowedMentionBotIds === undefined && allowAllMention === undefined) {
+            return undefined;
+        }
+        return {
+            ...(allowedMentionBotIds !== undefined
+                ? { allowedBotIds: new Set(allowedMentionBotIds) }
+                : {}),
+            ...(allowAllMention !== undefined ? { allowAll: allowAllMention } : {}),
+        };
+    }, [allowedMentionBotIds, allowAllMention]);
+
+    const mentionOptionsRef = useRef(mentionOptions);
+    mentionOptionsRef.current = mentionOptions;
 
     const components = useMemo(
         () => ({
@@ -98,9 +125,18 @@ export function GroupMessageBody({
                     );
                 }
                 const text = typeof children === "string" ? children : String(children ?? "");
-                return target.kind === "all" ? (
-                    <MentionChip text={text} />
-                ) : (
+                const opts = mentionOptionsRef.current;
+                if (target.kind === "all") {
+                    return opts?.allowAll === false ? (
+                        <span>{text}</span>
+                    ) : (
+                        <MentionChip text={text} />
+                    );
+                }
+                if (opts?.allowedBotIds && !opts.allowedBotIds.has(target.botId)) {
+                    return <span>{text}</span>;
+                }
+                return (
                     <MentionChip
                         text={text}
                         botId={target.botId}
@@ -118,8 +154,11 @@ export function GroupMessageBody({
     );
 
     const linkified = useMemo(
-        () => (markdown && !streaming ? linkifyMentionsMarkdown(content, members) : content),
-        [content, markdown, streaming, members],
+        () =>
+            markdown && !streaming
+                ? linkifyMentionsMarkdown(content, members, mentionOptions)
+                : content,
+        [content, markdown, streaming, members, mentionOptions],
     );
 
     if (markdown) {
@@ -131,6 +170,7 @@ export function GroupMessageBody({
                             key={idx}
                             text={block}
                             members={members}
+                            mentionOptions={mentionOptions}
                             components={components}
                         />
                     ))}
@@ -138,6 +178,7 @@ export function GroupMessageBody({
                         <MemoizedMarkdownBlock
                             text={streamingBlocks.tail}
                             members={members}
+                            mentionOptions={mentionOptions}
                             components={components}
                         />
                     )}
@@ -156,7 +197,7 @@ export function GroupMessageBody({
 
     return (
         <>
-            {splitMentions(content, members).map((seg, idx) =>
+            {splitMentions(content, members, mentionOptions).map((seg, idx) =>
                 seg.kind === "text" ? (
                     <span key={`${seg.kind}-${idx}`}>{seg.text}</span>
                 ) : (

@@ -457,14 +457,47 @@ describe("external bot & group perception and dispatch", () => {
                     runGroupTurn: async ({ botId, groupContext, signal }) => {
                         if (groupContext.groupName === "Relay Group") {
                             if (botId === eng.id) {
-                                return { text: "Drafted fix. @rev please check.", noReply: false };
+                                return {
+                                    text: "Drafted fix. Please review.",
+                                    noReply: false,
+                                    handoffs: [
+                                        {
+                                            botId: rev.id,
+                                            handle: rev.handle,
+                                            name: rev.name,
+                                            task: "Review the drafted fix",
+                                        },
+                                    ],
+                                };
                             }
                             return { text: "LGTM from reviewer.", noReply: false };
                         }
                         if (groupContext.groupName === "Limit Group") {
                             return botId === eng.id
-                                ? { text: "ping @rev", noReply: false }
-                                : { text: "pong @eng", noReply: false };
+                                ? {
+                                      text: "ping",
+                                      noReply: false,
+                                      handoffs: [
+                                          {
+                                              botId: rev.id,
+                                              handle: rev.handle,
+                                              name: rev.name,
+                                              task: "ping",
+                                          },
+                                      ],
+                                  }
+                                : {
+                                      text: "pong",
+                                      noReply: false,
+                                      handoffs: [
+                                          {
+                                              botId: eng.id,
+                                              handle: eng.handle,
+                                              name: eng.name,
+                                              task: "pong",
+                                          },
+                                      ],
+                                  };
                         }
                         if (groupContext.groupName === "Silent Group") {
                             return { text: "", noReply: true };

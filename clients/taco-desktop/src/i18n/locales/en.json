@@ -1805,7 +1805,7 @@
     "groupMembersLabel": "Members",
     "groupMembersRequired": "Select at least one bot.",
     "relayLimitLabel": "Auto-relay limit",
-    "relayLimitHint": "Max consecutive bot-to-bot @mention hops before waiting for you.",
+    "relayLimitHint": "Max consecutive bot-to-bot handoff hops before waiting for you.",
     "groupAllowExternalWritesLabel": "Allow external sources to auto-write",
     "groupAllowExternalWritesHint": "When on, external IM messages in this group are treated as owner-authorized. Their bot relays keep that authorization across other groups and peer DMs, so every reachable bot may modify its associated directories and run commands under its own unattended policy and shell rules. This is not limited to this group: enable only when you trust every external member with the entire downstream bot network and its authorized directories.",
     "stopGroup": "Stop",
