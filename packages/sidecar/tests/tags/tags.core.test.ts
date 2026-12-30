@@ -182,6 +182,7 @@ describe("tagRegistry integrity", () => {
     it("im_channel, artifact_output, plan_mode, and subagent_budget are drop + hidden system tags", () => {
         for (const name of [
             "im_channel",
+            "im_reply_guidance",
             "artifact_output",
             "plan_mode",
             "subagent_budget",
@@ -191,6 +192,30 @@ describe("tagRegistry integrity", () => {
             assert.equal(spec.scope, "system");
             assert.equal(spec.compression.kind, "drop");
             assert.equal(spec.tuiVisibility, "hidden");
+            assert.equal(spec.parser.kind, "xml-balanced");
+        }
+    });
+
+    it("registers bot/IM envelope tags with expected visibility and compression policies", () => {
+        for (const name of [
+            "im_bridge_inbound",
+            "bot_delegation",
+            "bot_delegation_result",
+            "bot_direct_message",
+        ] as const) {
+            const spec = tagRegistry[name];
+            assert.ok(spec, `missing ${name}`);
+            assert.equal(spec.scope, "user-context");
+            assert.equal(spec.compression.kind, "summarize");
+            assert.equal(spec.tuiVisibility, "hidden");
+            assert.equal(spec.parser.kind, "xml-balanced");
+        }
+        for (const name of ["group_messages", "group_live_update"] as const) {
+            const spec = tagRegistry[name];
+            assert.ok(spec, `missing ${name}`);
+            assert.equal(spec.scope, "user-context");
+            assert.equal(spec.compression.kind, "summarize");
+            assert.equal(spec.tuiVisibility, "ephemeral");
             assert.equal(spec.parser.kind, "xml-balanced");
         }
     });

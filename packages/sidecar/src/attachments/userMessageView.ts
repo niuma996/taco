@@ -9,11 +9,16 @@ import type {
     UserMessageSegment,
 } from "@taco-ai/protocol";
 
-import type { ImageContent, TextContent } from "../runtime/pi/types.ts";
+import type { TextContent } from "../runtime/pi/types.ts";
+import { projectBotMessageText } from "../tags/botMessageView.ts";
 import { findBalancedTagsSkippingFences } from "../tags/fenceAware.ts";
-import { applyTuiVisibilityToContent, isContentEmptyAfterVisibility } from "../tags/index.ts";
+import { isContentEmptyAfterVisibility } from "../tags/index.ts";
 import { MESSAGE_META_TAG } from "../tags/messageMeta.ts";
-import { stripHiddenTagsInMarkdown } from "../tags/policy/visibility.ts";
+import {
+    stripEphemeralTagWrappers,
+    stripHiddenTagsInMarkdown,
+    stripNonAuthorTags,
+} from "../tags/policy/visibility.ts";
 import { parseAttachmentsTags } from "./attachmentsTag.ts";
 import { projectQuotedText } from "./quotedMessageView.ts";
 
@@ -105,13 +110,24 @@ function trimBoundaryNewlines(content: Content): Content {
     );
 }
 
+function cleanAndProjectText(text: string): { readonly text: string; readonly changed: boolean } {
+    // Strip outer hidden and quote tags before projecting bot envelopes so literal
+    // tags unescaped from <msg> bodies are never re-stripped as host tags.
+    const nonAuthorStripped = stripNonAuthorTags(text);
+    const botRes = projectBotMessageText(nonAuthorStripped);
+    if (botRes.changed) {
+        return { text: botRes.text, changed: true };
+    }
+    const final = stripEphemeralTagWrappers(nonAuthorStripped);
+    return { text: final, changed: final !== text };
+}
+
 /**
  * Split stored user content into display text, attachments and agent provenance.
  *
- * Attachments are read from the unstripped text, then the usual visibility
- * pass removes the tag along with every other hidden tag. Trimming only
- * happens when a tag was present, so ordinary human input is
- * returned exactly as the existing visibility pass shapes it.
+ * Attachments and quote segments are read before stripping; outer hidden tags
+ * are removed prior to bot-envelope projection so unescaped message bodies
+ * survive intact. Boundary newlines are trimmed only when content changed.
  */
 export function viewUserContent(content: Content): UserMessageView {
     const attachments = parseAttachmentsTags(rawText(content));
@@ -122,11 +138,21 @@ export function viewUserContent(content: Content): UserMessageView {
           ? unwrapAgentText(content)
           : content.map((b) => (b.type === "text" ? { ...b, text: unwrapAgentText(b.text) } : b));
     const projection = projectQuotedText(rawText(displayContent), attachments);
-    // The visibility pass only rewrites text blocks, so it keeps pi's narrower
-    // block union; a user message never carries anything but text and images.
-    const stripped = applyTuiVisibilityToContent(
-        displayContent as string | (TextContent | ImageContent)[],
-    );
+    let anyTextChanged = false;
+    const stripped: Content =
+        typeof displayContent === "string"
+            ? (() => {
+                  const res = cleanAndProjectText(displayContent);
+                  if (res.changed) anyTextChanged = true;
+                  return res.text;
+              })()
+            : displayContent.map((b) => {
+                  if (b.type !== "text" || typeof b.text !== "string") return b;
+                  const res = cleanAndProjectText(b.text);
+                  if (!res.changed) return b;
+                  anyTextChanged = true;
+                  return { ...b, text: res.text };
+              });
     // The send-time tag is appended like the attachments tag, so stripping it
     // leaves a trailing blank run. Trim it, or the echo's text would never
     // equal the trimmed text the client showed optimistically.
@@ -135,7 +161,8 @@ export function viewUserContent(content: Content): UserMessageView {
         attachments.length > 0 || hasMeta
             ? dropInlinedAttachmentImages(trimTrailing(stripped), attachments)
             : stripped;
-    const visible = projection ? trimBoundaryNewlines(withoutInlined) : withoutInlined;
+    const visible =
+        projection || anyTextChanged ? trimBoundaryNewlines(withoutInlined) : withoutInlined;
     return {
         attachments: projection?.attachments ?? attachments,
         ...(projection ? { userSegments: projection.userSegments } : {}),

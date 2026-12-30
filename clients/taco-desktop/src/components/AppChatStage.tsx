@@ -84,6 +84,7 @@ export interface AppChatStageProps {
     onCommandPermission: ComponentProps<typeof ChatPane>["onCommandPermission"];
     onAbortSession: () => void;
     topSubBar?: ComponentProps<typeof ChatPane>["topSubBar"];
+    readOnlyFooter?: ComponentProps<typeof ChatPane>["readOnlyFooter"];
 }
 
 export function AppChatStage(props: AppChatStageProps) {
@@ -111,6 +112,7 @@ export function AppChatStage(props: AppChatStageProps) {
         onCommandPermission,
         onAbortSession,
         topSubBar,
+        readOnlyFooter,
     } = props;
 
     const { activeWs: ws, activeModel, pushNotification, loadSubagentHistory } = wsApi;
@@ -459,6 +461,7 @@ export function AppChatStage(props: AppChatStageProps) {
                     <ChatPane
                         client={client}
                         topSubBar={topSubBar}
+                        readOnlyFooter={readOnlyFooter}
                         worktreePicker={
                             activeCwd &&
                             !activeCwd.startsWith(IM_CWD_PREFIX) &&

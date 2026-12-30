@@ -15,6 +15,7 @@ import {
 } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+    ArrowUpRight,
     Brain,
     CalendarClock,
     FileText,
@@ -92,6 +93,7 @@ export interface BotConfigDrawerProps {
     readonly onEditBot: (botId: string) => void;
     readonly onEditGroup: (group: BotGroupProfile) => void;
     readonly onOpenBot: (botId: string) => void;
+    readonly onInspectMemberSession?: (botId: string, groupId: string) => void;
     readonly onAbortGroup?: () => void;
     readonly onManageAssociations: (cwd: string) => void;
     readonly onOpenConfigView: (
@@ -113,6 +115,7 @@ export function BotConfigDrawer({
     onEditBot,
     onEditGroup,
     onOpenBot,
+    onInspectMemberSession,
     onAbortGroup,
     onManageAssociations,
     onOpenConfigView,
@@ -286,6 +289,26 @@ export function BotConfigDrawer({
                                             </span>
                                         </div>
                                         <div className="bot-config-drawer__member-actions">
+                                            {onInspectMemberSession &&
+                                                group.memberSessionIds?.[member.id] && (
+                                                    <IconButton
+                                                        size="sm"
+                                                        aria-label={t("bots.inspectGroupSession")}
+                                                        title={t("bots.inspectGroupSession")}
+                                                        onClick={() =>
+                                                            onInspectMemberSession(
+                                                                member.id,
+                                                                group.id,
+                                                            )
+                                                        }
+                                                    >
+                                                        <ArrowUpRight
+                                                            size={14}
+                                                            strokeWidth={1.6}
+                                                            aria-hidden="true"
+                                                        />
+                                                    </IconButton>
+                                                )}
                                             <IconButton
                                                 size="sm"
                                                 aria-label={t("bots.drawerOpenDm")}

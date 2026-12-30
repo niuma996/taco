@@ -4,6 +4,7 @@
 
 import type { MessageAttachment } from "./attachment.js";
 import type { BotLiveState, BotToolsPolicy } from "./bots.js";
+import type { SessionId } from "./frames.js";
 import type { JobScheduleSpec, SessionStrategy } from "./jobs.js";
 import type { MessageQuoteInput } from "./messages.js";
 import type { ParamsOf } from "./rpcContract/types.js";
@@ -39,6 +40,8 @@ export interface BotGroupProfile {
      * each member bot's own unattendedPolicy instead of being clamped read-only.
      */
     readonly allowExternalWrites?: boolean;
+    /** Per-member isolated Pi session ids (`bg-*`) hydrated from `members.json` (not stored in `group.json`). */
+    readonly memberSessionIds?: Readonly<Record<string, SessionId>>;
     readonly createdAt: number;
     readonly updatedAt: number;
 }

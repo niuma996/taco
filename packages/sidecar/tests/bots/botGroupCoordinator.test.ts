@@ -1828,4 +1828,55 @@ describe("BotGroupCoordinator", () => {
         assert.match(seenPrompt, /<current_wave>[\s\S]*latest task/);
         coord.stop();
     });
+
+    it("hydrates memberSessionIds from members.json without persisting it to group.json and emits updated on mint", async () => {
+        const a = (await botStore.create({ name: "Bot A", handle: "a" })).bot;
+        const groupUpdates: Array<{ reason: string; groupId: string }> = [];
+        const coord = new BotGroupCoordinator({
+            botStore,
+            groupStore,
+            executor: {
+                runGroupTurn: async () => ({ text: "hi", noReply: false }),
+                runDirectMessageTurn: async () => undefined,
+            },
+            emitGroupUpdated: (evt) => groupUpdates.push(evt),
+            emitGroupMessage: ({ message }) => {
+                messages.push(message);
+            },
+            emitMemberStatus: (status) => statuses.push(status),
+        });
+        coordinators.push(coord);
+        const { group } = await coord.control.create({
+            name: "SessionHydrate",
+            memberBotIds: [a.id],
+        });
+        assert.equal(coord.control.get(group.id).group.memberSessionIds, undefined);
+
+        const updatedBefore = groupUpdates.filter(
+            (u) => u.groupId === group.id && u.reason === "updated",
+        ).length;
+        await coord.control.send({ groupId: group.id, text: "@a start" });
+        await coord.drain();
+
+        const updatedAfter = groupUpdates.filter(
+            (u) => u.groupId === group.id && u.reason === "updated",
+        ).length;
+        assert.equal(updatedAfter, updatedBefore + 1);
+
+        const hydratedGet = coord.control.get(group.id).group;
+        const hydratedList = coord.control.list().groups.find((g) => g.id === group.id);
+        const sid = hydratedGet.memberSessionIds?.[a.id];
+        assert.ok(sid?.startsWith("bg-"));
+        assert.equal(hydratedList?.memberSessionIds?.[a.id], sid);
+        assert.equal(groupStore.getProfileSync(group.id)?.memberSessionIds, undefined);
+
+        // Second turn reuses the existing session and does not emit an extra updated event.
+        await coord.control.send({ groupId: group.id, text: "@a again" });
+        await coord.drain();
+        assert.equal(
+            groupUpdates.filter((u) => u.groupId === group.id && u.reason === "updated").length,
+            updatedAfter,
+        );
+        coord.stop();
+    });
 });

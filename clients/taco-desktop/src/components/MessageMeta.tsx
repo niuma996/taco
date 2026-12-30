@@ -4,7 +4,7 @@
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
-import { GitFork, Quote, RotateCcw } from "lucide-react";
+import { GitFork, Reply, RotateCcw } from "lucide-react";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -79,7 +79,7 @@ export function MessageMeta({
                         aria-label={t("message.quoteAction")}
                         title={t("message.quoteAction")}
                     >
-                        <Quote size={12} aria-hidden="true" />
+                        <Reply size={13} strokeWidth={1.6} aria-hidden="true" />
                     </button>
                 )}
                 {onFork && (

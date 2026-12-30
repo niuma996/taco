@@ -1,11 +1,30 @@
-import type { BotGroupMessage, BotGroupProfile, BotProfile } from "@taco-ai/protocol";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+    asSessionId,
+    type BotGroupMessage,
+    type BotGroupProfile,
+    type BotProfile,
+    makeBotCwd,
+} from "@taco-ai/protocol";
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    renderHook,
+    screen,
+    waitFor,
+    within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BotConfigDrawer } from "../../src/components/bots/BotConfigDrawer";
+import { BotDmSessionTabs } from "../../src/components/bots/BotDmSessionTabs";
+import { BotSessionReadOnlyBar } from "../../src/components/bots/BotSessionReadOnlyBar";
 import { ChannelBotRoutingRow } from "../../src/components/bots/ChannelBotRoutingRow";
 import { GroupMessageBody } from "../../src/components/bots/GroupMessageBody";
 import { ToastProvider } from "../../src/components/ToastProvider";
 import { WorkspaceModeTabs } from "../../src/components/WorkspaceModeTabs";
+import type { UseBotClusterResult } from "../../src/hooks/useBotCluster";
+import { useBotDmNavigation } from "../../src/hooks/useBotDmNavigation";
 import { BotGroupDraftStore } from "../../src/lib/botGroupDraftStore";
 import type { TacoClient } from "../../src/lib/clients/tacoClient";
 import { splitStreamingMarkdownBlocks } from "../../src/lib/streamingMarkdownBlocks";
@@ -796,5 +815,265 @@ describe("Bots desktop UI", () => {
             />,
         );
         expect(bodyRender.container.querySelectorAll(".bot-mention").length).toBe(0);
+    });
+
+    it("renders group tab, multi-session switcher, and back-to-group action in BotDmSessionTabs", () => {
+        const onSelectTab = vi.fn();
+        const onSelectSession = vi.fn();
+        const onReturnToGroup = vi.fn();
+
+        const { container } = render(
+            <BotDmSessionTabs
+                tabs={[{ key: "direct" }, { key: "group", count: 2 }, { key: "peer", count: 1 }]}
+                activeTab="group"
+                onSelectTab={onSelectTab}
+                activeSessions={[
+                    { id: "bg-1", tab: "group", label: "Squad A", groupId: "g1" },
+                    {
+                        id: "bg-2",
+                        tab: "group",
+                        label: "Squad B",
+                        sublabel: "Release",
+                        groupId: "g2",
+                    },
+                ]}
+                activeSessionId="bg-1"
+                onSelectSession={onSelectSession}
+                backToGroup={{ id: "g1", name: "Squad A" }}
+                onReturnToGroup={onReturnToGroup}
+            />,
+        );
+
+        expect(container.querySelector(".bot-dm-tabs")).toBeTruthy();
+        expect(screen.getByRole("tab", { name: "bots.tabGroupChats 2" })).toBeTruthy();
+        const firstRadio = screen.getByRole("radio", { name: "Squad A" });
+        const secondRadio = screen.getByRole("radio", { name: "Squad B Release" });
+        expect(firstRadio.getAttribute("aria-checked")).toBe("true");
+        fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "ArrowRight" });
+        expect(onSelectSession).toHaveBeenCalledWith("bg-2");
+        fireEvent.click(secondRadio);
+        expect(onSelectSession).toHaveBeenCalledTimes(2);
+
+        fireEvent.click(screen.getByRole("button", { name: "bots.backToGroup" }));
+        expect(onReturnToGroup).toHaveBeenCalledWith("g1");
+    });
+
+    it("renders BotSessionReadOnlyBar for group, scheduled, and peer notices without duplicate back button", () => {
+        const onUnlockPeer = vi.fn();
+        const { rerender, container } = render(
+            <BotSessionReadOnlyBar
+                botHandle="eng"
+                notice={{ kind: "group", group: { id: "squad", name: "Core Squad" } }}
+                peerUnlocked={false}
+                onUnlockPeer={onUnlockPeer}
+            />,
+        );
+        expect(screen.getByRole("status").textContent).toContain("bots.readOnlyGroupNotice");
+        expect(screen.queryByRole("button")).toBeNull();
+
+        rerender(
+            <BotSessionReadOnlyBar
+                botHandle="eng"
+                notice={{ kind: "scheduled" }}
+                peerUnlocked={false}
+                onUnlockPeer={onUnlockPeer}
+            />,
+        );
+        expect(screen.getByRole("status").textContent).toContain("bots.readOnlyScheduledNotice");
+
+        rerender(
+            <BotSessionReadOnlyBar
+                botHandle="eng"
+                notice={{ kind: "peer", sourceLabel: "@master" }}
+                peerUnlocked={false}
+                onUnlockPeer={onUnlockPeer}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "bots.unlockPeerComposer" }));
+        expect(onUnlockPeer).toHaveBeenCalledTimes(1);
+
+        rerender(
+            <BotSessionReadOnlyBar
+                botHandle="eng"
+                notice={{ kind: "peer", sourceLabel: "@master" }}
+                peerUnlocked={true}
+                onUnlockPeer={onUnlockPeer}
+            />,
+        );
+        expect(container.firstChild).toBeNull();
+    });
+
+    it("keeps activeBotDmTab on group while loadingSid is bg-* and activeSid is undefined", () => {
+        const groupWithSession: BotGroupProfile = {
+            ...SAMPLE_GROUP,
+            memberSessionIds: { eng: asSessionId("bg-1") },
+        };
+        const botCluster = {
+            bots: SAMPLE_BOTS,
+            groups: [groupWithSession],
+            settled: true,
+            activeGroupId: null,
+            setActiveGroupId: vi.fn(),
+            botStatusById: {},
+            peerDmUnreadByBotId: {},
+            clearPeerDmUnread: vi.fn(),
+        } as unknown as UseBotClusterResult;
+        const client = {
+            sessionList: vi.fn().mockResolvedValue({ sessions: [] }),
+        } as unknown as TacoClient;
+
+        const { result } = renderHook(
+            () =>
+                useBotDmNavigation({
+                    client,
+                    botCluster,
+                    conversationMode: "bot",
+                    activeCwd: makeBotCwd("eng"),
+                    activeSid: undefined,
+                    loadingSid: "bg-1",
+                    uiLanguage: "en",
+                    openBotWorkspace: vi.fn().mockResolvedValue(true),
+                    beginSessionOpenRequest: () => () => true,
+                    invalidateSessionOpenRequest: vi.fn(),
+                }),
+            { wrapper: queryWrapper().wrapper },
+        );
+
+        expect(result.current.activeBotDmTab).toBe("group");
+        expect(result.current.activeDisplaySid).toBe("bg-1");
+        expect(result.current.activeBotSessionNotice?.kind).toBe("group");
+        expect(result.current.activeBotSessionNotice?.group?.id).toBe("squad");
+    });
+
+    it("switches activeBotDmTab to group immediately on openBotGroupSession and invalidates on returnToGroup", async () => {
+        const groupWithSession: BotGroupProfile = {
+            ...SAMPLE_GROUP,
+            memberSessionIds: { eng: asSessionId("bg-eng-1") },
+        };
+        const setActiveGroupId = vi.fn();
+        const invalidateSessionOpenRequest = vi.fn();
+        const botCluster = {
+            bots: SAMPLE_BOTS,
+            groups: [groupWithSession],
+            settled: true,
+            activeGroupId: null,
+            setActiveGroupId,
+            botStatusById: {},
+            peerDmUnreadByBotId: {},
+            clearPeerDmUnread: vi.fn(),
+        } as unknown as UseBotClusterResult;
+        const client = {
+            sessionList: vi.fn().mockResolvedValue({ sessions: [] }),
+        } as unknown as TacoClient;
+
+        let resolveOpen: ((ok: boolean) => void) | undefined;
+        const openBotWorkspace = vi.fn(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    resolveOpen = resolve;
+                }),
+        );
+
+        const { result } = renderHook(
+            () =>
+                useBotDmNavigation({
+                    client,
+                    botCluster,
+                    conversationMode: "bot",
+                    activeCwd: makeBotCwd("eng"),
+                    activeSid: "dm-eng-1",
+                    uiLanguage: "en",
+                    openBotWorkspace,
+                    beginSessionOpenRequest: () => () => true,
+                    invalidateSessionOpenRequest,
+                }),
+            { wrapper: queryWrapper().wrapper },
+        );
+
+        expect(result.current.activeBotDmTab).toBe("direct");
+
+        act(() => {
+            result.current.openBotGroupSession("eng", "squad");
+        });
+
+        expect(setActiveGroupId).toHaveBeenCalledWith(null);
+        expect(openBotWorkspace).toHaveBeenCalledWith(
+            makeBotCwd("eng"),
+            asSessionId("bg-eng-1"),
+            expect.any(Function),
+        );
+        expect(result.current.activeBotDmTab).toBe("group");
+        expect(result.current.activeDisplaySid).toBe("bg-eng-1");
+
+        act(() => {
+            result.current.returnToGroup("squad");
+        });
+        expect(invalidateSessionOpenRequest).toHaveBeenCalledTimes(1);
+        expect(setActiveGroupId).toHaveBeenLastCalledWith("squad");
+
+        await act(async () => {
+            resolveOpen?.(true);
+            await Promise.resolve();
+        });
+    });
+
+    it("renders inspect-trace button on bot messages only when memberSessionIds contains that bot", () => {
+        const onInspectMemberSession = vi.fn();
+        const groupWithSession: BotGroupProfile = {
+            ...SAMPLE_GROUP,
+            memberSessionIds: { eng: asSessionId("bg-eng-1") },
+        };
+        const messages: BotGroupMessage[] = [
+            {
+                msgId: "u1",
+                groupId: groupWithSession.id,
+                sender: { kind: "user", id: "user", name: "Owner" },
+                content: "check this",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 0,
+                createdAt: 1,
+            },
+            {
+                msgId: "b1",
+                groupId: groupWithSession.id,
+                sender: { kind: "bot", id: "eng", name: "Engineer", handle: "eng" },
+                content: "done",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 1,
+                createdAt: 2,
+            },
+            {
+                msgId: "b2",
+                groupId: groupWithSession.id,
+                sender: { kind: "bot", id: "rev", name: "Reviewer", handle: "rev" },
+                content: "no session yet",
+                mentions: { all: false, botIds: [] },
+                relayDepth: 1,
+                createdAt: 3,
+            },
+        ];
+
+        render(
+            <ToastProvider>
+                <BotGroupPane
+                    group={groupWithSession}
+                    bots={SAMPLE_BOTS}
+                    messages={messages}
+                    hasMore={false}
+                    memberStatuses={{}}
+                    onSend={vi.fn().mockResolvedValue(undefined)}
+                    onAbort={vi.fn().mockResolvedValue(undefined)}
+                    onLoadOlder={vi.fn().mockResolvedValue(undefined)}
+                    onEditGroup={vi.fn()}
+                    onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+                    onInspectMemberSession={onInspectMemberSession}
+                />
+            </ToastProvider>,
+        );
+
+        const inspectBtns = screen.getAllByRole("button", { name: "bots.inspectGroupSession" });
+        expect(inspectBtns).toHaveLength(1);
+        fireEvent.click(inspectBtns[0] as HTMLElement);
+        expect(onInspectMemberSession).toHaveBeenCalledWith("eng");
     });
 });

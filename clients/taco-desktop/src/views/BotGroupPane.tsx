@@ -14,12 +14,13 @@ import type {
 } from "@taco-ai/protocol";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
+    ArrowUpRight,
     ChevronDown,
     CornerDownRight,
     PanelRight,
     Pause,
     Play,
-    Quote,
+    Reply,
     Settings2,
     Square,
     Trash2,
@@ -67,6 +68,7 @@ export interface BotGroupPaneProps {
     onClearErrors?: () => void;
     onToggleAutoRelayPaused?: (paused: boolean) => Promise<void>;
     onOpenBot?: (botId: string) => void;
+    onInspectMemberSession?: (botId: string) => void;
     configOpen?: boolean;
     onToggleConfig?: () => void;
 }
@@ -82,8 +84,10 @@ interface GroupMessageRowProps {
     readonly members: readonly BotProfile[];
     readonly highlighted: boolean;
     readonly quoteLabel: string;
+    readonly inspectLabel?: string;
     readonly previewAttachmentLabel: (name: string) => string;
     readonly onOpenBot?: (botId: string) => void;
+    readonly onInspectMemberSession?: (botId: string) => void;
     readonly onQuote: (msg: BotGroupMessage) => void;
     readonly onJumpToMessage: (msgId: string) => void;
     readonly onPreviewImage: (att: GroupAttachmentItem) => void;
@@ -95,8 +99,10 @@ const GroupMessageRow = memo(function GroupMessageRow({
     members,
     highlighted,
     quoteLabel,
+    inspectLabel,
     previewAttachmentLabel,
     onOpenBot,
+    onInspectMemberSession,
     onQuote,
     onJumpToMessage,
     onPreviewImage,
@@ -132,16 +138,32 @@ const GroupMessageRow = memo(function GroupMessageRow({
                         minute: "2-digit",
                     })}
                 </time>
-                {msg.sender.kind !== "system" && msg.content.trim().length > 0 && (
-                    <button
-                        type="button"
-                        className="bot-group-msg__quote-btn"
-                        aria-label={quoteLabel}
-                        title={quoteLabel}
-                        onClick={() => onQuote(msg)}
-                    >
-                        <Quote size={12} aria-hidden="true" />
-                    </button>
+                {(onInspectMemberSession ||
+                    (msg.sender.kind !== "system" && msg.content.trim().length > 0)) && (
+                    <div className="bot-group-msg__actions">
+                        {onInspectMemberSession && msg.sender.kind === "bot" && inspectLabel && (
+                            <button
+                                type="button"
+                                className="bot-group-msg__action-btn"
+                                aria-label={inspectLabel}
+                                title={inspectLabel}
+                                onClick={() => onInspectMemberSession(msg.sender.id)}
+                            >
+                                <ArrowUpRight size={14} strokeWidth={1.6} aria-hidden="true" />
+                            </button>
+                        )}
+                        {msg.sender.kind !== "system" && msg.content.trim().length > 0 && (
+                            <button
+                                type="button"
+                                className="bot-group-msg__action-btn"
+                                aria-label={quoteLabel}
+                                title={quoteLabel}
+                                onClick={() => onQuote(msg)}
+                            >
+                                <Reply size={13} strokeWidth={1.6} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
                 )}
             </div>
             {msg.quotes && msg.quotes.length > 0 && (
@@ -247,6 +269,7 @@ export function BotGroupPane({
     onClearErrors,
     onToggleAutoRelayPaused,
     onOpenBot,
+    onInspectMemberSession,
     configOpen,
     onToggleConfig,
 }: BotGroupPaneProps) {
@@ -576,8 +599,16 @@ export function BotGroupPane({
                                 members={members}
                                 highlighted={highlightedMsgId === msg.msgId}
                                 quoteLabel={t("bots.quoteMessage")}
+                                inspectLabel={t("bots.inspectGroupSession")}
                                 previewAttachmentLabel={previewAttachmentLabel}
                                 onOpenBot={onOpenBot}
+                                onInspectMemberSession={
+                                    msg.sender.kind === "bot" &&
+                                    onInspectMemberSession &&
+                                    group.memberSessionIds?.[msg.sender.id]
+                                        ? onInspectMemberSession
+                                        : undefined
+                                }
                                 onQuote={handleQuoteMessage}
                                 onJumpToMessage={jumpToMessage}
                                 onPreviewImage={setPreviewImage}

@@ -265,8 +265,8 @@ export class BotGroupCoordinator {
             trackTask: (task) => this.trackTask(task),
         });
         this.control = {
-            list: () => ({ groups: this.store.list() }),
-            get: (groupId) => ({ group: this.store.get(groupId) }),
+            list: () => ({ groups: this.store.list().map((g) => this.enrichGroup(g)) }),
+            get: (groupId) => ({ group: this.enrichGroup(this.store.get(groupId)) }),
             create: async (params) => {
                 this.assertValidMembers(params.memberBotIds);
                 const group = await this.store.create(params);
@@ -1017,7 +1017,11 @@ export class BotGroupCoordinator {
     ): Promise<void> {
         const group = this.store.getProfileSync(groupId);
         if (!group?.memberBotIds.includes(bot.id)) return;
+        const hadSession = Boolean(this.store.readMembersState(groupId)[bot.id]?.sessionId);
         const memberState = await this.store.ensureMemberState(groupId, bot.id);
+        if (!hadSession) {
+            this.deps.emitGroupUpdated({ reason: "updated", groupId });
+        }
         const isBotRelay = trigger.sender.kind === "bot";
 
         const controller = new AbortController();
@@ -1362,6 +1366,16 @@ export class BotGroupCoordinator {
             activeSet.delete(entry);
             if (activeSet.size === 0) this.activeAborts.delete(groupId);
         }
+    }
+
+    private enrichGroup(group: BotGroupProfile): BotGroupProfile {
+        const membersState = this.store.readMembersState(group.id);
+        const memberSessionIds: Record<string, SessionId> = {};
+        for (const botId of group.memberBotIds) {
+            const sessionId = membersState[botId]?.sessionId;
+            if (sessionId) memberSessionIds[botId] = sessionId;
+        }
+        return Object.keys(memberSessionIds).length > 0 ? { ...group, memberSessionIds } : group;
     }
 
     private abortGroup(groupId: string, botId?: string): BotGroupsAbortResult {

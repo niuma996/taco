@@ -28,6 +28,7 @@ export interface AppBotGroupStageProps {
     onToggleConfig: () => void;
     onEditGroup: (group: BotGroupProfile) => void;
     openBotDm: (bot: BotProfile) => void;
+    onInspectMemberSession?: (botId: string, groupId: string) => void;
 }
 
 const EMPTY_MESSAGES: readonly never[] = [];
@@ -42,6 +43,7 @@ export function AppBotGroupStage({
     onToggleConfig,
     onEditGroup,
     openBotDm,
+    onInspectMemberSession,
 }: AppBotGroupStageProps) {
     const {
         sendGroupMessage,
@@ -110,6 +112,14 @@ export function AppBotGroupStage({
         const target = botsRef.current.find((b) => b.id === botId);
         if (target) openBotDmRef.current(target);
     }, []);
+    const onInspectRef = useRef(onInspectMemberSession);
+    onInspectRef.current = onInspectMemberSession;
+    const handleInspectMemberSession = useCallback(
+        (botId: string) => {
+            onInspectRef.current?.(botId, group.id);
+        },
+        [group.id],
+    );
 
     return (
         <BotGroupPane
@@ -130,6 +140,7 @@ export function AppBotGroupStage({
             onClearErrors={handleClearErrors}
             onToggleAutoRelayPaused={handleToggleAutoRelayPaused}
             onOpenBot={handleOpenBot}
+            onInspectMemberSession={onInspectMemberSession ? handleInspectMemberSession : undefined}
             configOpen={configOpen}
             onToggleConfig={onToggleConfig}
         />

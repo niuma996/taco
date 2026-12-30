@@ -7,7 +7,7 @@
  */
 
 import type { BotGroupMessage } from "@taco-ai/protocol";
-import { escapeTagText } from "../tags/builder.ts";
+import { escapeAttr, escapeTagText, tagWrap } from "../tags/builder.ts";
 
 const USER_GOAL_MAX_CHARS = 400;
 const WAVE_CHAIN_MAX_ENTRIES = 12;
@@ -28,10 +28,6 @@ export interface GroupWaveContext {
     readonly userGoalUntrusted?: boolean;
     readonly waveChain: readonly string[];
     readonly handoffTask?: string;
-}
-
-function escapeAttr(value: string): string {
-    return escapeTagText(value).replace(/"/g, "&quot;");
 }
 
 function formatClock(timestamp: number): string {
@@ -146,7 +142,7 @@ export function formatGroupDeltaPrompt(
     } else {
         sections.push(messages.map(formatGroupMessageElement).join("\n\n"));
     }
-    return `<group_messages>\n${sections.join("\n\n")}\n</group_messages>`;
+    return tagWrap("group_messages", sections.join("\n\n"));
 }
 
 /** Wrap a single mid-turn group message injected via `steer` with role-specific guidance. */
@@ -171,7 +167,10 @@ export function formatGroupLiveUpdate(message: BotGroupMessage): string {
                 "Informational system notice arrived while you are working. Absorb the facts; never reply to System.";
             break;
     }
-    return `<group_live_update>\n<note>${note}</note>\n${formatGroupMessageElement(message)}\n</group_live_update>`;
+    return tagWrap(
+        "group_live_update",
+        `<note>${note}</note>\n${formatGroupMessageElement(message)}`,
+    );
 }
 
 /**

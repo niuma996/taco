@@ -138,6 +138,8 @@ interface ChatPaneBaseProps {
     worktreePicker?: ReactNode;
     /** Optional flat sub-bar rendered immediately beneath SessionInfo (e.g. bot DM / peer tasks tabs). */
     topSubBar?: ReactNode;
+    /** Optional read-only notice bar rendered in place of the composer (e.g. group/scheduled trace inspection). */
+    readOnlyFooter?: ReactNode;
 }
 
 interface ConnectedChatPaneDraftProps {
@@ -306,7 +308,7 @@ export function ChatPane(props: ChatPaneProps) {
 
     // Loading displays the previous transcript until target hydration completes;
     // lock its controls so they cannot operate on the new target prematurely.
-    const composerLocked = !ws || compacting || loadingSession;
+    const composerLocked = !ws || compacting || loadingSession || Boolean(props.readOnlyFooter);
     // Until the delay passes, the previous conversation stays up (with the
     // composer locked above); the skeleton only replaces it for slow opens.
     const showSkeleton = useDelayedFlag(loadingSession, SKELETON_DELAY_MS);
@@ -441,7 +443,7 @@ export function ChatPane(props: ChatPaneProps) {
     }, [messageJumpRequest, handleJumpToMessage]);
 
     return (
-        <div className="main-col">
+        <div className={`main-col${props.topSubBar ? " main-col--has-subbar" : ""}`}>
             <SessionInfo
                 ws={ws}
                 onCopy={onCopySessionId}
@@ -576,6 +578,9 @@ export function ChatPane(props: ChatPaneProps) {
                         )}
                         <QueueBar items={queuedItems} onCancel={onCancelQueued} />
                         {(() => {
+                            if (props.readOnlyFooter) {
+                                return props.readOnlyFooter;
+                            }
                             const visibleSyncNotice =
                                 syncNotice &&
                                 (syncNotice === "input.stateSyncIncomplete" || isPinned)

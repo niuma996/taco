@@ -5,6 +5,7 @@ import { type BotProfile, makeBotCwd, type SessionId, type WorkspaceId } from "@
 import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import { SerialChain } from "../store/serial.ts";
+import { escapeTagText, tagWrap } from "../tags/builder.ts";
 import { withBotDirectReplyTracker } from "../tools/botClusterTools.ts";
 import type { BotDelegationWorkAdapter } from "./botDelegationService.ts";
 import { externalCallerBotSessionId, peerDmPairSessionId } from "./botPaths.ts";
@@ -167,7 +168,16 @@ export class BotPeerDmRouter {
             return { delivered: false, sessionId, relayTruncated: true };
         }
 
-        const promptText = `[Direct message from ${sender.name} (@${sender.handle})]\n${text}`;
+        const header = tagWrap(
+            "bot_direct_message",
+            `From: ${escapeTagText(sender.name)} (@${escapeTagText(sender.handle)})`,
+            {
+                from_kind: "bot",
+                from_name: sender.name,
+                from_handle: sender.handle,
+            },
+        );
+        const promptText = `${header}\n\n${text}`;
         const sentAt = Date.now();
         const waitForReply = options.waitForReply === true;
 
@@ -330,11 +340,18 @@ export class BotPeerDmRouter {
         readonly replyText?: string;
         readonly error?: string;
     }> {
-        const promptText = [
-            `[Direct message from ${caller.label}]`,
-            "(Reply directly in your final response; it will be delivered back to the caller.)",
-            text,
-        ].join("\n");
+        const header = tagWrap(
+            "bot_direct_message",
+            [
+                `From: ${escapeTagText(caller.label)}`,
+                "Reply directly in your final response; it will be delivered back to the caller.",
+            ].join("\n"),
+            {
+                from_kind: caller.kind,
+                from_name: caller.label,
+            },
+        );
+        const promptText = `${header}\n\n${text}`;
         const sentAt = Date.now();
         const waitForReply = options.waitForReply === true;
 

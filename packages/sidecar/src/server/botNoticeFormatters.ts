@@ -144,13 +144,17 @@ export function formatPeerDmSettlementNotice(settlement: BotDirectMessageSettlem
         ? truncateForNotice(settlement.replyText, 1200).text
         : undefined;
     const lines = [
-        `[Peer DM update from ${settlement.targetName} (@${settlement.targetHandle})]`,
+        `Peer DM update from ${escapeTagText(settlement.targetName)} (@${escapeTagText(settlement.targetHandle)}).`,
         `Status: ${settlement.status}${settlement.workId ? ` (Work: ${settlement.workId})` : ""}`,
         `Peer session: ${settlement.targetSessionId}`,
-        ...(settlement.error ? [`Error: ${settlement.error}`] : []),
-        ...(excerpt ? ["", excerpt] : []),
+        ...(settlement.error ? [`Error: ${escapeTagText(settlement.error)}`] : []),
+        ...(excerpt ? ["", escapeTagText(excerpt)] : []),
     ];
-    return lines.join("\n");
+    return tagWrap("bot_dispatch_result", lines.join("\n"), {
+        kind: "peer-dm",
+        bot: settlement.targetBotId,
+        status: settlement.status,
+    });
 }
 
 /**

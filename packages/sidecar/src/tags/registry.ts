@@ -78,6 +78,82 @@ const BUILTIN_TAG_REGISTRY = {
             "Async bot or bot-group completion notice delivered back to the calling workspace or channel session",
     }),
 
+    /** Host-synthesized sender provenance and reply guidance prepended to peer-bot and external direct messages. */
+    bot_direct_message: defineTag({
+        name: "bot_direct_message",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Host-synthesized sender provenance and reply guidance prepended to peer-bot and external direct messages",
+    }),
+
+    /** Host-synthesized provenance and execution guidance prepended to workspace tasks delegated by a bot. */
+    bot_delegation: defineTag({
+        name: "bot_delegation",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Host-synthesized provenance and execution guidance prepended to workspace tasks delegated by a bot",
+    }),
+
+    /** Background workspace delegation settlement notice injected back into the originating bot session. */
+    bot_delegation_result: defineTag({
+        name: "bot_delegation_result",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Background workspace delegation settlement notice injected back into the originating bot session",
+    }),
+
+    /** Host-synthesized provenance and untrusted-input guidance prepended to IM-bridged bot messages. */
+    im_bridge_inbound: defineTag({
+        name: "im_bridge_inbound",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Host-synthesized provenance and untrusted-input guidance prepended to IM-bridged bot messages",
+    }),
+
+    /** Mobile/IM reply formatting and async-subagent guidance — injected for IM and IM-bridged bot turns. */
+    im_reply_guidance: defineTag({
+        name: "im_reply_guidance",
+        scope: "system",
+        compression: { kind: "drop" },
+        tuiVisibility: "hidden",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Mobile/IM reply formatting and async-subagent guidance — injected for IM and IM-bridged bot turns",
+    }),
+
+    /** Structured unread bot-group message batch delivered to a member bot session. */
+    group_messages: defineTag({
+        name: "group_messages",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "ephemeral",
+        parser: { kind: "xml-balanced" },
+        description: "Structured unread bot-group message batch delivered to a member bot session",
+    }),
+
+    /** Mid-turn bot-group message injected via steer while a member bot turn is active. */
+    group_live_update: defineTag({
+        name: "group_live_update",
+        scope: "user-context",
+        compression: { kind: "summarize" },
+        tuiVisibility: "ephemeral",
+        parser: { kind: "xml-balanced" },
+        description:
+            "Mid-turn bot-group message injected via steer while a member bot turn is active",
+    }),
+
     /** Host-synthesized metadata and unattended guidance for a scheduled job turn. */
     scheduled_job: defineTag({
         name: "scheduled_job",

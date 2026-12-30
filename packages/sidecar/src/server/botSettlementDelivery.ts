@@ -19,6 +19,7 @@ import { withArtifactOrigin } from "../artifacts/artifactOrigin.ts";
 import type { BotChannelRegistryPort } from "../bots/botChannelBridge.ts";
 import {
     type BotDelegateToWorkspaceResult,
+    formatDelegationGroupNotice,
     formatDelegationSettlementNotice,
 } from "../bots/botDelegationService.ts";
 import type {
@@ -161,7 +162,7 @@ export function createBotSettlementDeliverers(deps: BotSettlementDeliveryDeps) {
             try {
                 await coordinator.appendSystemNotice(
                     groupId,
-                    `[Background task · @${sourceBotId}] ${formatDelegationSettlementNotice(result)}`,
+                    formatDelegationGroupNotice(sourceBotId, result),
                 );
             } catch (err) {
                 log.warn(

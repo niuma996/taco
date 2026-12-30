@@ -75,6 +75,16 @@ button svg {
     font-style: italic;
 }
 
+/* When a sub-bar (e.g. BotDmSessionTabs) sits between .session-info and
+   .chat-scroll-host, keep .session-info in normal flow so its negative
+   margin does not pull the sub-bar behind the opaque header. */
+.main-col--has-subbar > .session-info {
+    margin-bottom: 0;
+}
+.main-col--has-subbar > .chat-scroll-host > .chat-scroll-viewport {
+    padding-top: 1rem !important;
+}
+
 /* Where this conversation writes. Read-only for established sessions; the
    same compact chip becomes a workspace menu on a filesystem new-chat page. */
 .session-info-context {

@@ -782,10 +782,6 @@ button .bot-avatar-animated-host svg > g {
     color: var(--text-muted);
 }
 
-.bot-group-msg__time {
-    margin-left: auto;
-}
-
 .bot-group-msg__body {
     font-size: var(--text-sm);
     line-height: var(--leading-normal);
@@ -1047,32 +1043,41 @@ button .bot-avatar-animated-host svg > g {
     outline-offset: 2px;
 }
 
-.bot-group-msg__quote-btn {
+.bot-group-msg__actions {
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+}
+
+.bot-group-msg__action-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
     border: none;
-    background: transparent;
-    color: var(--text-faint);
-    padding: var(--space-0-5);
     border-radius: var(--r-sm);
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-faint);
     cursor: pointer;
     opacity: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     transition:
-        opacity 0.12s ease,
-        color 0.12s ease,
-        background 0.12s ease;
+        opacity var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out);
 }
 
-.bot-group-msg:hover .bot-group-msg__quote-btn,
-.bot-group-msg:focus-within .bot-group-msg__quote-btn {
+.bot-group-msg:hover .bot-group-msg__action-btn,
+.bot-group-msg:focus-within .bot-group-msg__action-btn {
     opacity: 1;
 }
 
-.bot-group-msg__quote-btn:hover {
+.bot-group-msg__action-btn:hover {
     color: var(--text-primary);
-    background: var(--bg-hover);
 }
 
 .bot-group-msg__quotes {
@@ -1360,14 +1365,137 @@ button .bot-avatar-animated-host svg > g {
 
 /* The tab bar itself renders through ui/TabList with the underline variant;
    this only keeps the unread dot from shrinking in the tab row. */
+.bot-dm-tabs-bar {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    background: var(--bg-canvas);
+}
+
+.bot-dm-tabs-bar__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.bot-dm-tabs-bar__row > .bot-dm-tabs {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(96px, 1fr);
+    gap: 0;
+    padding: 0 var(--space-3);
+    border-bottom: none;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.bot-dm-tabs .ui-tabs__tab {
+    width: 100%;
+    justify-content: center;
+    padding: var(--space-2) var(--space-3);
+}
+
+.bot-dm-tabs-bar__back {
+    flex: 0 0 auto;
+    margin-right: var(--space-3);
+    white-space: nowrap;
+}
+
+.bot-dm-session-switcher {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    margin: 0;
+    padding: var(--space-1-5) var(--space-4);
+    border: 0;
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--bg-canvas);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.bot-dm-session-switcher::-webkit-scrollbar {
+    display: none;
+}
+
+.bot-dm-session-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    max-width: 260px;
+    padding: var(--space-0-75) var(--space-2-5);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-pill);
+    background: var(--bg-tonal);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+    transition:
+        background-color var(--duration-hover) var(--ease-out),
+        color var(--duration-hover) var(--ease-out),
+        border-color var(--duration-hover) var(--ease-out);
+}
+
+.bot-dm-session-pill:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+}
+
+.bot-dm-session-pill.is-active {
+    background: var(--selection-bg);
+    color: var(--text-primary);
+    border-color: color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+    font-weight: var(--weight-medium);
+}
+
+.bot-dm-session-pill__label {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.bot-dm-session-pill__sublabel {
+    color: var(--text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.bot-session-readonly-bar {
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-lg);
+}
+
+.bot-session-readonly-bar__body {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.bot-session-readonly-bar__icon {
+    flex: 0 0 auto;
+    color: var(--text-faint);
+}
+
+.bot-session-readonly-bar__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: var(--leading-compact);
+}
+
 .bot-dm-tabs__dot {
     flex-shrink: 0;
 }
 
 .bots-link-btn:focus-visible,
 .bots-sidebar__select:focus-visible,
+.bot-dm-session-pill:focus-visible,
 .bot-group-msg__author-btn:focus-visible,
-.bot-group-msg__quote-btn:focus-visible,
+.bot-group-msg__action-btn:focus-visible,
 .bot-group-msg__quote-chip:focus-visible,
 .bot-group-status-chip--error:focus-visible {
     outline: var(--focus-outline);

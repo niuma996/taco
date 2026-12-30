@@ -172,28 +172,31 @@ export class WorkspacePush {
                 this.emit(PushMethods.Event, workspaceKey, e.sessionId, {
                     event: {
                         ...evt,
-                        queues: evt.queues.map((entry) => {
+                        queues: evt.queues.flatMap((entry) => {
                             const message = entry.message;
                             if (message?.role !== "user" || message.content === undefined) {
-                                return entry;
+                                return [entry];
                             }
                             const view = viewUserContent(message.content);
-                            return {
-                                ...entry,
-                                message: {
-                                    ...message,
-                                    content: view.content,
-                                    ...(view.userSegments
-                                        ? { userSegments: view.userSegments }
-                                        : {}),
-                                    ...(view.agentProvenance
-                                        ? { agentProvenance: view.agentProvenance }
-                                        : {}),
-                                    ...(view.attachments.length > 0
-                                        ? { attachments: view.attachments }
-                                        : {}),
+                            if (view.empty) return [];
+                            return [
+                                {
+                                    ...entry,
+                                    message: {
+                                        ...message,
+                                        content: view.content,
+                                        ...(view.userSegments
+                                            ? { userSegments: view.userSegments }
+                                            : {}),
+                                        ...(view.agentProvenance
+                                            ? { agentProvenance: view.agentProvenance }
+                                            : {}),
+                                        ...(view.attachments.length > 0
+                                            ? { attachments: view.attachments }
+                                            : {}),
+                                    },
                                 },
-                            };
+                            ];
                         }),
                     },
                 });

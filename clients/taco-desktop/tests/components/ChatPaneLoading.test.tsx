@@ -810,4 +810,30 @@ describe("ChatPane isolated draft store, scroll-to-bottom, and textarea sync", (
         view.rerenderWorkspace(workspace({ loadingSessionId: "b" }, { messages: conversation(2) }));
         assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
     });
+
+    it("adds main-col--has-subbar only when topSubBar is provided", () => {
+        const withoutSubBar = renderPane(workspace({}));
+        const rootWithout = withoutSubBar.container.querySelector(".main-col");
+        assert.ok(rootWithout);
+        assert.equal(rootWithout.classList.contains("main-col--has-subbar"), false);
+        cleanup();
+
+        const withSubBar = renderPane(workspace({}), false, {
+            topSubBar: <div data-testid="top-sub-bar">tabs</div>,
+        });
+        const rootWith = withSubBar.container.querySelector(".main-col");
+        assert.ok(rootWith);
+        assert.equal(rootWith.classList.contains("main-col--has-subbar"), true);
+        const subBar = withSubBar.getByTestId("top-sub-bar");
+        assert.equal(subBar.parentElement, rootWith);
+        assert.equal(subBar.nextElementSibling?.classList.contains("chat-scroll-host"), true);
+    });
+
+    it("renders readOnlyFooter in place of the composer when provided", () => {
+        const view = renderPane(workspace({}), false, {
+            readOnlyFooter: <div data-testid="readonly-footer">read only notice</div>,
+        });
+        assert.ok(view.getByTestId("readonly-footer"));
+        assert.equal(view.queryByRole("textbox"), null);
+    });
 });

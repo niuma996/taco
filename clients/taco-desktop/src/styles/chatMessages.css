@@ -484,6 +484,10 @@
     gap: var(--space-2-5);
 }
 
+.main-col--has-subbar .empty-chat-state {
+    margin-top: -1rem;
+}
+
 .empty-chat-state__logo {
     /* Compact gray-gradient dome mark (120x92); keeps aspect ratio and stays
        understated above the slogan in both themes. */

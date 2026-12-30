@@ -454,20 +454,41 @@ export class BotDelegationService {
     }
 }
 
-/** Build a compact text notification injected back into a bot DM when a background delegation settles. */
-export function formatDelegationSettlementNotice(result: BotDelegateToWorkspaceResult): string {
+function buildDelegationDetailLines(
+    result: BotDelegateToWorkspaceResult,
+    includeSessionAndHeading: boolean,
+): string[] {
     const excerpt = result.output
         ? result.output.length > SUMMARY_MAX_CHARS
             ? `${result.output.slice(0, SUMMARY_MAX_CHARS)}…`
             : result.output
         : undefined;
-    const lines = [
-        `Delegated task (${result.workId}) finished with status: ${result.status}.`,
+    return [
         `Workspace: ${result.workspace}`,
-        `Session: ${result.sessionId}`,
+        ...(includeSessionAndHeading ? [`Session: ${result.sessionId}`] : []),
         ...(result.worktreeBranch ? [`Worktree branch: ${result.worktreeBranch}`] : []),
         ...(result.error ? [`Error: ${result.error}`] : []),
-        ...(excerpt ? ["", "Summary:", excerpt] : []),
+        ...(excerpt ? ["", ...(includeSessionAndHeading ? ["Summary:", excerpt] : [excerpt])] : []),
+    ];
+}
+
+/** Build a compact text notification injected back into a bot DM when a background delegation settles. */
+export function formatDelegationSettlementNotice(result: BotDelegateToWorkspaceResult): string {
+    const lines = [
+        `Delegated task (${result.workId}) finished with status: ${result.status}.`,
+        ...buildDelegationDetailLines(result, true),
     ];
     return tagWrap("bot_delegation_result", lines.join("\n"));
+}
+
+/** Plain-text summary for public group timelines (never emits raw XML tags). */
+export function formatDelegationGroupNotice(
+    sourceBotId: string,
+    result: BotDelegateToWorkspaceResult,
+): string {
+    const lines = [
+        `[Background task · @${sourceBotId}] Status: ${result.status} (Work: ${result.workId})`,
+        ...buildDelegationDetailLines(result, false),
+    ];
+    return lines.join("\n");
 }

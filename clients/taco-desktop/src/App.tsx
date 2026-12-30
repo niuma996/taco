@@ -17,6 +17,7 @@ import { AppSidebar } from "./components/AppSidebar";
 import { AppTopbar } from "./components/AppTopbar";
 import { BotConfigDrawer } from "./components/bots/BotConfigDrawer";
 import { BotDmSessionTabs } from "./components/bots/BotDmSessionTabs";
+import { BotSessionReadOnlyBar } from "./components/bots/BotSessionReadOnlyBar";
 import { FilesDrawer } from "./components/FilesDrawer";
 import { ModeStagePlaceholder } from "./components/ModeStagePlaceholder";
 import { WindowControls } from "./components/WindowControls";
@@ -396,6 +397,7 @@ export default function App() {
     ]);
     const effectiveCwd = targetMatchesMode && !botCluster.activeGroupId ? activeCwd : "";
     const effectiveSid = effectiveCwd ? activeSid : undefined;
+    const effectiveLoadingSid = effectiveCwd ? ws?.loadingSessionId : undefined;
     const effectiveOwningWorkspaceCwd = effectiveCwd ? owningWorkspaceCwd : "";
     const capabilityTargetCwd =
         conversationMode === "bot" && botCluster.activeGroupId
@@ -469,17 +471,47 @@ export default function App() {
         targetMatchesMode,
         transportUnavailable: defaultCwdSettled && !activeCwd && !transportCwd,
     });
-    const { openBotDm, activeGroup, activeDrawerBot, botDmTabs, activeBotDmTab, selectBotDmTab } =
-        useBotDmNavigation({
-            client,
-            botCluster,
-            conversationMode,
-            activeCwd: effectiveCwd,
-            activeSid: effectiveSid,
-            uiLanguage,
-            openBotWorkspace,
-            beginSessionOpenRequest,
-        });
+    const {
+        openBotDm,
+        activeGroup,
+        activeDrawerBot,
+        botDmTabs,
+        activeBotDmTab,
+        activeDisplaySid,
+        showBotDmTabsBar,
+        activeTabSessions,
+        activeBotSessionNotice,
+        selectBotDmTab,
+        selectBotSession,
+        openBotGroupSession,
+        returnToGroup,
+    } = useBotDmNavigation({
+        client,
+        botCluster,
+        conversationMode,
+        activeCwd: effectiveCwd,
+        activeSid: effectiveSid,
+        loadingSid: effectiveLoadingSid,
+        uiLanguage,
+        openBotWorkspace,
+        beginSessionOpenRequest,
+        invalidateSessionOpenRequest,
+    });
+    const [unlockedPeerSid, setUnlockedPeerSid] = useState<string | null>(null);
+    useEffect(() => {
+        setUnlockedPeerSid((prev) => (prev === activeDisplaySid ? prev : null));
+    }, [activeDisplaySid]);
+    const botReadOnlyFooter =
+        activeDrawerBot &&
+        activeBotSessionNotice &&
+        (activeBotSessionNotice.kind !== "peer" || unlockedPeerSid !== activeDisplaySid) ? (
+            <BotSessionReadOnlyBar
+                botHandle={activeDrawerBot.handle}
+                notice={activeBotSessionNotice}
+                peerUnlocked={unlockedPeerSid === activeDisplaySid}
+                onUnlockPeer={() => setUnlockedPeerSid(activeDisplaySid ?? null)}
+            />
+        ) : undefined;
     const openImConversationFromUi = useCallback(
         (cwd: string, sid: string): void => {
             const isCurrent = sessionOpenRequestGuardRef.current.begin();
@@ -721,6 +753,7 @@ export default function App() {
                                 onToggleConfig={() => rightPanel.toggle("botConfig")}
                                 onEditGroup={openBotGroupEdit}
                                 openBotDm={openBotDm}
+                                onInspectMemberSession={openBotGroupSession}
                             />
                         ) : targetMatchesMode ? (
                             <AppChatStage
@@ -747,14 +780,24 @@ export default function App() {
                                 onCommandPermission={resolveCommandPermission}
                                 onAbortSession={abortActiveSession}
                                 topSubBar={
-                                    activeDrawerBot && botDmTabs.length > 1 ? (
+                                    showBotDmTabsBar ? (
                                         <BotDmSessionTabs
                                             tabs={botDmTabs}
                                             activeTab={activeBotDmTab}
                                             onSelectTab={selectBotDmTab}
+                                            activeSessions={activeTabSessions}
+                                            activeSessionId={activeDisplaySid}
+                                            onSelectSession={selectBotSession}
+                                            backToGroup={
+                                                activeBotSessionNotice?.kind === "group"
+                                                    ? activeBotSessionNotice.group
+                                                    : undefined
+                                            }
+                                            onReturnToGroup={returnToGroup}
                                         />
                                     ) : undefined
                                 }
+                                readOnlyFooter={botReadOnlyFooter}
                             />
                         ) : (
                             <ModeStagePlaceholder
@@ -820,6 +863,7 @@ export default function App() {
                                 const target = botCluster.bots.find((b) => b.id === botId);
                                 if (target) openBotDm(target);
                             }}
+                            onInspectMemberSession={openBotGroupSession}
                             onAbortGroup={
                                 botCluster.activeGroupId
                                     ? () => {

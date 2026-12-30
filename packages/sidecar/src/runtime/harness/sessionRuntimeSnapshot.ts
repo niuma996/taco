@@ -55,34 +55,39 @@ export function toSessionRuntimeSnapshot(
                 : {}),
             ...(tool.status === "settled" ? { isError: tool.isError } : {}),
         })),
-        queues: snapshot.queues.map((entry) => {
-            if (entry.type !== "message") return { entryId: entry.entryId, kind: entry.kind };
+        queues: snapshot.queues.flatMap((entry): SessionRuntimeSnapshot["queues"] => {
+            if (entry.type !== "message") return [{ entryId: entry.entryId, kind: entry.kind }];
             const message = entry.message;
             if (message.role === "user") {
                 const visible = viewUserContent(message.content);
-                return {
+                if (visible.empty) return [];
+                return [
+                    {
+                        entryId: entry.entryId,
+                        kind: entry.kind,
+                        message: {
+                            ...message,
+                            content: visible.content,
+                            ...(visible.userSegments ? { userSegments: visible.userSegments } : {}),
+                            ...(visible.attachments.length > 0
+                                ? { attachments: visible.attachments }
+                                : {}),
+                            ...(visible.agentProvenance
+                                ? { agentProvenance: visible.agentProvenance }
+                                : {}),
+                        },
+                    },
+                ];
+            }
+            return [
+                {
                     entryId: entry.entryId,
                     kind: entry.kind,
-                    message: {
-                        ...message,
-                        content: visible.content,
-                        ...(visible.userSegments ? { userSegments: visible.userSegments } : {}),
-                        ...(visible.attachments.length > 0
-                            ? { attachments: visible.attachments }
-                            : {}),
-                        ...(visible.agentProvenance
-                            ? { agentProvenance: visible.agentProvenance }
-                            : {}),
-                    },
-                };
-            }
-            return {
-                entryId: entry.entryId,
-                kind: entry.kind,
-                ...(message.role === "assistant" || message.role === "toolResult"
-                    ? { message }
-                    : {}),
-            };
+                    ...(message.role === "assistant" || message.role === "toolResult"
+                        ? { message }
+                        : {}),
+                },
+            ];
         }),
         ...related,
         pendingAskUserToolCallIds: pendingQuestionIds(snapshot),
