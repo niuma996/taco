@@ -11,6 +11,7 @@ interface GlobalShortcutsOptions {
     readonly onNewSession: () => void;
     readonly onToggleSidebar: () => void;
     readonly onFocusSearch: () => void;
+    readonly onJumpNextBlocked?: () => void;
     readonly canAbort: () => boolean;
     readonly onEscHint: () => void;
     readonly onAbort: () => void;
@@ -60,6 +61,17 @@ export function useGlobalShortcuts(options: GlobalShortcutsOptions): void {
             if (mod && !event.shiftKey && key === "k") {
                 event.preventDefault();
                 optionsRef.current.onFocusSearch();
+                return;
+            }
+            if (
+                mod &&
+                event.shiftKey &&
+                !event.repeat &&
+                key === "j" &&
+                optionsRef.current.onJumpNextBlocked
+            ) {
+                event.preventDefault();
+                optionsRef.current.onJumpNextBlocked();
                 return;
             }
 

@@ -8,6 +8,7 @@ function Harness(props: {
     onNewSession?: () => void;
     onToggleSidebar?: () => void;
     onFocusSearch?: () => void;
+    onJumpNextBlocked?: () => void;
     canAbort?: () => boolean;
     onEscHint?: () => void;
     onAbort?: () => void;
@@ -18,6 +19,7 @@ function Harness(props: {
         onNewSession: props.onNewSession ?? (() => {}),
         onToggleSidebar: props.onToggleSidebar ?? (() => {}),
         onFocusSearch: props.onFocusSearch ?? (() => {}),
+        onJumpNextBlocked: props.onJumpNextBlocked,
         canAbort: props.canAbort ?? (() => false),
         onEscHint: props.onEscHint ?? (() => {}),
         onAbort: props.onAbort ?? (() => {}),
@@ -129,5 +131,23 @@ describe("useGlobalShortcuts", () => {
         fireEvent.keyDown(window, { key: "Escape" });
         expect(onEscHint).not.toHaveBeenCalled();
         expect(onAbort).not.toHaveBeenCalled();
+    });
+
+    it("dispatches Cmd/Ctrl+Shift+J to onJumpNextBlocked and ignores plain Cmd/Ctrl+J or dialogs", () => {
+        const onJumpNextBlocked = vi.fn();
+        const view = render(<Harness onJumpNextBlocked={onJumpNextBlocked} />);
+
+        fireEvent.keyDown(window, { key: "j", metaKey: true });
+        expect(onJumpNextBlocked).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(window, { key: "j", metaKey: true, shiftKey: true });
+        fireEvent.keyDown(window, { key: "J", ctrlKey: true, shiftKey: true });
+        fireEvent.keyDown(window, { key: "J", metaKey: true, shiftKey: true, repeat: true });
+        expect(onJumpNextBlocked).toHaveBeenCalledTimes(2);
+
+        fireEvent.keyDown(window, { key: "J", metaKey: true, shiftKey: true, isComposing: true });
+        view.rerender(<Harness onJumpNextBlocked={onJumpNextBlocked} withDialog />);
+        fireEvent.keyDown(window, { key: "J", metaKey: true, shiftKey: true });
+        expect(onJumpNextBlocked).toHaveBeenCalledTimes(2);
     });
 });

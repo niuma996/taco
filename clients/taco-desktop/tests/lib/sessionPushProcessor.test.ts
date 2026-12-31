@@ -7,6 +7,7 @@ import {
     type SessionEventsGetResult,
 } from "@taco-ai/protocol";
 import type { SessionEventLike } from "../../src/lib/chat/chatUtils";
+import { snapshotToUiMessages } from "../../src/lib/chat/sessionSnapshot";
 import { getSessionState } from "../../src/lib/chat/sessionState";
 import {
     createEmptyWorkspace,
@@ -692,4 +693,106 @@ it("clears cursor and skips sync state update when probe reports the session rem
     assert.equal(processor.last("/workspace", "session"), 0);
     assert.deepEqual(syncCalls, ["recovering"]);
     assert.equal(getSessionState(state["/workspace"], "session"), undefined);
+});
+
+it("preserves streamed assistant text deltas arriving during a slow snapshot restore", async () => {
+    const partialFrame = (seq: number, delta: string): ServerPush => ({
+        jsonrpc: "2.0",
+        method: "session.event",
+        workspace: asWorkspaceId("/workspace"),
+        session: asSessionId("session"),
+        seq,
+        params: {
+            event: {
+                type: "message_update",
+                runId: "run-1",
+                message: {
+                    role: "assistant",
+                    timestamp: 1000,
+                    content: [{ type: "text", text: delta === " world" ? "hello world" : "hello" }],
+                },
+                assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta },
+            },
+        },
+    });
+    let state: Record<string, WorkspaceState> = {
+        "/workspace": createEmptyWorkspace("/workspace"),
+    };
+    let resolveSnapshot!: (value: { recovered: true; snapshotSeq: number }) => void;
+    const snapshotPending = new Promise<{ recovered: true; snapshotSeq: number }>((resolve) => {
+        resolveSnapshot = resolve;
+    });
+    const processor = new SessionPushProcessor({
+        getEvents: async (_w, _s, afterSeq) => ({
+            events: [partialFrame(6, "hello"), partialFrame(7, " world")].filter(
+                (p) => (p.seq ?? 0) > afterSeq,
+            ),
+            firstSeq: 1,
+            lastSeq: 7,
+            resetRequired: false,
+        }),
+        recoverSnapshot: async () => {
+            const res = await snapshotPending;
+            const runtime = {
+                operation: {
+                    id: "run-1",
+                    kind: "run" as const,
+                    startedAt: 1000,
+                    status: "running",
+                },
+                partialMessage: {
+                    role: "assistant",
+                    timestamp: 1000,
+                    content: [{ type: "text", text: "" }],
+                } as never,
+                tools: [],
+                queues: [],
+                pendingCommandPermissions: [],
+                inFlightAgentToolCallIds: [],
+                settledBackgroundSubSessionIds: [],
+                pendingAskUserToolCallIds: [],
+            };
+            const messages = snapshotToUiMessages({
+                sessionId: asSessionId("session"),
+                sessionKind: "main",
+                snapshotSeq: res.snapshotSeq,
+                history: { sessionId: asSessionId("session"), leafEntryId: null, entries: [] },
+                runtime,
+            });
+            state = workspacesReducer(state, {
+                type: "RESTORE_SESSION_SNAPSHOT",
+                cwd: "/workspace",
+                sid: "session",
+                sessionKind: "main",
+                messages,
+                runtime,
+                sync: "recovering",
+            });
+            return res;
+        },
+        deliver: (push) => {
+            const ev = (push.params as { event: SessionEventLike }).event;
+            state = workspacesReducer(state, {
+                type: "APPLY_EVENT",
+                cwd: "/workspace",
+                sid: "session",
+                suppressedThinking: false,
+                now: 1001,
+                ev,
+            });
+        },
+        reportError: (message) => assert.fail(message),
+    });
+
+    const refreshPromise = processor.refresh("/workspace", "session");
+    const live6 = processor.process(partialFrame(6, "hello"));
+    const live7 = processor.process(partialFrame(7, " world"));
+    resolveSnapshot({ recovered: true, snapshotSeq: 5 });
+
+    assert.equal(await refreshPromise, true);
+    await Promise.all([live6, live7]);
+    const session = getSessionState(state["/workspace"], "session");
+    const assistant = session?.messages.find((m) => m.kind === "assistant");
+    assert.equal(assistant?.text, "hello world");
+    assert.equal(processor.last("/workspace", "session"), 7);
 });

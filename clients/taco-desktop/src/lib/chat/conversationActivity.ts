@@ -32,6 +32,19 @@ export function getConversationActivity(ws: WorkspaceState | undefined, sid: str
     };
 }
 
+export type SessionAttentionState = "blocked" | "working" | "done" | "idle";
+
+/** Priority order: blocked (waiting or error) > working > done (unread) > idle. */
+export function deriveAttentionState(
+    activity: Pick<ReturnType<typeof getConversationActivity>, "running" | "waiting" | "error">,
+    unread = false,
+): SessionAttentionState {
+    if (activity.waiting || activity.error) return "blocked";
+    if (activity.running) return "working";
+    if (unread) return "done";
+    return "idle";
+}
+
 export function summarizeConversationActivity(
     items: ReadonlyArray<
         Pick<
@@ -40,13 +53,61 @@ export function summarizeConversationActivity(
         > & { unread?: boolean }
     >,
 ) {
-    return {
+    const summary = {
         running: items.some((item) => item.running),
         waiting: items.some((item) => item.waiting),
         incomplete: items.some((item) => item.incomplete),
         error: items.some((item) => item.error),
         unread: items.some((item) => item.unread),
     };
+    return {
+        ...summary,
+        attention: deriveAttentionState(summary, summary.unread),
+    };
+}
+
+/**
+ * Return the next session waiting on user input (approval or askUser) across visible
+ * workspaces in deterministic cyclic order. Excludes sticky historical errors and
+ * hidden worktrees; returns `null` when nothing else needs action.
+ */
+export function pickNextBlockedTarget(
+    workspaces: Record<string, WorkspaceState>,
+    currentTarget: SessionTarget | null,
+    options?: { readonly hiddenWorkspaces?: ReadonlySet<string> },
+): SessionTarget | null {
+    const hidden = options?.hiddenWorkspaces;
+    const targets: SessionTarget[] = [];
+    const cwds = Object.keys(workspaces).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const cwd of cwds) {
+        if (hidden?.has(cwd)) continue;
+        const ws = workspaces[cwd];
+        if (!ws) continue;
+        const sids = new Set<string>(Object.keys(ws.sessionStatesById));
+        for (const request of Object.values(ws.pendingCommandPermissions)) {
+            const sid = request.displaySessionId ?? request.sessionId;
+            if (sid) sids.add(sid);
+        }
+        const sortedSids = [...sids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        for (const sid of sortedSids) {
+            if (getConversationActivity(ws, sid).waiting) {
+                targets.push({ workspace: cwd, sessionId: sid });
+            }
+        }
+    }
+    if (targets.length === 0) return null;
+    if (currentTarget) {
+        const idx = targets.findIndex(
+            (target) =>
+                target.workspace === currentTarget.workspace &&
+                target.sessionId === currentTarget.sessionId,
+        );
+        if (idx >= 0) {
+            if (targets.length === 1) return null;
+            return targets[(idx + 1) % targets.length] ?? null;
+        }
+    }
+    return targets[0] ?? null;
 }
 
 interface MessageFingerprint {

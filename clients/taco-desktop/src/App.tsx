@@ -64,6 +64,7 @@ import { useWorkspaceModels } from "./hooks/useWorkspaceModels";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOwningWorkspaceCwd } from "./hooks/useWorktrees";
 import { useT, useUiLanguage } from "./i18n/useI18n";
+import { pickNextBlockedTarget } from "./lib/chat/conversationActivity";
 import type { ConversationTarget } from "./lib/chat/conversationDrafts";
 import { getSessionState } from "./lib/chat/sessionState";
 import {
@@ -725,6 +726,16 @@ export default function App() {
                 writePersistedSidebarCollapsed(false);
             }
             setFocusSearchSeq((n) => n + 1);
+        },
+        onJumpNextBlocked: () => {
+            const current =
+                effectiveCwd && effectiveSid
+                    ? { workspace: effectiveCwd, sessionId: effectiveSid }
+                    : null;
+            const next = pickNextBlockedTarget(workspaces, current, {
+                hiddenWorkspaces: hiddenWorkspaceCwds,
+            });
+            if (next) openSessionTarget(next);
         },
         canAbort: () => canAbortActive,
         onEscHint: () => showToast(t("shortcuts.pressEscAgainToStop"), "info"),

@@ -66,6 +66,7 @@ DESIGN.md
 design/
 docs/plans/
 docs/local/
+docs/postmortems/
 
 # Tauri updater signing keys (PR5 / docs/signing.md). The keypair is
 # generated locally by the operator and never committed — only the
