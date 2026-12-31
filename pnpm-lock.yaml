@@ -253,6 +253,9 @@ importers:
       '@taco-ai/acp':
         specifier: workspace:*
         version: link:../acp
+      '@taco-ai/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@taco-ai/sidecar':
         specifier: workspace:*
         version: link:../sidecar

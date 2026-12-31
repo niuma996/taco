@@ -1,0 +1,6042 @@
+{
+  "protocolVersion": {
+    "major": 3,
+    "minor": 0
+  },
+  "rpc": {
+    "agents.content": {
+      "key": "agentsContent",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      },
+                      {
+                        "const": "builtin",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "agentType"],
+        "type": "object"
+      }
+    },
+    "agents.delete": {
+      "key": "agentsDelete",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "agentType": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "agentType"],
+        "type": "object"
+      }
+    },
+    "agents.installRuntime": {
+      "key": "agentsInstallRuntime",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "runtime": {
+            "const": "codex",
+            "type": "string"
+          }
+        },
+        "required": ["runtime"],
+        "type": "object"
+      }
+    },
+    "agents.list": {
+      "key": "agentsList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      },
+                      {
+                        "const": "builtin",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "agents.runtimeStatus": {
+      "key": "agentsRuntimeStatus",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "runtime": {
+            "const": "codex",
+            "type": "string"
+          }
+        },
+        "required": ["runtime"],
+        "type": "object"
+      }
+    },
+    "agents.write": {
+      "key": "agentsWrite",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "acp": {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "items": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "command": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "cwd": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "env": {
+                "maxProperties": 64,
+                "patternProperties": {
+                  "^.*$": {
+                    "maxLength": 4096,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "mcpServers": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "headers": {
+                          "maxProperties": 64,
+                          "patternProperties": {
+                            "^.*$": {
+                              "maxLength": 4096,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "pattern": "^[a-zA-Z0-9_-]+$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "http",
+                          "type": "string"
+                        },
+                        "url": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "name", "url"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "headers": {
+                          "maxProperties": 64,
+                          "patternProperties": {
+                            "^.*$": {
+                              "maxLength": 4096,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "pattern": "^[a-zA-Z0-9_-]+$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "sse",
+                          "type": "string"
+                        },
+                        "url": {
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["type", "name", "url"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "args": {
+                          "items": {
+                            "maxLength": 4096,
+                            "type": "string"
+                          },
+                          "maxItems": 64,
+                          "type": "array"
+                        },
+                        "command": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "env": {
+                          "maxProperties": 64,
+                          "patternProperties": {
+                            "^.*$": {
+                              "maxLength": 4096,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "pattern": "^[a-zA-Z0-9_-]+$",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["name", "command"],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "model": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "permissions": {
+                "anyOf": [
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "workspace-write",
+                    "type": "string"
+                  },
+                  {
+                    "const": "danger-full-access",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["command"],
+            "type": "object"
+          },
+          "agentType": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "codex": {
+            "additionalProperties": false,
+            "properties": {
+              "approvalPolicy": {
+                "anyOf": [
+                  {
+                    "const": "untrusted",
+                    "type": "string"
+                  },
+                  {
+                    "const": "on-failure",
+                    "type": "string"
+                  },
+                  {
+                    "const": "on-request",
+                    "type": "string"
+                  },
+                  {
+                    "const": "never",
+                    "type": "string"
+                  }
+                ]
+              },
+              "cwd": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "model": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "workspace-write",
+                    "type": "string"
+                  },
+                  {
+                    "const": "danger-full-access",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "cwd": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "maxTurns": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "permissionMode": {
+            "anyOf": [
+              {
+                "const": "auto",
+                "type": "string"
+              },
+              {
+                "const": "default",
+                "type": "string"
+              },
+              {
+                "const": "acceptEdits",
+                "type": "string"
+              },
+              {
+                "const": "plan",
+                "type": "string"
+              },
+              {
+                "const": "dontAsk",
+                "type": "string"
+              },
+              {
+                "const": "bypassPermissions",
+                "type": "string"
+              },
+              {
+                "const": "inherit",
+                "type": "string"
+              }
+            ]
+          },
+          "previousAgentType": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "previousLayer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "const": "standard",
+                "type": "string"
+              },
+              {
+                "const": "claude-code",
+                "type": "string"
+              },
+              {
+                "const": "codex",
+                "type": "string"
+              },
+              {
+                "const": "acp",
+                "type": "string"
+              }
+            ]
+          },
+          "systemPrompt": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "timeoutMinutes": {
+            "maximum": 600,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tools": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "whenToUse": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "agentType", "description", "maxTurns", "systemPrompt"],
+        "type": "object"
+      }
+    },
+    "artifact.inspect": {
+      "key": "artifactInspect",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "artifactId": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "artifactId"],
+        "type": "object"
+      }
+    },
+    "artifact.read": {
+      "key": "artifactRead",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "artifactId": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "offset": {
+            "maximum": 67108864,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "artifactId", "offset"],
+        "type": "object"
+      }
+    },
+    "attachment.stage": {
+      "key": "attachmentStage",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "workspace": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["workspace", "path"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "type": "string"
+              },
+              "mimeType": {
+                "maxLength": 255,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workspace": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["workspace", "name", "data"],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "botChannels.deleteBinding": {
+      "key": "botChannelsDeleteBinding",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "bindingId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["bindingId"],
+        "type": "object"
+      }
+    },
+    "botChannels.listBindings": {
+      "key": "botChannelsListBindings",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "anyOf": [
+          {
+            "properties": {
+              "channelId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "type": "undefined"
+          }
+        ]
+      }
+    },
+    "botChannels.setBinding": {
+      "key": "botChannelsSetBinding",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "allowGroupChats": {
+            "type": "boolean"
+          },
+          "allowedPeerIds": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "chatId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "properties": {
+                  "botId": {
+                    "minLength": 1,
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "bot",
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "botId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "groupId": {
+                    "minLength": 1,
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "group",
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "groupId"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": ["channelId", "target"],
+        "type": "object"
+      }
+    },
+    "botGroups.abort": {
+      "key": "botGroupsAbort",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": ["groupId"],
+        "type": "object"
+      }
+    },
+    "botGroups.create": {
+      "key": "botGroupsCreate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "allowExternalWrites": {
+            "type": "boolean"
+          },
+          "avatar": {
+            "maxLength": 262144,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "memberBotIds": {
+            "items": {
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "relayLimit": {
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["name", "memberBotIds"],
+        "type": "object"
+      }
+    },
+    "botGroups.delete": {
+      "key": "botGroupsDelete",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": ["groupId"],
+        "type": "object"
+      }
+    },
+    "botGroups.get": {
+      "key": "botGroupsGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": ["groupId"],
+        "type": "object"
+      }
+    },
+    "botGroups.history": {
+      "key": "botGroupsHistory",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "beforeMsgId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": ["groupId"],
+        "type": "object"
+      }
+    },
+    "botGroups.list": {
+      "key": "botGroupsList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "type": "undefined"
+      }
+    },
+    "botGroups.send": {
+      "key": "botGroupsSend",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "quotes": {
+            "items": {
+              "properties": {
+                "messageId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "const": "user",
+                      "type": "string"
+                    },
+                    {
+                      "const": "assistant",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["text"],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": ["groupId", "text"],
+        "type": "object"
+      }
+    },
+    "botGroups.update": {
+      "key": "botGroupsUpdate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "allowExternalWrites": {
+            "type": "boolean"
+          },
+          "autoRelayPaused": {
+            "type": "boolean"
+          },
+          "avatar": {
+            "anyOf": [
+              {
+                "maxLength": 262144,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "groupId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "memberBotIds": {
+            "items": {
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "relayLimit": {
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["groupId"],
+        "type": "object"
+      }
+    },
+    "botTemplates.delete": {
+      "key": "botTemplatesDelete",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "templateId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": ["templateId"],
+        "type": "object"
+      }
+    },
+    "botTemplates.importDir": {
+      "key": "botTemplatesImportDir",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "dirPath": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["dirPath"],
+        "type": "object"
+      }
+    },
+    "botTemplates.list": {
+      "key": "botTemplatesList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "type": "undefined"
+      }
+    },
+    "botTemplates.saveFromBot": {
+      "key": "botTemplatesSaveFromBot",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["botId"],
+        "type": "object"
+      }
+    },
+    "bots.create": {
+      "key": "botsCreate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "agentsMd": {
+            "type": "string"
+          },
+          "avatar": {
+            "anyOf": [
+              {
+                "maxLength": 8,
+                "type": "string"
+              },
+              {
+                "maxLength": 64,
+                "pattern": "^morph:[a-z][a-z0-9-]{0,23}:[a-z][a-z0-9-]{0,23}$",
+                "type": "string"
+              },
+              {
+                "maxLength": 262144,
+                "pattern": "^data:image/(png|jpeg|jpg|webp|gif);base64,",
+                "type": "string"
+              }
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "handle": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "inheritGlobalInstructions": {
+            "type": "boolean"
+          },
+          "inheritGlobalMemory": {
+            "type": "boolean"
+          },
+          "model": {
+            "properties": {
+              "modelId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "provider": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["provider", "modelId"],
+            "type": "object"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "skipDefaultJobs": {
+            "type": "boolean"
+          },
+          "templateId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "thinkingLevel": {
+            "anyOf": [
+              {
+                "const": "off",
+                "type": "string"
+              },
+              {
+                "const": "minimal",
+                "type": "string"
+              },
+              {
+                "const": "low",
+                "type": "string"
+              },
+              {
+                "const": "medium",
+                "type": "string"
+              },
+              {
+                "const": "high",
+                "type": "string"
+              },
+              {
+                "const": "xhigh",
+                "type": "string"
+              },
+              {
+                "const": "max",
+                "type": "string"
+              }
+            ]
+          },
+          "toolsPolicy": {
+            "properties": {
+              "channels": {
+                "properties": {
+                  "allowedChannels": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "allowedRoutes": {
+                    "items": {
+                      "properties": {
+                        "channelId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "chatId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "peerId": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["channelId", "peerId", "chatId"],
+                      "type": "object"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "deny",
+                        "type": "string"
+                      },
+                      {
+                        "const": "allowlist",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["mode"],
+                "type": "object"
+              },
+              "fsTools": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "shell": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "subagents": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "unattendedPolicy": {
+                "anyOf": [
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "queue-approval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow-scoped",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": ["name"],
+        "type": "object"
+      }
+    },
+    "bots.delete": {
+      "key": "botsDelete",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "purge": {
+            "type": "boolean"
+          }
+        },
+        "required": ["botId"],
+        "type": "object"
+      }
+    },
+    "bots.get": {
+      "key": "botsGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": ["botId"],
+        "type": "object"
+      }
+    },
+    "bots.list": {
+      "key": "botsList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "anyOf": [
+          {
+            "properties": {
+              "includeArchived": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "type": "undefined"
+          }
+        ]
+      }
+    },
+    "bots.onboard": {
+      "key": "botsOnboard",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": ["botId"],
+        "type": "object"
+      }
+    },
+    "bots.update": {
+      "key": "botsUpdate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "agentsMd": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "avatar": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "maxLength": 8,
+                    "type": "string"
+                  },
+                  {
+                    "maxLength": 64,
+                    "pattern": "^morph:[a-z][a-z0-9-]{0,23}:[a-z][a-z0-9-]{0,23}$",
+                    "type": "string"
+                  },
+                  {
+                    "maxLength": 262144,
+                    "pattern": "^data:image/(png|jpeg|jpg|webp|gif);base64,",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "botId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "defaultDmSessionId": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "handle": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "inheritGlobalInstructions": {
+            "type": "boolean"
+          },
+          "inheritGlobalMemory": {
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "properties": {
+                  "modelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "provider": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["provider", "modelId"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "peerDmSessionId": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thinkingLevel": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "const": "off",
+                    "type": "string"
+                  },
+                  {
+                    "const": "minimal",
+                    "type": "string"
+                  },
+                  {
+                    "const": "low",
+                    "type": "string"
+                  },
+                  {
+                    "const": "medium",
+                    "type": "string"
+                  },
+                  {
+                    "const": "high",
+                    "type": "string"
+                  },
+                  {
+                    "const": "xhigh",
+                    "type": "string"
+                  },
+                  {
+                    "const": "max",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toolsPolicy": {
+            "properties": {
+              "channels": {
+                "properties": {
+                  "allowedChannels": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "allowedRoutes": {
+                    "items": {
+                      "properties": {
+                        "channelId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "chatId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "peerId": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["channelId", "peerId", "chatId"],
+                      "type": "object"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "deny",
+                        "type": "string"
+                      },
+                      {
+                        "const": "allowlist",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["mode"],
+                "type": "object"
+              },
+              "fsTools": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "shell": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "subagents": {
+                "anyOf": [
+                  {
+                    "const": "deny",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow",
+                    "type": "string"
+                  }
+                ]
+              },
+              "unattendedPolicy": {
+                "anyOf": [
+                  {
+                    "const": "read-only",
+                    "type": "string"
+                  },
+                  {
+                    "const": "queue-approval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "allow-scoped",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": ["botId"],
+        "type": "object"
+      }
+    },
+    "channels.bind": {
+      "key": "channelsBind",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "creds": {
+            "patternProperties": {
+              "^.*$": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "channels.create": {
+      "key": "channelsCreate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["name"],
+        "type": "object"
+      }
+    },
+    "channels.installSdk": {
+      "key": "channelsInstallSdk",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "channels.list": {
+      "key": "channelsList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "type": "undefined"
+      }
+    },
+    "channels.listConversations": {
+      "key": "channelsListConversations",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "channels.retry": {
+      "key": "channelsRetry",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "channels.setArtifactDelivery": {
+      "key": "channelsSetArtifactDelivery",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": ["channelId", "enabled"],
+        "type": "object"
+      }
+    },
+    "channels.submitVerifyCode": {
+      "key": "channelsSubmitVerifyCode",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["requestId", "code"],
+        "type": "object"
+      }
+    },
+    "channels.unbind": {
+      "key": "channelsUnbind",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "checkpoints.list": {
+      "key": "checkpointsList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "checkpoints.restore": {
+      "key": "checkpointsRestore",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "checkpointId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "checkpointId"],
+        "type": "object"
+      }
+    },
+    "commandPermission.resolve": {
+      "key": "commandPermissionResolve",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "const": "once",
+                "type": "string"
+              },
+              {
+                "const": "session",
+                "type": "string"
+              },
+              {
+                "const": "global",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "requestId", "approved", "scope"],
+        "type": "object"
+      }
+    },
+    "config.patch": {
+      "key": "configPatch",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "patch": {
+            "additionalProperties": true,
+            "properties": {},
+            "type": "object"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "toolCallId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "toolCallId", "patch"],
+        "type": "object"
+      }
+    },
+    "extensions.configGet": {
+      "key": "extensionsConfigGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["name"],
+        "type": "object"
+      }
+    },
+    "extensions.configUpdate": {
+      "key": "extensionsConfigUpdate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "unset": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "values": {
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": ["name", "values"],
+        "type": "object"
+      }
+    },
+    "extensions.status": {
+      "key": "extensionsStatus",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "anyOf": [
+          {
+            "type": "undefined"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "workspace": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "git.init": {
+      "key": "gitInit",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "git.inspect": {
+      "key": "gitInspect",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "includeStats": {
+            "type": "boolean"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "imPolicy.clearChatOverride": {
+      "key": "imPolicyClearChatOverride",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "chatId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "chatKey": {
+            "minLength": 1,
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "peerId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "imPolicy.get": {
+      "key": "imPolicyGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "chatId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "peerId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId"],
+        "type": "object"
+      }
+    },
+    "imPolicy.setChannelDefault": {
+      "key": "imPolicySetChannelDefault",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "patch": {
+            "properties": {
+              "commands": {
+                "properties": {
+                  "allow": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "deny": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "auto",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ask",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "executionDir": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "mode": {
+                        "anyOf": [
+                          {
+                            "const": "shared",
+                            "type": "string"
+                          },
+                          {
+                            "const": "per-chat",
+                            "type": "string"
+                          },
+                          {
+                            "const": "custom",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["mode"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "memory": {
+                "properties": {
+                  "inheritManagedGlobal": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "network": {
+                        "anyOf": [
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          },
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "requireSandbox": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tools": {
+                "properties": {
+                  "fsTools": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "const": "read-only",
+                            "type": "string"
+                          },
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shell": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": ["channelId", "patch"],
+        "type": "object"
+      }
+    },
+    "imPolicy.setChatOverride": {
+      "key": "imPolicySetChatOverride",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "channelId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "chatId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "patch": {
+            "properties": {
+              "commands": {
+                "properties": {
+                  "allow": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "deny": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "auto",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ask",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "executionDir": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "mode": {
+                        "anyOf": [
+                          {
+                            "const": "shared",
+                            "type": "string"
+                          },
+                          {
+                            "const": "per-chat",
+                            "type": "string"
+                          },
+                          {
+                            "const": "custom",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["mode"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "memory": {
+                "properties": {
+                  "inheritManagedGlobal": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "network": {
+                        "anyOf": [
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          },
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "requireSandbox": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tools": {
+                "properties": {
+                  "fsTools": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "const": "read-only",
+                            "type": "string"
+                          },
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shell": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "deny",
+                            "type": "string"
+                          },
+                          {
+                            "const": "allow",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "peerId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["channelId", "peerId", "chatId", "patch"],
+        "type": "object"
+      }
+    },
+    "initialize": {
+      "key": "initialize",
+      "scope": "process",
+      "routeParam": null,
+      "params": {}
+    },
+    "jobs.create": {
+      "key": "jobsCreate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "job": {
+            "properties": {
+              "args": {
+                "patternProperties": {
+                  "^.*$": {}
+                },
+                "type": "object"
+              },
+              "builtin": {
+                "type": "boolean"
+              },
+              "channelId": {
+                "type": "string"
+              },
+              "command": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "consecutive_failures": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "disabled_reason": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "generation": {
+                "type": "string"
+              },
+              "history": {
+                "items": {
+                  "properties": {
+                    "ended_at": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "started_at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "const": "running",
+                          "type": "string"
+                        },
+                        {
+                          "const": "ok",
+                          "type": "string"
+                        },
+                        {
+                          "const": "err",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "workId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["started_at", "status"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "last_run_at": {
+                "type": "string"
+              },
+              "max_consecutive_failures": {
+                "description": "Circuit breaker: disable the job after this many CONSECUTIVE failed fires (any success resets the count). Omit to use the default of 5; set 0 to disable the breaker. Guards against a job whose command is permanently broken retrying on schedule forever.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "max_runs": {
+                "description": "Cap on SUCCESSFUL runs, after which the job disables itself (the record and its history are kept, so you can still read the result). Omit for an unlimited recurring job. Use `max_runs: 1` for a one-shot task — that is the correct way to ask for \"run this once, now\": create it, call jobsRunNow (the jobs.runNow RPC), and it retires itself. Do NOT fake a one-shot with a long interval you intend to delete later; a forgotten delete keeps firing forever. Failed fires do not count toward this cap, so a run that errors is retried on schedule.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "next_run_at": {
+                "type": "string"
+              },
+              "peerId": {
+                "type": "string"
+              },
+              "pinnedSessionId": {
+                "type": "string"
+              },
+              "run_count": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "run_on_startup": {
+                "type": "boolean"
+              },
+              "schedule": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "expr": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "cron",
+                        "type": "string"
+                      },
+                      "tz": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind", "expr"],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "kind": {
+                        "const": "interval",
+                        "type": "string"
+                      },
+                      "ms": {
+                        "maximum": 2147483647,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["kind", "ms"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "sessionStrategy": {
+                "anyOf": [
+                  {
+                    "const": "new",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reuse",
+                    "type": "string"
+                  },
+                  {
+                    "const": "pin",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["name", "schedule", "command", "args", "enabled", "run_on_startup"],
+            "type": "object"
+          }
+        },
+        "required": ["job"],
+        "type": "object"
+      }
+    },
+    "jobs.delete": {
+      "key": "jobsDelete",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "jobs.get": {
+      "key": "jobsGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "jobs.history": {
+      "key": "jobsHistory",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "jobs.list": {
+      "key": "jobsList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "jobs.runNow": {
+      "key": "jobsRunNow",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "jobs.update": {
+      "key": "jobsUpdate",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "properties": {
+                  "channelId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "chatId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "im",
+                    "type": "string"
+                  },
+                  "peerId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "channelId", "peerId", "chatId"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "ide",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["kind", "workspace"],
+                "type": "object"
+              }
+            ]
+          },
+          "job": {
+            "properties": {
+              "args": {
+                "patternProperties": {
+                  "^.*$": {}
+                },
+                "type": "object"
+              },
+              "builtin": {
+                "type": "boolean"
+              },
+              "channelId": {
+                "type": "string"
+              },
+              "command": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "consecutive_failures": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "disabled_reason": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "generation": {
+                "type": "string"
+              },
+              "history": {
+                "items": {
+                  "properties": {
+                    "ended_at": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "started_at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "const": "running",
+                          "type": "string"
+                        },
+                        {
+                          "const": "ok",
+                          "type": "string"
+                        },
+                        {
+                          "const": "err",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "workId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["started_at", "status"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "type": "string"
+              },
+              "last_run_at": {
+                "type": "string"
+              },
+              "max_consecutive_failures": {
+                "description": "Circuit breaker: disable the job after this many CONSECUTIVE failed fires (any success resets the count). Omit to use the default of 5; set 0 to disable the breaker. Guards against a job whose command is permanently broken retrying on schedule forever.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "max_runs": {
+                "description": "Cap on SUCCESSFUL runs, after which the job disables itself (the record and its history are kept, so you can still read the result). Omit for an unlimited recurring job. Use `max_runs: 1` for a one-shot task — that is the correct way to ask for \"run this once, now\": create it, call jobsRunNow (the jobs.runNow RPC), and it retires itself. Do NOT fake a one-shot with a long interval you intend to delete later; a forgotten delete keeps firing forever. Failed fires do not count toward this cap, so a run that errors is retried on schedule.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "next_run_at": {
+                "type": "string"
+              },
+              "peerId": {
+                "type": "string"
+              },
+              "pinnedSessionId": {
+                "type": "string"
+              },
+              "run_count": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "run_on_startup": {
+                "type": "boolean"
+              },
+              "schedule": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "expr": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "cron",
+                        "type": "string"
+                      },
+                      "tz": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind", "expr"],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "kind": {
+                        "const": "interval",
+                        "type": "string"
+                      },
+                      "ms": {
+                        "maximum": 2147483647,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": ["kind", "ms"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "sessionStrategy": {
+                "anyOf": [
+                  {
+                    "const": "new",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reuse",
+                    "type": "string"
+                  },
+                  {
+                    "const": "pin",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["name", "schedule", "command", "args", "enabled", "run_on_startup", "id"],
+            "type": "object"
+          }
+        },
+        "required": ["job"],
+        "type": "object"
+      }
+    },
+    "mcp.createConfig": {
+      "key": "mcpCreateConfig",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "config": {
+            "properties": {
+              "alwaysLoaded": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "command": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "env": {
+                "patternProperties": {
+                  "^.*$": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "headers": {
+                "patternProperties": {
+                  "^.*$": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "integer"
+              },
+              "transport": {
+                "enum": ["stdio", "http", "sse"]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "transport"],
+            "type": "object"
+          }
+        },
+        "required": ["config"],
+        "type": "object"
+      }
+    },
+    "mcp.deleteConfig": {
+      "key": "mcpDeleteConfig",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "mcp.getConfig": {
+      "key": "mcpGetConfig",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "type": "object"
+      }
+    },
+    "mcp.listServers": {
+      "key": "mcpListServers",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "forceProbe": {
+            "type": "boolean"
+          },
+          "ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "mcp.updateConfig": {
+      "key": "mcpUpdateConfig",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          },
+          "patch": {
+            "properties": {
+              "alwaysLoaded": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "command": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "env": {
+                "patternProperties": {
+                  "^.*$": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "headers": {
+                "patternProperties": {
+                  "^.*$": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "integer"
+              },
+              "transport": {
+                "enum": ["stdio", "http", "sse"]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": ["id", "patch"],
+        "type": "object"
+      }
+    },
+    "memory.deleteTopic": {
+      "key": "memoryDeleteTopic",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "expectedContent": {
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "memoryLayer": {
+            "anyOf": [
+              {
+                "const": "current",
+                "type": "string"
+              },
+              {
+                "const": "workspace",
+                "type": "string"
+              },
+              {
+                "const": "managed-global",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "id"],
+        "type": "object"
+      }
+    },
+    "memory.dreamApply": {
+      "key": "memoryDreamApply",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "previewId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "previewId"],
+        "type": "object"
+      }
+    },
+    "memory.dreamDiscard": {
+      "key": "memoryDreamDiscard",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "memory.dreamRun": {
+      "key": "memoryDreamRun",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "memory.dreamUndo": {
+      "key": "memoryDreamUndo",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "reportId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "reportId"],
+        "type": "object"
+      }
+    },
+    "memory.list": {
+      "key": "memoryList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "memory.read": {
+      "key": "memoryRead",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "memoryLayer": {
+            "anyOf": [
+              {
+                "const": "current",
+                "type": "string"
+              },
+              {
+                "const": "workspace",
+                "type": "string"
+              },
+              {
+                "const": "managed-global",
+                "type": "string"
+              }
+            ]
+          },
+          "sourceId": {
+            "maxLength": 16,
+            "minLength": 16,
+            "pattern": "^[0-9a-f]{16}$",
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "memoryLayer", "sourceId", "id"],
+        "type": "object"
+      }
+    },
+    "memory.restoreTopic": {
+      "key": "memoryRestoreTopic",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "id"],
+        "type": "object"
+      }
+    },
+    "memory.upsert": {
+      "key": "memoryUpsert",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "const": "add",
+                "type": "string"
+              },
+              {
+                "const": "replace",
+                "type": "string"
+              },
+              {
+                "const": "remove",
+                "type": "string"
+              }
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "description": {
+            "description": "One line stating what this memory is about, used to judge relevance in later sessions. Defaults to `name`.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "explicitlyRequested": {
+            "description": "Set true only when the user directly asked to remember this. Set false for proactive background writes.",
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Short human-readable title for this memory. Not a sentence.",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "const": "user",
+                "type": "string"
+              },
+              {
+                "const": "feedback",
+                "type": "string"
+              },
+              {
+                "const": "project",
+                "type": "string"
+              },
+              {
+                "const": "reference",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "action", "id"],
+        "type": "object"
+      }
+    },
+    "memory.write": {
+      "key": "memoryWrite",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "baseHash": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "content", "baseHash"],
+        "type": "object"
+      }
+    },
+    "providers.list": {
+      "key": "providersList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "providers.listModels": {
+      "key": "providersListModels",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "anyOf": [
+          {
+            "properties": {
+              "providerId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["providerId"],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "api": {
+                "enum": ["chatcomplete", "response", "anthropic"]
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["baseUrl", "api", "apiKey"],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "providers.revealKey": {
+      "key": "providersRevealKey",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "providerId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "providerId"],
+        "type": "object"
+      }
+    },
+    "providers.testConnection": {
+      "key": "providersTestConnection",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "anyOf": [
+          {
+            "properties": {
+              "apiKey": {
+                "type": "string"
+              },
+              "modelId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "providerId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["providerId", "modelId"],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "api": {
+                "enum": ["chatcomplete", "response", "anthropic"]
+              },
+              "apiKey": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "modelId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["baseUrl", "api", "apiKey", "modelId"],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "session.abort": {
+      "key": "sessionAbort",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.attach": {
+      "key": "sessionAttach",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "ephemeralMcpServers": {
+            "items": {
+              "properties": {
+                "alwaysLoaded": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "args": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "command": {
+                  "type": "string"
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "env": {
+                  "patternProperties": {
+                    "^.*$": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "headers": {
+                  "patternProperties": {
+                    "^.*$": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "id": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timeoutMs": {
+                  "type": "number"
+                },
+                "transport": {
+                  "anyOf": [
+                    {
+                      "const": "stdio",
+                      "type": "string"
+                    },
+                    {
+                      "const": "http",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sse",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "transport"],
+              "type": "object"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "thinkingLevel": {
+            "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.cancelQueued": {
+      "key": "sessionCancelQueued",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "entryId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "entryId"],
+        "type": "object"
+      }
+    },
+    "session.compact": {
+      "key": "sessionCompact",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "customInstructions": {
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.contextInfo": {
+      "key": "sessionContextInfo",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.create": {
+      "key": "sessionCreate",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "ephemeralMcpServers": {
+            "items": {
+              "properties": {
+                "alwaysLoaded": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "args": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "command": {
+                  "type": "string"
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "env": {
+                  "patternProperties": {
+                    "^.*$": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "headers": {
+                  "patternProperties": {
+                    "^.*$": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "id": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timeoutMs": {
+                  "type": "number"
+                },
+                "transport": {
+                  "anyOf": [
+                    {
+                      "const": "stdio",
+                      "type": "string"
+                    },
+                    {
+                      "const": "http",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sse",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "transport"],
+              "type": "object"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "imRouting": {
+            "properties": {
+              "channelId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "chatId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "peerId": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["channelId", "peerId", "chatId"],
+            "type": "object"
+          },
+          "initialAttachments": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "initialImages": {
+            "items": {
+              "properties": {
+                "data": {
+                  "maxLength": 11184812,
+                  "type": "string"
+                },
+                "mimeType": {
+                  "anyOf": [
+                    {
+                      "const": "image/png",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/jpeg",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/gif",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/webp",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "image",
+                  "type": "string"
+                }
+              },
+              "required": ["type", "data", "mimeType"],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "initialPrompt": {
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "thinkingLevel": {
+            "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "session.delete": {
+      "key": "sessionDelete",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.detach": {
+      "key": "sessionDetach",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.events.get": {
+      "key": "sessionEventsGet",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "afterSeq": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "afterSeq"],
+        "type": "object"
+      }
+    },
+    "session.exitPlan": {
+      "key": "sessionExitPlan",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.followUp": {
+      "key": "sessionFollowUp",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "properties": {
+                "data": {
+                  "maxLength": 11184812,
+                  "type": "string"
+                },
+                "mimeType": {
+                  "anyOf": [
+                    {
+                      "const": "image/png",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/jpeg",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/gif",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/webp",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "image",
+                  "type": "string"
+                }
+              },
+              "required": ["type", "data", "mimeType"],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "quotes": {
+            "items": {
+              "properties": {
+                "messageId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "const": "user",
+                      "type": "string"
+                    },
+                    {
+                      "const": "assistant",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["text"],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "text"],
+        "type": "object"
+      }
+    },
+    "session.fork": {
+      "key": "sessionFork",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "entryId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "const": "at",
+                "type": "string"
+              },
+              {
+                "const": "before",
+                "type": "string"
+              }
+            ]
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "entryId"],
+        "type": "object"
+      }
+    },
+    "session.history": {
+      "key": "sessionHistory",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.interruptAndSendQueued": {
+      "key": "sessionInterruptAndSendQueued",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "entryIds": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "entryIds"],
+        "type": "object"
+      }
+    },
+    "session.list": {
+      "key": "sessionList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "cursor": {
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": ["updatedAt", "id"],
+            "type": "object"
+          },
+          "full": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "query": {
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "session.listModels": {
+      "key": "sessionListModels",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "provider": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "session.planState.get": {
+      "key": "sessionPlanStateGet",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.prompt": {
+      "key": "sessionPrompt",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "properties": {
+                "data": {
+                  "maxLength": 11184812,
+                  "type": "string"
+                },
+                "mimeType": {
+                  "anyOf": [
+                    {
+                      "const": "image/png",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/jpeg",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/gif",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/webp",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "image",
+                  "type": "string"
+                }
+              },
+              "required": ["type", "data", "mimeType"],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "model": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              }
+            },
+            "required": ["provider", "id"],
+            "type": "object"
+          },
+          "quotes": {
+            "items": {
+              "properties": {
+                "messageId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "const": "user",
+                      "type": "string"
+                    },
+                    {
+                      "const": "assistant",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["text"],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "text"],
+        "type": "object"
+      }
+    },
+    "session.rename": {
+      "key": "sessionRename",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "name"],
+        "type": "object"
+      }
+    },
+    "session.setModel": {
+      "key": "sessionSetModel",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "modelId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "provider", "modelId"],
+        "type": "object"
+      }
+    },
+    "session.setThinkingLevel": {
+      "key": "sessionSetThinkingLevel",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "level": {
+            "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "level"],
+        "type": "object"
+      }
+    },
+    "session.snapshot.get": {
+      "key": "sessionSnapshotGet",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "session.steer": {
+      "key": "sessionSteer",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "properties": {
+                "data": {
+                  "maxLength": 11184812,
+                  "type": "string"
+                },
+                "mimeType": {
+                  "anyOf": [
+                    {
+                      "const": "image/png",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/jpeg",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/gif",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/webp",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "image",
+                  "type": "string"
+                }
+              },
+              "required": ["type", "data", "mimeType"],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "quotes": {
+            "items": {
+              "properties": {
+                "messageId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "const": "user",
+                      "type": "string"
+                    },
+                    {
+                      "const": "assistant",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["text"],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "uiLocale": {
+            "anyOf": [
+              {
+                "const": "zh",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "text"],
+        "type": "object"
+      }
+    },
+    "session.submitAnswers": {
+      "key": "sessionSubmitAnswers",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "answers": {
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "freeText": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "toolCallId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "toolName": {
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "toolCallId", "answers"],
+        "type": "object"
+      }
+    },
+    "session.taskHistory.get": {
+      "key": "sessionTaskHistoryGet",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "listId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId", "listId"],
+        "type": "object"
+      }
+    },
+    "session.tasks.get": {
+      "key": "sessionTasksGet",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "sessionId"],
+        "type": "object"
+      }
+    },
+    "settings.get": {
+      "key": "settingsGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "type": "undefined"
+      }
+    },
+    "settings.write": {
+      "key": "settingsWrite",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "global": {
+            "additionalProperties": true,
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "skills.content": {
+      "key": "skillContent",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "filePath": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      },
+                      {
+                        "const": "builtin",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "filePath"],
+        "type": "object"
+      }
+    },
+    "skills.delete": {
+      "key": "skillsDelete",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "name"],
+        "type": "object"
+      }
+    },
+    "skills.list": {
+      "key": "skillsList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      },
+                      {
+                        "const": "builtin",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "skills.write": {
+      "key": "skillsWrite",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "allowedTools": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "body": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "inlineOnly": {
+            "type": "boolean"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "associatedDir": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "layer": {
+                    "const": "associated",
+                    "type": "string"
+                  }
+                },
+                "required": ["layer", "associatedDir"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "const": "global",
+                        "type": "string"
+                      },
+                      {
+                        "const": "workspace",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": ["layer"],
+                "type": "object"
+              }
+            ]
+          },
+          "model": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "type": "string"
+          },
+          "runAs": {
+            "anyOf": [
+              {
+                "const": "inline",
+                "type": "string"
+              },
+              {
+                "const": "subagent",
+                "type": "string"
+              }
+            ]
+          },
+          "whenToUse": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "name", "description", "body"],
+        "type": "object"
+      }
+    },
+    "subagent.abort": {
+      "key": "subagentAbort",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "subSessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "subSessionId"],
+        "type": "object"
+      }
+    },
+    "tools.list": {
+      "key": "toolsList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "work.cancel": {
+      "key": "workCancel",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "attemptId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": ["workId", "attemptId"],
+        "type": "object"
+      }
+    },
+    "work.delete": {
+      "key": "workDelete",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "workId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": ["workId"],
+        "type": "object"
+      }
+    },
+    "work.get": {
+      "key": "workGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "workId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": ["workId"],
+        "type": "object"
+      }
+    },
+    "work.list": {
+      "key": "workList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "before": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "jobId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "work.queueCancel": {
+      "key": "workQueueCancel",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "queueId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^q-[a-f0-9]{32}$",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["queueId", "revision"],
+        "type": "object"
+      }
+    },
+    "work.retryDelivery": {
+      "key": "workRetryDelivery",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "workId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": ["workId"],
+        "type": "object"
+      }
+    },
+    "workspace.associations.get": {
+      "key": "workspaceAssociationsGet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "key": {
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "const": "workspace",
+                    "type": "string"
+                  },
+                  {
+                    "const": "peer",
+                    "type": "string"
+                  },
+                  {
+                    "const": "channel",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["scope", "id"],
+            "type": "object"
+          }
+        },
+        "required": ["key"],
+        "type": "object"
+      }
+    },
+    "workspace.associations.resolve": {
+      "key": "workspaceAssociationsResolve",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "workspace.associations.set": {
+      "key": "workspaceAssociationsSet",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "entries": {
+            "items": {
+              "properties": {
+                "grants": {
+                  "properties": {
+                    "agents": {
+                      "type": "boolean"
+                    },
+                    "skills": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "path": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["path"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "key": {
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "const": "workspace",
+                    "type": "string"
+                  },
+                  {
+                    "const": "peer",
+                    "type": "string"
+                  },
+                  {
+                    "const": "channel",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "required": ["scope", "id"],
+            "type": "object"
+          }
+        },
+        "required": ["key", "entries"],
+        "type": "object"
+      }
+    },
+    "workspace.cleanup": {
+      "key": "workspaceCleanup",
+      "scope": "workspace",
+      "routeParam": "cwd",
+      "params": {
+        "properties": {
+          "cwd": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["cwd"],
+        "type": "object"
+      }
+    },
+    "workspace.cleanupPreview": {
+      "key": "workspaceCleanupPreview",
+      "scope": "workspace",
+      "routeParam": "cwd",
+      "params": {
+        "properties": {
+          "cwd": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["cwd"],
+        "type": "object"
+      }
+    },
+    "workspace.dispose": {
+      "key": "workspaceDispose",
+      "scope": "workspace",
+      "routeParam": "cwd",
+      "params": {
+        "properties": {
+          "cwd": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["cwd"],
+        "type": "object"
+      }
+    },
+    "workspace.ensure": {
+      "key": "workspaceEnsure",
+      "scope": "workspace",
+      "routeParam": "cwd",
+      "params": {
+        "properties": {
+          "cwd": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["cwd"],
+        "type": "object"
+      }
+    },
+    "workspace.list": {
+      "key": "workspaceList",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "type": "undefined"
+      }
+    },
+    "workspace.reportOpened": {
+      "key": "workspaceReportOpened",
+      "scope": "process",
+      "routeParam": null,
+      "params": {
+        "properties": {
+          "roots": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": ["roots"],
+        "type": "object"
+      }
+    },
+    "worktree.cleanup": {
+      "key": "worktreeCleanup",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "maxAgeDays": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxCount": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "worktree.create": {
+      "key": "worktreeCreate",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "const": "head",
+                "type": "string"
+              },
+              {
+                "const": "default",
+                "type": "string"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "name"],
+        "type": "object"
+      }
+    },
+    "worktree.list": {
+      "key": "worktreeList",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace"],
+        "type": "object"
+      }
+    },
+    "worktree.remove": {
+      "key": "worktreeRemove",
+      "scope": "workspace",
+      "routeParam": "workspace",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "forgetMissing": {
+            "type": "boolean"
+          },
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["workspace", "path"],
+        "type": "object"
+      }
+    }
+  },
+  "push": {
+    "botChannels.updated": {
+      "alias": "BotChannelBindingsUpdated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "botGroups.memberStatus": {
+      "alias": "BotGroupMemberStatus",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "botGroups.message": {
+      "alias": "BotGroupMessage",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "botGroups.updated": {
+      "alias": "BotGroupUpdated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "bots.status": {
+      "alias": "BotStatus",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "bots.updated": {
+      "alias": "BotsUpdated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "channels.conversations_changed": {
+      "alias": "ConversationsChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "channels.status_changed": {
+      "alias": "ChannelStatusChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "command_permission.requested": {
+      "alias": "CommandPermissionRequested",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "command_permission.resolved": {
+      "alias": "CommandPermissionResolved",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "im.policy_changed": {
+      "alias": "ImPolicyChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "im.tools_enabled": {
+      "alias": "ImToolsEnabled",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "im.workspaces_invalidated": {
+      "alias": "ImWorkspacesInvalidated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "memory.changed": {
+      "alias": "MemoryChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "models.changed": {
+      "alias": "ModelsChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "plan.state.updated": {
+      "alias": "PlanStateUpdated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.attached": {
+      "alias": "Attached",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.compaction_finished": {
+      "alias": "CompactionFinished",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.compaction_started": {
+      "alias": "CompactionStarted",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.deleted": {
+      "alias": "SessionDeleted",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.error": {
+      "alias": "Error",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.event": {
+      "alias": "Event",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.renamed": {
+      "alias": "SessionRenamed",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.tool_call_end": {
+      "alias": "ToolCallEnd",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.tool_call_start": {
+      "alias": "ToolCallStart",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "session.tool_call_update": {
+      "alias": "ToolCallUpdate",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "subagent.settled": {
+      "alias": "SubagentSettled",
+      "schemaStatus": "declared",
+      "params": {
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "completed",
+                "type": "string"
+              },
+              {
+                "const": "error",
+                "type": "string"
+              },
+              {
+                "const": "aborted",
+                "type": "string"
+              }
+            ]
+          },
+          "parentSessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentToolCallId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "runId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "settledAt": {
+            "type": "number"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "subSessionId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "parentSessionId",
+          "parentToolCallId",
+          "subSessionId",
+          "agentType",
+          "outcome",
+          "startedAt",
+          "settledAt"
+        ],
+        "type": "object"
+      }
+    },
+    "subagent.spawned": {
+      "alias": "SubagentSpawned",
+      "schemaStatus": "declared",
+      "params": {
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentSessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentToolCallId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "runId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "subSessionId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "parentSessionId",
+          "parentToolCallId",
+          "subSessionId",
+          "agentType",
+          "startedAt"
+        ],
+        "type": "object"
+      }
+    },
+    "subagent.started": {
+      "alias": "SubagentStarted",
+      "schemaStatus": "declared",
+      "params": {
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "messageId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentSessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "parentToolCallId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "runId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "subSessionId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "parentSessionId",
+          "parentToolCallId",
+          "subSessionId",
+          "agentType",
+          "runId",
+          "startedAt"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.updated": {
+      "alias": "TasksUpdated",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "work.changed": {
+      "alias": "WorkChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "workspace.associations_changed": {
+      "alias": "WorkspaceAssociationsChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "worktree.changed": {
+      "alias": "WorktreeChanged",
+      "schemaStatus": "undeclared",
+      "params": null
+    },
+    "worktree.handoff": {
+      "alias": "WorktreeHandoff",
+      "schemaStatus": "undeclared",
+      "params": null
+    }
+  }
+}

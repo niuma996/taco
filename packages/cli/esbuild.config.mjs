@@ -8,8 +8,8 @@ await build({
     format: "esm",
     outfile: "dist/taco.mjs",
     minify: true,
-    // `taco acp` loads the bridge through a dynamic import; keeping it
-    // external keeps the ACP SDK and its zod dependency out of the launcher
-    // bundle. It resolves from node_modules at run time.
-    external: ["@taco-ai/acp"],
+    // `taco acp` and `taco protocol schema` load these packages dynamically;
+    // keeping them external keeps the ACP SDK (zod) and typebox out of the
+    // launcher bundle. They resolve from node_modules at run time.
+    external: ["@taco-ai/acp", "@taco-ai/protocol"],
 });

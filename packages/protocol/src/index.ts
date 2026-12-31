@@ -224,6 +224,13 @@ export type {
     GlobalConfigPatch,
     SettingsWriteParams,
 } from "./configPatch.js";
+// Deterministic wire contract JSON Schema exporter.
+export type {
+    ProtocolContractSchema,
+    PushMethodSchemaEntry,
+    RpcMethodSchemaEntry,
+} from "./contractSchema.js";
+export { exportProtocolSchema } from "./contractSchema.js";
 export type {
     ChannelSdkMissingData,
     ErrorCode,

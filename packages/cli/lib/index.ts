@@ -18,6 +18,7 @@
 
 import { parseArgs } from "node:util";
 import { installCommand } from "./install.ts";
+import { protocolSchemaCommand } from "./protocol.ts";
 import { ForeignDaemonError, startCommand } from "./start.ts";
 import { statusCommand } from "./status.ts";
 import { stopCommand } from "./stop.ts";
@@ -36,6 +37,7 @@ Usage:
   taco upgrade              Fetch latest sidecar, stage it, write upgrade marker.
   taco upgrade --apply      Atomic swap of staged bundle into the live install.
   taco acp                  Serve an ACP client (Zed, JetBrains, ...) over stdio.
+  taco protocol schema      Print the sidecar wire contract JSON Schema (--output <file>).
   taco help                 Show this message.
 
 Environment:
@@ -46,7 +48,7 @@ Environment:
 
 interface CliArgs {
     positionals: string[];
-    values: { apply?: boolean; help?: boolean };
+    values: { apply?: boolean; help?: boolean; output?: string };
 }
 
 function parseCliArgs(args: string[]): CliArgs {
@@ -57,6 +59,7 @@ function parseCliArgs(args: string[]): CliArgs {
         options: {
             apply: { type: "boolean" },
             help: { type: "boolean", short: "h" },
+            output: { type: "string", short: "o" },
         },
     });
     return { positionals, values };
@@ -85,6 +88,17 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (values.apply && sub !== "upgrade") {
         process.stderr.write(`--apply is only valid for "taco upgrade"\n\n${usage}`);
         return 1;
+    }
+
+    if (values.output !== undefined) {
+        if (sub !== "protocol") {
+            process.stderr.write(`--output is only valid for "taco protocol schema"\n\n${usage}`);
+            return 1;
+        }
+        if (values.output.trim() === "") {
+            process.stderr.write(`--output requires a non-empty file path\n\n${usage}`);
+            return 1;
+        }
     }
 
     switch (sub) {
@@ -117,6 +131,23 @@ export async function run(argv: readonly string[]): Promise<number> {
             // bundle — the launcher must stay small and dependency-free.
             const { runAcpAgent } = await import("@taco-ai/acp");
             await runAcpAgent({ socketPath: socket });
+            return 0;
+        }
+        case "protocol": {
+            const action = positionals[1];
+            if (action !== "schema") {
+                process.stderr.write(
+                    `unknown protocol subcommand: ${action ?? "(missing)"}\n\n${usage}`,
+                );
+                return 1;
+            }
+            if (positionals.length > 2) {
+                process.stderr.write(
+                    `unexpected argument for "taco protocol schema": ${positionals[2]}\n\n${usage}`,
+                );
+                return 1;
+            }
+            await protocolSchemaCommand({ output: values.output });
             return 0;
         }
         case undefined:

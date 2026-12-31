@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@taco-ai/acp": "workspace:*",
+    "@taco-ai/protocol": "workspace:*",
     "@taco-ai/sidecar": "workspace:*"
   },
   "devDependencies": {
