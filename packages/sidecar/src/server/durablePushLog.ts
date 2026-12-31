@@ -152,7 +152,7 @@ export class DurablePushLog {
                 // appends cannot keep a gapped or `firstSeq > lastSeq` tail on disk.
                 const repaired =
                     frames.length > 0 ? `${frames.map((f) => JSON.stringify(f)).join("\n")}\n` : "";
-                await writeTextAtomic(this.pathFor(key), repaired);
+                await writeTextAtomic(this.pathFor(key), repaired, { durable: false });
                 state.disk = undefined;
             }
             return frames.slice(-limit);
@@ -323,7 +323,7 @@ export class DurablePushLog {
                 parseLineSeq,
             );
             const kept = merged.length > 0 ? `${merged.slice(-this.keep).join("\n")}\n` : "";
-            await writeTextAtomic(path, kept);
+            await writeTextAtomic(path, kept, { durable: false });
             state.disk = this.measure(kept);
             return;
         }

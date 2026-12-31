@@ -15,7 +15,7 @@ import {
 import { createLogger } from "../lib/logger.ts";
 import { uuidv7 } from "../runtime/pi/values.ts";
 import type { ServerRpcSurface } from "../runtime/serverRpcSurface.ts";
-import { writeTextAtomic } from "../store/atomicFile.ts";
+import { readWithBackupFallback, writeTextAtomic } from "../store/atomicFile.ts";
 import { SerialChain } from "../store/serial.ts";
 
 const log = createLogger("channel:router");
@@ -58,10 +58,31 @@ export class ConversationRouter extends EventEmitter {
     static async load(tacoHome: string): Promise<ConversationRouter> {
         const router = new ConversationRouter(tacoHome);
         let fileRead = false;
-        try {
-            const raw = await fs.promises.readFile(router.persistPath, "utf8");
-            const data = JSON.parse(raw) as Record<string, RouteEntry>;
-            for (const [k, v] of Object.entries(data)) {
+        const loaded = await readWithBackupFallback(
+            router.persistPath,
+            (raw) => {
+                const parsed: unknown = JSON.parse(raw);
+                if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    throw new Error("routing.json root must be an object");
+                }
+                return parsed as Record<string, RouteEntry>;
+            },
+            {
+                maxBackups: 3,
+                onPrimaryError: (e) => {
+                    // Absent file is handled silently inside readWithBackupFallback;
+                    // corrupt content is worth surfacing.
+                    log.warn(`routing.json unreadable: ${e}`);
+                },
+            },
+        );
+        if (loaded) {
+            if (loaded.recoveredFrom) {
+                log.warn(
+                    `routing.json unreadable; recovered routes from backup ${loaded.recoveredFrom}`,
+                );
+            }
+            for (const [k, v] of Object.entries(loaded.value)) {
                 if (!v || typeof v.sessionId !== "string") continue;
                 // Drop keys that cannot round-trip (e.g. an empty peerId/chatId
                 // written by an earlier bug): keeping them means route() hits a
@@ -75,10 +96,19 @@ export class ConversationRouter extends EventEmitter {
                 router.routes.set(k, v);
             }
             fileRead = true;
-        } catch (e) {
-            // Absent file is the normal first-run path; corrupt content is not.
-            if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-                log.warn(`routing.json unreadable: ${e}`);
+            if (loaded.recoveredFrom && router.routes.size > 0) {
+                try {
+                    await fs.promises.mkdir(path.dirname(router.persistPath), { recursive: true });
+                    // Overwrite without rotating so the corrupt primary cannot
+                    // evict a valid backup into `.bak.1` on the next persist.
+                    await writeTextAtomic(
+                        router.persistPath,
+                        JSON.stringify(Object.fromEntries(router.routes), null, 2),
+                        { secure: true, backupCount: 0 },
+                    );
+                } catch (err) {
+                    log.warn(`failed to repair routing.json after backup recovery: ${err}`);
+                }
             }
         }
         if (fileRead && router.routes.size === 0) {
@@ -361,6 +391,17 @@ export class ConversationRouter extends EventEmitter {
         }
     }
 
+    /** Drain any debounced or in-flight `routing.json` write before shutdown. */
+    async flush(): Promise<void> {
+        if (this.persistTimer) {
+            clearTimeout(this.persistTimer);
+            this.persistTimer = undefined;
+            await this.persist();
+            return;
+        }
+        await this.writes.run(async () => {});
+    }
+
     /**
      * Serialized through a promise chain (same pattern as
      * FileChannelConfigStore): the debounced reuse-path timer and the
@@ -373,6 +414,7 @@ export class ConversationRouter extends EventEmitter {
             await fs.promises.mkdir(path.dirname(this.persistPath), { recursive: true });
             await writeTextAtomic(this.persistPath, JSON.stringify(data, null, 2), {
                 secure: true,
+                backupCount: 3,
             });
         });
     }

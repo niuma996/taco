@@ -110,5 +110,5 @@ export async function saveSessionMetadataIndex(
     }
     const doc: IndexFile = { version: INDEX_VERSION, entries: out };
     await mkdir(dirname(path), { recursive: true });
-    await writeJsonAtomic(path, doc);
+    await writeJsonAtomic(path, doc, { durable: false });
 }

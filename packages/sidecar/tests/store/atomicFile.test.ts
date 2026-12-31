@@ -1,9 +1,10 @@
 import { deepStrictEqual, ok, rejects, strictEqual, throws } from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import {
+    readWithBackupFallback,
     writeJsonAtomic,
     writeJsonAtomicSync,
     writeTextAtomic,
@@ -90,6 +91,98 @@ describe("atomicFile", () => {
             const path = join(dir, "missing", "sync.txt");
             throws(() => writeTextAtomicSync(path, "hello"), /ENOENT/);
             deepStrictEqual(await readdir(dir), []);
+        });
+    });
+
+    test("durable: false skips fsync and still writes atomically", async () => {
+        await withTmp(async (dir) => {
+            const asyncPath = join(dir, "async.json");
+            const syncPath = join(dir, "sync.json");
+            await writeJsonAtomic(asyncPath, { ok: 1 }, { durable: false });
+            writeJsonAtomicSync(syncPath, { ok: 2 }, { durable: false });
+            deepStrictEqual(JSON.parse(await readFile(asyncPath, "utf8")), { ok: 1 });
+            deepStrictEqual(JSON.parse(await readFile(syncPath, "utf8")), { ok: 2 });
+            deepStrictEqual((await readdir(dir)).sort(), ["async.json", "sync.json"]);
+        });
+    });
+
+    test("backupCount rotates rolling .bak.1..N files without leaving temps", async () => {
+        await withTmp(async (dir) => {
+            const path = join(dir, "doc.json");
+            for (const v of [1, 2, 3, 4]) {
+                await writeJsonAtomic(path, { v }, { backupCount: 3, secure: true });
+            }
+            const names = (await readdir(dir)).sort();
+            deepStrictEqual(names, [
+                "doc.json",
+                "doc.json.bak.1",
+                "doc.json.bak.2",
+                "doc.json.bak.3",
+            ]);
+            deepStrictEqual(JSON.parse(await readFile(path, "utf8")), { v: 4 });
+            deepStrictEqual(JSON.parse(await readFile(`${path}.bak.1`, "utf8")), { v: 3 });
+            deepStrictEqual(JSON.parse(await readFile(`${path}.bak.2`, "utf8")), { v: 2 });
+            deepStrictEqual(JSON.parse(await readFile(`${path}.bak.3`, "utf8")), { v: 1 });
+            if (process.platform !== "win32") {
+                strictEqual((await stat(`${path}.bak.1`)).mode & 0o777, 0o600);
+            }
+        });
+    });
+
+    test("sync backupCount rotates rolling .bak.1..N files", async () => {
+        await withTmp(async (dir) => {
+            const path = join(dir, "sync.json");
+            for (const v of [1, 2, 3]) {
+                writeJsonAtomicSync(path, { v }, { backupCount: 2 });
+            }
+            deepStrictEqual((await readdir(dir)).sort(), [
+                "sync.json",
+                "sync.json.bak.1",
+                "sync.json.bak.2",
+            ]);
+            deepStrictEqual(JSON.parse(await readFile(path, "utf8")), { v: 3 });
+            deepStrictEqual(JSON.parse(await readFile(`${path}.bak.1`, "utf8")), { v: 2 });
+            deepStrictEqual(JSON.parse(await readFile(`${path}.bak.2`, "utf8")), { v: 1 });
+        });
+    });
+
+    test("readWithBackupFallback reads primary, skips missing, and recovers from backups", async () => {
+        await withTmp(async (dir) => {
+            const path = join(dir, "state.json");
+            strictEqual(await readWithBackupFallback(path, (raw) => JSON.parse(raw)), undefined);
+
+            await writeJsonAtomic(path, { v: 1 }, { backupCount: 3 });
+            await writeJsonAtomic(path, { v: 2 }, { backupCount: 3 });
+            await writeJsonAtomic(path, { v: 3 }, { backupCount: 3 });
+
+            const primary = await readWithBackupFallback<{ v: number }>(path, (raw) =>
+                JSON.parse(raw),
+            );
+            deepStrictEqual(primary, { value: { v: 3 } });
+
+            let sawPrimaryError = false;
+            await writeFile(path, "{corrupt", "utf8");
+            const fromBak1 = await readWithBackupFallback<{ v: number }>(
+                path,
+                (raw) => JSON.parse(raw),
+                {
+                    maxBackups: 3,
+                    onPrimaryError: () => {
+                        sawPrimaryError = true;
+                    },
+                },
+            );
+            strictEqual(sawPrimaryError, true);
+            deepStrictEqual(fromBak1, { value: { v: 2 }, recoveredFrom: `${path}.bak.1` });
+
+            await writeFile(`${path}.bak.1`, "{also-corrupt", "utf8");
+            const fromBak2 = await readWithBackupFallback<{ v: number }>(path, (raw) =>
+                JSON.parse(raw),
+            );
+            deepStrictEqual(fromBak2, { value: { v: 1 }, recoveredFrom: `${path}.bak.2` });
+
+            await unlink(path);
+            strictEqual(await readWithBackupFallback(path, (raw) => JSON.parse(raw)), undefined);
         });
     });
 });

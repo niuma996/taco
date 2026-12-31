@@ -202,6 +202,7 @@ export class ImWorkspacePolicyStore {
                 `${JSON.stringify({ ...next, version: IM_POLICY_DOCUMENT_VERSION }, null, 2)}\n`,
                 {
                     secure: true,
+                    backupCount: 3,
                 },
             );
         });

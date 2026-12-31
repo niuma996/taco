@@ -600,6 +600,55 @@ describe("conversationRouter", () => {
             assert.deepEqual(router.listAll(), []);
         });
 
+        it("flush persists debounced reuse updates immediately", async () => {
+            const home = mkdtempSync(path.join(tmpdir(), "router-flush-"));
+            const hook = stubHook();
+            const router = await ConversationRouter.load(home);
+
+            const first = await router.route(hook, "ch1", "u1", "c1", undefined, {
+                chatType: "single",
+            });
+            // Reuse triggers the 2s debounced persistTimer and upgrades chatType.
+            await router.route(hook, "ch1", "u1", "c1", undefined, {
+                chatType: "group",
+            });
+            await router.flush();
+
+            const raw = JSON.parse(
+                readFileSync(path.join(home, "sessions", "im", "routing.json"), "utf8"),
+            ) as Record<string, { sessionId: string; chatType?: string; lastUsedAt: number }>;
+            assert.equal(raw[first.workspace]?.sessionId, first.sessionId);
+            assert.equal(raw[first.workspace]?.chatType, "group");
+        });
+
+        it("recovers routes from rolling backup when routing.json is corrupt", async () => {
+            const home = mkdtempSync(path.join(tmpdir(), "router-backup-"));
+            const hook = stubHook();
+            const router = await ConversationRouter.load(home);
+
+            const first = await router.route(hook, "ch1", "u1", "c1");
+            await router.route(hook, "ch1", "u2", "c2");
+            const routingFile = path.join(home, "sessions", "im", "routing.json");
+            writeFileSync(routingFile, "{corrupt", "utf8");
+
+            const recovered = await ConversationRouter.load(home);
+            assert.deepEqual(recovered.lookup("ch1", "u1", "c1"), first);
+
+            // Recovery heals routing.json in place without rotating the corrupt file into .bak.1.
+            const healed = JSON.parse(readFileSync(routingFile, "utf8")) as Record<
+                string,
+                { sessionId: string }
+            >;
+            assert.equal(healed[first.workspace]?.sessionId, first.sessionId);
+
+            await recovered.route(hook, "ch1", "u3", "c3");
+            const bak1 = JSON.parse(readFileSync(`${routingFile}.bak.1`, "utf8")) as Record<
+                string,
+                { sessionId: string }
+            >;
+            assert.equal(bak1[first.workspace]?.sessionId, first.sessionId);
+        });
+
         describe("listAll", () => {
             it("returns every routed conversation, newest first", async () => {
                 const home = mkdtempSync(path.join(tmpdir(), "router-"));

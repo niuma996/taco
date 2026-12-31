@@ -462,43 +462,14 @@ async function runDaemon(
             log.warn(`failed to write pid file ${pidPath}: ${String(err)}`);
         }
 
-        // PR4 upgrade orchestrator: read the marker on boot + every 6h; when a
-        // pending upgrade targeting THIS install (marker.live_dir === our own
-        // TACO_SIDECAR_RESOURCES root) is staged, shut down so the owner can run
-        // `taco upgrade --apply`. Constructed AFTER the servers are bound: the
-        // shutdown closure captures them, and a marker present at boot used to
-        // fire the closure before the `const` declarations were reached (TDZ).
-        const upgradeOrchestrator = new UpgradeOrchestrator({
-            markerPath: DEFAULT_MARKER_PATH,
-            liveDir: process.env.TACO_SIDECAR_RESOURCES,
-            requestShutdown: async (reason) => {
-                log.info(`upgrade orchestrator: ${reason}; shutting down daemon`);
-                // Retire from the runtime dir before exiting. The pid file is
-                // how the next desktop decides whether a previous daemon
-                // exists; leaving it in place across this fast path makes a
-                // restarting desktop discover a daemon that stopped serving
-                // the moment this handler ran, fail three control pings
-                // against it, then SIGTERM it and wait out the grace period —
-                // up to 5.3s of cold-start latency caused entirely by the
-                // *previous* exit. See the matching rationale in the
-                // SIGINT/SIGTERM path below.
-                await closeServer(ndjsonServer, clientSockets);
-                await closeServer(controlServer, controlSockets);
-                unlinkSocketSync(socketPath);
-                unlinkSocketSync(controlSocketPath);
-                unlinkSocketSync(pidPath);
-                process.exit(0);
-            },
-        });
-        upgradeOrchestrator.start();
-
+        let upgradeOrchestrator: UpgradeOrchestrator | undefined;
         let shuttingDown = false;
         shutdown = async (sig: string) => {
             if (shuttingDown) return;
             shuttingDown = true;
             log.info(`caught ${sig}, shutting down daemon...`);
             scheduler.stop();
-            upgradeOrchestrator.stop();
+            upgradeOrchestrator?.stop();
             // Shutdown unlinks pid file and closes/unlinks sockets FIRST before slow teardown: leaving pid file across multi-second drain makes restarting desktop probe dead daemon (3 control pings + SIGTERM grace ≈ 5.3s latency) instead of fast NoPidFile spawn.
             // Close listeners BEFORE unlinking (no accepts on unlinked path); early unlink lets next daemon bind fresh inode without later exit cleanup deleting new daemon's sockets.
             await closeServer(ndjsonServer, clientSockets);
@@ -506,12 +477,45 @@ async function runDaemon(
             unlinkSocketSync(socketPath);
             unlinkSocketSync(controlSocketPath);
             unlinkSocketSync(pidPath);
-            await runtime.stop().catch((err: unknown) => {
-                log.error(`runtime stop failed: ${String(err)}`);
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<"timeout">((resolve) => {
+                timeoutId = setTimeout(() => resolve("timeout"), 10_000);
+                timeoutId.unref?.();
             });
+            try {
+                const outcome = await Promise.race([
+                    runtime
+                        .stop()
+                        .then(() => "stopped" as const)
+                        .catch((err: unknown) => {
+                            log.error(`runtime stop failed: ${String(err)}`);
+                            return "stopped" as const;
+                        }),
+                    timeout,
+                ]);
+                if (outcome === "timeout") {
+                    log.warn("runtime stop timed out after 10s; forcing daemon exit");
+                }
+            } finally {
+                if (timeoutId) clearTimeout(timeoutId);
+            }
             process.exit(0);
         };
         const stopDaemon = shutdown;
+
+        // PR4 upgrade orchestrator: read the marker on boot + every 6h; when a
+        // pending upgrade targeting THIS install (marker.live_dir === our own
+        // TACO_SIDECAR_RESOURCES root) is staged, shut down through the same
+        // graceful path so buffered logs, routes, and checkpoints flush first.
+        upgradeOrchestrator = new UpgradeOrchestrator({
+            markerPath: DEFAULT_MARKER_PATH,
+            liveDir: process.env.TACO_SIDECAR_RESOURCES,
+            requestShutdown: async (reason) => {
+                log.info(`upgrade orchestrator: ${reason}; shutting down daemon`);
+                await stopDaemon("UPGRADE_RESTART");
+            },
+        });
+        upgradeOrchestrator.start();
         if (shutdownRequestedDuringStartup) {
             void stopDaemon("CONTROL_SHUTDOWN");
         } else {

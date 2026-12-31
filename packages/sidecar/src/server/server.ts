@@ -37,6 +37,7 @@ import { DefaultChannelContext } from "../channels/ingress.ts";
 import type { ChannelConfig } from "../channels/registry.ts";
 import { ChannelRegistry } from "../channels/registry.ts";
 import type { ChannelContext } from "../channels/types.ts";
+import { waitForAllCheckpointIndexes } from "../checkpoints/writeCoordinator.ts";
 import { defaultSessionsRoot } from "../config/config.ts";
 import { tacoHome } from "../config/tacoHome.ts";
 import { resolveAgentDirs } from "../config/workspaceConfigSources.ts";
@@ -600,6 +601,18 @@ export class SidecarServer implements ServerRpcSurface {
         // lower than the client's cursor and discard live frames as duplicates.
         // Best-effort: a failed flush degrades to the snapshot-recovery path,
         // so it must not block shutdown.
+        // Drain pending persistence queues before dropping the push ring so a
+        // clean exit (including upgrade restart) flushes debounced routes,
+        // queued policy writes, checkpoint index mutations, and push tails.
+        await this.conversationRouter?.flush().catch((err: unknown) => {
+            log.warn(`conversation router flush on shutdown failed: ${String(err)}`);
+        });
+        await this.imPolicyStore.flush().catch((err: unknown) => {
+            log.warn(`im policy store flush on shutdown failed: ${String(err)}`);
+        });
+        await waitForAllCheckpointIndexes().catch((err: unknown) => {
+            log.warn(`checkpoint index drain on shutdown failed: ${String(err)}`);
+        });
         await this.sessionEvents.flushDurable().catch((err: unknown) => {
             log.warn(`push tail flush on shutdown failed: ${String(err)}`);
         });

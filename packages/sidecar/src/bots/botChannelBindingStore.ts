@@ -211,6 +211,11 @@ export class BotChannelBindingStore {
 
     private async writeAll(bindings: readonly BotChannelBinding[]): Promise<void> {
         const doc: StoredBindingsDocument = { version: STORE_VERSION, bindings };
-        await writeJsonAtomic(this.filePath(), doc, { indent: 2, trailingNewline: true });
+        await writeJsonAtomic(this.filePath(), doc, {
+            indent: 2,
+            trailingNewline: true,
+            secure: true,
+            backupCount: 3,
+        });
     }
 }

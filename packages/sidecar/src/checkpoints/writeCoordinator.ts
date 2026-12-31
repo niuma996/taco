@@ -52,3 +52,14 @@ export function enqueueCheckpointIndexWrite<T>(
 export async function waitForCheckpointIndex(indexPath: string): Promise<void> {
     await (chains.get(checkpointIndexKey(indexPath)) ?? Promise.resolve());
 }
+
+/** Drain every in-flight checkpoint index write (including writes enqueued during drain) before shutdown. */
+export async function waitForAllCheckpointIndexes(): Promise<void> {
+    const seen = new Set<Promise<void>>();
+    while (true) {
+        const pending = [...chains.values()].filter((p) => !seen.has(p));
+        if (pending.length === 0) break;
+        for (const p of pending) seen.add(p);
+        await Promise.allSettled(pending);
+    }
+}
