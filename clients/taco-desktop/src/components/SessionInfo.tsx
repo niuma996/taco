@@ -11,6 +11,7 @@ import {
     Check,
     Copy,
     FileText,
+    FolderOpen,
     FolderTree,
     Info,
     ListTodo,
@@ -159,6 +160,14 @@ export function SessionInfo({
             }
         }
     };
+    const revealLogDir = async () => {
+        if (!filePath) return;
+        try {
+            await revealItemInDir(filePath);
+        } catch (err) {
+            console.error("[taco] reveal log file failed", err);
+        }
+    };
     return (
         <div className="session-info">
             {workspaceContext}
@@ -227,6 +236,26 @@ export function SessionInfo({
                                     <Copy size={13} aria-hidden="true" />
                                 )}
                             </IconButton>
+                            {filePath && (
+                                <>
+                                    <IconButton
+                                        size="sm"
+                                        aria-label={t("session.openLog")}
+                                        title={t("session.openLog")}
+                                        onClick={() => void openLog()}
+                                    >
+                                        <FileText size={13} aria-hidden="true" />
+                                    </IconButton>
+                                    <IconButton
+                                        size="sm"
+                                        aria-label={t("session.openLogFolder")}
+                                        title={t("session.openLogFolder")}
+                                        onClick={() => void revealLogDir()}
+                                    >
+                                        <FolderOpen size={13} aria-hidden="true" />
+                                    </IconButton>
+                                </>
+                            )}
                         </div>
                         {activeMeta?.createdAt && (
                             <div className="session-info-popover__row">
@@ -236,22 +265,6 @@ export function SessionInfo({
                                 <span className="session-info-popover__value">
                                     {formatRelativeTime(activeMeta.createdAt, lng, nowMs)}
                                 </span>
-                            </div>
-                        )}
-                        {filePath && (
-                            <div className="session-info-popover__row">
-                                <span className="session-info-popover__label">
-                                    {t("session.logLabel")}
-                                </span>
-                                <button
-                                    type="button"
-                                    className="session-info-popover__log"
-                                    title={filePath}
-                                    onClick={() => void openLog()}
-                                >
-                                    <FileText size={13} aria-hidden="true" />
-                                    {t("session.openLog")}
-                                </button>
                             </div>
                         )}
                     </Popover.Content>

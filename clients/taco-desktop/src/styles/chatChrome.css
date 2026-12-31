@@ -318,28 +318,6 @@ button.session-info-context.switchable[data-state="open"] {
 .session-info-popover .ui-icon-btn[data-state="copied"] {
     color: var(--ok);
 }
-/* Log link — content of its row, styled as an accent link rather than a
-   block button so it matches the key-value grid. */
-.session-info-popover__log {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    color: var(--accent-text);
-    font: inherit;
-    cursor: pointer;
-    text-align: left;
-}
-.session-info-popover__log:hover {
-    color: var(--text-primary);
-    text-decoration: underline;
-}
-.session-info-popover__log:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 1px;
-}
 
 /* Task-awareness dot on the task-panel button (panel closed only): 6px dot
    pinned to the button's top-right corner. Dim = session has task artifacts
