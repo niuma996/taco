@@ -7,7 +7,7 @@
  */
 import type { LiteThinkingLevel, ThinkingLevel, WorkspaceId } from "@taco-ai/protocol";
 import { LITE_THINKING_LEVELS } from "@taco-ai/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSaveConfigPatch } from "../../hooks/primitives/useSaveConfigPatch.ts";
 import { useT } from "../../i18n/useI18n.ts";
 import type { TacoClient } from "../../lib/clients/tacoClient.ts";
@@ -17,6 +17,10 @@ import {
     getGlobalConfig,
     subscribeGlobalConfig,
 } from "../../lib/globalConfig.ts";
+import {
+    CLEAN_CONFIG_DIRTY_STATE,
+    type ConfigSectionDirtyState,
+} from "../../lib/memoryPaneTypes.ts";
 import { Callout } from "../ui/Callout";
 import { SettingsSection } from "../ui/SettingsSection";
 import { TextInput } from "../ui/TextInput";
@@ -32,9 +36,12 @@ export interface ModelTabProps {
     workspace: WorkspaceId | null;
     /** Force-refetch the model list when the user opens the picker or changes a key. */
     onRefreshModels?: () => void;
+    /** Reports unsaved inline User-Agent edits to the ConfigModal close/nav guard. */
+    onDirtyChange?: (state: ConfigSectionDirtyState) => void;
 }
 
 export function ModelTab(props: ModelTabProps) {
+    const { onDirtyChange } = props;
     const [state, setState] = useState<GlobalConfigState>(() => getGlobalConfig());
     const { t } = useT();
 
@@ -131,6 +138,21 @@ export function ModelTab(props: ModelTabProps) {
         lastSyncedUserAgent.current = savedUserAgent;
         setUserAgentDraft(savedUserAgent);
     }, [savedUserAgent]);
+
+    const isUserAgentDirty = userAgentDraft.trim() !== savedUserAgent || userAgentError !== null;
+    const discardUserAgent = useCallback(() => {
+        lastSyncedUserAgent.current = savedUserAgent;
+        setUserAgentDraft(savedUserAgent);
+        setUserAgentError(null);
+    }, [savedUserAgent]);
+    useEffect(() => {
+        onDirtyChange?.({ dirty: isUserAgentDirty, discard: discardUserAgent });
+    }, [isUserAgentDirty, discardUserAgent, onDirtyChange]);
+    const onDirtyChangeRef = useRef(onDirtyChange);
+    useEffect(() => {
+        onDirtyChangeRef.current = onDirtyChange;
+    }, [onDirtyChange]);
+    useEffect(() => () => onDirtyChangeRef.current?.(CLEAN_CONFIG_DIRTY_STATE), []);
 
     const commitUserAgent = () => {
         const next = userAgentDraft.trim();

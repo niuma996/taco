@@ -882,4 +882,94 @@ describe("ChatPane isolated draft store, scroll-to-bottom, and textarea sync", (
         assert.ok(view.getByTestId("readonly-footer"));
         assert.equal(view.queryByRole("textbox"), null);
     });
+
+    it("does not re-run message turn derivations when scroll crosses the pin threshold", () => {
+        const spy = vi.spyOn(chatUtils, "isLastInTurn");
+        try {
+            renderPane(workspace({}, { messages: conversation(3) }));
+            const main = chatColumn();
+            Object.defineProperty(main, "scrollHeight", { configurable: true, value: 1200 });
+            Object.defineProperty(main, "clientHeight", { configurable: true, value: 300 });
+            main.scrollTo = vi.fn() as unknown as typeof main.scrollTo;
+
+            const callsBeforeScroll = spy.mock.calls.length;
+            assert.ok(callsBeforeScroll > 0);
+
+            fireEvent.wheel(main, { deltaY: -120 });
+            assert.ok(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+            assert.equal(spy.mock.calls.length, callsBeforeScroll);
+
+            fireEvent.click(screen.getByRole("button", { name: "chat.scrollToBottom" }));
+            assert.equal(screen.queryByRole("button", { name: "chat.scrollToBottom" }), null);
+            assert.equal(spy.mock.calls.length, callsBeforeScroll);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it("shows retry on a failed trailing turn, calls onRetryMessage with the user message, and hides while busy", () => {
+        const onRetryMessage = vi.fn();
+        const userMessage: UiMessage = { id: "u1", kind: "user", text: "try again", ts: 1 };
+        const systemError: UiMessage = {
+            id: "asst-err-2",
+            kind: "system",
+            text: "network error",
+            ts: 2,
+            failureKind: "modelConnection",
+        };
+        renderPane(workspace({}, { messages: [userMessage, systemError] }), false, {
+            onRetryMessage,
+        });
+        const retryBtn = screen.getByRole("button", { name: "message.retryAction" });
+        fireEvent.click(retryBtn);
+        assert.equal(onRetryMessage.mock.calls.length, 1);
+        assert.deepEqual(onRetryMessage.mock.calls[0]?.[0], userMessage);
+        cleanup();
+
+        renderPane(workspace({}, { messages: [userMessage, systemError] }), false, {
+            busy: true,
+            onRetryMessage,
+        });
+        assert.equal(screen.queryByRole("button", { name: "message.retryAction" }) === null, true);
+        cleanup();
+
+        onRetryMessage.mockClear();
+        const abortedAssistant: UiMessage = {
+            id: "a1",
+            kind: "assistant",
+            text: "partial",
+            thinking: [],
+            tools: [],
+            stopReason: "aborted",
+            ts: 2,
+        };
+        renderPane(workspace({}, { messages: [userMessage, abortedAssistant] }), false, {
+            onRetryMessage,
+        });
+        const abortedRetryBtn = screen.getByRole("button", { name: "message.retryAction" });
+        assert.ok(abortedRetryBtn.closest(".message-meta"));
+        fireEvent.click(abortedRetryBtn);
+        assert.equal(onRetryMessage.mock.calls.length, 1);
+        assert.deepEqual(onRetryMessage.mock.calls[0]?.[0], userMessage);
+        cleanup();
+
+        onRetryMessage.mockClear();
+        const abortedWithRunningTool: UiMessage = {
+            id: "a2",
+            kind: "assistant",
+            text: "interrupted",
+            thinking: [],
+            tools: [{ id: "tool-1", name: "read", status: "running", args: { path: "a.ts" } }],
+            stopReason: "aborted",
+            ts: 2,
+        };
+        renderPane(workspace({}, { messages: [userMessage, abortedWithRunningTool] }), false, {
+            onRetryMessage,
+        });
+        const runningToolRetryBtn = screen.getByRole("button", { name: "message.retryAction" });
+        assert.ok(runningToolRetryBtn.closest(".message-meta"));
+        fireEvent.click(runningToolRetryBtn);
+        assert.equal(onRetryMessage.mock.calls.length, 1);
+        assert.deepEqual(onRetryMessage.mock.calls[0]?.[0], userMessage);
+    });
 });

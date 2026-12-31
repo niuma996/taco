@@ -15,9 +15,9 @@ import type {
     MessageQuoteInput,
     UserMessageSegment,
 } from "@taco-ai/protocol";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useStickToBottom } from "../hooks/primitives/useStickToBottom";
+import { useStickToBottomController } from "../hooks/primitives/useStickToBottom";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useT } from "../i18n/useI18n";
 import {
@@ -121,6 +121,8 @@ export const Message = memo(function Message({
     onQuote,
     onFork,
     forking,
+    onRetry,
+    retrying,
     onJumpToMessage,
 }: {
     m: UiMessage;
@@ -162,10 +164,12 @@ export const Message = memo(function Message({
     onQuote?: (quote: MessageQuoteInput) => void;
     onFork?: (message: UiMessage) => void;
     forking?: boolean;
+    onRetry?: () => void;
+    retrying?: boolean;
     onJumpToMessage?: (messageId: string) => void;
 }) {
     const { t } = useT();
-    const showMeta = isLastInTurn && !isTurnInProgress;
+    const showMeta = (isLastInTurn && !isTurnInProgress) || Boolean(onRetry);
     if (m.kind === "user") {
         const copyText =
             m.text ||
@@ -252,6 +256,8 @@ export const Message = memo(function Message({
                             onFork && m.entryId && !m.agentProvenance ? () => onFork(m) : undefined
                         }
                         forking={forking}
+                        onRetry={onRetry}
+                        retrying={retrying}
                     />
                 )}
             </div>
@@ -264,6 +270,19 @@ export const Message = memo(function Message({
                 <div className="message-text" title={modelConnection ? m.text : undefined}>
                     {modelConnection ? `⚠ ${t("message.modelConnectionInterrupted")}` : m.text}
                 </div>
+                {onRetry && (
+                    <button
+                        type="button"
+                        className="message-system-retry"
+                        onClick={onRetry}
+                        disabled={retrying}
+                        aria-label={t("message.retryAction")}
+                        title={t("message.retryAction")}
+                    >
+                        <RefreshCw size={12} aria-hidden="true" />
+                        <span>{t("message.retryAction")}</span>
+                    </button>
+                )}
             </div>
         );
     }
@@ -322,6 +341,8 @@ export const Message = memo(function Message({
                             : undefined
                     }
                     forking={forking}
+                    onRetry={onRetry}
+                    retrying={retrying}
                     checkpoint={checkpoint}
                     onRestoreCheckpoint={onRestoreCheckpoint}
                     checkpointRestoringId={checkpointRestoringId}
@@ -413,7 +434,7 @@ function ThinkingBlock({ block }: { block: UiThinkingBlock }) {
     // Keep the preview on the newest line while the user hasn't scrolled
     // away. Keyed on the preview being mounted: the node only exists then.
     const previewMounted = open && !expanded && hasBody;
-    useStickToBottom(scrollRef, previewMounted);
+    useStickToBottomController(scrollRef, previewMounted);
 
     // The expand affordance only exists when the content actually exceeds the
     // preview cap; short blocks read in full without it.

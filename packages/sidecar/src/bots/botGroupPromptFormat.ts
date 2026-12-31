@@ -12,10 +12,9 @@ import { escapeAttr, escapeTagText, tagWrap } from "../tags/builder.ts";
 const USER_GOAL_MAX_CHARS = 400;
 const WAVE_CHAIN_MAX_ENTRIES = 12;
 
-export type GroupMessageAuthorityRole =
-    "owner_user" | "peer_bot" | "external_im_user" | "system_notice";
+type GroupMessageAuthorityRole = "owner_user" | "peer_bot" | "external_im_user" | "system_notice";
 
-export interface WaveTriggeredBy {
+interface WaveTriggeredBy {
     readonly kind: "user" | "bot" | "system";
     readonly name: string;
     readonly handle?: string;
@@ -36,7 +35,7 @@ function formatClock(timestamp: number): string {
     return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-export function resolveMessageRole(message: BotGroupMessage): GroupMessageAuthorityRole {
+function resolveMessageRole(message: BotGroupMessage): GroupMessageAuthorityRole {
     if (message.sender.kind === "bot") return "peer_bot";
     if (message.sender.kind === "system") return "system_notice";
     if (message.sender.origin === "im-bridge") return "external_im_user";

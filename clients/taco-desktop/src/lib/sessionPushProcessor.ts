@@ -3,7 +3,7 @@ import { SessionCursor, SessionQueue } from "./sessionSync";
 
 export type SnapshotRecovery =
     { recovered: true; snapshotSeq: number; execution?: "idle" | "running" } | { recovered: false };
-export type ExecutionProbeResult = "idle" | "running" | "reattached" | "removed";
+type ExecutionProbeResult = "idle" | "running" | "reattached" | "removed";
 
 export interface SessionPushProcessorOptions {
     getEvents: (

@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { isScrollbarPress, scrollbarEventTarget } from "../../lib/overlayScrollbars";
 
 const NEAR_BOTTOM_PX = 80;
@@ -28,14 +28,43 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * Re-arms at bottom or within 80px only after near-bottom user input; unpins only on upward user move (wheel/touch/key/scrollbar window).
  * pin re-sticks/snaps immediately and clears unpin; unpin stops follow regardless of near-bottom so programmatic scroll doesn't re-arm.
  */
-export function useStickToBottom(
+interface StickToBottomSnapshot {
+    readonly isPinned: boolean;
+    readonly isScrollable: boolean;
+}
+
+export interface StickToBottomController {
+    readonly pin: () => void;
+    readonly unpin: () => void;
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly getSnapshot: () => StickToBottomSnapshot;
+}
+
+const INITIAL_STICK_SNAPSHOT: StickToBottomSnapshot = {
+    isPinned: true,
+    isScrollable: false,
+};
+
+/**
+ * External-store controller for bottom-pin state so scroll threshold crossings
+ * only re-render the tiny leaf components that subscribe (e.g. the scroll-to-
+ * bottom pill) instead of the entire message list host.
+ */
+export function useStickToBottomController(
     ref: RefObject<HTMLElement | null>,
     resetKey?: unknown,
-): { pin: () => void; unpin: () => void; isPinned: boolean; isScrollable: boolean } {
+): StickToBottomController {
     const pinRef = useRef<() => void>(() => {});
     const unpinRef = useRef<() => void>(() => {});
-    const [isPinned, setIsPinned] = useState(true);
-    const [isScrollable, setIsScrollable] = useState(false);
+    const snapshotRef = useRef<StickToBottomSnapshot>(INITIAL_STICK_SNAPSHOT);
+    const listenersRef = useRef(new Set<() => void>());
+
+    const updateSnapshot = useCallback((isPinned: boolean, isScrollable: boolean) => {
+        const prev = snapshotRef.current;
+        if (prev.isPinned === isPinned && prev.isScrollable === isScrollable) return;
+        snapshotRef.current = { isPinned, isScrollable };
+        for (const listener of listenersRef.current) listener();
+    }, []);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the trigger only; it is not read inside the effect.
     useLayoutEffect(() => {
@@ -44,12 +73,11 @@ export function useStickToBottom(
         let rafId: number | null = null;
         let stick = true;
         let lastReportedPinned = true;
-        setIsPinned(true);
         const setStick = (next: boolean): void => {
             stick = next;
             if (lastReportedPinned !== next) {
                 lastReportedPinned = next;
-                setIsPinned(next);
+                updateSnapshot(next, lastReportedScrollable);
             }
         };
         // An explicit unpin outranks the proximity heuristic: the caller took
@@ -60,12 +88,12 @@ export function useStickToBottom(
 
         const hasOverflow = (): boolean => el.scrollHeight - el.clientHeight > 1;
         let lastReportedScrollable = hasOverflow();
-        setIsScrollable(lastReportedScrollable);
+        updateSnapshot(true, lastReportedScrollable);
         const syncScrollable = (): boolean => {
             const next = hasOverflow();
             if (lastReportedScrollable !== next) {
                 lastReportedScrollable = next;
-                setIsScrollable(next);
+                updateSnapshot(lastReportedPinned, next);
             }
             if (!next && !explicitlyUnpinned) {
                 setStick(true);
@@ -209,9 +237,34 @@ export function useStickToBottom(
             pinRef.current = () => {};
             unpinRef.current = () => {};
         };
-    }, [ref, resetKey]);
+    }, [ref, resetKey, updateSnapshot]);
 
     const pin = useCallback(() => pinRef.current(), []);
     const unpin = useCallback(() => unpinRef.current(), []);
-    return { pin, unpin, isPinned, isScrollable };
+    const subscribe = useCallback((listener: () => void) => {
+        listenersRef.current.add(listener);
+        return () => {
+            listenersRef.current.delete(listener);
+        };
+    }, []);
+    const getSnapshot = useCallback(() => snapshotRef.current, []);
+
+    return useMemo(
+        () => ({ pin, unpin, subscribe, getSnapshot }),
+        [pin, unpin, subscribe, getSnapshot],
+    );
+}
+
+export function useStickToBottom(
+    ref: RefObject<HTMLElement | null>,
+    resetKey?: unknown,
+): { pin: () => void; unpin: () => void; isPinned: boolean; isScrollable: boolean } {
+    const controller = useStickToBottomController(ref, resetKey);
+    const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+    return {
+        pin: controller.pin,
+        unpin: controller.unpin,
+        isPinned: snapshot.isPinned,
+        isScrollable: snapshot.isScrollable,
+    };
 }

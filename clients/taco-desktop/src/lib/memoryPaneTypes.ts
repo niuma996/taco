@@ -21,13 +21,20 @@ export interface MemoryConflictPayload {
     currentHash: string;
 }
 
-/** The memory pane's unsaved-edit state. A host that guards its own close path
- *  needs both halves: it must ask before closing, and the owner of the draft
- *  has to be the one that drops it — clearing a mirror of the flag is not a
- *  discard. */
-export interface MemoryEditState {
+/** Generic unsaved-edit state for any ConfigModal section. A host that guards
+ *  its own close/navigation path needs both halves: it must ask before leaving,
+ *  and the owner of the draft has to be the one that drops it — clearing a
+ *  mirror of the flag is not a discard. */
+export interface ConfigSectionDirtyState {
     dirty: boolean;
     discard: () => void;
 }
+
+export const CLEAN_CONFIG_DIRTY_STATE: ConfigSectionDirtyState = {
+    dirty: false,
+    discard: () => {},
+};
+
+export type MemoryEditState = ConfigSectionDirtyState;
 
 export type { MemoryListResult, MemoryTopicEntry };

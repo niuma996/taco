@@ -50,7 +50,7 @@ function waveRelayBudget(group: BotGroupProfile, memberCount: number): number {
 /** Max turns one bot may execute within a single user wave (initial + 1 callback). */
 export const MAX_MEMBER_TURNS_PER_WAVE = 2;
 
-export type HandoffDenialCode =
+type HandoffDenialCode =
     "paused" | "latched" | "epoch_superseded" | "relay_limit" | "wave_budget" | "member_turn_limit";
 
 export type HandoffDecision =

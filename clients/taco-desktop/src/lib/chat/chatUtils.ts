@@ -780,7 +780,7 @@ export function extractAssistantTextAndThinking(m: AgentMessage | undefined): {
     return { text, thinking };
 }
 
-const ASSISTANT_ERROR_ROW_PREFIX = "asst-err-";
+export const ASSISTANT_ERROR_ROW_PREFIX = "asst-err-";
 
 /** Error text for a failed assistant turn; null when the turn did not fail. */
 export function assistantFailureText(

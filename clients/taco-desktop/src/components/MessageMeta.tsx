@@ -4,7 +4,7 @@
  */
 
 import type { CheckpointEntry } from "@taco-ai/protocol";
-import { GitFork, Reply, RotateCcw } from "lucide-react";
+import { GitFork, RefreshCw, Reply, RotateCcw } from "lucide-react";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useNow } from "../hooks/useNow";
 import { useT, useUiLanguage } from "../i18n/useI18n";
@@ -27,6 +27,10 @@ export interface MessageMetaProps {
     onFork?: () => void;
     /** Disable the fork control while a fork request is in flight. */
     forking?: boolean;
+    /** Retry the failed or aborted trailing turn. */
+    onRetry?: () => void;
+    /** Disable the retry control while a retry submission is in flight. */
+    retrying?: boolean;
     checkpoint?: CheckpointEntry;
     onRestoreCheckpoint?: UseCheckpointsPaneResult["restore"];
     checkpointRestoringId?: string | null;
@@ -40,6 +44,8 @@ export function MessageMeta({
     onQuote,
     onFork,
     forking = false,
+    onRetry,
+    retrying = false,
     checkpoint,
     onRestoreCheckpoint,
     checkpointRestoringId = null,
@@ -92,6 +98,18 @@ export function MessageMeta({
                         title={t("message.forkAction")}
                     >
                         <GitFork size={12} aria-hidden="true" />
+                    </button>
+                )}
+                {onRetry && (
+                    <button
+                        type="button"
+                        className="message-meta__retry"
+                        onClick={onRetry}
+                        disabled={retrying}
+                        aria-label={t("message.retryAction")}
+                        title={t("message.retryAction")}
+                    >
+                        <RefreshCw size={12} aria-hidden="true" />
                     </button>
                 )}
                 {canRestore && checkpoint && onRestoreCheckpoint && (

@@ -10,7 +10,7 @@ import type { BotGroupHandoff, BotGroupProfile, BotProfile } from "@taco-ai/prot
 import type { BotGroupHandoffEvaluation } from "../tags/botGroupContext.ts";
 import type { GroupRelayGate } from "./botGroupRelayGate.ts";
 
-export const MAX_HANDOFF_TARGETS_PER_TURN = 2;
+const MAX_HANDOFF_TARGETS_PER_TURN = 2;
 
 type HandoffMember = Pick<BotProfile, "id" | "handle" | "name">;
 

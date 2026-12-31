@@ -76,7 +76,7 @@ import { modeForCwd } from "./lib/conversationMode";
 import { isOnboardingRequired } from "./lib/desktopConfig.js";
 import { loadGlobalConfig } from "./lib/globalConfig";
 import { createLatestRequestGuard } from "./lib/latestRequest";
-import type { MemoryEditState } from "./lib/memoryPaneTypes";
+import { CLEAN_CONFIG_DIRTY_STATE, type ConfigSectionDirtyState } from "./lib/memoryPaneTypes";
 import { type AppNotification, toastsOnArrival } from "./lib/notifications";
 import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { resolveTopbarContext } from "./lib/topbarContext";
@@ -354,10 +354,8 @@ export default function App() {
     });
 
     const [configModalWantsConversations, setConfigModalWantsConversations] = useState(false);
-    const [memoryEdits, setMemoryEdits] = useState<MemoryEditState>({
-        dirty: false,
-        discard: () => {},
-    });
+    const [configSectionEdits, setConfigSectionEdits] =
+        useState<ConfigSectionDirtyState>(CLEAN_CONFIG_DIRTY_STATE);
     const conversationsPane = useConversationsPane(
         client,
         conversationMode === "im" || configModalWantsConversations,
@@ -482,8 +480,11 @@ export default function App() {
         conversations,
         bots: botCluster.bots,
         onBeforeShortcutOpen: closeTopbarPopovers,
-        blockShortcutClose: memoryEdits.dirty,
+        blockShortcutClose: configSectionEdits.dirty,
     });
+    useEffect(() => {
+        if (!configModal.open) setConfigSectionEdits(CLEAN_CONFIG_DIRTY_STATE);
+    }, [configModal.open]);
     const modalWantsIm =
         configModal.open && (configModal.section === "channels" || configModal.modalMode === "im");
     useEffect(() => {
@@ -983,8 +984,8 @@ export default function App() {
                         outerMode={conversationMode}
                         outerTargetLabel={topbarContext.targetLabel}
                         hasUpdateBadge={lifecycle.updateStatus.available !== null}
-                        hasUnsavedChanges={memoryEdits.dirty}
-                        onDiscardUnsaved={memoryEdits.discard}
+                        hasUnsavedChanges={configSectionEdits.dirty}
+                        onDiscardUnsaved={configSectionEdits.discard}
                         onManageAssociations={openAssociationsForCwd}
                         activeCwd={activeCwd}
                         workspaces={workspaces}
@@ -1010,7 +1011,7 @@ export default function App() {
                         onOpenWorkSession={openWorkSession}
                         onUpdateBot={botCluster.updateBot}
                         notify={pushNotification}
-                        onDirtyChange={setMemoryEdits}
+                        onDirtyChange={setConfigSectionEdits}
                     />
                 </Suspense>
             )}

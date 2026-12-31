@@ -15,7 +15,7 @@ import type {
 } from "@taco-ai/protocol";
 import { ChevronDown } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { EmptyChatState } from "../components/EmptyChatState";
 import { Message } from "../components/Message";
 import { QueueBar } from "../components/QueueBar";
@@ -24,7 +24,10 @@ import type { ModelOption, ModelSelection } from "../components/settings/ModelPi
 import { UserMessageGuide } from "../components/UserMessageGuide";
 import { Button } from "../components/ui/Button";
 import { useDelayedFlag } from "../hooks/primitives/useDelayedFlag";
-import { useStickToBottom } from "../hooks/primitives/useStickToBottom";
+import {
+    type StickToBottomController,
+    useStickToBottomController,
+} from "../hooks/primitives/useStickToBottom";
 import type { UseCheckpointsPaneResult } from "../hooks/useCheckpointsPane";
 import { useMessageNavigation } from "../hooks/useMessageNavigation";
 import { useMessageWindow } from "../hooks/useMessageWindow";
@@ -45,6 +48,7 @@ import type {
     ConversationTarget,
     DraftSubmission,
 } from "../lib/chat/conversationDrafts";
+import { findRetryableTurn } from "../lib/chat/retryableTurn";
 import { getSessionState } from "../lib/chat/sessionState";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { ChatComposerView, type ComposerRecoveryItem, ConnectedChatComposer } from "./ChatComposer";
@@ -91,6 +95,8 @@ interface ChatPaneBaseProps {
     };
     onForkMessage?: (message: UiMessage) => void;
     forkingMessage?: boolean;
+    onRetryMessage?: (message: Extract<UiMessage, { kind: "user" }>) => void;
+    retryingMessage?: boolean;
     onAbort: () => void;
     activeLevel: ThinkingLevel | null;
     onLevelChange: (next: ThinkingLevel) => void;
@@ -248,6 +254,88 @@ function ChatSkeleton({ turns, label }: { turns: number; label: string }) {
     );
 }
 
+const NOOP_SUBSCRIBE = () => () => {};
+const PINNED_ONLY_SNAPSHOT = { isPinned: true, isScrollable: false } as const;
+
+function getPinnedSnapshot() {
+    return PINNED_ONLY_SNAPSHOT;
+}
+
+function ScrollToBottomPill({
+    stick,
+    visible,
+    showRunning,
+}: {
+    stick: StickToBottomController;
+    visible: boolean;
+    showRunning: boolean;
+}) {
+    const { t } = useT();
+    const { isPinned, isScrollable } = useSyncExternalStore(
+        visible ? stick.subscribe : NOOP_SUBSCRIBE,
+        visible ? stick.getSnapshot : getPinnedSnapshot,
+    );
+    if (!visible || isPinned || !isScrollable) return null;
+    return (
+        <div className="scroll-to-bottom-wrap">
+            <button
+                type="button"
+                className="scroll-to-bottom-btn"
+                aria-label={t("chat.scrollToBottom")}
+                onClick={stick.pin}
+            >
+                {showRunning && <span className="scroll-to-bottom-btn__dot" aria-hidden="true" />}
+                <ChevronDown size={14} aria-hidden="true" />
+                <span>{t("chat.scrollToBottom")}</span>
+            </button>
+        </div>
+    );
+}
+
+function ComposerSyncNotices({
+    stick,
+    syncNotice,
+    truncated,
+}: {
+    stick: StickToBottomController;
+    syncNotice:
+        | "input.stateSyncIncomplete"
+        | "input.stateSyncRecovering"
+        | "input.executionUnknown"
+        | null;
+    truncated: boolean;
+}) {
+    const { t } = useT();
+    const needsPin = syncNotice !== null && syncNotice !== "input.stateSyncIncomplete";
+    const { isPinned } = useSyncExternalStore(
+        needsPin ? stick.subscribe : NOOP_SUBSCRIBE,
+        needsPin ? stick.getSnapshot : getPinnedSnapshot,
+    );
+    const visibleSyncNotice =
+        syncNotice && (syncNotice === "input.stateSyncIncomplete" || isPinned) ? syncNotice : null;
+    if (!visibleSyncNotice && !truncated) return null;
+    return (
+        <>
+            {visibleSyncNotice && (
+                <output
+                    className={
+                        visibleSyncNotice === "input.stateSyncIncomplete"
+                            ? "input-status"
+                            : "input-status input-status--neutral"
+                    }
+                >
+                    {t(visibleSyncNotice)}
+                </output>
+            )}
+            {truncated && (
+                <output className="input-status input-status--neutral">
+                    {t("input.historyTruncated")}
+                </output>
+            )}
+        </>
+    );
+}
+
 export function ChatPane(props: ChatPaneProps) {
     const {
         messageJumpRequest = null,
@@ -274,6 +362,8 @@ export function ChatPane(props: ChatPaneProps) {
         onQuotesChange,
         onForkMessage,
         forkingMessage,
+        onRetryMessage,
+        retryingMessage,
         onSend = NOOP,
         onAbort,
         onEnter = NOOP,
@@ -344,10 +434,11 @@ export function ChatPane(props: ChatPaneProps) {
     // and a conversation opened after scrolling up in another must still
     // start at its bottom. The skeleton is a key of its own so the history
     // that replaces it snaps again, before that frame paints.
-    const { pin, unpin, isPinned, isScrollable } = useStickToBottom(
+    const scrollStick = useStickToBottomController(
         mainRef,
         showSkeleton ? `loading:${ws?.loadingSessionId}` : ws?.activeSession,
     );
+    const { pin, unpin } = scrollStick;
     const {
         start: windowStart,
         showEarlier,
@@ -442,6 +533,20 @@ export function ChatPane(props: ChatPaneProps) {
         messageJumpRequest.onSettled(handleJumpToMessage(messageJumpRequest.id));
     }, [messageJumpRequest, handleJumpToMessage]);
 
+    const hasPendingAskUser = Object.keys(session?.askUserPending ?? {}).length > 0;
+    const retryTarget = useMemo(
+        () =>
+            onRetryMessage && !composerLocked && !busy && !runInFlight && !hasPendingAskUser
+                ? findRetryableTurn(messages)
+                : null,
+        [onRetryMessage, composerLocked, busy, runInFlight, hasPendingAskUser, messages],
+    );
+    const handleRetryLastTurn = useCallback(() => {
+        if (!retryTarget || !onRetryMessage) return;
+        pin();
+        onRetryMessage(retryTarget.userMessage);
+    }, [onRetryMessage, pin, retryTarget]);
+
     return (
         <div className={`main-col${props.topSubBar ? " main-col--has-subbar" : ""}`}>
             <SessionInfo
@@ -529,6 +634,16 @@ export function ChatPane(props: ChatPaneProps) {
                                                 : undefined
                                         }
                                         forking={forkingMessage}
+                                        onRetry={
+                                            retryTarget?.anchorMessageId === m.id
+                                                ? handleRetryLastTurn
+                                                : undefined
+                                        }
+                                        retrying={
+                                            retryTarget?.anchorMessageId === m.id
+                                                ? retryingMessage
+                                                : undefined
+                                        }
                                         onJumpToMessage={handleJumpToMessage}
                                     />
                                 );
@@ -547,25 +662,11 @@ export function ChatPane(props: ChatPaneProps) {
                         </div>
                     )}
                     <footer className="input">
-                        {!isPinned && isScrollable && !isEmptyChat && !loadingSession && (
-                            <div className="scroll-to-bottom-wrap">
-                                <button
-                                    type="button"
-                                    className="scroll-to-bottom-btn"
-                                    aria-label={t("chat.scrollToBottom")}
-                                    onClick={pin}
-                                >
-                                    {showRunning && (
-                                        <span
-                                            className="scroll-to-bottom-btn__dot"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                    <ChevronDown size={14} aria-hidden="true" />
-                                    <span>{t("chat.scrollToBottom")}</span>
-                                </button>
-                            </div>
-                        )}
+                        <ScrollToBottomPill
+                            stick={scrollStick}
+                            visible={!isEmptyChat && !loadingSession}
+                            showRunning={showRunning}
+                        />
                         {/* Same column as .input-card so the banner inherits the footer's
                         padding (including the 10% reading gutter). Shown for both
                         auto and manual compact; `busy` is not a gate — background
@@ -581,30 +682,12 @@ export function ChatPane(props: ChatPaneProps) {
                             if (props.readOnlyFooter) {
                                 return props.readOnlyFooter;
                             }
-                            const visibleSyncNotice =
-                                syncNotice &&
-                                (syncNotice === "input.stateSyncIncomplete" || isPinned)
-                                    ? syncNotice
-                                    : null;
                             const afterSteerNotices = (
-                                <>
-                                    {visibleSyncNotice && (
-                                        <output
-                                            className={
-                                                visibleSyncNotice === "input.stateSyncIncomplete"
-                                                    ? "input-status"
-                                                    : "input-status input-status--neutral"
-                                            }
-                                        >
-                                            {t(visibleSyncNotice)}
-                                        </output>
-                                    )}
-                                    {!loadingSession && session?.truncated && (
-                                        <output className="input-status input-status--neutral">
-                                            {t("input.historyTruncated")}
-                                        </output>
-                                    )}
-                                </>
+                                <ComposerSyncNotices
+                                    stick={scrollStick}
+                                    syncNotice={syncNotice}
+                                    truncated={!loadingSession && Boolean(session?.truncated)}
+                                />
                             );
                             const sharedComposerProps = {
                                 client: props.client,

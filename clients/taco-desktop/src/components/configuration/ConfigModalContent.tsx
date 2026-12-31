@@ -13,7 +13,7 @@ import { asWorkspaceId } from "@taco-ai/protocol";
 import { lazy, Suspense } from "react";
 import type { ConfigModalSection, ConfigModalState } from "../../hooks/useConfigModalState";
 import type { TacoClient } from "../../lib/clients/tacoClient";
-import type { MemoryEditState } from "../../lib/memoryPaneTypes";
+import type { ConfigSectionDirtyState } from "../../lib/memoryPaneTypes";
 import { AppearanceTab } from "../settings/AppearanceTab";
 import { CompactionTab } from "../settings/CompactionTab";
 import { ContextTab } from "../settings/ContextTab";
@@ -89,7 +89,7 @@ export interface ConfigModalContentProps {
     onOpenWorkSession: (workspace: string, sessionId: string) => void;
     onUpdateBot: (params: BotsUpdateParams) => Promise<unknown>;
     notify: (message: string) => void;
-    onDirtyChange?: (state: MemoryEditState) => void;
+    onDirtyChange?: (state: ConfigSectionDirtyState) => void;
 }
 
 export function ConfigModalContent({
@@ -281,6 +281,7 @@ export function ConfigModalContent({
                             client={client}
                             workspace={workspaceId}
                             onRefreshModels={onRefreshModels}
+                            onDirtyChange={onDirtyChange}
                         />
                     </div>
                 </div>

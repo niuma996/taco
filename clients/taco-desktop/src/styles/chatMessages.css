@@ -196,6 +196,38 @@
     padding: var(--space-1) 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.message-system-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-0-5) var(--space-2);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+    transition:
+        color var(--duration-press) var(--ease-out),
+        background var(--duration-press) var(--ease-out);
+}
+.message-system-retry:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+}
+.message-system-retry:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--focus-ring-strong);
+}
+.message-system-retry:disabled {
+    opacity: 0.5;
+    cursor: wait;
 }
 
 /* End-of-turn meta row: timestamp + copy button. It sits below the bubble
@@ -264,7 +296,8 @@
 }
 .message-meta__copy,
 .message-meta__quote,
-.message-meta__fork {
+.message-meta__fork,
+.message-meta__retry {
     /* Match the visual weight of the timestamp; size is governed by the
        inner lucide icon (13px) so the button stays a hair smaller than the
        surrounding text. */
@@ -280,18 +313,21 @@
 }
 .message-meta__copy:hover,
 .message-meta__quote:hover,
-.message-meta__fork:hover:not(:disabled) {
+.message-meta__fork:hover:not(:disabled),
+.message-meta__retry:hover:not(:disabled) {
     color: var(--text-primary);
 }
 .message-meta__copy:focus-visible,
 .message-meta__quote:focus-visible,
-.message-meta__fork:focus-visible {
+.message-meta__fork:focus-visible,
+.message-meta__retry:focus-visible {
     /* Same contract as .user-message-guide__marker below: the ring is a
        box-shadow, so it cannot be built into an outline. */
     outline: none;
     box-shadow: 0 0 0 2px var(--focus-ring-strong);
 }
-.message-meta__fork:disabled {
+.message-meta__fork:disabled,
+.message-meta__retry:disabled {
     opacity: 0.5;
     cursor: wait;
 }

@@ -40,6 +40,7 @@ import { useUiLanguage } from "../i18n/useI18n";
 import type { UiMessage } from "../lib/chat/chatUtils";
 import type { ConversationDrafts, DraftSubmission } from "../lib/chat/conversationDrafts";
 import { runForkMessageFlow } from "../lib/chat/forkMessageDraft";
+import { runRetryMessageFlow } from "../lib/chat/retryableTurn";
 import { getSessionState, type SessionState } from "../lib/chat/sessionState";
 import { createSubagentSelector, subagentDotState } from "../lib/chat/subagentList";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
@@ -120,6 +121,8 @@ export function AppChatStage(props: AppChatStageProps) {
     const uiLocale = useUiLanguage();
     const [forkingSession, setForkingSession] = useState(false);
     const forkingRef = useRef(false);
+    const [retryingSession, setRetryingSession] = useState(false);
+    const retryingRef = useRef(false);
     const supportsSessionFork = useSyncExternalStore(
         useCallback((listener: () => void) => client.onConnectionReady(listener), [client]),
         useCallback(
@@ -433,6 +436,67 @@ export function AppChatStage(props: AppChatStageProps) {
         void handleForkMessage(message);
     });
 
+    const hasPendingAskUser = Object.keys(activeRuntime?.askUserPending ?? {}).length > 0;
+    const retryRuntimeRef = useRef({
+        runInFlight,
+        busy,
+        compacting: contextInfo.compacting,
+        hasPendingAskUser,
+    });
+    retryRuntimeRef.current = {
+        runInFlight,
+        busy,
+        compacting: contextInfo.compacting,
+        hasPendingAskUser,
+    };
+
+    // Retry re-submits as a new user message, leaving the failed prompt and error row intact.
+    const handleRetryMessage = useStableCallback(
+        (userMessage: Extract<UiMessage, { kind: "user" }>) => {
+            if (retryingRef.current || !activeCwd || !activeSid) return;
+            const live = retryRuntimeRef.current;
+            if (live.runInFlight || live.busy || live.compacting || live.hasPendingAskUser) return;
+            const cwd = activeCwd;
+            const sid = activeSid;
+            retryingRef.current = true;
+            setRetryingSession(true);
+            void (async () => {
+                try {
+                    const { skippedAttachment, abortedReason } = await runRetryMessageFlow({
+                        target: { kind: "session", workspace: cwd, sessionId: sid },
+                        userMessage,
+                        captureNavigationGuard: () => wsApi.captureNavigationGuard(cwd, sid),
+                        canSubmitNow: () => {
+                            const current = retryRuntimeRef.current;
+                            return (
+                                !current.runInFlight &&
+                                !current.busy &&
+                                !current.compacting &&
+                                !current.hasPendingAskUser
+                            );
+                        },
+                        stageAttachment: wsApi.stageAttachment,
+                        toPreviewUrl: convertFileSrc,
+                        submitPrompt: wsApi.submitPrompt,
+                    });
+                    if (abortedReason === "busy") {
+                        pushNotification(t("message.retrySessionBusy"));
+                    }
+                    if (skippedAttachment) {
+                        pushNotification(t("message.retryAttachmentUnavailable"));
+                    }
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    console.error("[taco] retry prompt failed", cwd, sid, err);
+                    pushNotification(t("message.retryFailed", { error: msg }));
+                } finally {
+                    retryingRef.current = false;
+                    setRetryingSession(false);
+                }
+            })();
+        },
+    );
+
     const openFilesDrawer = useCallback(() => rightPanel.show("files"), [rightPanel.show]);
 
     return (
@@ -488,6 +552,8 @@ export function AppChatStage(props: AppChatStageProps) {
                         onSubmitDraft={submitDraftSnapshot}
                         onForkMessage={canForkSession ? stableOnForkMessage : undefined}
                         forkingMessage={forkingSession}
+                        onRetryMessage={handleRetryMessage}
+                        retryingMessage={retryingSession}
                         onStageAttachment={(source) =>
                             wsApi.stageAttachment(source, wsApi.composerTarget)
                         }

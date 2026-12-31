@@ -307,4 +307,90 @@ describe("ModelTab — shared primitives", () => {
         // Default model, auxiliary model and request identity.
         expect(container.querySelectorAll(".ui-settings-section").length).toBeGreaterThanOrEqual(3);
     });
+
+    it("reports unsaved User-Agent drafts via onDirtyChange, supports discard, and clears on unmount", async () => {
+        applyGlobalConfig({ userAgent: "original-agent" });
+        const onDirtyChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        const { unmount } = render(
+            <ModelTab
+                client={{ settingsWrite: vi.fn() } as unknown as TacoClient}
+                workspace={null}
+                options={OPTIONS}
+                onDirtyChange={onDirtyChange}
+            />,
+        );
+        expect(onDirtyChange).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }));
+
+        const input = screen.getByRole("textbox");
+        await user.clear(input);
+        await user.type(input, "custom-agent");
+        const lastDirty = onDirtyChange.mock.calls.at(-1)?.[0] as {
+            dirty: boolean;
+            discard: () => void;
+        };
+        expect(lastDirty.dirty).toBe(true);
+
+        await waitFor(() => {
+            lastDirty.discard();
+        });
+        await waitFor(() => {
+            expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("original-agent");
+            expect(onDirtyChange).toHaveBeenLastCalledWith(
+                expect.objectContaining({ dirty: false }),
+            );
+        });
+
+        await user.type(input, "-edited");
+        expect(onDirtyChange.mock.calls.at(-1)?.[0].dirty).toBe(true);
+        unmount();
+        expect(onDirtyChange).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }));
+    });
+
+    it("reconciles cleanly when discard runs while a User-Agent save is in flight", async () => {
+        applyGlobalConfig({ userAgent: "original-agent" });
+        let resolveSave!: () => void;
+        const settingsWrite = vi.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveSave = resolve;
+                }),
+        );
+        const onDirtyChange = vi.fn();
+        const user = userEvent.setup({ delay: null });
+        render(
+            <ModelTab
+                client={{ settingsWrite } as unknown as TacoClient}
+                workspace={null}
+                options={OPTIONS}
+                onDirtyChange={onDirtyChange}
+            />,
+        );
+
+        const input = screen.getByRole("textbox");
+        await user.clear(input);
+        await user.type(input, "new-agent");
+        await user.tab();
+        expect(settingsWrite).toHaveBeenCalledTimes(1);
+
+        const dirtyState = onDirtyChange.mock.calls.at(-1)?.[0] as {
+            dirty: boolean;
+            discard: () => void;
+        };
+        await waitFor(() => {
+            dirtyState.discard();
+        });
+        expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("original-agent");
+
+        await waitFor(() => {
+            applyGlobalConfig({ userAgent: "new-agent" });
+            resolveSave();
+        });
+        await waitFor(() => {
+            expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("new-agent");
+            expect(onDirtyChange).toHaveBeenLastCalledWith(
+                expect.objectContaining({ dirty: false }),
+            );
+        });
+    });
 });

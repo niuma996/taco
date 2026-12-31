@@ -15,7 +15,7 @@ import {
     useState,
 } from "react";
 import type { DragHandleProps } from "../../hooks/primitives/useDragResize";
-import { useStickToBottom } from "../../hooks/primitives/useStickToBottom";
+import { useStickToBottomController } from "../../hooks/primitives/useStickToBottom";
 import { useMessageWindow } from "../../hooks/useMessageWindow";
 import { useSubagent } from "../../hooks/useSubagent";
 import { useT } from "../../i18n/useI18n";
@@ -125,7 +125,7 @@ export function SubagentPanel({
     // The detail div is shared across selections, so a new selection must
     // re-pin; `open` is in the key because the div does not exist while closed.
     const detailRef = useRef<HTMLDivElement | null>(null);
-    useStickToBottom(detailRef, open ? selectedSubSessionId : null);
+    useStickToBottomController(detailRef, open ? selectedSubSessionId : null);
 
     if (!open) return null;
 
