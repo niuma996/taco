@@ -134,6 +134,25 @@ pub(crate) fn resolve_taco_home(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(taco_home)
 }
 
+#[cfg(unix)]
+fn is_shared_temp_root(dir: &Path) -> bool {
+    let canonical = std::fs::canonicalize(dir).ok();
+    let temp = std::env::temp_dir();
+    let canonical_temp = std::fs::canonicalize(&temp).ok();
+    let roots = [
+        Path::new("/tmp"),
+        Path::new("/private/tmp"),
+        Path::new("/var/tmp"),
+        Path::new("/private/var/tmp"),
+        temp.as_path(),
+    ];
+    let matches = |candidate: &Path| {
+        roots.iter().any(|root| *root == candidate)
+            || canonical_temp.as_deref() == Some(candidate)
+    };
+    matches(dir) || canonical.as_deref().is_some_and(matches)
+}
+
 pub(crate) fn resolve_taco_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let (raw, home_dir, current_dir) = resolve_path_inputs(app)?;
     let runtime_dir = resolve_taco_runtime_dir_value(
@@ -144,6 +163,11 @@ pub(crate) fn resolve_taco_runtime_dir(app: &AppHandle) -> Result<PathBuf, Strin
     );
     std::fs::create_dir_all(&runtime_dir)
         .map_err(|e| format!("failed to create TACO_RUNTIME_DIR: {e}"))?;
+    #[cfg(unix)]
+    if !is_shared_temp_root(&runtime_dir) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&runtime_dir, std::fs::Permissions::from_mode(0o700));
+    }
     Ok(runtime_dir)
 }
 
@@ -297,6 +321,14 @@ mod tests {
             resolve_taco_runtime_dir_value(Some("state"), home, cwd, true),
             Path::new("/repo/state/.run-dev")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_temp_roots_are_not_restricted() {
+        assert!(super::is_shared_temp_root(Path::new("/tmp")));
+        assert!(super::is_shared_temp_root(Path::new("/var/tmp")));
+        assert!(!super::is_shared_temp_root(Path::new("/Users/test/.taco/run")));
     }
 
     #[cfg(windows)]

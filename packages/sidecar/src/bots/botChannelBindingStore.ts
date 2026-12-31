@@ -211,6 +211,8 @@ export class BotChannelBindingStore {
 
     private async writeAll(bindings: readonly BotChannelBinding[]): Promise<void> {
         const doc: StoredBindingsDocument = { version: STORE_VERSION, bindings };
+        // Backups are retained for manual recovery only; readAll() stays fail-closed
+        // so corrupt files never resurrect deleted or disabled bindings.
         await writeJsonAtomic(this.filePath(), doc, {
             indent: 2,
             trailingNewline: true,

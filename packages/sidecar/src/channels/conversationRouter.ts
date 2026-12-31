@@ -46,6 +46,8 @@ export class ConversationRouter extends EventEmitter {
     /** Serializes persist() so a debounced write and a direct write cannot
      *  interleave their read-modify-write cycle. See persist(). */
     private readonly writes = new SerialChain();
+    /** Warn once per workspace when rejecting a sticky group -> single downgrade. */
+    private readonly warnedDowngrades = new Set<string>();
 
     private constructor(tacoHome: string) {
         super();
@@ -204,6 +206,7 @@ export class ConversationRouter extends EventEmitter {
             return false;
         const removed = this.routes.delete(workspace);
         if (removed) {
+            this.warnedDowngrades.delete(workspace);
             try {
                 await this.persist();
             } catch (error) {
@@ -306,8 +309,21 @@ export class ConversationRouter extends EventEmitter {
         // via session.history (not session.list, which filters subagents) before
         // creating to avoid duplicates.
         if (existing && (await this.sessionExists(hook, workspace, existing.sessionId))) {
-            const chatTypeChanged = chatType !== undefined && existing.chatType !== chatType;
-            if (chatTypeChanged) existing.chatType = chatType;
+            let chatTypeChanged = false;
+            if (chatType !== undefined && existing.chatType !== chatType) {
+                if (existing.chatType === "group" && chatType === "single") {
+                    // `group` is intentionally sticky (fail-closed); log once per route.
+                    if (!this.warnedDowngrades.has(workspace)) {
+                        this.warnedDowngrades.add(workspace);
+                        log.warn(
+                            `ignoring chatType downgrade from group to single for ${workspace}; keeping group`,
+                        );
+                    }
+                } else {
+                    existing.chatType = chatType;
+                    chatTypeChanged = true;
+                }
+            }
             if (!recordActivity() && !chatTypeChanged)
                 return { workspace, sessionId: existing.sessionId };
             if (recordActivity()) {

@@ -8,20 +8,30 @@
  *   3. CLI args (--default-model, --system-prompt, ...)
  */
 
-import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    realpathSync,
+    statSync,
+    unlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {
     createServer as createNetServer,
     connect as netConnect,
     type Server,
     type Socket,
 } from "node:net";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs as parseNodeArgs } from "node:util";
 import { sweepStaging } from "./attachments/attachmentStore.ts";
 import { ConversationRouter } from "./channels/conversationRouter.ts";
 import { defaultSessionsRoot, resolveConfig, THINKING_LEVELS, tacoHome } from "./config/config.ts";
 import { loadExtensions } from "./extensions/index.ts";
 import type { ExtensionRegistry } from "./extensions/registry.ts";
+import { restrictOwnerSync } from "./lib/fsPermissions.ts";
 import { buildSidecarPidRecord, computeInstallId } from "./lib/installId.ts";
 import { createLogger } from "./lib/logger.ts";
 import { augmentProcessPath, resolveLoginShellPathCached } from "./lib/loginShellPath.ts";
@@ -45,12 +55,53 @@ import { DEFAULT_MARKER_PATH, UpgradeOrchestrator } from "./upgrader/orchestrato
 
 const log = createLogger("sidecar");
 
+const SHARED_TEMP_ROOTS = new Set(["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]);
+
+function isSharedTempRoot(dir: string): boolean {
+    const raw = resolve(dir);
+    let canonical = raw;
+    try {
+        canonical = realpathSync(dir);
+    } catch {
+        // Fall back to lexical resolve.
+    }
+    const rawTmp = resolve(tmpdir());
+    let canonicalTmp = rawTmp;
+    try {
+        canonicalTmp = realpathSync(tmpdir());
+    } catch {
+        // Fall back to lexical resolve.
+    }
+    return (
+        raw === rawTmp ||
+        canonical === canonicalTmp ||
+        SHARED_TEMP_ROOTS.has(raw) ||
+        SHARED_TEMP_ROOTS.has(canonical)
+    );
+}
+
 /**
- * Narrow a bound socket to the owning user. The runtime directory is 0755, so
- * without this another local user who could reach the directory could drive
- * RPCs — including spawning stdio MCP servers through a session's ephemeral
- * list. Each socket is narrowed the moment its own listen succeeds; a window
- * between bind and chmod leaves it open to them.
+ * Restrict a Unix socket's parent directory to 0700 *before* bind() so there is
+ * no bind->chmod window where another local user could connect. Never chmods
+ * shared temp roots (/tmp, /var/tmp, os.tmpdir()) or directories owned by
+ * another user.
+ */
+function ensureSocketDirRestricted(socketPath: string): void {
+    const dir = dirname(socketPath);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (isSharedTempRoot(dir)) return;
+    try {
+        const info = statSync(dir);
+        if (typeof process.getuid === "function" && info.uid !== process.getuid()) return;
+    } catch {
+        return;
+    }
+    restrictOwnerSync(dir, 0o700);
+}
+
+/**
+ * Defense-in-depth: narrow the bound socket itself to 0600 in addition to the
+ * 0700 parent directory restriction applied before bind().
  */
 function restrictSocket(path: string): void {
     try {
@@ -344,6 +395,7 @@ async function runDaemon(
             controlServer.on("error", (err) => log.error(`control server error: ${err.message}`));
             resolve();
         });
+        if (IS_UNIX) ensureSocketDirRestricted(controlSocketPath);
         controlServer.listen(controlSocketPath);
     });
     if (IS_UNIX) restrictSocket(controlSocketPath);
@@ -440,6 +492,7 @@ async function runDaemon(
                 });
             });
             ndjsonServer.once("listening", () => resolve());
+            if (IS_UNIX) ensureSocketDirRestricted(socketPath);
             ndjsonServer.listen(socketPath);
         });
         if (IS_UNIX) restrictSocket(socketPath);

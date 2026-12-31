@@ -17,7 +17,10 @@ export function combineInbound(messages: readonly ChannelInboundMessage[]): Chan
     )
         throw new Error("inbound batch conversation or binding mismatch");
     const media = messages.flatMap((m) => m.media ?? []);
-    const chatType = messages.find((m) => m.chatType)?.chatType;
+    // Conservative merge: any group message in a batch classifies the batch as group.
+    const chatType = messages.some((m) => m.chatType === "group")
+        ? "group"
+        : messages.find((m) => m.chatType)?.chatType;
     return {
         ...first,
         ...(chatType ? { chatType } : {}),

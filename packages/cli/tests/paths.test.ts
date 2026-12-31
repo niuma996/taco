@@ -7,7 +7,7 @@
  */
 
 import { ok, strictEqual } from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -16,6 +16,7 @@ import { computeInstallId, parsePidFile, pidRecordIsStale } from "../lib/install
 import {
     controlSocketPath,
     defaultRuntimeDir,
+    ensureDirs,
     ndjsonSocketPath,
     resolveTacoRuntimeDir,
     runtimePidFile,
@@ -42,6 +43,24 @@ test("explicit runtime directory owns all daemon coordination paths", () => {
 test("blank runtime override defaults to the shared home run directory", () => {
     strictEqual(defaultRuntimeDir("/profiles/team-a"), join("/profiles/team-a", "run"));
     strictEqual(resolveTacoRuntimeDir("/profiles/team-a", "  "), join("/profiles/team-a", "run"));
+});
+
+test("ensureDirs creates runtimeDir with 0o700 and tightens pre-existing 0o755", {
+    skip: process.platform === "win32",
+}, async () => {
+    const home = mkdtempSync(join(tmpdir(), "taco-cli-dirs-"));
+    try {
+        const runtime = join(home, "run");
+        await ensureDirs(home, runtime);
+        strictEqual(statSync(runtime).mode & 0o777, 0o700);
+
+        chmodSync(runtime, 0o755);
+        strictEqual(statSync(runtime).mode & 0o777, 0o755);
+        await ensureDirs(home, runtime);
+        strictEqual(statSync(runtime).mode & 0o777, 0o700);
+    } finally {
+        rmSync(home, { recursive: true, force: true });
+    }
 });
 
 // ─── installId ──────────────────────────────────────────────────────────────

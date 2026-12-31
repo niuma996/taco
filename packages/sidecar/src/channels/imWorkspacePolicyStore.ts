@@ -197,6 +197,8 @@ export class ImWorkspacePolicyStore {
             const next = mutate(current);
             const filePath = imWorkspacePoliciesPath(channelId, this.home);
             await fs.promises.mkdir(this.policiesDir, { recursive: true, mode: 0o700 });
+            // Backups are retained for manual recovery only; loadDocument() stays
+            // strictly fail-closed so corrupt files never resurrect revoked grants.
             await writeTextAtomic(
                 filePath,
                 `${JSON.stringify({ ...next, version: IM_POLICY_DOCUMENT_VERSION }, null, 2)}\n`,
