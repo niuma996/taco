@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { PREVIEW_LANGUAGES } from "../../src/lib/fileTypes.ts";
 import {
     CURATED_LANG_ALIASES,
@@ -12,7 +13,7 @@ import {
     SHIKI_THEMES,
 } from "../../src/lib/shikiHighlighter.ts";
 
-const DESKTOP_SRC_DIR = join(process.cwd(), "src");
+const DESKTOP_SRC_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../src");
 
 function collectSourceFiles(dir: string): string[] {
     const out: string[] = [];

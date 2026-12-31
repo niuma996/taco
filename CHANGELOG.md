@@ -8,6 +8,56 @@ starting with `v0.1.0` (the first open-source release).
 
 ## [Unreleased]
 
+## [0.5.8] — 2026-12-31
+
+This release gives bot groups structured handoffs and mid-turn updates, makes
+bot activity easier to inspect, and adds failed-turn retry and faster work
+queue reads to the desktop.
+
+### Added
+
+- Bot group handoffs use the `groupHandoff` tool; new group messages reach
+  running bot turns mid-flight, and group prompts label each speaker's role
+  and trust. — `protocol` + `sidecar` + `desktop`
+- Bot views add a Group Chats tab with a session switcher; group, scheduled,
+  and peer-bot sessions open as read-only traces, and stored envelopes render
+  as readable messages. — `desktop` + `sidecar`
+- Retry a failed or aborted turn from the message action bar, including its
+  prompt, attachments, and quotes. — `desktop`
+- Cmd/Ctrl+Shift+J jumps to the next session waiting for input or approval.
+  — `desktop`
+- `taco protocol schema` prints or writes a deterministic JSON Schema of the
+  RPC and push contract. — `cli` + `protocol`
+
+### Changed
+
+- Bot turns wait for in-flight session compaction to settle before starting.
+  — `sidecar`
+- Desktop loads config, bot config, and file drawer on demand, and ships a
+  curated syntax grammar set. — `desktop`
+- Work snapshots are cached with a child-session index. — `sidecar`
+
+### Fixed
+
+- Atomic writes fsync before rename and keep rolling backups; daemon shutdown
+  (including upgrade restarts) drains pending writes and caps teardown at 10
+  seconds. — `sidecar`
+- Unix runtime directories stay owner-only (0700). —
+  `sidecar` + `cli` + `desktop`
+- IM routes keep group chat type instead of downgrading to single, and corrupt
+  policy files never resurrect revoked grants. — `sidecar`
+
+### Breaking changes
+
+- Bot group handoffs use `groupHandoff`: `@handle` mentions in a bot's reply
+  no longer wake other bots, and bots cannot broadcast to `@all`; custom
+  prompts should point bots at the tool. — `sidecar` + `desktop`
+
+### Upgrade notes
+
+- Wire protocol stays `3.0` (compatible with `0.5.7`); new bot-group fields
+  and the `groupHandoff` tool are additive. — `all`
+
 ## [0.5.7] — 2026-12-30
 
 This release lets you fork a session from any message, adds keyboard shortcuts

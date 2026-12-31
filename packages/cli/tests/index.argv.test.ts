@@ -19,6 +19,21 @@ import { run } from "../lib/index.ts";
 
 const CLI_ENTRY = fileURLToPath(new URL("../lib/index.ts", import.meta.url));
 
+/**
+ * Drop Node's own process warnings (the runner's `--experimental-transform-types`
+ * notice), which flush asynchronously through stderr.
+ */
+function stripNodeWarnings(stderr: string): string {
+    return stderr
+        .split("\n")
+        .filter(
+            (line) =>
+                !/^\(node:\d+\) [A-Za-z]*Warning: /.test(line) &&
+                !/^\(Use `node --trace-warnings/.test(line),
+        )
+        .join("\n");
+}
+
 /** Run `run()` with stderr captured; stdout is left alone. */
 async function runCapturingStderr(argv: string[]): Promise<{ code: number; stderr: string }> {
     const original = process.stderr.write.bind(process.stderr);
@@ -29,7 +44,7 @@ async function runCapturingStderr(argv: string[]): Promise<{ code: number; stder
     }) as unknown as typeof process.stderr.write;
     try {
         const code = await run(argv);
-        return { code, stderr: captured };
+        return { code, stderr: stripNodeWarnings(captured) };
     } finally {
         process.stderr.write = original;
     }
