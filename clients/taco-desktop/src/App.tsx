@@ -8,20 +8,31 @@
 import type { BotGroupProfile, SessionTarget } from "@taco-ai/protocol";
 import { asWorkspaceId, BOT_CWD_PREFIX, IM_CWD_PREFIX, makeBotCwd, RPC } from "@taco-ai/protocol";
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    type CSSProperties,
+    lazy,
+    Suspense,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { AppBotGroupStage } from "./components/AppBotGroupStage";
 import { AppChatStage } from "./components/AppChatStage";
-import { AppConfigModal } from "./components/AppConfigModal";
 import { AppDialogs, type AppDialogsHandle } from "./components/AppDialogs";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppTopbar } from "./components/AppTopbar";
-import { BotConfigDrawer } from "./components/bots/BotConfigDrawer";
 import { BotDmSessionTabs } from "./components/bots/BotDmSessionTabs";
 import { BotSessionReadOnlyBar } from "./components/bots/BotSessionReadOnlyBar";
-import { FilesDrawer } from "./components/FilesDrawer";
 import { ModeStagePlaceholder } from "./components/ModeStagePlaceholder";
+import {
+    collectPendingPermissions,
+    type PendingPermissionEntry,
+} from "./components/PendingApprovalsPanel";
 import { WindowControls } from "./components/WindowControls";
 import { useChatInputState } from "./hooks/primitives/useChatInputState";
+import { useStableCallback } from "./hooks/primitives/useStableCallback";
 import { useTheme } from "./hooks/primitives/useTheme";
 import { useToast } from "./hooks/primitives/useToast";
 import { useAppLifecycle } from "./hooks/useAppLifecycle";
@@ -61,6 +72,7 @@ import {
 } from "./lib/clientSettings";
 import { TacoClient } from "./lib/clients/tacoClient.ts";
 import { modeForCwd } from "./lib/conversationMode";
+import { isOnboardingRequired } from "./lib/desktopConfig.js";
 import { loadGlobalConfig } from "./lib/globalConfig";
 import { createLatestRequestGuard } from "./lib/latestRequest";
 import type { MemoryEditState } from "./lib/memoryPaneTypes";
@@ -68,6 +80,18 @@ import { type AppNotification, toastsOnArrival } from "./lib/notifications";
 import { invalidateCatalogQueries } from "./lib/queries/queryClient";
 import { resolveTopbarContext } from "./lib/topbarContext";
 import { getDefaultCwd, persistExpandedWorkspaces } from "./lib/workspaceStorage.js";
+
+const LazyAppConfigModal = lazy(() =>
+    import("./components/AppConfigModal").then((m) => ({ default: m.AppConfigModal })),
+);
+const LazyFilesDrawer = lazy(() =>
+    import("./components/FilesDrawer").then((m) => ({ default: m.FilesDrawer })),
+);
+const LazyBotConfigDrawer = lazy(() =>
+    import("./components/bots/BotConfigDrawer").then((m) => ({ default: m.BotConfigDrawer })),
+);
+
+const EMPTY_PENDING_PERMISSIONS: readonly PendingPermissionEntry[] = [];
 
 export default function App() {
     const [client] = useState(() => new TacoClient());
@@ -139,7 +163,17 @@ export default function App() {
         openNewSession,
         openImConversation,
         openBotWorkspace,
+        deleteSession,
+        renameSession,
+        forgetWorkspace,
     } = wsApi;
+    const workspacesRef = useRef(workspaces);
+    workspacesRef.current = workspaces;
+    const getWorkspaces = useCallback(() => workspacesRef.current, []);
+    const wsActions = useMemo(
+        () => ({ deleteSession, renameSession, forgetWorkspace }),
+        [deleteSession, renameSession, forgetWorkspace],
+    );
 
     const toastNewNotification = useCallback(
         (n: AppNotification) => {
@@ -224,10 +258,10 @@ export default function App() {
                 .sort((a, b) => Number(a.models.length > 0) - Number(b.models.length > 0)),
         [providers],
     );
-    const refreshModelCatalog = () => {
+    const refreshModelCatalog = useStableCallback(() => {
         void invalidateCatalogQueries(queryClient, client, activeCwd);
         setContextRefreshEpoch((n) => n + 1);
-    };
+    });
 
     const lifecycle = useAppLifecycle(activeCwd, initFromStorage);
     const [expandedWorkspaces, setExpandedWorkspaces] = useState<string[] | undefined>(() =>
@@ -303,7 +337,7 @@ export default function App() {
     // Clear cursors first: a new sidecar resets session seq to 1, so stale
     // cursors would drop new frames as dupes. dispose() clears ensuredCwds and
     // invalidates old attached session IDs, so reload config and workspaces after.
-    const restartSidecar = async (): Promise<void> => {
+    const restartSidecar = useStableCallback(async (): Promise<void> => {
         const cwds = Object.keys(workspaces);
         await client.dispose();
         clearCursors();
@@ -316,7 +350,7 @@ export default function App() {
         }
         await reloadAllWorkspaces();
         llmDump.clear();
-    };
+    });
 
     const [configModalWantsConversations, setConfigModalWantsConversations] = useState(false);
     const [memoryEdits, setMemoryEdits] = useState<MemoryEditState>({
@@ -358,16 +392,41 @@ export default function App() {
     const closeTopbarPopovers = useCallback(() => {
         setWorkQueuePopoverOpen(false);
     }, []);
-    const visibleWorkspaceCwds = useMemo(
-        () =>
-            Object.keys(wsApi.workspaces).filter(
-                (cwd) =>
-                    !cwd.startsWith(IM_CWD_PREFIX) &&
-                    !cwd.startsWith(BOT_CWD_PREFIX) &&
-                    !hiddenWorkspaceCwds.has(cwd),
-            ),
-        [hiddenWorkspaceCwds, wsApi.workspaces],
-    );
+    const visibleWorkspaceCwds = useMemo(() => {
+        if (!openedLocalRootsKey) return [];
+        return openedLocalRootsKey.split("\0").filter((cwd) => !hiddenWorkspaceCwds.has(cwd));
+    }, [hiddenWorkspaceCwds, openedLocalRootsKey]);
+    const pendingPermissionsRef =
+        useRef<readonly PendingPermissionEntry[]>(EMPTY_PENDING_PERMISSIONS);
+    const pendingPermissions = useMemo(() => {
+        const raw = collectPendingPermissions(workspaces).map((entry) => {
+            const sid = entry.request.displaySessionId ?? entry.request.sessionId;
+            const sessionLabel =
+                workspaces[entry.cwd]?.sessions.find((s) => s.id === sid)?.name ?? sid.slice(0, 8);
+            return { ...entry, sessionLabel };
+        });
+        if (raw.length === 0) return EMPTY_PENDING_PERMISSIONS;
+        const prev = pendingPermissionsRef.current;
+        if (
+            prev.length === raw.length &&
+            prev.every(
+                (entry, i) =>
+                    entry.cwd === raw[i]?.cwd &&
+                    entry.request.requestId === raw[i]?.request.requestId &&
+                    entry.sessionLabel === raw[i]?.sessionLabel,
+            )
+        ) {
+            return prev;
+        }
+        return raw;
+    }, [workspaces]);
+    useEffect(() => {
+        pendingPermissionsRef.current = pendingPermissions;
+    }, [pendingPermissions]);
+    const onboardingRequired =
+        lifecycle.desktopConfig !== null &&
+        isOnboardingRequired(lifecycle.desktopConfig) &&
+        defaultCwdSettled;
     const targetMatchesMode = useMemo(() => {
         if (conversationMode === "bot") {
             if (botCluster.activeGroupId) {
@@ -397,6 +456,17 @@ export default function App() {
     ]);
     const effectiveCwd = targetMatchesMode && !botCluster.activeGroupId ? activeCwd : "";
     const effectiveSid = effectiveCwd ? activeSid : undefined;
+    const filesDrawerOpen =
+        rightPanel.panel === "files" && Boolean(effectiveCwd) && conversationMode !== "im";
+    const [filesDrawerMounted, setFilesDrawerMounted] = useState(false);
+    useEffect(() => {
+        if (filesDrawerOpen) setFilesDrawerMounted(true);
+    }, [filesDrawerOpen]);
+    const shouldMountFilesDrawer = filesDrawerMounted || filesDrawerOpen;
+    const activePlanState =
+        effectiveCwd && effectiveSid
+            ? (workspaces[effectiveCwd]?.sessionStatesById[effectiveSid]?.planState ?? null)
+            : null;
     const effectiveLoadingSid = effectiveCwd ? ws?.loadingSessionId : undefined;
     const effectiveOwningWorkspaceCwd = effectiveCwd ? owningWorkspaceCwd : "";
     const capabilityTargetCwd =
@@ -568,16 +638,16 @@ export default function App() {
     );
 
     // A failed or superseded navigation must leave the original draft intact.
-    async function startNewSession(
-        cwd: string,
-        discard?: ConversationTarget | null,
-    ): Promise<void> {
-        if (!(await openNewSession(cwd))) return;
-        if (discard) draftStore.release(discard);
-        if (rightPanel.panel === "tasks" || rightPanel.panel === "subagents") rightPanel.close();
-    }
+    const startNewSession = useStableCallback(
+        async (cwd: string, discard?: ConversationTarget | null): Promise<void> => {
+            if (!(await openNewSession(cwd))) return;
+            if (discard) draftStore.release(discard);
+            if (rightPanel.panel === "tasks" || rightPanel.panel === "subagents")
+                rightPanel.close();
+        },
+    );
 
-    function requestNewSession(cwd: string): void {
+    const requestNewSession = useStableCallback((cwd: string): void => {
         if (cwd !== activeCwd) {
             cancelPendingModeNavigation();
             const isCurrent = sessionOpenRequestGuardRef.current.begin();
@@ -593,7 +663,7 @@ export default function App() {
             return;
         }
         void startNewSession(cwd);
-    }
+    });
 
     const topbarContext = useMemo(
         () =>
@@ -632,7 +702,7 @@ export default function App() {
           )
         : Boolean(effectiveSid && getSessionState(ws, effectiveSid)?.pending);
 
-    const abortActiveSession = useCallback(() => {
+    const abortActiveSession = useStableCallback(() => {
         const target = wsApi.composerTarget;
         if (target.kind !== "session") return;
         void wsApi
@@ -640,7 +710,7 @@ export default function App() {
                 draftStore.restoreQuotes(target, discardedQuotes),
             )
             .then((texts) => draftStore.restoreTexts(target, texts));
-    }, [draftStore, wsApi]);
+    });
 
     useGlobalShortcuts({
         onNewSession: () => {
@@ -683,7 +753,9 @@ export default function App() {
                     topbarContext={topbarContext}
                     activeCwd={effectiveCwd}
                     activeSid={effectiveSid}
-                    workspaces={workspaces}
+                    activePlanState={activePlanState}
+                    pendingPermissions={pendingPermissions}
+                    workspaceCwds={visibleWorkspaceCwds}
                     hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                     notifications={notifications}
                     workOverview={workOverview}
@@ -820,111 +892,122 @@ export default function App() {
                                 onNewBot={openBotCreate}
                             />
                         )}
-                        <FilesDrawer
-                            client={
-                                !effectiveCwd || effectiveCwd.startsWith(IM_CWD_PREFIX)
-                                    ? undefined
-                                    : client
-                            }
-                            open={
-                                rightPanel.panel === "files" &&
-                                Boolean(effectiveCwd) &&
-                                conversationMode !== "im"
-                            }
-                            activeCwd={effectiveCwd}
-                            onClose={rightPanel.close}
-                            resizeHandleProps={rightPanel.resizeHandleProps}
-                            resizeLabel={t("rightPanel.resizeHandle")}
-                        />
-                        <BotConfigDrawer
-                            open={conversationMode === "bot" && rightPanel.panel === "botConfig"}
-                            client={client}
-                            bot={activeDrawerBot}
-                            group={
-                                botCluster.activeGroupId
-                                    ? botCluster.groups.find(
-                                          (g) => g.id === botCluster.activeGroupId,
-                                      )
-                                    : undefined
-                            }
-                            bots={botCluster.bots}
-                            groupMemberStatuses={
-                                botCluster.activeGroupId
-                                    ? botCluster.memberStatusByGroup[botCluster.activeGroupId]
-                                    : undefined
-                            }
-                            botStatusById={botCluster.botStatusById}
-                            onClose={rightPanel.close}
-                            resizeHandleProps={rightPanel.resizeHandleProps}
-                            resizeLabel={t("rightPanel.resizeHandle")}
-                            onEditBot={openBotEdit}
-                            onEditGroup={openBotGroupEdit}
-                            onOpenBot={(botId) => {
-                                const target = botCluster.bots.find((b) => b.id === botId);
-                                if (target) openBotDm(target);
-                            }}
-                            onInspectMemberSession={openBotGroupSession}
-                            onAbortGroup={
-                                botCluster.activeGroupId
-                                    ? () => {
-                                          const groupId = botCluster.activeGroupId;
-                                          if (groupId) void botCluster.abortGroup(groupId);
-                                      }
-                                    : undefined
-                            }
-                            onManageAssociations={openAssociationsForCwd}
-                            onOpenConfigView={(view) =>
-                                configModal.openModal({
-                                    section: view,
-                                    mode: "bot",
-                                    targetCwd: activeDrawerBot
-                                        ? makeBotCwd(activeDrawerBot.id)
-                                        : undefined,
-                                })
-                            }
-                        />
+                        {shouldMountFilesDrawer && (
+                            <Suspense fallback={null}>
+                                <LazyFilesDrawer
+                                    client={
+                                        !effectiveCwd || effectiveCwd.startsWith(IM_CWD_PREFIX)
+                                            ? undefined
+                                            : client
+                                    }
+                                    open={filesDrawerOpen}
+                                    activeCwd={effectiveCwd}
+                                    onClose={rightPanel.close}
+                                    resizeHandleProps={rightPanel.resizeHandleProps}
+                                    resizeLabel={t("rightPanel.resizeHandle")}
+                                />
+                            </Suspense>
+                        )}
+                        {conversationMode === "bot" && rightPanel.panel === "botConfig" && (
+                            <Suspense fallback={null}>
+                                <LazyBotConfigDrawer
+                                    open
+                                    client={client}
+                                    bot={activeDrawerBot}
+                                    group={
+                                        botCluster.activeGroupId
+                                            ? botCluster.groups.find(
+                                                  (g) => g.id === botCluster.activeGroupId,
+                                              )
+                                            : undefined
+                                    }
+                                    bots={botCluster.bots}
+                                    groupMemberStatuses={
+                                        botCluster.activeGroupId
+                                            ? botCluster.memberStatusByGroup[
+                                                  botCluster.activeGroupId
+                                              ]
+                                            : undefined
+                                    }
+                                    botStatusById={botCluster.botStatusById}
+                                    onClose={rightPanel.close}
+                                    resizeHandleProps={rightPanel.resizeHandleProps}
+                                    resizeLabel={t("rightPanel.resizeHandle")}
+                                    onEditBot={openBotEdit}
+                                    onEditGroup={openBotGroupEdit}
+                                    onOpenBot={(botId) => {
+                                        const target = botCluster.bots.find((b) => b.id === botId);
+                                        if (target) openBotDm(target);
+                                    }}
+                                    onInspectMemberSession={openBotGroupSession}
+                                    onAbortGroup={
+                                        botCluster.activeGroupId
+                                            ? () => {
+                                                  const groupId = botCluster.activeGroupId;
+                                                  if (groupId) void botCluster.abortGroup(groupId);
+                                              }
+                                            : undefined
+                                    }
+                                    onManageAssociations={openAssociationsForCwd}
+                                    onOpenConfigView={(view) =>
+                                        configModal.openModal({
+                                            section: view,
+                                            mode: "bot",
+                                            targetCwd: activeDrawerBot
+                                                ? makeBotCwd(activeDrawerBot.id)
+                                                : undefined,
+                                        })
+                                    }
+                                />
+                            </Suspense>
+                        )}
                     </div>
                 </div>
             </div>
-            <AppConfigModal
-                client={client}
-                configModal={configModal}
-                outerMode={conversationMode}
-                outerTargetLabel={topbarContext.targetLabel}
-                hasUpdateBadge={lifecycle.updateStatus.available !== null}
-                hasUnsavedChanges={memoryEdits.dirty}
-                onDiscardUnsaved={memoryEdits.discard}
-                onManageAssociations={openAssociationsForCwd}
-                activeCwd={activeCwd}
-                workspaces={workspaces}
-                conversations={conversations}
-                bots={botCluster.bots}
-                conversationsLoading={conversationsLoading}
-                conversationsError={conversationsError}
-                conversationsUnread={conversationsUnread}
-                modelOptions={filteredOptions}
-                classifierOptions={classifierOptions}
-                decisionProviders={decisionProviders}
-                updateAvailable={lifecycle.updateStatus.available}
-                updateChecking={lifecycle.updateStatus.checking}
-                updateError={lifecycle.updateStatus.error}
-                onCheckUpdate={lifecycle.runUpdateCheck}
-                onRefreshModels={refreshModelCatalog}
-                onRetryTargets={() => void refreshConversations()}
-                onRestartSidecar={restartSidecar}
-                onMarkConversationsSeen={markConversationsSeen}
-                onOpenConversation={(cwd, sessionId) => {
-                    openSessionTarget({ workspace: cwd, sessionId });
-                }}
-                onOpenWorkSession={openWorkSession}
-                onUpdateBot={botCluster.updateBot}
-                notify={pushNotification}
-                onDirtyChange={setMemoryEdits}
-            />
+            {configModal.open && (
+                <Suspense fallback={null}>
+                    <LazyAppConfigModal
+                        client={client}
+                        configModal={configModal}
+                        outerMode={conversationMode}
+                        outerTargetLabel={topbarContext.targetLabel}
+                        hasUpdateBadge={lifecycle.updateStatus.available !== null}
+                        hasUnsavedChanges={memoryEdits.dirty}
+                        onDiscardUnsaved={memoryEdits.discard}
+                        onManageAssociations={openAssociationsForCwd}
+                        activeCwd={activeCwd}
+                        workspaces={workspaces}
+                        conversations={conversations}
+                        bots={botCluster.bots}
+                        conversationsLoading={conversationsLoading}
+                        conversationsError={conversationsError}
+                        conversationsUnread={conversationsUnread}
+                        modelOptions={filteredOptions}
+                        classifierOptions={classifierOptions}
+                        decisionProviders={decisionProviders}
+                        updateAvailable={lifecycle.updateStatus.available}
+                        updateChecking={lifecycle.updateStatus.checking}
+                        updateError={lifecycle.updateStatus.error}
+                        onCheckUpdate={lifecycle.runUpdateCheck}
+                        onRefreshModels={refreshModelCatalog}
+                        onRetryTargets={() => void refreshConversations()}
+                        onRestartSidecar={restartSidecar}
+                        onMarkConversationsSeen={markConversationsSeen}
+                        onOpenConversation={(cwd, sessionId) => {
+                            openSessionTarget({ workspace: cwd, sessionId });
+                        }}
+                        onOpenWorkSession={openWorkSession}
+                        onUpdateBot={botCluster.updateBot}
+                        notify={pushNotification}
+                        onDirtyChange={setMemoryEdits}
+                    />
+                </Suspense>
+            )}
             <AppDialogs
                 ref={dialogsRef}
                 client={client}
-                wsApi={wsApi}
+                wsActions={wsActions}
+                onboardingWsApi={onboardingRequired ? wsApi : undefined}
                 botCluster={botCluster}
                 configModal={configModal}
                 lifecycle={lifecycle}
@@ -939,7 +1022,8 @@ export default function App() {
                 activeCwd={activeCwd}
                 owningWorkspaceCwd={owningWorkspaceCwd}
                 hiddenWorkspaceCwds={hiddenWorkspaceCwds}
-                workspaces={workspaces}
+                visibleWorkspaceCwds={visibleWorkspaceCwds}
+                getWorkspaces={getWorkspaces}
                 modelOptions={filteredOptions}
                 defaultCwdSettled={defaultCwdSettled}
                 worktreeTriggerRef={worktreeTriggerRef}

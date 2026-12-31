@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { codeToHtml } from "shiki";
+import { highlightCodeToHtml } from "../lib/shikiHighlighter";
 
 export interface HighlightedCodeProps {
     code: string;
@@ -22,16 +22,12 @@ export function HighlightedCode({ code, lang, className }: HighlightedCodeProps)
     useEffect(() => {
         if (lang === "text") return;
         let cancelled = false;
-        codeToHtml(code, {
-            lang,
-            themes: { light: "github-light", dark: "github-dark" },
-            defaultColor: false,
-        })
+        highlightCodeToHtml(code, lang)
             .then((h) => {
-                if (!cancelled) setHighlighted({ code, html: h });
+                if (!cancelled && h !== null) setHighlighted({ code, html: h });
             })
             .catch(() => {
-                // Unknown grammar in the shiki bundle — plain text fallback.
+                // Unknown grammar or load failure — plain text fallback.
             });
         return () => {
             cancelled = true;

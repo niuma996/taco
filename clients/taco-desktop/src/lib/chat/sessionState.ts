@@ -26,7 +26,7 @@ interface SessionTaskSnapshot {
     history: TaskListMeta[];
     updatedAt: number;
 }
-interface SessionPlanState {
+export interface SessionPlanState {
     active: boolean;
     currentSlug: string | null;
 }

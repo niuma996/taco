@@ -8,6 +8,7 @@ import type { BotProfile, ImConversationEntry } from "@taco-ai/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConfigurationScope } from "../lib/configurationScope";
 import type { WorkspaceMode } from "../lib/conversationMode";
+import { useStableCallback } from "./primitives/useStableCallback";
 import {
     buildConfigurationTargetOptions,
     type ConfigurationTargetOption,
@@ -131,12 +132,23 @@ export function useConfigModalState({
     const [focus, setFocus] = useState<ConfigModalFocus | null>(null);
     const focusSeqRef = useRef(0);
 
+    // Key options off workspace ids rather than the whole map reference so
+    // streaming message updates do not rebuild target options or openModal.
+    const workspaceKeysSig = Object.keys(workspaces).join("\0");
+    const workspaceKeyShell = useMemo<Record<string, unknown>>(() => {
+        const shell: Record<string, unknown> = {};
+        if (workspaceKeysSig) {
+            for (const key of workspaceKeysSig.split("\0")) shell[key] = true;
+        }
+        return shell;
+    }, [workspaceKeysSig]);
+
     const optionsByMode = useMemo<Record<WorkspaceMode, ConfigurationTargetOption[]>>(
         () => ({
             workspace: buildConfigurationTargetOptions({
                 mode: "workspace",
                 activeCwd: outerMode === "workspace" ? outerTargetCwd : undefined,
-                workspaces,
+                workspaces: workspaceKeyShell,
                 hiddenWorkspaceCwds,
                 conversations,
                 bots,
@@ -144,7 +156,7 @@ export function useConfigModalState({
             im: buildConfigurationTargetOptions({
                 mode: "im",
                 activeCwd: outerMode === "im" ? outerTargetCwd : undefined,
-                workspaces,
+                workspaces: workspaceKeyShell,
                 hiddenWorkspaceCwds,
                 conversations,
                 bots,
@@ -152,13 +164,13 @@ export function useConfigModalState({
             bot: buildConfigurationTargetOptions({
                 mode: "bot",
                 activeCwd: outerMode === "bot" ? outerTargetCwd : undefined,
-                workspaces,
+                workspaces: workspaceKeyShell,
                 hiddenWorkspaceCwds,
                 conversations,
                 bots,
             }),
         }),
-        [outerMode, outerTargetCwd, workspaces, hiddenWorkspaceCwds, conversations, bots],
+        [outerMode, outerTargetCwd, workspaceKeyShell, hiddenWorkspaceCwds, conversations, bots],
     );
 
     const targetOptions = optionsByMode[modalMode];
@@ -191,30 +203,27 @@ export function useConfigModalState({
         [modalMode, modalTargets, resolveTargetForMode],
     );
 
-    const openModal = useCallback(
-        (opts: ConfigModalOpenOptions) => {
-            const nextMode = opts.mode ?? outerMode;
-            const nextTarget =
-                opts.targetCwd ??
-                (nextMode === outerMode ? outerTargetCwd : optionsByMode[nextMode][0]?.value);
-            setSectionState(opts.section);
-            setModalModeState(nextMode);
-            setModalTargets((prev) => ({
-                ...prev,
-                ...(nextTarget ? { [nextMode]: nextTarget } : {}),
-            }));
-            if (opts.focus) {
-                setFocus({
-                    ...opts.focus,
-                    seq: ++focusSeqRef.current,
-                });
-            } else {
-                setFocus(null);
-            }
-            setOpen(true);
-        },
-        [outerMode, outerTargetCwd, optionsByMode],
-    );
+    const openModal = useStableCallback((opts: ConfigModalOpenOptions) => {
+        const nextMode = opts.mode ?? outerMode;
+        const nextTarget =
+            opts.targetCwd ??
+            (nextMode === outerMode ? outerTargetCwd : optionsByMode[nextMode][0]?.value);
+        setSectionState(opts.section);
+        setModalModeState(nextMode);
+        setModalTargets((prev) => ({
+            ...prev,
+            ...(nextTarget ? { [nextMode]: nextTarget } : {}),
+        }));
+        if (opts.focus) {
+            setFocus({
+                ...opts.focus,
+                seq: ++focusSeqRef.current,
+            });
+        } else {
+            setFocus(null);
+        }
+        setOpen(true);
+    });
 
     const closeModal = useCallback(() => {
         setOpen(false);
@@ -288,21 +297,40 @@ export function useConfigModalState({
         return Boolean(effectiveTargetCwd && effectiveTargetCwd !== outerTargetCwd);
     }, [section, modalMode, outerMode, outerTargetCwd, effectiveTargetCwd]);
 
-    return {
-        open,
-        section,
-        modalMode,
-        targetOptions,
-        canLocateTarget,
-        effectiveTargetCwd,
-        isDiverged,
-        focus,
-        closeRequestSeq,
-        openModal,
-        closeModal,
-        setSection,
-        setModalMode,
-        setModalTarget,
-        syncWithOuter,
-    };
+    return useMemo(
+        () => ({
+            open,
+            section,
+            modalMode,
+            targetOptions,
+            canLocateTarget,
+            effectiveTargetCwd,
+            isDiverged,
+            focus,
+            closeRequestSeq,
+            openModal,
+            closeModal,
+            setSection,
+            setModalMode,
+            setModalTarget,
+            syncWithOuter,
+        }),
+        [
+            open,
+            section,
+            modalMode,
+            targetOptions,
+            canLocateTarget,
+            effectiveTargetCwd,
+            isDiverged,
+            focus,
+            closeRequestSeq,
+            openModal,
+            closeModal,
+            setSection,
+            setModalMode,
+            setModalTarget,
+            syncWithOuter,
+        ],
+    );
 }

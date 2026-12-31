@@ -1,5 +1,5 @@
 import type { SessionTarget } from "@taco-ai/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     type ConversationWatermark,
     conversationActivityKey,
@@ -91,5 +91,5 @@ export function useConversationActivity({
             return next;
         });
     }, []);
-    return { unread, release };
+    return useMemo(() => ({ unread, release }), [unread, release]);
 }

@@ -16,10 +16,12 @@ import {
 import {
     type Dispatch,
     forwardRef,
+    memo,
     type RefObject,
     type SetStateAction,
     useCallback,
     useImperativeHandle,
+    useMemo,
     useState,
 } from "react";
 import type { UseChatInputStateResult } from "../hooks/primitives/useChatInputState";
@@ -61,7 +63,11 @@ export interface AppDialogsHandle {
 
 export interface AppDialogsProps {
     client: TacoClient;
-    wsApi: UseWorkspacesApi;
+    wsApi?: UseWorkspacesApi;
+    /** Stable action subset so streaming `wsApi` churn doesn't re-render AppDialogs. */
+    wsActions?: Pick<UseWorkspacesApi, "deleteSession" | "renameSession" | "forgetWorkspace">;
+    /** Passed only while onboarding is mounted. */
+    onboardingWsApi?: UseWorkspacesApi;
     botCluster: UseBotClusterResult;
     configModal: ConfigModalState;
     lifecycle: UseAppLifecycleResult;
@@ -76,7 +82,10 @@ export interface AppDialogsProps {
     activeCwd: string;
     owningWorkspaceCwd: string;
     hiddenWorkspaceCwds?: ReadonlySet<string>;
-    workspaces: UseWorkspacesApi["workspaces"];
+    visibleWorkspaceCwds?: readonly string[];
+    workspaces?: UseWorkspacesApi["workspaces"];
+    /** Lazy workspace getter so callbacks read fresh state without subscribing AppDialogs. */
+    getWorkspaces?: () => UseWorkspacesApi["workspaces"];
     modelOptions: ModelOption[];
     defaultCwdSettled: boolean;
     worktreeTriggerRef: RefObject<HTMLButtonElement | null>;
@@ -91,11 +100,13 @@ export interface AppDialogsProps {
     sessionOpenRequestGuardRef: RefObject<{ begin: () => () => boolean; invalidate: () => void }>;
 }
 
-export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
-    function AppDialogs(props, ref) {
+export const AppDialogs = memo(
+    forwardRef<AppDialogsHandle, AppDialogsProps>(function AppDialogs(props, ref) {
         const {
             client,
             wsApi,
+            wsActions,
+            onboardingWsApi,
             botCluster,
             configModal,
             lifecycle,
@@ -110,6 +121,8 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
             activeCwd,
             owningWorkspaceCwd,
             workspaces,
+            getWorkspaces,
+            visibleWorkspaceCwds,
             modelOptions,
             defaultCwdSettled,
             worktreeTriggerRef,
@@ -178,7 +191,23 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
             setPendingRenameSession,
         } = chatInput;
         const { hideConversation, refreshConversations } = conversationsPane;
-        const { deleteSession, renameSession } = wsApi;
+        const deleteSession = wsActions?.deleteSession ?? wsApi?.deleteSession;
+        const renameSession = wsActions?.renameSession ?? wsApi?.renameSession;
+        const forgetWorkspace = wsActions?.forgetWorkspace ?? wsApi?.forgetWorkspace;
+        const readWorkspaces = () => getWorkspaces?.() ?? workspaces ?? {};
+        const associationWorkspaceCwds = useMemo(
+            () =>
+                visibleWorkspaceCwds
+                    ? [...visibleWorkspaceCwds]
+                    : Object.keys(workspaces ?? {}).filter(
+                          (cwd) =>
+                              !cwd.startsWith(IM_CWD_PREFIX) &&
+                              !cwd.startsWith(BOT_CWD_PREFIX) &&
+                              !props.hiddenWorkspaceCwds?.has(cwd),
+                      ),
+            [visibleWorkspaceCwds, workspaces, props.hiddenWorkspaceCwds],
+        );
+        const onboardingClientApi = onboardingWsApi ?? wsApi;
 
         return (
             <>
@@ -225,7 +254,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                     onDelete={async (params) => {
                         await botCluster.deleteBot(params);
                         if (activeCwd === makeBotCwd(params.botId)) {
-                            await wsApi.forgetWorkspace(activeCwd);
+                            await forgetWorkspace?.(activeCwd);
                         }
                     }}
                     onSaveTemplate={botCluster.saveTemplateFromBot}
@@ -260,13 +289,13 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                                 await client.workspaceDispose({ cwd: asWorkspaceId(cwd) });
                             }
                             sessionOpenRequestGuardRef.current.invalidate();
-                            await wsApi.forgetWorkspace(cwd);
+                            await forgetWorkspace?.(cwd);
                             setExpandedWorkspaces((previous) =>
                                 previous?.filter((path) => path !== cwd),
                             );
                             sessionSearches.forWorkspace(cwd).setQuery("");
                             if (cleanup) {
-                                const workspace = workspaces[cwd];
+                                const workspace = readWorkspaces()[cwd];
                                 const ids = new Set([
                                     ...(workspace?.sessions.map((session) => session.id) ?? []),
                                     ...Object.keys(workspace?.sessionStatesById ?? {}),
@@ -319,7 +348,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                         // The gray-out in the menu catches the session that was
                         // already running; this catches the one that started a
                         // turn while the confirmation was open.
-                        const targetWorkspace = workspaces[target.cwd];
+                        const targetWorkspace = readWorkspaces()[target.cwd];
                         if (
                             targetWorkspace &&
                             getConversationActivity(targetWorkspace, target.sessionId).running
@@ -337,7 +366,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                         // reducer's page; re-run the query so a deleted row does
                         // not linger as an unopenable ghost.
                         void (async () => {
-                            const deleted = await deleteSession(target.cwd, target.sessionId);
+                            const deleted = await deleteSession?.(target.cwd, target.sessionId);
                             if (deleted && closedTheOpenChat) rightPanel.close();
                             sessionSearches.forWorkspace(target.cwd).refresh();
                             if (target.cwd.startsWith(IM_CWD_PREFIX)) await refreshConversations();
@@ -358,7 +387,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                         if (!target) return;
                         // Same as delete: the search list is its own copy.
                         void (async () => {
-                            await renameSession(target.cwd, target.sessionId, name);
+                            await renameSession?.(target.cwd, target.sessionId, name);
                             sessionSearches.forWorkspace(target.cwd).refresh();
                             if (target.cwd.startsWith(IM_CWD_PREFIX)) await refreshConversations();
                         })();
@@ -372,12 +401,7 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                     onOpenConfiguration={openAssociatedConfiguration}
                     client={client}
                     workspace={associationsTarget?.workspace ?? ""}
-                    workspaceCwds={Object.keys(props.workspaces).filter(
-                        (cwd) =>
-                            !cwd.startsWith(IM_CWD_PREFIX) &&
-                            !cwd.startsWith(BOT_CWD_PREFIX) &&
-                            !props.hiddenWorkspaceCwds?.has(cwd),
-                    )}
+                    workspaceCwds={associationWorkspaceCwds}
                 />
                 {lifecycle.desktopConfig !== null &&
                     isOnboardingRequired(lifecycle.desktopConfig) &&
@@ -388,10 +412,11 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                     // cwd: when default_workspace_dir fails the default stays empty
                     // forever, and a non-empty check would hide onboarding
                     // permanently with no way to pick a directory by hand.
-                    defaultCwdSettled && (
+                    defaultCwdSettled &&
+                    onboardingClientApi && (
                         <OnboardingModal
                             client={client}
-                            wsApi={wsApi}
+                            wsApi={onboardingClientApi}
                             defaultCwd={getDefaultCwd()}
                             onComplete={(status: OnboardingStatus) => {
                                 lifecycle.setDesktopConfig((prev) => ({
@@ -408,5 +433,5 @@ export const AppDialogs = forwardRef<AppDialogsHandle, AppDialogsProps>(
                 />
             </>
         );
-    },
+    }),
 );

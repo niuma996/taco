@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 
 /** Modal and copy-feedback state; conversation drafts have a separate owner. */
 export interface UseChatInputStateResult {
@@ -42,16 +42,25 @@ export function useChatInputState(): UseChatInputStateResult {
         currentName: string;
     } | null>(null);
 
-    return {
-        copiedSessionId,
-        setCopiedSessionId,
-        confirmNewSession,
-        setConfirmNewSession,
-        pendingNewSessionCwd,
-        setPendingNewSessionCwd,
-        pendingDeleteSession,
-        setPendingDeleteSession,
-        pendingRenameSession,
-        setPendingRenameSession,
-    };
+    return useMemo(
+        () => ({
+            copiedSessionId,
+            setCopiedSessionId,
+            confirmNewSession,
+            setConfirmNewSession,
+            pendingNewSessionCwd,
+            setPendingNewSessionCwd,
+            pendingDeleteSession,
+            setPendingDeleteSession,
+            pendingRenameSession,
+            setPendingRenameSession,
+        }),
+        [
+            copiedSessionId,
+            confirmNewSession,
+            pendingNewSessionCwd,
+            pendingDeleteSession,
+            pendingRenameSession,
+        ],
+    );
 }

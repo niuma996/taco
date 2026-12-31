@@ -115,14 +115,19 @@ export function useWorkOverview(
         [client, clearError, fail, queryClient],
     );
 
-    return {
-        state,
-        loading: query.isFetching && !query.isFetchingNextPage,
-        loadingMore: query.isFetchingNextPage,
-        error,
-        retryingId,
-        refresh,
-        loadMore,
-        retryDelivery,
-    };
+    const loading = query.isFetching && !query.isFetchingNextPage;
+    const loadingMore = query.isFetchingNextPage;
+    return useMemo(
+        () => ({
+            state,
+            loading,
+            loadingMore,
+            error,
+            retryingId,
+            refresh,
+            loadMore,
+            retryDelivery,
+        }),
+        [state, loading, loadingMore, error, retryingId, refresh, loadMore, retryDelivery],
+    );
 }

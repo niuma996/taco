@@ -45,14 +45,21 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
     openPath: vi.fn(async () => {}),
 }));
 
-vi.mock("shiki", () => ({
-    codeToHtml: vi.fn(async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`),
+vi.mock("../../src/lib/shikiHighlighter", () => ({
+    SHIKI_THEMES: { light: "github-light", dark: "github-dark" },
+    subscribeHighlighter: () => () => {},
+    getHighlighter: () => null,
+    getLanguagesReadyKey: () => "",
+    fenceLanguages: () => [],
+    ensureLanguages: () => {},
+    highlightCodeToHtml: vi.fn(
+        async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`,
+    ),
 }));
 
-// The retry renders the file as markdown through AssistantMarkdown. The shiki
-// mock above has no createHighlighter, so its highlighter never loads and the
-// markdown renders plain — no grammar load. Real highlighting is covered by
-// AssistantMarkdown.test.tsx.
+// The retry renders the file as markdown through AssistantMarkdown. The mock
+// above returns null from getHighlighter, so the markdown renders plain — no
+// grammar load. Real highlighting is covered by AssistantMarkdown.test.tsx.
 
 vi.spyOn(useI18n, "useT").mockReturnValue({
     t: (key: string) => key,

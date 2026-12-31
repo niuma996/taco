@@ -22,6 +22,7 @@ import { PopoverPanel } from "./ui/PopoverPanel";
 export interface PendingPermissionEntry {
     cwd: string;
     request: CommandPermissionRequest;
+    sessionLabel?: string;
 }
 
 /** Flatten every workspace's pending table; resolution must target `cwd`. */

@@ -21,9 +21,9 @@ import type { UiToolCall } from "../../../src/lib/chat/chatUtils";
 // without pulling grammars into the test. The `lang` is captured so the JSON /
 // plain-text branch can be asserted.
 const highlightCalls: { code: string; lang: string }[] = [];
-vi.mock("shiki", () => ({
-    codeToHtml: vi.fn(async (code: string, opts: { lang: string }) => {
-        highlightCalls.push({ code, lang: opts.lang });
+vi.mock("../../../src/lib/shikiHighlighter", () => ({
+    highlightCodeToHtml: vi.fn(async (code: string, lang: string) => {
+        highlightCalls.push({ code, lang });
         return `<pre class="shiki"><code>${code}</code></pre>`;
     }),
 }));

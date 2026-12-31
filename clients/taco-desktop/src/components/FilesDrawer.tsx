@@ -9,7 +9,7 @@ import { buildWorkspaceNameMap } from "@taco-ai/protocol";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronDown, Folder, FolderOpen, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DragHandleProps } from "../hooks/primitives/useDragResize";
 import { useFilePreview } from "../hooks/useFilePreview";
@@ -46,10 +46,10 @@ export interface FilesDrawerProps {
     resizeLabel?: string;
 }
 
-export function FilesDrawer(props: FilesDrawerProps) {
+export const FilesDrawer = memo(function FilesDrawer(props: FilesDrawerProps) {
     if (!props.client) return <FilesDrawerBody {...props} />;
     return <ConnectedFilesDrawer {...props} client={props.client} />;
-}
+});
 
 function ConnectedFilesDrawer(props: FilesDrawerProps & { client: FilesDrawerClient }) {
     const { activeCwd, open, client } = props;

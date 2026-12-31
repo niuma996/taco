@@ -23,8 +23,10 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn() }));
-vi.mock("shiki", () => ({
-    codeToHtml: vi.fn(async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`),
+vi.mock("../../../src/lib/shikiHighlighter", () => ({
+    highlightCodeToHtml: vi.fn(
+        async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`,
+    ),
 }));
 
 const artifact: ArtifactSummary = {

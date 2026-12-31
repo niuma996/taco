@@ -44,6 +44,7 @@ import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { getGlobalConfig } from "../lib/globalConfig";
 import type { AppNotification, PushNotificationOptions } from "../lib/notifications";
 import { sessionSynchronization } from "../lib/sessionSync";
+import { useStableCallback } from "./primitives/useStableCallback";
 import type { AskUserPayload } from "./useAskUser";
 import { useSessionSettings } from "./useSessionSettings";
 import type { SidecarAction } from "./useSidecarStream";
@@ -1057,12 +1058,8 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
         [answerKey],
     );
 
-    return {
-        workspaces,
-        activeCwd,
-        activeWs,
-        composerTarget,
-        submitPrompt: async (target, text, images, attachments, steering = false, quotes) => {
+    const submitPromptStable = useStableCallback<UseWorkspacesApi["submitPrompt"]>(
+        async (target, text, images, attachments, steering = false, quotes) => {
             const submission = { unknown: false };
             const accepted =
                 steering && target.kind === "session"
@@ -1086,32 +1083,22 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                       );
             return accepted ? "accepted" : submission.unknown ? "unknown" : "rejected";
         },
-        getComposerTarget: captureComposerTarget,
-        onDraftCreated,
-        onSessionRemoved,
-        sessionLevels: settings.sessionLevels,
-        notifications,
-        defaultCwdSettled: lifecycle.defaultCwdSettled,
-        dispatch,
-        dispatchWs,
-        pushNotification,
-        dismissNotification,
-        clearNotifications,
-        initFromStorage: lifecycle.initFromStorage,
-        reloadAllWorkspaces: lifecycle.reloadAllWorkspaces,
-        loadMoreSessions: lifecycle.loadMoreSessions,
-        ensureWorkspaceSessions: lifecycle.ensureWorkspaceSessions,
-        openWorkspace: (cwd) => {
-            navigationVersion.current++;
-            return lifecycle.openWorkspace(cwd);
-        },
-        forgetWorkspace: async (cwd) => {
+    );
+    const getComposerTargetStable =
+        useStableCallback<UseWorkspacesApi["getComposerTarget"]>(captureComposerTarget);
+    const openWorkspaceStable = useStableCallback<UseWorkspacesApi["openWorkspace"]>((cwd) => {
+        navigationVersion.current++;
+        return lifecycle.openWorkspace(cwd);
+    });
+    const forgetWorkspaceStable = useStableCallback<UseWorkspacesApi["forgetWorkspace"]>(
+        async (cwd) => {
             await lifecycle.forgetWorkspace(cwd);
             selectedTargetsRef.current.delete(cwd);
             workspaceDraftIdsRef.current.delete(cwd);
         },
-        browseAndOpen: lifecycle.browseAndOpen,
-        openImConversation: (cwd, sid, isCurrent, opts) => {
+    );
+    const openImConversationStable = useStableCallback<UseWorkspacesApi["openImConversation"]>(
+        (cwd, sid, isCurrent, opts) => {
             navigationVersion.current++;
             selectedTargetsRef.current.set(cwd, {
                 kind: "session",
@@ -1120,7 +1107,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             });
             return lifecycle.openImConversation(cwd, sid, isCurrent, opts);
         },
-        openBotWorkspace: (cwd, sid, isCurrent, opts) => {
+    );
+    const openBotWorkspaceStable = useStableCallback<UseWorkspacesApi["openBotWorkspace"]>(
+        (cwd, sid, isCurrent, opts) => {
             navigationVersion.current++;
             if (sid) {
                 selectedTargetsRef.current.set(cwd, {
@@ -1131,11 +1120,15 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             }
             return lifecycle.openBotWorkspace(cwd, sid, isCurrent, opts);
         },
-        switchWorkspace: async (cwd) => {
+    );
+    const switchWorkspaceStable = useStableCallback<UseWorkspacesApi["switchWorkspace"]>(
+        async (cwd) => {
             beginPendingNewSession(cwd, { reuseExisting: true });
             await lifecycle.switchWorkspace(cwd);
         },
-        enterWorkspaceDraft: async (cwd, isCurrent = () => true) => {
+    );
+    const enterWorkspaceDraftStable = useStableCallback<UseWorkspacesApi["enterWorkspaceDraft"]>(
+        async (cwd, isCurrent = () => true) => {
             if (workspacesRef.current[cwd]) {
                 beginPendingNewSession(cwd, { reuseExisting: true });
                 const version = navigationVersion.current;
@@ -1148,7 +1141,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             beginPendingNewSession(cwd, { reuseExisting: true });
             return true;
         },
-        openWorkspaceSession: async (cwd, sid, isCurrent = () => true) => {
+    );
+    const openWorkspaceSessionStable = useStableCallback<UseWorkspacesApi["openWorkspaceSession"]>(
+        async (cwd, sid, isCurrent = () => true) => {
             const version = ++navigationVersion.current;
             const target: ConversationTarget = { kind: "session", workspace: cwd, sessionId: sid };
             selectedTargetsRef.current.set(cwd, target);
@@ -1171,7 +1166,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     selectedTargetsRef.current.delete(cwd);
             }
         },
-        openNewSession: async (cwd) => {
+    );
+    const openNewSessionStable = useStableCallback<UseWorkspacesApi["openNewSession"]>(
+        async (cwd) => {
             const version = ++navigationVersion.current;
             const current = workspacesRef.current[cwd]
                 ? await lifecycle.switchWorkspace(cwd)
@@ -1182,16 +1179,20 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             beginPendingNewSession(cwd);
             return true;
         },
-        captureNavigationGuard: (cwd, sid) => {
-            const navVersion = navigationVersion.current;
-            const lifeVersion = lifecycle.getNavigationVersion();
-            return () =>
-                navigationVersion.current === navVersion &&
-                lifecycle.getNavigationVersion() === lifeVersion &&
-                workspacesRef.current[cwd]?.active === true &&
-                workspacesRef.current[cwd]?.activeSession === sid;
-        },
-        attachSession: async (cwd, sid, isCurrent) => {
+    );
+    const captureNavigationGuardStable = useStableCallback<
+        UseWorkspacesApi["captureNavigationGuard"]
+    >((cwd, sid) => {
+        const navVersion = navigationVersion.current;
+        const lifeVersion = lifecycle.getNavigationVersion();
+        return () =>
+            navigationVersion.current === navVersion &&
+            lifecycle.getNavigationVersion() === lifeVersion &&
+            workspacesRef.current[cwd]?.active === true &&
+            workspacesRef.current[cwd]?.activeSession === sid;
+    });
+    const attachSessionStable = useStableCallback<UseWorkspacesApi["attachSession"]>(
+        async (cwd, sid, isCurrent) => {
             if (isCurrent && !isCurrent()) return false;
             const version = ++navigationVersion.current;
             const target: ConversationTarget = { kind: "session", workspace: cwd, sessionId: sid };
@@ -1210,9 +1211,9 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
                     selectedTargetsRef.current.delete(cwd);
             }
         },
-        acceptWorktreeHandoff,
-        restoreSessionSnapshot: lifecycle.restoreSessionSnapshot,
-        deleteSession: async (cwd: string, sid: string): Promise<boolean> => {
+    );
+    const deleteSessionStable = useStableCallback<UseWorkspacesApi["deleteSession"]>(
+        async (cwd: string, sid: string): Promise<boolean> => {
             const wasOpen = workspacesRef.current[cwd]?.activeSession === sid;
             const deleted = await lifecycle.deleteSession(cwd, sid);
             // The chat that was open is gone, so the workspace lands on the
@@ -1222,21 +1223,133 @@ export function useWorkspaces(client: TacoClient): UseWorkspacesApi {
             if (deleted && wasOpen) beginPendingNewSession(cwd);
             return deleted;
         },
-        renameSession: lifecycle.renameSession,
-        forkSession: lifecycle.forkSession,
-        beginPendingNewSession,
-        sendPrompt,
-        steerPrompt,
-        stageAttachment,
-        cancelQueued,
-        interruptAndSendQueued,
-        abortPrompt,
-        setSessionModel: settings.setSessionModel,
-        setSessionLevel: settings.setSessionLevel,
-        activeModel: settings.activeModel,
-        activeLevel: settings.activeLevel,
-        loadSubagentHistory,
-        abortSubagent,
-        setAskUserAnswers,
-    };
+    );
+    const sendPromptStable = useStableCallback<UseWorkspacesApi["sendPrompt"]>(sendPrompt);
+    const steerPromptStable = useStableCallback<UseWorkspacesApi["steerPrompt"]>(steerPrompt);
+    const stageAttachmentStable =
+        useStableCallback<UseWorkspacesApi["stageAttachment"]>(stageAttachment);
+    const cancelQueuedStable = useStableCallback<UseWorkspacesApi["cancelQueued"]>(cancelQueued);
+    const interruptAndSendQueuedStable =
+        useStableCallback<UseWorkspacesApi["interruptAndSendQueued"]>(interruptAndSendQueued);
+    const abortPromptStable = useStableCallback<UseWorkspacesApi["abortPrompt"]>(abortPrompt);
+    const loadSubagentHistoryStable =
+        useStableCallback<UseWorkspacesApi["loadSubagentHistory"]>(loadSubagentHistory);
+    const abortSubagentStable = useStableCallback<UseWorkspacesApi["abortSubagent"]>(abortSubagent);
+    const initFromStorageStable = useStableCallback(lifecycle.initFromStorage);
+    const reloadAllWorkspacesStable = useStableCallback(lifecycle.reloadAllWorkspaces);
+    const loadMoreSessionsStable = useStableCallback(lifecycle.loadMoreSessions);
+    const ensureWorkspaceSessionsStable = useStableCallback(lifecycle.ensureWorkspaceSessions);
+    const browseAndOpenStable = useStableCallback(lifecycle.browseAndOpen);
+    const restoreSessionSnapshotStable = useStableCallback(lifecycle.restoreSessionSnapshot);
+    const renameSessionStable = useStableCallback(lifecycle.renameSession);
+    const forkSessionStable = useStableCallback(lifecycle.forkSession);
+    const setSessionModelStable = useStableCallback(settings.setSessionModel);
+    const setSessionLevelStable = useStableCallback(settings.setSessionLevel);
+
+    return useMemo<UseWorkspacesApi>(
+        () => ({
+            workspaces,
+            activeCwd,
+            activeWs,
+            composerTarget,
+            submitPrompt: submitPromptStable,
+            getComposerTarget: getComposerTargetStable,
+            onDraftCreated,
+            onSessionRemoved,
+            sessionLevels: settings.sessionLevels,
+            notifications,
+            defaultCwdSettled: lifecycle.defaultCwdSettled,
+            dispatch,
+            dispatchWs,
+            pushNotification,
+            dismissNotification,
+            clearNotifications,
+            initFromStorage: initFromStorageStable,
+            reloadAllWorkspaces: reloadAllWorkspacesStable,
+            loadMoreSessions: loadMoreSessionsStable,
+            ensureWorkspaceSessions: ensureWorkspaceSessionsStable,
+            openWorkspace: openWorkspaceStable,
+            forgetWorkspace: forgetWorkspaceStable,
+            browseAndOpen: browseAndOpenStable,
+            openImConversation: openImConversationStable,
+            openBotWorkspace: openBotWorkspaceStable,
+            switchWorkspace: switchWorkspaceStable,
+            enterWorkspaceDraft: enterWorkspaceDraftStable,
+            openWorkspaceSession: openWorkspaceSessionStable,
+            openNewSession: openNewSessionStable,
+            captureNavigationGuard: captureNavigationGuardStable,
+            attachSession: attachSessionStable,
+            acceptWorktreeHandoff,
+            restoreSessionSnapshot: restoreSessionSnapshotStable,
+            deleteSession: deleteSessionStable,
+            renameSession: renameSessionStable,
+            forkSession: forkSessionStable,
+            beginPendingNewSession,
+            sendPrompt: sendPromptStable,
+            steerPrompt: steerPromptStable,
+            stageAttachment: stageAttachmentStable,
+            cancelQueued: cancelQueuedStable,
+            interruptAndSendQueued: interruptAndSendQueuedStable,
+            abortPrompt: abortPromptStable,
+            setSessionModel: setSessionModelStable,
+            setSessionLevel: setSessionLevelStable,
+            activeModel: settings.activeModel,
+            activeLevel: settings.activeLevel,
+            loadSubagentHistory: loadSubagentHistoryStable,
+            abortSubagent: abortSubagentStable,
+            setAskUserAnswers,
+        }),
+        [
+            workspaces,
+            activeCwd,
+            activeWs,
+            composerTarget,
+            submitPromptStable,
+            getComposerTargetStable,
+            onDraftCreated,
+            onSessionRemoved,
+            settings.sessionLevels,
+            settings.activeModel,
+            settings.activeLevel,
+            notifications,
+            lifecycle.defaultCwdSettled,
+            dispatch,
+            dispatchWs,
+            pushNotification,
+            dismissNotification,
+            clearNotifications,
+            initFromStorageStable,
+            reloadAllWorkspacesStable,
+            loadMoreSessionsStable,
+            ensureWorkspaceSessionsStable,
+            openWorkspaceStable,
+            forgetWorkspaceStable,
+            browseAndOpenStable,
+            openImConversationStable,
+            openBotWorkspaceStable,
+            switchWorkspaceStable,
+            enterWorkspaceDraftStable,
+            openWorkspaceSessionStable,
+            openNewSessionStable,
+            captureNavigationGuardStable,
+            attachSessionStable,
+            acceptWorktreeHandoff,
+            restoreSessionSnapshotStable,
+            deleteSessionStable,
+            renameSessionStable,
+            forkSessionStable,
+            beginPendingNewSession,
+            sendPromptStable,
+            steerPromptStable,
+            stageAttachmentStable,
+            cancelQueuedStable,
+            interruptAndSendQueuedStable,
+            abortPromptStable,
+            setSessionModelStable,
+            setSessionLevelStable,
+            loadSubagentHistoryStable,
+            abortSubagentStable,
+            setAskUserAnswers,
+        ],
+    );
 }

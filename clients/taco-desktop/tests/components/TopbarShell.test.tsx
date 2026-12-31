@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppTopbar } from "../../src/components/AppTopbar";
 import { TopbarContextPill } from "../../src/components/TopbarContextPill";
 import { WorkQueuePopover } from "../../src/components/WorkQueuePopover";
 import { useTargetCapabilityCounts } from "../../src/hooks/useTargetCapabilityCounts";
@@ -363,5 +365,83 @@ describe("useTargetCapabilityCounts", () => {
         expect(result.current.tools).toBe(2);
         expect(result.current.schedules).toBe(0);
         expect(result.current.schedulesHasAlert).toBe(true);
+    });
+});
+
+describe("AppTopbar memoization", () => {
+    it("skips re-rendering when parent updates without changing topbar props", async () => {
+        let labelReads = 0;
+        const topbarContext = {
+            get targetLabel() {
+                labelReads += 1;
+                return "taco";
+            },
+            meta: undefined,
+            actionLabel: "Configure",
+            actionDisabled: false,
+            onOpenConfig: vi.fn(),
+        };
+        const baseProps = {
+            client: {} as never,
+            sidebarCollapsed: false,
+            onToggleSidebar: vi.fn(),
+            hasUpdateBadge: false,
+            onOpenConfigModal: vi.fn(),
+            conversationMode: "workspace" as const,
+            onModeChange: vi.fn(),
+            channelAvailability: { canUseChannels: false, hasConnected: false, settled: true },
+            topbarContext,
+            activeCwd: "/repo/taco",
+            activeSid: "s1",
+            activePlanState: null,
+            pendingPermissions: [],
+            workspaceCwds: ["/repo/taco"],
+            hiddenWorkspaceCwds: new Set<string>(),
+            notifications: [],
+            workOverview: {
+                state: { ...EMPTY_WORK_STATE, loaded: true },
+                loading: false,
+                loadingMore: false,
+                error: null,
+                retryingId: null,
+                refresh: vi.fn(),
+                loadMore: vi.fn(),
+                retryDelivery: vi.fn(async () => {}),
+            },
+            workQueuePopoverOpen: false,
+            onWorkQueuePopoverOpenChange: vi.fn(),
+            onResolvePermission: vi.fn(async () => {}),
+            onOpenSessionTarget: vi.fn(),
+            onDismissNotification: vi.fn(),
+            onClearNotifications: vi.fn(),
+            onNewNotification: vi.fn(),
+        };
+
+        function Host() {
+            const [tick, setTick] = useState(0);
+            return (
+                <>
+                    <button type="button" onClick={() => setTick((n) => n + 1)}>
+                        tick-{tick}
+                    </button>
+                    <AppTopbar {...baseProps} />
+                </>
+            );
+        }
+
+        const user = userEvent.setup({ delay: null });
+        render(
+            <QueryClientProvider
+                client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+            >
+                <Host />
+            </QueryClientProvider>,
+        );
+        const initialReads = labelReads;
+        expect(initialReads).toBeGreaterThan(0);
+
+        await user.click(screen.getByRole("button", { name: "tick-0" }));
+        expect(screen.getByRole("button", { name: "tick-1" })).toBeDefined();
+        expect(labelReads).toBe(initialReads);
     });
 });

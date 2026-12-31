@@ -22,7 +22,7 @@ import type { TacoClient } from "../lib/clients/tacoClient";
 import { lastSegment } from "../lib/workspaceStorage";
 import { WorkPane } from "../views/WorkPane";
 import { CommandPermissionPrompt } from "./CommandPermissionPrompt";
-import { collectPendingPermissions } from "./PendingApprovalsPanel";
+import { collectPendingPermissions, type PendingPermissionEntry } from "./PendingApprovalsPanel";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
@@ -32,7 +32,11 @@ export interface WorkQueuePopoverProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     client: TacoClient;
-    workspaces: Readonly<Record<string, WorkspaceState>>;
+    workspaces?: Readonly<Record<string, WorkspaceState>>;
+    /** Pre-projected entries so memoized shells avoid depending on full `workspaces`. */
+    pendingPermissions?: readonly PendingPermissionEntry[];
+    /** Pre-projected workspace cwd keys paired with `pendingPermissions`. */
+    workspaceCwds?: readonly string[];
     hiddenWorkspaceCwds?: ReadonlySet<string>;
     overview: UseWorkOverviewResult;
     onResolvePermission: (
@@ -55,6 +59,8 @@ export function WorkQueuePopover({
     onOpenChange,
     client,
     workspaces,
+    pendingPermissions: pendingPermissionsProp,
+    workspaceCwds,
     hiddenWorkspaceCwds,
     overview,
     onResolvePermission,
@@ -62,13 +68,13 @@ export function WorkQueuePopover({
     onManageSchedules,
 }: WorkQueuePopoverProps) {
     const { t } = useT();
-    const pendingPermissions = collectPendingPermissions(workspaces);
+    const pendingPermissions =
+        pendingPermissionsProp ?? (workspaces ? collectPendingPermissions(workspaces) : []);
     const isLocalCwd = (cwd: string) =>
         !cwd.startsWith(IM_CWD_PREFIX) && !cwd.startsWith(BOT_CWD_PREFIX);
+    const knownCwds = workspaceCwds ?? (workspaces ? Object.keys(workspaces) : []);
     const nameMap = buildWorkspaceNameMap([
-        ...Object.keys(workspaces).filter(
-            (cwd) => isLocalCwd(cwd) && !hiddenWorkspaceCwds?.has(cwd),
-        ),
+        ...knownCwds.filter((cwd) => isLocalCwd(cwd) && !hiddenWorkspaceCwds?.has(cwd)),
         ...pendingPermissions.map((entry) => entry.cwd).filter(isLocalCwd),
     ]);
     const activeWorkCount =
@@ -127,43 +133,52 @@ export function WorkQueuePopover({
                             </Badge>
                         </div>
                         <ul className="pending-approvals-list">
-                            {pendingPermissions.map(({ cwd, request }) => {
-                                const sid = request.displaySessionId ?? request.sessionId;
-                                const sessionLabel =
-                                    workspaces[cwd]?.sessions.find((s) => s.id === sid)?.name ??
-                                    sid.slice(0, 8);
-                                return (
-                                    <li key={`${cwd} ${request.requestId}`}>
-                                        <CommandPermissionPrompt
-                                            request={request}
-                                            onResolve={(requestId, approved, scope) =>
-                                                onResolvePermission(cwd, requestId, approved, scope)
-                                            }
-                                            className="pending-approval"
-                                        >
-                                            <button
-                                                type="button"
-                                                className="pending-approval-source pending-approval-source--link"
-                                                title={t("shell.workQueueJumpToSession")}
-                                                onClick={() => {
-                                                    onOpenChange(false);
-                                                    onOpenSession({
-                                                        workspace: cwd,
-                                                        sessionId: sid,
-                                                    });
-                                                }}
+                            {pendingPermissions.map(
+                                ({ cwd, request, sessionLabel: givenLabel }) => {
+                                    const sid = request.displaySessionId ?? request.sessionId;
+                                    const sessionLabel =
+                                        givenLabel ??
+                                        workspaces?.[cwd]?.sessions.find((s) => s.id === sid)
+                                            ?.name ??
+                                        sid.slice(0, 8);
+                                    return (
+                                        <li key={`${cwd} ${request.requestId}`}>
+                                            <CommandPermissionPrompt
+                                                request={request}
+                                                onResolve={(requestId, approved, scope) =>
+                                                    onResolvePermission(
+                                                        cwd,
+                                                        requestId,
+                                                        approved,
+                                                        scope,
+                                                    )
+                                                }
+                                                className="pending-approval"
                                             >
-                                                <span>
-                                                    {t("session.pendingPermissionsFrom")}:{" "}
-                                                    {approvalWorkspaceLabel(cwd, nameMap)} ·{" "}
-                                                    {sessionLabel}
-                                                </span>
-                                                <ArrowUpRight size={12} aria-hidden="true" />
-                                            </button>
-                                        </CommandPermissionPrompt>
-                                    </li>
-                                );
-                            })}
+                                                <button
+                                                    type="button"
+                                                    className="pending-approval-source pending-approval-source--link"
+                                                    title={t("shell.workQueueJumpToSession")}
+                                                    onClick={() => {
+                                                        onOpenChange(false);
+                                                        onOpenSession({
+                                                            workspace: cwd,
+                                                            sessionId: sid,
+                                                        });
+                                                    }}
+                                                >
+                                                    <span>
+                                                        {t("session.pendingPermissionsFrom")}:{" "}
+                                                        {approvalWorkspaceLabel(cwd, nameMap)} ·{" "}
+                                                        {sessionLabel}
+                                                    </span>
+                                                    <ArrowUpRight size={12} aria-hidden="true" />
+                                                </button>
+                                            </CommandPermissionPrompt>
+                                        </li>
+                                    );
+                                },
+                            )}
                         </ul>
                     </section>
                 )}

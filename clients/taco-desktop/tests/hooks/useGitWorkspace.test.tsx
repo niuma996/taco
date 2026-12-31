@@ -2,7 +2,7 @@ import { IM_CWD_PREFIX } from "@taco-ai/protocol";
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useGitWorkspace } from "../../src/hooks/useGitWorkspace";
+import { useGitWorkspace, useLinkedWorktreePaths } from "../../src/hooks/useGitWorkspace";
 import { queryWrapper } from "../helpers/queryWrapper";
 
 const repository = {
@@ -163,4 +163,37 @@ it("never inspects or initializes an IM workspace", async () => {
     });
     expect(client.gitInspect).not.toHaveBeenCalled();
     expect(client.gitInit).not.toHaveBeenCalled();
+});
+
+it("keeps the returned Set reference stable when workspace values change without changing linked keys", async () => {
+    const linked = {
+        status: "repository" as const,
+        repository: {
+            checkoutRoot: "/wt-a",
+            gitDir: "/parent/.git/worktrees/wt-a",
+            commonDir: "/parent/.git",
+            isBare: false,
+            headOid: "abcdef1234567890",
+            headBranch: "feat/a",
+            worktreeRoot: "/wt-a",
+            isLinkedWorktree: true,
+        },
+        capabilities: { worktrees: true },
+    };
+    const client = {
+        gitInspect: vi.fn().mockResolvedValue(linked),
+    };
+    const { result, rerender } = renderHook(
+        ({ workspaces }) => useLinkedWorktreePaths(client, workspaces),
+        {
+            initialProps: { workspaces: { "/wt-a": { tick: 1 } } as Record<string, unknown> },
+            wrapper: queryWrapper().wrapper,
+        },
+    );
+    await waitFor(() => expect(result.current.has("/wt-a")).toBe(true));
+    const first = result.current;
+
+    // Simulate a streaming update that produces a fresh `workspaces` map with identical keys.
+    rerender({ workspaces: { "/wt-a": { tick: 2 } } });
+    expect(result.current).toBe(first);
 });

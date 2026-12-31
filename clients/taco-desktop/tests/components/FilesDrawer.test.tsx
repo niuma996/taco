@@ -63,10 +63,12 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
     openUrl: vi.fn(async () => {}),
 }));
 
-// shiki's codeToHtml echoes the source wrapped in a .shiki pre — the test then
-// asserts on visible text without depending on token-level span splits.
-vi.mock("shiki", () => ({
-    codeToHtml: vi.fn(async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`),
+// Echo the source wrapped in a .shiki pre — the test then asserts on visible
+// text without depending on token-level span splits.
+vi.mock("../../src/lib/shikiHighlighter", () => ({
+    highlightCodeToHtml: vi.fn(
+        async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`,
+    ),
 }));
 
 // Mock useT

@@ -1,28 +1,32 @@
 import type { WorkspaceId } from "@taco-ai/protocol";
 import { X } from "lucide-react";
 import { useT } from "../../i18n/useI18n";
+import type { SessionPlanState } from "../../lib/chat/sessionState";
 import type { WorkspaceState } from "../../lib/chat/workspaceReducer";
 
 /**
  * Read the per-session plan state to decide plan-mode visibility.
  *
- * `workspaces` is passed in as a prop instead of calling useWorkspaces here
- * — calling it inside this component would create a separate React state
- * instance (the dual-reducer bug; see the same note in useTaskSnapshot).
+ * Accepts a pre-projected `planState` so memoized shells (AppTopbar) don't
+ * need the whole `workspaces` map; falls back to reading `workspaces` when
+ * omitted.
  */
 export function PlanModeIndicator({
     cwd,
     sid,
+    planState,
     workspaces,
     onExitPlan,
 }: {
     cwd: WorkspaceId;
     sid: string;
-    workspaces: Record<string, WorkspaceState>;
+    planState?: SessionPlanState | null;
+    workspaces?: Record<string, WorkspaceState>;
     onExitPlan?: () => void;
 }) {
     const { t } = useT();
-    const ps = workspaces[cwd]?.sessionStatesById[sid]?.planState;
+    const ps =
+        planState !== undefined ? planState : workspaces?.[cwd]?.sessionStatesById[sid]?.planState;
     if (!ps?.active) return null;
     return (
         // <output> carries role="status"; pairing with aria-live="polite" makes the

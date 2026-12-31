@@ -2,7 +2,6 @@ import rehypeShikiFromHighlighter, { type RehypeShikiCoreOptions } from "@shikij
 import { memo, type ReactNode, useMemo, useSyncExternalStore } from "react";
 import Markdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Highlighter } from "shiki";
 
 import {
     ensureLanguages,
@@ -10,6 +9,7 @@ import {
     getHighlighter,
     getLanguagesReadyKey,
     SHIKI_THEMES,
+    type ShikiHighlighter,
     subscribeHighlighter,
 } from "../lib/shikiHighlighter";
 import { hasUnclosedCodeFence, splitStreamingMarkdownBlocks } from "../lib/streamingMarkdownBlocks";
@@ -94,10 +94,10 @@ const EMPTY_LANGS: readonly string[] = [];
 const COMPONENTS = { pre: CodeBlockWithCopy, table: ScrollableTable };
 const NOOP_SUBSCRIBE = (): (() => void) => () => undefined;
 
-let shikiPlugins: { highlighter: Highlighter; plugins: PluginList } | null = null;
+let shikiPlugins: { highlighter: ShikiHighlighter; plugins: PluginList } | null = null;
 
 /** Built once per highlighter; plain markdown until it is ready. */
-function rehypePluginsFor(highlighter: Highlighter | null): PluginList {
+function rehypePluginsFor(highlighter: ShikiHighlighter | null): PluginList {
     if (!highlighter) return NO_REHYPE_PLUGINS;
     if (shikiPlugins?.highlighter !== highlighter) {
         const options: RehypeShikiCoreOptions = {

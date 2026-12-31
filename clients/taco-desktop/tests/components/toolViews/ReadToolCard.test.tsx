@@ -30,8 +30,10 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
     revealItemInDir: vi.fn(async () => {}),
 }));
 
-vi.mock("shiki", () => ({
-    codeToHtml: vi.fn(async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`),
+vi.mock("../../../src/lib/shikiHighlighter", () => ({
+    highlightCodeToHtml: vi.fn(
+        async (code: string) => `<pre class="shiki"><code>${code}</code></pre>`,
+    ),
 }));
 
 // t() echoes the key plus the interpolated count so assertions stay locale-free.

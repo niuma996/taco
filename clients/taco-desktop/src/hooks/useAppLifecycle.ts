@@ -10,7 +10,7 @@
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type DesktopConfig, readDesktopConfig, writeDesktopConfig } from "../lib/desktopConfig.js";
 import { getGlobalConfig, subscribeGlobalConfig } from "../lib/globalConfig";
 import { checkForUpdate } from "../lib/updater.ts";
@@ -141,14 +141,31 @@ export function useAppLifecycle(
         });
     }, [activeCwd]);
 
-    return {
-        desktopConfig,
-        setDesktopConfig,
-        globalConfigState,
-        runUpdateCheck,
-        updateStatus,
-        updateDialog,
-        openUpdateDialog: (version) => setUpdateDialog({ open: true, version }),
-        closeUpdateDialog: () => setUpdateDialog({ open: false }),
-    };
+    const openUpdateDialog = useCallback(
+        (version: string) => setUpdateDialog({ open: true, version }),
+        [],
+    );
+    const closeUpdateDialog = useCallback(() => setUpdateDialog({ open: false }), []);
+
+    return useMemo(
+        () => ({
+            desktopConfig,
+            setDesktopConfig,
+            globalConfigState,
+            runUpdateCheck,
+            updateStatus,
+            updateDialog,
+            openUpdateDialog,
+            closeUpdateDialog,
+        }),
+        [
+            desktopConfig,
+            globalConfigState,
+            runUpdateCheck,
+            updateStatus,
+            updateDialog,
+            openUpdateDialog,
+            closeUpdateDialog,
+        ],
+    );
 }

@@ -11,15 +11,17 @@ import {
     type SessionTarget,
 } from "@taco-ai/protocol";
 import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { memo, useCallback } from "react";
 import type { ChannelAvailability } from "../hooks/useChannelAvailability";
 import type { ConfigModalState } from "../hooks/useConfigModalState";
 import type { UseWorkOverviewResult } from "../hooks/useWorkOverview";
 import { useT } from "../i18n/useI18n";
-import type { WorkspaceState } from "../lib/chat/workspaceReducer";
+import type { SessionPlanState } from "../lib/chat/sessionState";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import type { WorkspaceMode } from "../lib/conversationMode";
 import type { AppNotification } from "../lib/notifications";
 import type { TopbarContextModel } from "../lib/topbarContext";
+import type { PendingPermissionEntry } from "./PendingApprovalsPanel";
 import { PlanModeIndicator } from "./panels/PlanModeIndicator";
 import { TopbarContextPill } from "./TopbarContextPill";
 import { TopbarQuickActions } from "./TopbarQuickActions";
@@ -39,7 +41,9 @@ export interface AppTopbarProps {
     readonly topbarContext: TopbarContextModel;
     readonly activeCwd: string;
     readonly activeSid: string | undefined;
-    readonly workspaces: Readonly<Record<string, WorkspaceState>>;
+    readonly activePlanState?: SessionPlanState | null;
+    readonly pendingPermissions: readonly PendingPermissionEntry[];
+    readonly workspaceCwds: readonly string[];
     readonly hiddenWorkspaceCwds: ReadonlySet<string>;
     readonly notifications: AppNotification[];
     readonly workOverview: UseWorkOverviewResult;
@@ -57,7 +61,7 @@ export interface AppTopbarProps {
     readonly onNewNotification: (notification: AppNotification) => void;
 }
 
-export function AppTopbar({
+export const AppTopbar = memo(function AppTopbar({
     client,
     sidebarCollapsed,
     onToggleSidebar,
@@ -69,7 +73,9 @@ export function AppTopbar({
     topbarContext,
     activeCwd,
     activeSid,
-    workspaces,
+    activePlanState,
+    pendingPermissions,
+    workspaceCwds,
     hiddenWorkspaceCwds,
     notifications,
     workOverview,
@@ -85,6 +91,32 @@ export function AppTopbar({
     const sidebarToggleLabel = sidebarCollapsed
         ? t("session.sidebarShow")
         : t("session.sidebarHide");
+    const handleExitPlan = useCallback(() => {
+        if (!activeCwd || !activeSid) return;
+        void client
+            .sessionExitPlan({
+                workspace: asWorkspaceId(activeCwd),
+                sessionId: asSessionId(activeSid),
+            })
+            .catch(() => undefined);
+    }, [client, activeCwd, activeSid]);
+    const handleManageSchedules = useCallback(
+        () =>
+            onOpenConfigModal({
+                section: "schedules",
+                focus: { section: "schedules", openOverview: true },
+            }),
+        [onOpenConfigModal],
+    );
+    const handleOpenApproval = useCallback(
+        (target: { cwd: string; sessionId: string }) => {
+            onOpenSessionTarget({
+                workspace: target.cwd,
+                sessionId: target.sessionId,
+            });
+        },
+        [onOpenSessionTarget],
+    );
 
     return (
         <header className="topbar" data-tauri-drag-region>
@@ -151,15 +183,8 @@ export function AppTopbar({
                     <PlanModeIndicator
                         cwd={asWorkspaceId(activeCwd)}
                         sid={activeSid}
-                        workspaces={workspaces}
-                        onExitPlan={() => {
-                            void client
-                                .sessionExitPlan({
-                                    workspace: asWorkspaceId(activeCwd),
-                                    sessionId: asSessionId(activeSid),
-                                })
-                                .catch(() => undefined);
-                        }}
+                        planState={activePlanState ?? null}
+                        onExitPlan={handleExitPlan}
                     />
                 )}
                 <TopbarQuickActions
@@ -169,30 +194,21 @@ export function AppTopbar({
                             open={workQueuePopoverOpen}
                             onOpenChange={onWorkQueuePopoverOpenChange}
                             client={client}
-                            workspaces={workspaces}
+                            pendingPermissions={pendingPermissions}
+                            workspaceCwds={workspaceCwds}
                             hiddenWorkspaceCwds={hiddenWorkspaceCwds}
                             overview={workOverview}
                             onResolvePermission={onResolvePermission}
                             onOpenSession={onOpenSessionTarget}
-                            onManageSchedules={() =>
-                                onOpenConfigModal({
-                                    section: "schedules",
-                                    focus: { section: "schedules", openOverview: true },
-                                })
-                            }
+                            onManageSchedules={handleManageSchedules}
                         />
                     }
                     onDismissNotification={onDismissNotification}
                     onClearNotifications={onClearNotifications}
                     onNewNotification={onNewNotification}
-                    onOpenApproval={(target) => {
-                        onOpenSessionTarget({
-                            workspace: target.cwd,
-                            sessionId: target.sessionId,
-                        });
-                    }}
+                    onOpenApproval={handleOpenApproval}
                 />
             </div>
         </header>
     );
-}
+});

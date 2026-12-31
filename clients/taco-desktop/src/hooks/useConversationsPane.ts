@@ -1,6 +1,6 @@
 import { asWorkspaceId, type ImConversationEntry, makeImCwd } from "@taco-ai/protocol";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conversationActivityKey } from "../lib/chat/conversationActivity";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { type HiddenConversationBaseline, readDesktopConfig } from "../lib/desktopConfig";
@@ -193,15 +193,30 @@ export function useConversationsPane(
         setLastSeen(new Map(conversations.map((c) => [c.sessionId, c.lastUsedAt])));
     }, [conversations]);
 
-    return {
-        conversations,
-        loading: conversationsQuery.isFetching,
-        error: queryError(conversationsQuery.error)?.message ?? null,
-        unreadCount,
-        restoredUnread,
-        hideConversation,
-        markConversationRead,
-        refreshConversations,
-        markConversationsSeen,
-    };
+    const loading = conversationsQuery.isFetching;
+    const error = queryError(conversationsQuery.error)?.message ?? null;
+    return useMemo(
+        () => ({
+            conversations,
+            loading,
+            error,
+            unreadCount,
+            restoredUnread,
+            hideConversation,
+            markConversationRead,
+            refreshConversations,
+            markConversationsSeen,
+        }),
+        [
+            conversations,
+            loading,
+            error,
+            unreadCount,
+            restoredUnread,
+            hideConversation,
+            markConversationRead,
+            refreshConversations,
+            markConversationsSeen,
+        ],
+    );
 }

@@ -3,9 +3,10 @@
  * Persists unclamped requested; exposed width is clamp(requested) derived during render (survives temporary squeeze).
  * Listeners attach on pointerdown, removed by stop (fresh clamp/onCommit closure), handling pointercancel/blur so cursor never sticks.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { applyWithoutTransition, holdTransitionSuppressed } from "./resizeTransition";
+import { useStableCallback } from "./useStableCallback";
 
 export interface DragHandleProps {
     role: "separator";
@@ -76,6 +77,7 @@ export function useDragResize({
     // the persisted preference, and a reset that followed it would be a no-op.
     const resetTarget = useRef(resetTo ?? initial).current;
 
+    const onCommitStable = useStableCallback(onCommit);
     const hardClamp = useCallback(
         (value: number) => Math.min(max, Math.max(min, value)),
         [max, min],
@@ -86,9 +88,9 @@ export function useDragResize({
             const bounded = hardClamp(next);
             setRequested(bounded);
             requestedRef.current = bounded;
-            onCommit(bounded);
+            onCommitStable(bounded);
         },
-        [hardClamp, onCommit],
+        [hardClamp, onCommitStable],
     );
 
     const onPointerDown = useCallback(
@@ -115,7 +117,7 @@ export function useDragResize({
                 document.body.style.removeProperty("user-select");
                 document.body.style.removeProperty("cursor");
                 release();
-                onCommit(requestedRef.current);
+                onCommitStable(requestedRef.current);
             };
 
             window.addEventListener("pointermove", onMove);
@@ -123,7 +125,7 @@ export function useDragResize({
             window.addEventListener("pointercancel", stop);
             window.addEventListener("blur", stop);
         },
-        [hardClamp, onCommit, pixelsPerUnit],
+        [hardClamp, onCommitStable, pixelsPerUnit],
     );
 
     const reset = useCallback(() => commit(resetTarget), [commit, resetTarget]);
@@ -145,19 +147,23 @@ export function useDragResize({
         [commit, step, stepFast],
     );
 
-    return {
-        width,
-        reset,
-        handleProps: {
+    const ariaNow = ariaValue(width);
+    const ariaMinVal = ariaValue(ariaMin ?? min);
+    const ariaMaxVal = ariaValue(max);
+    const handleProps = useMemo<DragHandleProps>(
+        () => ({
             role: "separator",
             "aria-orientation": "vertical",
-            "aria-valuenow": ariaValue(width),
-            "aria-valuemin": ariaValue(ariaMin ?? min),
-            "aria-valuemax": ariaValue(max),
+            "aria-valuenow": ariaNow,
+            "aria-valuemin": ariaMinVal,
+            "aria-valuemax": ariaMaxVal,
             tabIndex: 0,
             onPointerDown,
             onDoubleClick: reset,
             onKeyDown,
-        },
-    };
+        }),
+        [ariaNow, ariaMinVal, ariaMaxVal, onPointerDown, reset, onKeyDown],
+    );
+
+    return { width, reset, handleProps };
 }

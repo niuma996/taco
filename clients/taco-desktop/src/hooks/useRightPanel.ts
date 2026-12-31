@@ -2,7 +2,7 @@
  * useRightPanel — single right-side slot state shared by tasks, file tree, subagent panels (mutual exclusion enforced by state shape, not three booleans).
  * Width persisted as share of chat area (ratio), consistent across display sizes.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { readPersistedRightPanelRatio, writePersistedRightPanelRatio } from "../lib/clientSettings";
 import {
     chatAreaWidth,
@@ -23,6 +23,9 @@ const PANEL_OWNING_VIEW = "chat";
 /** Keyboard step in share units; Shift jumps five times as far. */
 const KEY_STEP = 0.02;
 const KEY_STEP_FAST = 0.05;
+const formatSharePercent = (value: number) => Math.round(value * 100);
+const persistRightPanelRatio = (value: number) =>
+    writePersistedRightPanelRatio(Math.round(value * 1e4) / 1e4);
 
 export interface UseRightPanelApi {
     panel: RightPanelKind;
@@ -102,7 +105,7 @@ export function useRightPanel(
         pixelsPerUnit: chatArea,
         step: KEY_STEP,
         stepFast: KEY_STEP_FAST,
-        ariaValue: (value) => Math.round(value * 100),
+        ariaValue: formatSharePercent,
         // Announce the range the layout actually allows, not the hard bounds:
         // the floor moves with the chat area, so the reachable minimum is
         // minPanelRatio, never the 0 the hard clamp accepts.
@@ -110,15 +113,19 @@ export function useRightPanel(
         resetTo: RIGHT_PANEL_DEFAULT_RATIO,
         // The request is stored, not the clamped value: the 250px floor is a
         // property of the current layout, not of the user's preference.
-        onCommit: (value) => writePersistedRightPanelRatio(Math.round(value * 1e4) / 1e4),
+        onCommit: persistRightPanelRatio,
     });
 
-    return {
-        panel,
-        toggle,
-        close,
-        show,
-        width: panelWidthPx(ratio, chatArea),
-        resizeHandleProps,
-    };
+    const width = panelWidthPx(ratio, chatArea);
+    return useMemo(
+        () => ({
+            panel,
+            toggle,
+            close,
+            show,
+            width,
+            resizeHandleProps,
+        }),
+        [panel, toggle, close, show, width, resizeHandleProps],
+    );
 }

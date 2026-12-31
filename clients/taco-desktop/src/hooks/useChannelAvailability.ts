@@ -1,5 +1,6 @@
 import { asWorkspaceId } from "@taco-ai/protocol";
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient.ts";
 import { resourceQueryKey } from "../lib/queries/queryClient.ts";
 import { sidecarLogListenerReady } from "./useSidecarStream.ts";
@@ -48,9 +49,11 @@ export function useChannelAvailability(
     });
 
     const configured = query.data?.configured ?? [];
-    return {
-        canUseChannels: configured.some((channel) => channel.configured),
-        hasConnected: configured.some((channel) => channel.state === "connected"),
-        settled: query.isSuccess,
-    };
+    const canUseChannels = configured.some((channel) => channel.configured);
+    const hasConnected = configured.some((channel) => channel.state === "connected");
+    const settled = query.isSuccess;
+    return useMemo(
+        () => ({ canUseChannels, hasConnected, settled }),
+        [canUseChannels, hasConnected, settled],
+    );
 }

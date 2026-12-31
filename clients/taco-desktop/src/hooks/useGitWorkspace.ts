@@ -12,12 +12,14 @@ import {
     useQuery,
     useQueryClient,
 } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { TacoClient } from "../lib/clients/tacoClient";
 import { queryError, refreshQueries, resourceQueryKey } from "../lib/queries/queryClient";
 import { isLinkedWorktree } from "../lib/worktrees";
 
 export type GitWorkspaceClient = Pick<TacoClient, "gitInspect" | "gitInit">;
 const disabledClient = {};
+const EMPTY_LINKED_WORKTREES: ReadonlySet<string> = new Set();
 
 /** Shared by the composer and Files drawer; only Git metadata is polled. */
 export function useGitWorkspace(
@@ -120,9 +122,15 @@ export function useLinkedWorktreePaths(
             },
         })),
     });
-    return new Set(
-        queries.flatMap((query, index) =>
-            query.data && isLinkedWorktree(query.data) ? [cwds[index]] : [],
-        ),
+    const linkedKey = queries
+        .flatMap((query, index) => {
+            const cwd = cwds[index];
+            return query.data && isLinkedWorktree(query.data) && cwd ? [cwd] : [];
+        })
+        .sort()
+        .join("\0");
+    return useMemo(
+        () => (linkedKey ? new Set(linkedKey.split("\0")) : EMPTY_LINKED_WORKTREES),
+        [linkedKey],
     );
 }
